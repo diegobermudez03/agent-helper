@@ -1,0 +1,5 @@
+[
+  "Voy a leer el README antes de cambiar nada.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"README.md\"}}]}\n```",
+  "Gracias. Ahora creo las notas.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"apply_patch\",\"args\":{\"path\":\"notes.txt\",\"base_version\":\"new\",\"content\":\"hola\\n\"}}]}\n```",
+  "```json\n{\"type\":\"final\",\"text\":\"Listo: creé notes.txt con el saludo.\"}\n```"
+]

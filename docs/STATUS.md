@@ -23,14 +23,14 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-011 | Investigación del canal del primer chat web | Hecha | — |
 | TASK-012 | Motor de fondo y puente de Native Messaging | Hecha | 008 |
 | TASK-013 | Sesión asistida en el motor | Hecha | 010 |
-| TASK-014 | Sitio de pruebas que imita un chat | Pendiente | — |
+| TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Pendiente | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Pendiente | 015 |
 | TASK-017 | Validación con personas no técnicas | Pendiente | 015 |
 
 ## Tarea activa
 
-Ninguna. TASK-012 cerrada el 2026-11-29 (ADR-0013: binario `agentd-host`, `enginelink` compartido en `engine/enginelink`, extensión `extension/host-test` y prueba en Chrome real con `node scripts/host-e2e.mjs`). TASK-013 cerrada antes (ADR-0012). Próxima: TASK-014 (sitio de pruebas que imita un chat), la última dependencia de TASK-015.
+Ninguna. TASK-014 cerrada el 2026-11-29: sitio `testsite/` con variantes A y B, interfaz desconocida y estados; se prueba con `node scripts/testsite-e2e.mjs`. TASK-012 y TASK-013 cerradas antes (ADR-0013, ADR-0012). Próxima: TASK-015 (extensión: adaptador asistido de ChatGPT); sus tres dependencias están hechas.
 
 ## Bloqueos
 
@@ -46,6 +46,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-014 (Sonnet, esfuerzo medio) en una sesión nueva. Después, TASK-015 (Opus): ya tiene la API del motor (notas de TASK-013) y el puente con Chrome (notas de TASK-012).
+Ejecutar TASK-015 (Opus) en una sesión nueva: ya tiene el sitio de pruebas (TASK-014), la API del motor (notas de TASK-013) y el puente con Chrome (notas de TASK-012).
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).

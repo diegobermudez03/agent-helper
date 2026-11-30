@@ -1,0 +1,44 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>FakeChat A</title>
+<style>body{font:15px system-ui;margin:0;display:flex;flex-direction:column;height:100vh}
+main{flex:1;overflow:auto;padding:16px}.msg{margin:8px 0;padding:8px 12px;border-radius:8px;max-width:70ch;white-space:pre-wrap}
+[data-message-author-role=user]{background:#eef;margin-left:auto}[data-message-author-role=assistant]{background:#f4f4f4}
+pre{background:#222;color:#eee;padding:8px;border-radius:6px;overflow:auto}form{display:flex;gap:8px;padding:12px;border-top:1px solid #ccc}
+textarea{flex:1;height:56px}.banner{padding:12px;background:#fee}</style>
+<body><div id="banner"></div><main id="thread" role="log"></main>
+<form id="composer-form" onsubmit="return false"><textarea id="prompt-textarea" placeholder="Pregunta lo que quieras" data-testid="composer-input"></textarea>
+<button type="button" data-testid="send-button" disabled>Enviar</button><button type="button" data-testid="stop-button" hidden>Detener</button></form>
+<script src="/shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const thread = $('#thread'), input = $('#prompt-textarea'), sendBtn = $('[data-testid=send-button]'), stopBtn = $('[data-testid=stop-button]')
+let submitFn
+const html = { p: (t) => { const e = document.createElement('p'); e.textContent = t.trim(); return e },
+  code: (lang, t) => { const pre = document.createElement('pre'); const c = document.createElement('code'); c.className = 'language-' + lang; c.textContent = t; pre.append(c); return pre } }
+FakeChat({
+  name: 'a',
+  mount(state, submit) {
+    submitFn = submit
+    const banner = $('#banner')
+    if (state === 'logged_out') { banner.innerHTML = '<div class="banner"><a data-testid="login-button" href="#">Iniciar sesión</a></div>'; input.disabled = true; return }
+    if (state === 'no_chat') { thread.innerHTML = '<h2 data-testid="welcome">¿En qué puedo ayudarte?</h2>' }
+    if (state === 'limit') { banner.innerHTML = '<div class="banner" data-testid="usage-limit">Alcanzaste el límite de mensajes. Vuelve más tarde.</div>'; input.disabled = true; return }
+    input.addEventListener('input', () => (sendBtn.disabled = !input.value.trim()))
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.isTrusted) { e.preventDefault(); submit('enter') } })
+    sendBtn.addEventListener('click', (e) => submit(e.isTrusted ? 'click' : 'synthetic'))
+  },
+  readInput: () => input.value,
+  clearInput() { input.value = ''; sendBtn.disabled = true },
+  addMessage(role, text) {
+    $('[data-testid=welcome]')?.remove()
+    const d = document.createElement('div'); d.className = 'msg'; d.dataset.messageAuthorRole = role
+    d.dataset.messageId = crypto.randomUUID(); thread.append(d); this.updateMessage(d, text, true); return d
+  },
+  updateMessage(node, text, done) {
+    node.dataset.streaming = done ? 'false' : 'true'
+    node.replaceChildren(...(done && node.dataset.messageAuthorRole === 'assistant' ? renderMarkdown(text, html) : [document.createTextNode(text)]))
+    thread.scrollTop = thread.scrollHeight
+  },
+  setBusy(b) { sendBtn.hidden = b; stopBtn.hidden = !b },
+  showError(msg) { const d = document.createElement('div'); d.className = 'banner'; d.dataset.testid = 'error'; d.setAttribute('role', 'alert'); d.textContent = msg; thread.append(d) },
+})
+</script></body></html>

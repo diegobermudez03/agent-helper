@@ -1,0 +1,42 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>FakeChat B</title>
+<style>body{font:15px Georgia,serif;margin:0;display:grid;grid-template-rows:1fr auto;height:100vh}
+section.conversation{overflow:auto;padding:16px}article.turn{margin:10px 0;padding:10px;border-left:4px solid #888}
+article.turn.user{border-color:#36c}article.turn.assistant{border-color:#2a7}.body pre{background:#111;color:#ddd;padding:8px;overflow:auto}
+footer{padding:12px;border-top:1px solid #ccc;display:flex;gap:8px;align-items:flex-end}
+.editor{flex:1;min-height:48px;border:1px solid #888;padding:6px;border-radius:6px}.editor:empty:before{content:attr(data-placeholder);color:#888}
+.notice{padding:12px;background:#ffe9b0}</style>
+<body><section class="conversation" aria-live="polite"><div id="notice"></div><div id="turns"></div></section>
+<footer><div class="editor" contenteditable="true" role="textbox" aria-label="Mensaje para el asistente" data-placeholder="Escribe tu mensaje"></div>
+<button type="button" aria-label="Send message" class="send" disabled>↑</button><button type="button" aria-label="Stop generating" class="stop" hidden>■</button></footer>
+<script src="/shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const turns = $('#turns'), editor = $('.editor'), sendBtn = $('.send'), stopBtn = $('.stop')
+const html = { p: (t) => { const e = document.createElement('div'); e.className = 'para'; e.textContent = t.trim(); return e },
+  code: (lang, t) => { const w = document.createElement('div'); w.className = 'codeblock'; const h = document.createElement('span'); h.className = 'lang'; h.textContent = lang
+    const pre = document.createElement('pre'); pre.textContent = t; w.append(h, pre); return w } }
+FakeChat({
+  name: 'b',
+  mount(state, submit) {
+    const notice = $('#notice')
+    if (state === 'logged_out') { notice.innerHTML = '<div class="notice"><button class="signin">Entrar</button> para continuar</div>'; editor.contentEditable = 'false'; return }
+    if (state === 'limit') { notice.innerHTML = '<div class="notice limit-reached">Has llegado al límite de uso gratuito.</div>'; editor.contentEditable = 'false'; return }
+    if (state === 'no_chat') { turns.innerHTML = '<p class="empty-state">Empieza una conversación nueva</p>' }
+    editor.addEventListener('input', () => (sendBtn.disabled = !editor.textContent.trim()))
+    sendBtn.addEventListener('click', (e) => submit(e.isTrusted ? 'click' : 'synthetic'))
+  },
+  readInput: () => editor.innerText,
+  clearInput() { editor.textContent = ''; sendBtn.disabled = true },
+  addMessage(role, text) {
+    $('.empty-state')?.remove()
+    const a = document.createElement('article'); a.className = 'turn ' + role; const b = document.createElement('div'); b.className = 'body'
+    a.append(b); turns.append(a); this.updateMessage(a, text, true); return a
+  },
+  updateMessage(node, text, done) {
+    const body = node.querySelector('.body'); node.classList.toggle('is-streaming', !done)
+    body.replaceChildren(...(done && node.classList.contains('assistant') ? renderMarkdown(text, html) : [document.createTextNode(text)]))
+  },
+  setBusy(b) { sendBtn.hidden = b; stopBtn.hidden = !b },
+  showError(msg) { const d = document.createElement('div'); d.className = 'notice error-banner'; d.textContent = msg; turns.append(d) },
+})
+</script></body></html>
