@@ -11,7 +11,7 @@ F0. Prueba de viabilidad (semana 1).
 | Tarea | Título | Estado | Depende de |
 |---|---|---|---|
 | TASK-001 | Inicializar la dirección del proyecto | Hecha | — |
-| TASK-002 | Esqueleto del motor y contrato del protocolo | Pendiente | 001 |
+| TASK-002 | Esqueleto del motor y contrato del protocolo | Hecha | 001 |
 | TASK-003 | Herramientas de lectura con límites de raíz | Pendiente | 002 |
 | TASK-004 | apply_patch con versión base | Pendiente | 003 |
 | TASK-005 | Bucle de ejecución y persistencia | Pendiente | 002, 003 |
@@ -24,7 +24,7 @@ F0. Prueba de viabilidad (semana 1).
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-002.
+Ninguna. Próxima: TASK-003 (TASK-008 y TASK-011 también están desbloqueadas).
 
 ## Bloqueos
 
@@ -33,9 +33,9 @@ Ninguna. Próxima: TASK-002.
 ## Entorno verificado
 
 - macOS 26.1 arm64, Xcode instalado, Homebrew.
-- Go 1.25.5 local (el módulo fijará 1.26+ vía toolchain), Node 22, pnpm 10, jq.
+- Go 1.25.5 local; `engine/go.mod` y `go.work` fijan `go 1.26` + `toolchain go1.26.11`, que `GOTOOLCHAIN=auto` descarga (verificado). Node 22, pnpm 10, jq.
 - Ollama y Wails no están instalados.
 
 ## Próxima acción
 
-Abrir una sesión nueva y ejecutar TASK-002 (Opus, esfuerzo medio).
+Abrir una sesión nueva y ejecutar TASK-003 (Opus, esfuerzo medio). El registro de herramientas (`engine/internal/tools`) y el contrato (`engine/internal/protocol`) ya existen; TASK-003 añade la ejecución de `list_dir`, `search_files` y `read_file`.

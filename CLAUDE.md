@@ -57,7 +57,7 @@ Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad,
 
 Comandos de verificación por componente (se completan a medida que existan):
 
-- Motor: `cd engine && go test ./...` y `go vet ./...`
+- Motor: `cd engine && go test ./... && go vet ./...` (confirmado en TASK-002). Binario: `go run ./cmd/agentd --version`. El `go.work` de la raíz une los módulos Go.
 
 ## Aprendizajes
 
