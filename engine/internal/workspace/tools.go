@@ -63,7 +63,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				}},
 				"content": {Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)},
 			}},
-			Run: handler(w.patchTool),
+			Run:         handler(w.patchTool),
+			SideEffects: true,
 		},
 	}
 	for _, d := range defs {

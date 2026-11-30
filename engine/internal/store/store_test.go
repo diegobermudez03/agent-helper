@@ -1,0 +1,256 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func openTest(t *testing.T) (*Store, string) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "a b?#%.db") // caracteres que la URI debe escapar
+	s, err := Open(context.Background(), file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, file
+}
+
+func seed(t *testing.T, s *Store) (Project, Chat) {
+	t.Helper()
+	ctx := context.Background()
+	p, err := s.EnsureProject(ctx, "demo", "/tmp/demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CreateChat(ctx, p.ID, "chat", "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, c
+}
+
+func TestMigrations(t *testing.T) {
+	ctx := context.Background()
+	s, file := openTest(t)
+	v, err := s.SchemaVersion(ctx)
+	if err != nil || v != 1 {
+		t.Fatalf("version = %d, %v", v, err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("perm = %v, %v", info.Mode().Perm(), err)
+	}
+	p, _ := seed(t, s)
+	s.Close()
+
+	// Reabrir no repite migraciones ni pierde datos.
+	s2, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s2.GetProject(ctx, p.ID); err != nil || got.RootPath != "/tmp/demo" {
+		t.Fatalf("reopen: %+v %v", got, err)
+	}
+	// Una base de una versión futura se rechaza.
+	if _, err := s2.db.Exec("PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	s2.Close()
+	if _, err := Open(ctx, file, Options{}); err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Fatalf("future schema: %v", err)
+	}
+}
+
+func TestEnsureProjectIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	a, _ := s.EnsureProject(ctx, "x", "/r")
+	b, _ := s.EnsureProject(ctx, "y", "/r")
+	if a.ID != b.ID {
+		t.Fatalf("%s != %s", a.ID, b.ID)
+	}
+	if _, err := s.CreateChat(ctx, "prj_missing", "t", "cli"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("chat in missing project: %v", err)
+	}
+}
+
+func TestOneActiveRunPerChat(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, c := seed(t, s)
+	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "b", Limits: "{}"})
+	if !errors.Is(err, ErrChatBusy) || !strings.Contains(err.Error(), r1.ID) {
+		t.Fatalf("second run: %v", err)
+	}
+	if id, err := s.ActiveRun(ctx, c.ID); err != nil || id != r1.ID {
+		t.Fatalf("active = %s, %v", id, err)
+	}
+	// Otro chat del mismo proyecto sí puede tener la suya.
+	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "c", Limits: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	// Al terminar la primera, el chat queda libre.
+	r1.State = RunCancelled
+	if err := s.SaveRun(ctx, &r1, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "d", Limits: "{}"}); err != nil {
+		t.Fatalf("after finishing: %v", err)
+	}
+	runs, _ := s.ListRuns(ctx, c.ID)
+	if len(runs) != 2 || runs[0].ID != r1.ID || runs[0].FinishedAt.IsZero() {
+		t.Fatalf("runs: %+v", runs)
+	}
+}
+
+func TestRunIsPinned(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, c := seed(t, s)
+	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	for _, q := range []string{
+		`UPDATE runs SET chat_id = '` + c2.ID + `' WHERE id = ?`,
+		`UPDATE runs SET goal = 'otro' WHERE id = ?`,
+		`UPDATE runs SET limits = '{"max_steps":1}' WHERE id = ?`,
+	} {
+		if _, err := s.db.Exec(q, r.ID); err == nil || !strings.Contains(err.Error(), "pinned") {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	// El chat debe pertenecer al proyecto.
+	other, _ := s.EnsureProject(ctx, "otro", "/tmp/otro")
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: other.ID, ChatID: c2.ID, Goal: "x", Limits: "{}"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-project chat: %v", err)
+	}
+}
+
+func TestSaveRunTransitions(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, c := seed(t, s)
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+
+	// Transición no permitida.
+	r.State = RunCompleted
+	if err := s.SaveRun(ctx, &r, RunCreated); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("created→completed: %v", err)
+	}
+	r.State = RunRunning
+	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	// Otro actor cancela; el CAS del primero falla y no pisa la cancelación.
+	other, _ := s.GetRun(ctx, r.ID)
+	other.State, other.Reason = RunCancelled, "user"
+	if err := s.SaveRun(ctx, &other, RunRunning); err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.FinalText = RunCompleted, "done"
+	err := s.SaveRun(ctx, &r, RunRunning)
+	sc, ok := AsStateChanged(err)
+	if !ok || sc.Current != "cancelled" {
+		t.Fatalf("stale save: %v", err)
+	}
+	got, _ := s.GetRun(ctx, r.ID)
+	if got.State != RunCancelled || got.FinalText != "" {
+		t.Fatalf("got %+v", got)
+	}
+	evs, _ := s.Events(ctx, r.ID)
+	var path []string
+	for _, e := range evs {
+		path = append(path, string(e.To))
+	}
+	if strings.Join(path, ",") != "created,running,cancelled" || evs[2].Reason != "user" {
+		t.Fatalf("events: %+v", evs)
+	}
+	for from, tos := range runTransitions {
+		if from.Terminal() {
+			t.Fatalf("terminal state %s has transitions %v", from, tos)
+		}
+	}
+}
+
+func TestStepsAndActions(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, c := seed(t, s)
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	r.State = RunRunning
+	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	r.StepCount = 1
+	acts := []*Action{{Tool: "read_file", Args: `{"path":"a"}`}, {Tool: "list_dir", Args: `{}`}}
+	err := s.Update(ctx, func(tx *Tx) error {
+		return tx.AppendStep(ctx, &r, RunRunning, &Step{Kind: StepTurn, Raw: "raw"}, acts)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Si la transacción falla, no queda ni el paso ni la acción.
+	r.StepCount = 2
+	err = s.Update(ctx, func(tx *Tx) error {
+		if err := tx.AppendStep(ctx, &r, RunRunning, &Step{Kind: StepTurn, Raw: "x"}, []*Action{{Tool: "t", Args: "{}"}}); err != nil {
+			return err
+		}
+		return errors.New("boom")
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	steps, _ := s.Steps(ctx, r.ID)
+	all, _ := s.Actions(ctx, r.ID)
+	if len(steps) != 1 || len(all) != 2 || all[0].Idx != 0 || all[1].Tool != "list_dir" || all[0].State != ActionPending {
+		t.Fatalf("steps %+v actions %+v", steps, all)
+	}
+	got, _ := s.GetRun(ctx, r.ID)
+	if got.StepCount != 1 {
+		t.Fatalf("step count %d", got.StepCount)
+	}
+
+	a := all[0]
+	a.State = ActionStarted
+	if err := s.SaveAction(ctx, &a, ActionPending); err != nil {
+		t.Fatal(err)
+	}
+	a.State, a.Result = ActionDone, `{"status":"ok"}`
+	if err := s.SaveAction(ctx, &a, ActionPending); err == nil {
+		t.Fatal("CAS on action should fail")
+	}
+	if err := s.SaveAction(ctx, &a, ActionStarted); err != nil {
+		t.Fatal(err)
+	}
+	back, _ := s.GetAction(ctx, a.ID)
+	if back.State != ActionDone || back.Result != `{"status":"ok"}` || back.Proposal != "" {
+		t.Fatalf("back %+v", back)
+	}
+	if _, err := s.GetAction(ctx, "act_x"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.GetRun(ctx, "run_x"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	// Una acción no puede apuntar a un paso inexistente.
+	if _, err := s.db.Exec(`INSERT INTO actions (id, run_id, step, idx, tool, args, state, created_at, updated_at) VALUES ('x', ?, 9, 0, 't', '{}', 'pending', 0, 0)`, r.ID); err == nil {
+		t.Fatal("foreign key not enforced")
+	}
+	var fk int
+	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil || fk != 1 {
+		t.Fatalf("foreign_keys = %d %v", fk, err)
+	}
+	var mode string
+	if err := s.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Fatalf("journal_mode = %s %v", mode, err)
+	}
+}

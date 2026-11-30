@@ -22,6 +22,10 @@ type Definition struct {
 	// Run ejecuta la herramienta. Recibe argumentos ya validados contra
 	// Params. Puede ser nil en definiciones solo de catálogo.
 	Run Handler `json:"-"`
+	// SideEffects marca herramientas que cambian algo fuera del motor. Si el
+	// proceso se corta mientras una corre, el bucle no la repite: la acción
+	// queda indeterminada hasta que alguien confirme su resultado.
+	SideEffects bool `json:"-"`
 }
 
 // Output es el resultado de una herramienta. Truncated indica que el motor

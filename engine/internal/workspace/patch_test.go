@@ -544,3 +544,56 @@ func TestPatchMultipleRoots(t *testing.T) {
 	_, err = w.ProposePatch(ctx, PatchArgs{Path: "new.txt", BaseVersion: "new", Content: &c})
 	wantKind(t, err, KindNotFound) // "new.txt" no es una raíz
 }
+
+func TestPatchStatus(t *testing.T) {
+	w, proj := patchFixture(t, Options{})
+	file := filepath.Join(proj, "main.go")
+	edit := func() *Proposal {
+		p, err := w.ProposePatch(ctx, PatchArgs{Path: "main.go", BaseVersion: versionOf(t, file), Edits: []Edit{{OldText: "hola", NewText: "chao"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	status := func(p *Proposal, want PatchState) {
+		t.Helper()
+		got, err := w.PatchStatus(ctx, p)
+		if err != nil || got != want {
+			t.Fatalf("status = %s, %v; want %s", got, err, want)
+		}
+	}
+
+	p := edit()
+	status(p, PatchNotApplied)
+	if _, err := w.ApplyPatch(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	status(p, PatchApplied)
+	write(t, file, "otra cosa\n")
+	status(p, PatchUnknown)
+	os.Remove(file)
+	status(p, PatchUnknown)
+
+	content := "nuevo\n"
+	c, err := w.ProposePatch(ctx, PatchArgs{Path: "dir/nuevo.txt", BaseVersion: "new", Content: &content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status(c, PatchNotApplied)
+	if _, err := w.ApplyPatch(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	status(c, PatchApplied)
+	write(t, filepath.Join(proj, "dir", "nuevo.txt"), "distinto\n")
+	status(c, PatchUnknown)
+
+	// Una propuesta de otra raíz o con la ruta real cambiada no se da por aplicada.
+	other := *c
+	other.Root = "otra"
+	status(&other, PatchUnknown)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := w.PatchStatus(cancelled, c); err == nil {
+		t.Fatal("cancelled context accepted")
+	}
+}

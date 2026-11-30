@@ -454,12 +454,24 @@ func (w *Workspace) patchTool(ctx context.Context, a PatchArgs) (tools.Output, e
 		return tools.Output{}, err
 	}
 	if !ok {
-		return tools.Output{}, errf(KindRejected, p.Path, "the user rejected this patch; ask what to change or try another approach")
+		return tools.Output{}, RejectedError(p)
 	}
 	version, err := w.ApplyPatch(ctx, p)
 	if err != nil {
 		return tools.Output{}, err
 	}
+	return AppliedOutput(p, version), nil
+}
+
+// RejectedError es el error que recibe el modelo cuando el usuario no aprueba
+// una propuesta. IsDenied lo reconoce.
+func RejectedError(p *Proposal) error {
+	return errf(KindRejected, p.Path, "the user rejected this patch; ask what to change or try another approach")
+}
+
+// AppliedOutput es el resultado de apply_patch que ve el modelo tras aplicar
+// la propuesta: versión nueva y diff acotado.
+func AppliedOutput(p *Proposal, version string) tools.Output {
 	verb := "Patched"
 	if p.Create {
 		verb = "Created"
@@ -473,5 +485,54 @@ func (w *Workspace) patchTool(ctx context.Context, a PatchArgs) (tools.Output, e
 		d += "\n[diff truncated]"
 	}
 	out.WriteString(d)
-	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated}
+}
+
+// PatchState dice si una propuesta ya está escrita en disco.
+type PatchState string
+
+const (
+	PatchApplied    PatchState = "applied"     // el archivo tiene el contenido nuevo
+	PatchNotApplied PatchState = "not_applied" // el archivo sigue en la versión base
+	PatchUnknown    PatchState = "unknown"     // otra versión: alguien más lo cambió
+)
+
+// PatchStatus compara el archivo actual con la propuesta. Sirve para
+// reconciliar después de un corte: si el proceso murió durante ApplyPatch, el
+// bucle sabe si la escritura ocurrió sin repetirla a ciegas.
+func (w *Workspace) PatchStatus(ctx context.Context, p *Proposal) (PatchState, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	r, rel, err := w.locate(p.Path)
+	if err != nil {
+		return "", err
+	}
+	if r == nil || r.name != p.Root || rel == "." {
+		return PatchUnknown, nil
+	}
+	t, exists, err := w.resolveForWrite(r, rel)
+	if err != nil {
+		return "", err
+	}
+	if t.rel != p.Rel {
+		return PatchUnknown, nil
+	}
+	if !exists {
+		if p.Create {
+			return PatchNotApplied, nil
+		}
+		return PatchUnknown, nil
+	}
+	cur, err := w.readForPatch(t, w.display(r, t.rel))
+	if err != nil {
+		return "", err
+	}
+	switch Version(cur) {
+	case p.NewVersion:
+		return PatchApplied, nil
+	case p.BaseVersion:
+		return PatchNotApplied, nil
+	}
+	return PatchUnknown, nil
 }

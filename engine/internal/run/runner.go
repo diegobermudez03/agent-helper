@@ -1,0 +1,915 @@
+// Package run es el bucle de ejecución del agente: pide un turno al modelo,
+// lo valida contra el contrato, ejecuta las herramientas y persiste cada
+// transición en el store.
+//
+// Estados de una ejecución (store.RunState):
+//
+//	created → running → completed
+//	             │  ↘ failed (límites)
+//	             ├─→ awaiting_approval → running   (decisión sobre un parche)
+//	             ├─→ paused → running              (contrato o error del modelo)
+//	             └─→ indeterminate → running       (el usuario confirma un resultado)
+//	cualquiera no terminal → cancelled
+//
+// Garantías ante cortes (cancelación, Ctrl-C, kill -9):
+//
+//   - Cada respuesta del modelo se guarda con sus acciones antes de ejecutar
+//     ninguna, así que al reanudar no se vuelve a pedir el mismo turno.
+//   - Cada acción pasa a started antes de ejecutarse (write-ahead) y a done con
+//     su resultado después. Una acción done nunca se repite: el modelo recibe
+//     el resultado guardado.
+//   - Una acción encontrada en started se resuelve así: las herramientas de
+//     solo lectura se vuelven a ejecutar; apply_patch se reconcilia con el
+//     disco (contenido nuevo = aplicado, versión base = se aplica entonces,
+//     otra cosa = indeterminado); cualquier otra herramienta con efectos queda
+//     indeterminada hasta que el usuario confirme qué pasó.
+//   - Las aprobaciones se guardan: una propuesta aprobada o rechazada no se
+//     vuelve a preguntar.
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/model"
+	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/store"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
+)
+
+// PatchTool es la herramienta que pasa por propuesta y aprobación.
+const PatchTool = "apply_patch"
+
+// Motivos de parada (prefijo de store.Run.Reason).
+const (
+	ReasonLimitSteps = "limit_steps"
+	ReasonLimitTime  = "limit_time"
+	ReasonLimitSize  = "limit_size"
+	ReasonContract   = "contract"
+	ReasonModelError = "model_error"
+	ReasonUnknown    = "unknown_outcome"
+	ReasonApproval   = "approval"
+	ReasonCancelled  = "cancelled_by_user"
+)
+
+// maxStoredInvalidRaw recorta lo que se guarda (y se reenvía) de una
+// respuesta que no cumplió el contrato.
+const maxStoredInvalidRaw = 4 << 10
+
+// Errores del runner.
+var (
+	// ErrBusy: la ejecución ya avanza en este proceso.
+	ErrBusy = errors.New("run is already being driven")
+	// ErrFinished: la ejecución terminó y no admite la operación.
+	ErrFinished = errors.New("run is finished")
+	// ErrWrongState: la operación no corresponde al estado actual.
+	ErrWrongState = errors.New("wrong state")
+)
+
+// Patcher es lo que el bucle necesita para apply_patch. *workspace.Workspace
+// lo cumple.
+type Patcher interface {
+	ProposePatch(ctx context.Context, a workspace.PatchArgs) (*workspace.Proposal, error)
+	ApplyPatch(ctx context.Context, p *workspace.Proposal) (string, error)
+	PatchStatus(ctx context.Context, p *workspace.Proposal) (workspace.PatchState, error)
+}
+
+// Env son las herramientas de un proyecto, abiertas para una ejecución.
+type Env struct {
+	Tools *tools.Registry
+	// Patcher maneja apply_patch. Si es nil, apply_patch se ejecuta como una
+	// herramienta más del registro.
+	Patcher Patcher
+	Close   func() error
+}
+
+// Config configura el Runner.
+type Config struct {
+	Store *store.Store
+	Model model.Model
+	// OpenEnv abre las herramientas del proyecto al que está fijada la
+	// ejecución (su raíz sale de la base, no del llamador).
+	OpenEnv func(ctx context.Context, p store.Project) (*Env, error)
+	// OnEvent recibe el progreso. Puede ser nil. Se llama de forma síncrona.
+	OnEvent func(Event)
+	Now     func() time.Time
+}
+
+// EventKind clasifica los eventos de progreso.
+type EventKind string
+
+const (
+	EventState          EventKind = "state"
+	EventModelTurn      EventKind = "model_turn"
+	EventContractError  EventKind = "contract_error"
+	EventActionStarted  EventKind = "action_started"
+	EventActionDone     EventKind = "action_done"
+	EventApprovalNeeded EventKind = "approval_needed"
+)
+
+// Event es una notificación de progreso.
+type Event struct {
+	Kind   EventKind
+	Run    store.Run
+	Action *store.Action
+	Result *protocol.ToolResult
+	Text   string
+}
+
+// Runner conduce ejecuciones. Una ejecución avanza en un solo lugar a la vez
+// dentro del proceso.
+type Runner struct {
+	cfg  Config
+	mu   sync.Mutex
+	live map[string]context.CancelFunc
+	// hook simula cortes en pruebas: si devuelve error, el driver se detiene
+	// ahí sin persistir nada más, como si el proceso muriera.
+	hook func(point string) error
+}
+
+// New crea un Runner.
+func New(cfg Config) *Runner {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Runner{cfg: cfg, live: map[string]context.CancelFunc{}}
+}
+
+// StartRequest crea una ejecución.
+type StartRequest struct {
+	ProjectID string
+	ChatID    string
+	Goal      string
+	Limits    Limits // los campos en cero toman DefaultLimits
+}
+
+// Create registra una ejecución nueva sin avanzarla. Falla con
+// store.ErrChatBusy si el chat tiene otra sin terminar.
+func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error) {
+	if strings.TrimSpace(req.Goal) == "" {
+		return store.Run{}, errors.New("run: empty goal")
+	}
+	l := req.Limits.withDefaults()
+	if err := l.Validate(); err != nil {
+		return store.Run{}, err
+	}
+	raw, _ := json.Marshal(l)
+	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal, Limits: string(raw)})
+	if err == nil {
+		r.emit(Event{Kind: EventState, Run: run})
+	}
+	return run, err
+}
+
+// Start crea la ejecución y la avanza (ver Resume).
+func (r *Runner) Start(ctx context.Context, req StartRequest) (store.Run, error) {
+	run, err := r.Create(ctx, req)
+	if err != nil {
+		return run, err
+	}
+	return r.Resume(ctx, run.ID)
+}
+
+// Resume avanza la ejecución hasta que termina o necesita al usuario, y
+// devuelve su estado en ese punto: completed, failed, cancelled,
+// awaiting_approval, paused o indeterminate. Sirve igual tras un reinicio del
+// proceso. Si ctx se cancela, la ejecución queda en running (reanudable) y se
+// devuelve el error del contexto.
+func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
+	ctx, release, err := r.claim(ctx, runID)
+	if err != nil {
+		return store.Run{}, err
+	}
+	defer release()
+	run, err := r.cfg.Store.GetRun(ctx, runID)
+	if err != nil || run.State.Terminal() {
+		return run, err
+	}
+	limits, err := parseLimits(run.Limits)
+	if err != nil {
+		return run, err
+	}
+	project, err := r.cfg.Store.GetProject(ctx, run.ProjectID)
+	if err != nil {
+		return run, err
+	}
+	env, err := r.cfg.OpenEnv(ctx, project)
+	if err != nil {
+		return run, fmt.Errorf("run: open project %s: %w", project.Name, err)
+	}
+	if env.Close != nil {
+		defer env.Close()
+	}
+	d := &driver{r: r, st: r.cfg.Store, run: run, env: env, limits: limits, bg: context.WithoutCancel(ctx)}
+	return d.drive(ctx)
+}
+
+// Cancel cancela la ejecución (desde cualquier estado no terminal) y detiene
+// el driver si está activo en este proceso. Una acción en curso termina de
+// registrarse con su resultado real.
+func (r *Runner) Cancel(ctx context.Context, runID string) (store.Run, error) {
+	for range 10 {
+		run, err := r.cfg.Store.GetRun(ctx, runID)
+		if err != nil {
+			return run, err
+		}
+		if run.State.Terminal() {
+			return run, fmt.Errorf("%w (%s)", ErrFinished, run.State)
+		}
+		expect := run.State
+		run.State, run.Reason = store.RunCancelled, ReasonCancelled
+		err = r.cfg.Store.SaveRun(ctx, &run, expect)
+		if _, changed := store.AsStateChanged(err); changed {
+			continue // el driver cambió el estado entretanto; reintentar
+		}
+		if err != nil {
+			return run, err
+		}
+		r.mu.Lock()
+		if cancel, ok := r.live[runID]; ok {
+			cancel()
+		}
+		r.mu.Unlock()
+		r.emit(Event{Kind: EventState, Run: run})
+		return run, nil
+	}
+	return store.Run{}, errors.New("run: cancel kept racing with state changes")
+}
+
+// Awaiting devuelve las acciones que esperan aprobación.
+func (r *Runner) Awaiting(ctx context.Context, runID string) ([]store.Action, error) {
+	return r.actionsIn(ctx, runID, store.ActionAwaitingApproval)
+}
+
+// Indeterminate devuelve las acciones cuyo resultado hay que confirmar.
+func (r *Runner) Indeterminate(ctx context.Context, runID string) ([]store.Action, error) {
+	return r.actionsIn(ctx, runID, store.ActionIndeterminate)
+}
+
+func (r *Runner) actionsIn(ctx context.Context, runID string, s store.ActionState) ([]store.Action, error) {
+	all, err := r.cfg.Store.Actions(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Action
+	for _, a := range all {
+		if a.State == s {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// ProposalOf decodifica la propuesta guardada de una acción apply_patch.
+func ProposalOf(a store.Action) (*workspace.Proposal, error) {
+	if a.Proposal == "" {
+		return nil, fmt.Errorf("run: action %s has no proposal", a.ID)
+	}
+	var p workspace.Proposal
+	if err := json.Unmarshal([]byte(a.Proposal), &p); err != nil {
+		return nil, fmt.Errorf("run: action %s: proposal: %w", a.ID, err)
+	}
+	return &p, nil
+}
+
+// Decide registra la decisión del usuario sobre una propuesta. La ejecución
+// sigue en awaiting_approval hasta el siguiente Resume.
+func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve bool) error {
+	run, a, err := r.actionFor(ctx, runID, actionID, store.RunAwaitingApproval, store.ActionAwaitingApproval)
+	if err != nil {
+		return err
+	}
+	if approve {
+		a.State = store.ActionApproved
+	} else {
+		p, err := ProposalOf(a)
+		if err != nil {
+			return err
+		}
+		res := errorResult(a, workspace.RejectedError(p))
+		a.State, a.Result = store.ActionDone, mustJSON(res)
+	}
+	if err := r.cfg.Store.SaveAction(ctx, &a, store.ActionAwaitingApproval); err != nil {
+		return err
+	}
+	r.emit(Event{Kind: EventActionDone, Run: run, Action: &a, Result: decodeResult(a)})
+	return nil
+}
+
+// Resolve registra lo que el usuario comprobó sobre una acción
+// indeterminada: si tuvo efecto o no. La acción no se vuelve a ejecutar; el
+// modelo recibe la confirmación como resultado.
+func (r *Runner) Resolve(ctx context.Context, runID, actionID string, applied bool) error {
+	run, a, err := r.actionFor(ctx, runID, actionID, store.RunIndeterminate, store.ActionIndeterminate)
+	if err != nil {
+		return err
+	}
+	res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool}
+	if applied {
+		res.Status = protocol.ResultOK
+		res.Output = "The engine lost track of this action, and the user confirmed it took effect. Re-read affected files before changing them again (their version may differ)."
+	} else {
+		res.Status = protocol.ResultError
+		res.Error = "The engine lost track of this action, and the user confirmed it did NOT take effect. Check the current state (for example, read the file again) before retrying."
+	}
+	a.State, a.Result = store.ActionDone, mustJSON(res)
+	if err := r.cfg.Store.SaveAction(ctx, &a, store.ActionIndeterminate); err != nil {
+		return err
+	}
+	r.emit(Event{Kind: EventActionDone, Run: run, Action: &a, Result: &res})
+	return nil
+}
+
+func (r *Runner) actionFor(ctx context.Context, runID, actionID string, rs store.RunState, as store.ActionState) (store.Run, store.Action, error) {
+	run, err := r.cfg.Store.GetRun(ctx, runID)
+	if err != nil {
+		return run, store.Action{}, err
+	}
+	if run.State != rs {
+		return run, store.Action{}, fmt.Errorf("%w: run %s is %s, not %s", ErrWrongState, runID, run.State, rs)
+	}
+	a, err := r.cfg.Store.GetAction(ctx, actionID)
+	if err != nil {
+		return run, a, err
+	}
+	if a.RunID != runID {
+		return run, a, fmt.Errorf("action %s in run %s: %w", actionID, runID, store.ErrNotFound)
+	}
+	if a.State != as {
+		return run, a, fmt.Errorf("%w: action %s is %s, not %s", ErrWrongState, actionID, a.State, as)
+	}
+	return run, a, nil
+}
+
+func (r *Runner) claim(parent context.Context, runID string) (context.Context, func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.live[runID]; ok {
+		return nil, nil, fmt.Errorf("%w (%s)", ErrBusy, runID)
+	}
+	ctx, cancel := context.WithCancel(parent)
+	r.live[runID] = cancel
+	return ctx, func() {
+		r.mu.Lock()
+		delete(r.live, runID)
+		r.mu.Unlock()
+		cancel()
+	}, nil
+}
+
+func (r *Runner) emit(e Event) {
+	if r.cfg.OnEvent != nil {
+		r.cfg.OnEvent(e)
+	}
+}
+
+func (r *Runner) crashPoint(point string) error {
+	if r.hook != nil {
+		return r.hook(point)
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+
+// driver avanza una ejecución concreta.
+type driver struct {
+	r      *Runner
+	st     *store.Store
+	run    store.Run
+	env    *Env
+	limits Limits
+	bg     context.Context // para persistir aunque ctx se cancele
+	mark   time.Time       // inicio del tramo activo sin contabilizar
+}
+
+// stop indica que el driver debe devolver d.run al llamador.
+type stop struct{}
+
+func (stop) Error() string { return "stop" }
+
+var errStop error = stop{}
+
+func (d *driver) drive(ctx context.Context) (store.Run, error) {
+	if err := d.enter(); err != nil {
+		return d.finishErr(ctx, err)
+	}
+	if d.run.State != store.RunRunning {
+		return d.run, nil // sigue esperando al usuario
+	}
+	d.mark = d.r.cfg.Now()
+	remaining := time.Duration(d.limits.MaxActiveMs-d.run.ActiveMs) * time.Millisecond
+	if remaining <= 0 {
+		return d.finishErr(ctx, d.fail(ReasonLimitTime, "the run used its active time limit"))
+	}
+	limited, cancel := context.WithTimeout(ctx, remaining)
+	defer cancel()
+	for {
+		if err := d.loop(limited); err != nil {
+			return d.finishErr(ctx, err)
+		}
+	}
+}
+
+// enter pasa la ejecución a running si puede avanzar.
+func (d *driver) enter() error {
+	switch d.run.State {
+	case store.RunCreated:
+		return d.transition(store.RunRunning, "")
+	case store.RunPaused:
+		d.run.Retries = 0
+		return d.transition(store.RunRunning, "")
+	case store.RunAwaitingApproval, store.RunIndeterminate:
+		want := store.ActionAwaitingApproval
+		if d.run.State == store.RunIndeterminate {
+			want = store.ActionIndeterminate
+		}
+		left, err := d.r.actionsIn(d.bg, d.run.ID, want)
+		if err != nil || len(left) > 0 {
+			return err
+		}
+		return d.transition(store.RunRunning, "")
+	}
+	return nil // running: se reanuda tras un corte
+}
+
+// finishErr traduce el error que detuvo el bucle en el valor de retorno.
+func (d *driver) finishErr(ctx context.Context, err error) (store.Run, error) {
+	if errors.Is(err, errStop) {
+		return d.run, nil
+	}
+	// Un cambio de estado ajeno (cancelación) o el contexto cancelado: leer
+	// el estado real.
+	if _, changed := store.AsStateChanged(err); changed || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+		cur, gerr := d.st.GetRun(d.bg, d.run.ID)
+		if gerr != nil {
+			return d.run, errors.Join(err, gerr)
+		}
+		d.run = cur
+		if cur.State != store.RunRunning {
+			return cur, nil // cancelada o detenida por otro actor
+		}
+		if ctx.Err() != nil {
+			// Interrupción del llamador (Ctrl-C, cierre): queda en running.
+			_ = d.save(store.RunRunning, d.run.Reason)
+			return d.run, ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			if ferr := d.fail(ReasonLimitTime, "the run used its active time limit"); !errors.Is(ferr, errStop) {
+				return d.run, ferr
+			}
+			return d.run, nil
+		}
+	}
+	return d.run, err
+}
+
+// loop hace una vuelta: ejecuta las acciones pendientes del último turno o
+// pide el siguiente turno al modelo.
+func (d *driver) loop(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := d.stillRunning(); err != nil {
+		return err
+	}
+	acts, err := d.st.Actions(d.bg, d.run.ID)
+	if err != nil {
+		return err
+	}
+	for i := range acts {
+		if acts[i].State == store.ActionDone {
+			continue
+		}
+		// Otro proceso pudo cancelar: comprobar antes de cada acción.
+		if err := d.stillRunning(); err != nil {
+			return err
+		}
+		if err := d.exec(ctx, &acts[i], acts); err != nil {
+			return err
+		}
+	}
+	return d.modelStep(ctx, acts)
+}
+
+// stillRunning falla con *store.StateChangedError si alguien (otro proceso)
+// sacó la ejecución de running.
+func (d *driver) stillRunning() error {
+	cur, err := d.st.GetRun(d.bg, d.run.ID)
+	if err != nil {
+		return err
+	}
+	if cur.State != store.RunRunning {
+		return &store.StateChangedError{Entity: "run", ID: cur.ID, Want: string(store.RunRunning), Current: string(cur.State)}
+	}
+	return nil
+}
+
+func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
+	if d.run.StepCount >= d.limits.MaxSteps {
+		return d.fail(ReasonLimitSteps, fmt.Sprintf("reached %d model steps", d.limits.MaxSteps))
+	}
+	req, size, err := d.request(acts)
+	if err != nil {
+		return err
+	}
+	if size > d.limits.MaxTranscriptBytes {
+		return d.fail(ReasonLimitSize, fmt.Sprintf("history is %d bytes, limit %d", size, d.limits.MaxTranscriptBytes))
+	}
+	resp, err := d.r.cfg.Model.Next(ctx, req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return d.pause(ReasonModelError, err.Error())
+	}
+
+	var turn protocol.ModelTurn
+	var raw string
+	var perr error
+	if resp.Turn != nil {
+		turn = *resp.Turn
+		turn.Calls = append([]protocol.ToolCall(nil), turn.Calls...)
+		perr = protocol.Validate(turn, d.env.Tools)
+		b, _ := json.Marshal(turn)
+		raw = string(b)
+	} else {
+		raw = resp.Text
+		turn, perr = protocol.ParseText(raw, d.env.Tools)
+	}
+
+	next := d.run
+	next.StepCount++
+	if perr != nil {
+		ce, ok := protocol.AsContractError(perr)
+		if !ok {
+			ce = &protocol.ContractError{Code: protocol.CodeInvalidJSON, Message: perr.Error()}
+		}
+		next.Retries++
+		pause := next.Retries > d.limits.MaxContractRetries
+		if pause {
+			next.State, next.Reason = store.RunPaused, fmt.Sprintf("%s: %d invalid replies in a row (%s)", ReasonContract, next.Retries, ce.Code)
+		}
+		step := &store.Step{Kind: store.StepContractError, Raw: clip(raw, maxStoredInvalidRaw, "\n[reply truncated]"), Feedback: ce.Feedback()}
+		if err := d.appendStep(&next, step, nil); err != nil {
+			return err
+		}
+		d.r.emit(Event{Kind: EventContractError, Run: d.run, Text: ce.Message})
+		if pause {
+			d.r.emit(Event{Kind: EventState, Run: d.run})
+			return errStop
+		}
+		return nil
+	}
+
+	next.Retries = 0
+	d.r.emit(Event{Kind: EventModelTurn, Run: d.run, Text: raw})
+	if turn.Type == protocol.TurnFinal {
+		next.State, next.FinalText, next.Reason = store.RunCompleted, turn.Text, ""
+		if err := d.appendStep(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, nil); err != nil {
+			return err
+		}
+		d.r.emit(Event{Kind: EventState, Run: d.run, Text: turn.Text})
+		return errStop
+	}
+	actions := make([]*store.Action, len(turn.Calls))
+	for i, c := range turn.Calls {
+		actions[i] = &store.Action{Tool: c.Tool, Args: string(c.Args)}
+	}
+	return d.appendStep(&next, &store.Step{Kind: store.StepTurn, Raw: raw}, actions)
+}
+
+func (d *driver) appendStep(next *store.Run, st *store.Step, actions []*store.Action) error {
+	d.tick(next)
+	expect := d.run.State
+	err := d.st.Update(d.bg, func(tx *store.Tx) error { return tx.AppendStep(d.bg, next, expect, st, actions) })
+	if err != nil {
+		return err
+	}
+	d.run = *next
+	return nil
+}
+
+// request arma el historial: objetivo, y por cada paso la respuesta del
+// modelo seguida de los resultados de sus acciones o de la corrección.
+func (d *driver) request(acts []store.Action) (model.Request, int, error) {
+	steps, err := d.st.Steps(d.bg, d.run.ID)
+	if err != nil {
+		return model.Request{}, 0, err
+	}
+	byStep := map[int][]protocol.ToolResult{}
+	for _, a := range acts {
+		res := decodeResult(a)
+		if res == nil {
+			return model.Request{}, 0, fmt.Errorf("run: action %s is %s while asking the model", a.ID, a.State)
+		}
+		byStep[a.Step] = append(byStep[a.Step], *res)
+	}
+	defs := d.env.Tools.Definitions()
+	req := model.Request{System: SystemPrompt(defs), Tools: defs}
+	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: d.run.Goal})
+	for _, st := range steps {
+		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
+		switch st.Kind {
+		case store.StepContractError:
+			req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: st.Feedback})
+		case store.StepTurn:
+			results := byStep[st.N]
+			req.Messages = append(req.Messages, model.Message{Role: model.RoleTool, Content: mustJSON(results), Results: results})
+		}
+	}
+	size := len(req.System)
+	for _, m := range req.Messages {
+		size += len(m.Content)
+	}
+	return req, size, nil
+}
+
+// exec avanza una acción no terminada según su estado.
+func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) error {
+	isPatch := a.Tool == PatchTool && d.env.Patcher != nil
+	switch a.State {
+	case store.ActionIndeterminate:
+		return d.stopAs(store.RunIndeterminate, fmt.Sprintf("%s: action %s (%s)", ReasonUnknown, a.ID, a.Tool))
+	case store.ActionAwaitingApproval:
+		d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
+		return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+	case store.ActionPending:
+		if isPatch {
+			return d.propose(ctx, a, all)
+		}
+		return d.runTool(ctx, a)
+	case store.ActionApproved:
+		p, err := ProposalOf(*a)
+		if err != nil {
+			return err
+		}
+		if err := d.setAction(a, store.ActionStarted); err != nil {
+			return err
+		}
+		return d.apply(ctx, a, p)
+	case store.ActionStarted:
+		switch {
+		case isPatch:
+			return d.reconcile(ctx, a)
+		case d.sideEffects(a.Tool):
+			return d.indeterminate(a)
+		}
+		return d.runTool(ctx, a) // solo lectura: repetir es seguro
+	}
+	return fmt.Errorf("run: action %s has unexpected state %s", a.ID, a.State)
+}
+
+func (d *driver) sideEffects(tool string) bool {
+	for _, def := range d.env.Tools.Definitions() {
+		if def.Name == tool {
+			return def.SideEffects
+		}
+	}
+	return true // desconocida: asumir lo peor
+}
+
+// runTool ejecuta una herramienta del registro con write-ahead.
+func (d *driver) runTool(ctx context.Context, a *store.Action) error {
+	if a.State == store.ActionPending {
+		if err := d.setAction(a, store.ActionStarted); err != nil {
+			return err
+		}
+	}
+	d.r.emit(Event{Kind: EventActionStarted, Run: d.run, Action: a})
+	if err := d.r.crashPoint("tool_started"); err != nil {
+		return err
+	}
+	out, err := d.env.Tools.Execute(ctx, a.Tool, json.RawMessage(a.Args))
+	if err != nil && ctx.Err() != nil {
+		if d.sideEffects(a.Tool) {
+			return d.indeterminate(a)
+		}
+		return ctx.Err() // queda started; al reanudar se repite
+	}
+	if err := d.r.crashPoint("tool_executed"); err != nil {
+		return err
+	}
+	if err != nil {
+		return d.done(a, errorResult(*a, err))
+	}
+	return d.done(a, d.okResult(*a, out))
+}
+
+// propose valida el parche y deja la acción esperando aprobación.
+func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Action) error {
+	if writes := countWrites(all); writes >= d.limits.MaxWrites {
+		return d.done(a, protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied,
+			Error: fmt.Sprintf("this run reached its limit of %d applied patches; finish with a final reply describing what is left", d.limits.MaxWrites)})
+	}
+	var args workspace.PatchArgs
+	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
+		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
+	}
+	p, err := d.env.Patcher.ProposePatch(ctx, args)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return d.done(a, errorResult(*a, err))
+	}
+	a.Proposal = mustJSON(p)
+	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
+		a.Proposal = ""
+		return err
+	}
+	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
+	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// apply escribe una propuesta aprobada; la acción ya está en started.
+func (d *driver) apply(ctx context.Context, a *store.Action, p *workspace.Proposal) error {
+	d.r.emit(Event{Kind: EventActionStarted, Run: d.run, Action: a})
+	if err := d.r.crashPoint("patch_started"); err != nil {
+		return err
+	}
+	version, err := d.env.Patcher.ApplyPatch(ctx, p)
+	if cerr := d.r.crashPoint("patch_applied"); cerr != nil {
+		return cerr
+	}
+	if err != nil && ctx.Err() != nil {
+		// Interrumpido: averiguar si llegó a escribirse.
+		state, serr := d.env.Patcher.PatchStatus(d.bg, p)
+		switch {
+		case serr == nil && state == workspace.PatchApplied:
+			return d.done(a, d.okResult(*a, workspace.AppliedOutput(p, p.NewVersion)))
+		case serr == nil && state == workspace.PatchNotApplied:
+			return ctx.Err() // queda started; al reanudar se reconcilia
+		}
+		return d.indeterminate(a)
+	}
+	if err != nil {
+		return d.done(a, errorResult(*a, err))
+	}
+	return d.done(a, d.okResult(*a, workspace.AppliedOutput(p, version)))
+}
+
+// reconcile resuelve un apply_patch encontrado en started tras un corte.
+func (d *driver) reconcile(ctx context.Context, a *store.Action) error {
+	p, err := ProposalOf(*a)
+	if err != nil {
+		return d.indeterminate(a)
+	}
+	state, err := d.env.Patcher.PatchStatus(ctx, p)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return d.indeterminate(a)
+	}
+	switch state {
+	case workspace.PatchApplied:
+		return d.done(a, d.okResult(*a, workspace.AppliedOutput(p, p.NewVersion)))
+	case workspace.PatchNotApplied:
+		// No llegó a escribirse; aplicar es seguro porque ApplyPatch exige
+		// la versión base.
+		return d.apply(ctx, a, p)
+	}
+	return d.indeterminate(a)
+}
+
+func (d *driver) indeterminate(a *store.Action) error {
+	if err := d.setAction(a, store.ActionIndeterminate); err != nil {
+		return err
+	}
+	return d.stopAs(store.RunIndeterminate, fmt.Sprintf("%s: action %s (%s)", ReasonUnknown, a.ID, a.Tool))
+}
+
+// setAction cambia el estado de la acción conservando su propuesta y resultado.
+func (d *driver) setAction(a *store.Action, to store.ActionState) error {
+	expect := a.State
+	a.State = to
+	if err := d.st.SaveAction(d.bg, a, expect); err != nil {
+		a.State = expect
+		return err
+	}
+	return nil
+}
+
+func (d *driver) done(a *store.Action, res protocol.ToolResult) error {
+	expect := a.State
+	a.State, a.Result = store.ActionDone, mustJSON(res)
+	if err := d.st.SaveAction(d.bg, a, expect); err != nil {
+		return err
+	}
+	d.r.emit(Event{Kind: EventActionDone, Run: d.run, Action: a, Result: &res})
+	return nil
+}
+
+func (d *driver) okResult(a store.Action, out tools.Output) protocol.ToolResult {
+	text, truncated := out.Text, out.Truncated
+	if len(text) > d.limits.MaxToolOutputBytes {
+		text = clip(text, d.limits.MaxToolOutputBytes, fmt.Sprintf("\n[output truncated: results are limited to %d bytes per call; request a smaller range]", d.limits.MaxToolOutputBytes))
+		truncated = true
+	}
+	return protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: text, Truncated: truncated}
+}
+
+func errorResult(a store.Action, err error) protocol.ToolResult {
+	status := protocol.ResultError
+	if workspace.IsDenied(err) {
+		status = protocol.ResultDenied
+	}
+	return protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: status, Error: err.Error()}
+}
+
+func decodeResult(a store.Action) *protocol.ToolResult {
+	if a.State != store.ActionDone || a.Result == "" {
+		return nil
+	}
+	var res protocol.ToolResult
+	if json.Unmarshal([]byte(a.Result), &res) != nil {
+		return nil
+	}
+	return &res
+}
+
+func countWrites(all []store.Action) int {
+	n := 0
+	for _, a := range all {
+		if a.Tool != PatchTool {
+			continue
+		}
+		if res := decodeResult(a); res != nil && res.Status == protocol.ResultOK {
+			n++
+		}
+	}
+	return n
+}
+
+// tick suma al contador de tiempo activo lo transcurrido desde la última vez.
+func (d *driver) tick(r *store.Run) {
+	if d.mark.IsZero() {
+		return
+	}
+	elapsed := d.r.cfg.Now().Sub(d.mark).Milliseconds()
+	r.ActiveMs += elapsed
+	d.mark = d.mark.Add(time.Duration(elapsed) * time.Millisecond) // conserva la fracción de ms
+}
+
+func (d *driver) save(to store.RunState, reason string) error {
+	next := d.run
+	next.State, next.Reason = to, reason
+	d.tick(&next)
+	if err := d.st.SaveRun(d.bg, &next, d.run.State); err != nil {
+		return err
+	}
+	changed := next.State != d.run.State
+	d.run = next
+	if changed {
+		d.r.emit(Event{Kind: EventState, Run: d.run})
+	}
+	return nil
+}
+
+func (d *driver) transition(to store.RunState, reason string) error { return d.save(to, reason) }
+
+// stopAs cambia de estado y detiene el driver.
+func (d *driver) stopAs(to store.RunState, reason string) error {
+	if err := d.save(to, reason); err != nil {
+		return err
+	}
+	return errStop
+}
+
+func (d *driver) fail(code, detail string) error { return d.stopAs(store.RunFailed, code+": "+detail) }
+
+func (d *driver) pause(code, detail string) error {
+	return d.stopAs(store.RunPaused, code+": "+clip(detail, 500, "…"))
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err) // solo se serializan tipos propios
+	}
+	return string(b)
+}
+
+// clip recorta s a n bytes sin partir un carácter y añade suffix.
+func clip(s string, n int, suffix string) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	// Quitar un carácter multibyte que quedó partido al final.
+	for i := 0; i < utf8.UTFMax && len(s) > 0; i++ {
+		if r, size := utf8.DecodeLastRuneInString(s); r != utf8.RuneError || size > 1 {
+			break
+		}
+		s = s[:len(s)-1]
+	}
+	return s + suffix
+}

@@ -1,32 +1,526 @@
-// Command agentd es el proceso del motor local. Por ahora solo informa su
-// versión; el IPC y el bucle de ejecución llegan en tareas posteriores.
+// Command agentd es el proceso del motor local. Por ahora ofrece un CLI de
+// desarrollo para conducir ejecuciones con un modelo simulado guionado; el
+// IPC con la app llega en tareas posteriores.
 package main
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/run"
+	"github.com/diegobermudez03/agent-helper/engine/internal/store"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
+	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
+// Códigos de salida.
+const (
+	exitOK          = 0
+	exitFailed      = 1 // ejecución fallida o error del motor
+	exitUsage       = 2
+	exitNeedsUser   = 3 // espera aprobación, pausada o indeterminada
+	exitCancelled   = 4
+	exitInterrupted = 130
+)
+
+const usage = `usage:
+  agentd --version
+  agentd run     --project <dir> --script <file> [flags] "<task>"
+  agentd resume  --script <file> [flags] <run-id>
+  agentd status  [--db <file>] <run-id>
+  agentd cancel  [--db <file>] <run-id>
+  agentd resolve [--db <file>] --action <id> --outcome applied|not_applied <run-id>
+
+Run "agentd <command> -h" for the flags of each command.
+`
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := (&app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr}).main(ctx, os.Args[1:])
+	stop()
+	os.Exit(code)
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("agentd", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	showVersion := fs.Bool("version", false, "print version and exit")
+type app struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	in             *bufio.Reader
+}
+
+func (a *app) main(ctx context.Context, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprint(a.stderr, usage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "--version", "-version":
+		fmt.Fprintf(a.stdout, "agentd %s (protocol %d)\n", version.Engine, protocol.Version)
+		return exitOK
+	case "run":
+		return a.cmdRun(ctx, args[1:])
+	case "resume":
+		return a.cmdResume(ctx, args[1:])
+	case "status":
+		return a.cmdStatus(ctx, args[1:])
+	case "cancel":
+		return a.cmdCancel(ctx, args[1:])
+	case "resolve":
+		return a.cmdResolve(ctx, args[1:])
+	case "-h", "--help", "help":
+		fmt.Fprint(a.stdout, usage)
+		return exitOK
+	}
+	fmt.Fprintf(a.stderr, "agentd: unknown command %q\n\n%s", args[0], usage)
+	return exitUsage
+}
+
+// --- flags comunes -----------------------------------------------------------
+
+type common struct {
+	db          string
+	script      string
+	scriptDelay time.Duration
+	approve     string
+}
+
+func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
+	fs := flag.NewFlagSet("agentd "+name, flag.ContinueOnError)
+	fs.SetOutput(a.stderr)
+	fs.StringVar(&c.db, "db", "", "database file (default: <user config dir>/agent-helper/agentd.db)")
+	if driving {
+		fs.StringVar(&c.script, "script", "", "scripted model: JSON array of replies (required)")
+		fs.DurationVar(&c.scriptDelay, "script-delay", 0, "simulated model latency per reply")
+		fs.StringVar(&c.approve, "approve", "ask", "patch approval: ask (stdin), yes or no")
+	}
+	return fs
+}
+
+func (c *common) check(driving bool) error {
+	if !driving {
+		return nil
+	}
+	if c.script == "" {
+		return errors.New("--script is required (the scripted model is the only model for now)")
+	}
+	switch c.approve {
+	case "ask", "yes", "no":
+		return nil
+	}
+	return fmt.Errorf("--approve must be ask, yes or no (got %q)", c.approve)
+}
+
+func defaultDB() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	dir = filepath.Join(dir, "agent-helper")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "agentd.db"), nil
+}
+
+func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, error) {
+	if c.db == "" {
+		db, err := defaultDB()
+		if err != nil {
+			return nil, nil, err
+		}
+		c.db = db
+	}
+	st, err := store.Open(ctx, c.db, store.Options{})
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := run.Config{Store: st, OpenEnv: openEnv, OnEvent: a.printEvent}
+	if c.script != "" {
+		f, err := os.Open(c.script)
+		if err != nil {
+			st.Close()
+			return nil, nil, err
+		}
+		replies, err := model.LoadScript(f)
+		f.Close()
+		if err != nil {
+			st.Close()
+			return nil, nil, err
+		}
+		cfg.Model = &model.Scripted{Replies: replies, Delay: c.scriptDelay}
+	}
+	return st, run.New(cfg), nil
+}
+
+// openEnv abre la raíz del proyecto al que está fijada la ejecución.
+func openEnv(_ context.Context, p store.Project) (*run.Env, error) {
+	ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.RootPath}}, workspace.Options{})
+	if err != nil {
+		return nil, err
+	}
+	reg := tools.NewRegistry()
+	if err := ws.Register(reg); err != nil {
+		ws.Close()
+		return nil, err
+	}
+	return &run.Env{Tools: reg, Patcher: ws, Close: ws.Close}, nil
+}
+
+func (a *app) fail(err error) int {
+	fmt.Fprintf(a.stderr, "agentd: %v\n", err)
+	return exitFailed
+}
+
+// --- run ---------------------------------------------------------------------
+
+func (a *app) cmdRun(ctx context.Context, args []string) int {
+	var c common
+	fs := a.flags("run", &c, true)
+	project := fs.String("project", "", "project root folder (required)")
+	chat := fs.String("chat", "", "existing chat id (default: a new chat)")
+	maxSteps := fs.Int("max-steps", 0, "model steps limit (default 40)")
+	maxTime := fs.Duration("max-time", 0, "active time limit (default 15m)")
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return exitUsage
 	}
-	if *showVersion {
-		fmt.Fprintf(stdout, "agentd %s (protocol %d)\n", version.Engine, protocol.Version)
-		return 0
+	if err := c.check(true); err != nil || *project == "" || fs.NArg() != 1 {
+		if err == nil {
+			err = errors.New(`need --project and exactly one task argument`)
+		}
+		fmt.Fprintf(a.stderr, "agentd run: %v\n", err)
+		return exitUsage
 	}
-	fs.Usage()
-	return 2
+	root, err := filepath.Abs(*project)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
+	if err != nil {
+		return a.fail(err)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return a.fail(fmt.Errorf("project %s is not a folder", *project))
+	}
+
+	st, r, err := a.open(ctx, &c)
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	p, err := st.EnsureProject(ctx, filepath.Base(root), root)
+	if err != nil {
+		return a.fail(err)
+	}
+	var ch store.Chat
+	if *chat != "" {
+		if ch, err = st.GetChat(ctx, *chat); err == nil && ch.ProjectID != p.ID {
+			err = fmt.Errorf("chat %s belongs to another project", *chat)
+		}
+	} else {
+		ch, err = st.CreateChat(ctx, p.ID, "cli", "cli")
+	}
+	if err != nil {
+		return a.fail(err)
+	}
+	limits := run.Limits{MaxSteps: *maxSteps, MaxActiveMs: maxTime.Milliseconds()}
+	created, err := r.Create(ctx, run.StartRequest{ProjectID: p.ID, ChatID: ch.ID, Goal: fs.Arg(0), Limits: limits})
+	if err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintf(a.stdout, "run %s (project %s, chat %s, db %s)\n", created.ID, p.Name, ch.ID, c.db)
+	return a.drive(ctx, r, created.ID, &c)
+}
+
+// --- resume ------------------------------------------------------------------
+
+func (a *app) cmdResume(ctx context.Context, args []string) int {
+	var c common
+	fs := a.flags("resume", &c, true)
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if err := c.check(true); err != nil || fs.NArg() != 1 {
+		if err == nil {
+			err = errors.New("need exactly one run id")
+		}
+		fmt.Fprintf(a.stderr, "agentd resume: %v\n", err)
+		return exitUsage
+	}
+	st, r, err := a.open(ctx, &c)
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	return a.drive(ctx, r, fs.Arg(0), &c)
+}
+
+// drive avanza la ejecución y atiende las aprobaciones hasta que termina o
+// necesita algo que el CLI no puede decidir.
+func (a *app) drive(ctx context.Context, r *run.Runner, runID string, c *common) int {
+	for {
+		got, err := r.Resume(ctx, runID)
+		if err != nil {
+			if ctx.Err() != nil {
+				fmt.Fprintf(a.stdout, "interrupted; progress is saved. Continue with: agentd resume --db %s --script %s %s\n", c.db, c.script, runID)
+				return exitInterrupted
+			}
+			return a.fail(err)
+		}
+		switch got.State {
+		case store.RunCompleted:
+			fmt.Fprintf(a.stdout, "\nfinal answer:\n%s\n", got.FinalText)
+			return exitOK
+		case store.RunFailed:
+			fmt.Fprintf(a.stdout, "run failed: %s\n", got.Reason)
+			return exitFailed
+		case store.RunCancelled:
+			fmt.Fprintln(a.stdout, "run cancelled")
+			return exitCancelled
+		case store.RunPaused:
+			fmt.Fprintf(a.stdout, "run paused: %s\nContinue with: agentd resume --db %s --script %s %s\n", got.Reason, c.db, c.script, runID)
+			return exitNeedsUser
+		case store.RunIndeterminate:
+			ind, err := r.Indeterminate(ctx, runID)
+			if err != nil {
+				return a.fail(err)
+			}
+			fmt.Fprintln(a.stdout, "the outcome of these actions is unknown; check them and confirm before continuing:")
+			for _, act := range ind {
+				fmt.Fprintf(a.stdout, "  %s %s %s\n", act.ID, act.Tool, oneLine(act.Args, 160))
+				fmt.Fprintf(a.stdout, "  agentd resolve --db %s --action %s --outcome applied|not_applied %s\n", c.db, act.ID, runID)
+			}
+			return exitNeedsUser
+		case store.RunAwaitingApproval:
+			decided, code := a.approvals(ctx, r, runID, c)
+			if !decided {
+				return code
+			}
+		default:
+			return a.fail(fmt.Errorf("run stopped in unexpected state %s", got.State))
+		}
+	}
+}
+
+func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *common) (bool, int) {
+	aw, err := r.Awaiting(ctx, runID)
+	if err != nil {
+		return false, a.fail(err)
+	}
+	for _, act := range aw {
+		p, err := run.ProposalOf(act)
+		if err != nil {
+			return false, a.fail(err)
+		}
+		fmt.Fprintf(a.stdout, "\nproposed change to %s (+%d -%d):\n%s", p.Path, p.Stats.Added, p.Stats.Removed, p.Diff)
+		var ok bool
+		switch c.approve {
+		case "yes":
+			ok = true
+			fmt.Fprintln(a.stdout, "approved (--approve yes)")
+		case "no":
+			fmt.Fprintln(a.stdout, "rejected (--approve no)")
+		default:
+			fmt.Fprintf(a.stdout, "apply this change? [y/N] ")
+			answer, ok2 := a.readLine()
+			if !ok2 {
+				fmt.Fprintf(a.stdout, "\nno answer; the change is still waiting. Continue with: agentd resume --db %s --script %s %s\n", c.db, c.script, runID)
+				return false, exitNeedsUser
+			}
+			switch strings.ToLower(strings.TrimSpace(answer)) {
+			case "y", "yes", "s", "si", "sí":
+				ok = true
+			}
+		}
+		if err := r.Decide(ctx, runID, act.ID, ok); err != nil {
+			return false, a.fail(err)
+		}
+	}
+	return true, 0
+}
+
+func (a *app) readLine() (string, bool) {
+	if a.in == nil {
+		a.in = bufio.NewReader(a.stdin)
+	}
+	line, err := a.in.ReadString('\n')
+	if err != nil && line == "" {
+		return "", false
+	}
+	return line, true
+}
+
+// --- status, cancel, resolve -------------------------------------------------
+
+func (a *app) oneRun(ctx context.Context, name string, args []string, extra func(*flag.FlagSet)) (*common, *flag.FlagSet, int) {
+	var c common
+	fs := a.flags(name, &c, false)
+	if extra != nil {
+		extra(fs)
+	}
+	if err := fs.Parse(args); err != nil {
+		return nil, nil, exitUsage
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintf(a.stderr, "agentd %s: need exactly one run id\n", name)
+		return nil, nil, exitUsage
+	}
+	return &c, fs, -1
+}
+
+func (a *app) cmdStatus(ctx context.Context, args []string) int {
+	c, fs, code := a.oneRun(ctx, "status", args, nil)
+	if code >= 0 {
+		return code
+	}
+	st, _, err := a.open(ctx, c)
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	rn, err := st.GetRun(ctx, fs.Arg(0))
+	if err != nil {
+		return a.fail(err)
+	}
+	p, err := st.GetProject(ctx, rn.ProjectID)
+	if err != nil {
+		return a.fail(err)
+	}
+	w := a.stdout
+	fmt.Fprintf(w, "run:     %s\nstate:   %s\n", rn.ID, rn.State)
+	if rn.Reason != "" {
+		fmt.Fprintf(w, "reason:  %s\n", rn.Reason)
+	}
+	fmt.Fprintf(w, "project: %s (%s)\nchat:    %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
+		p.Name, p.RootPath, rn.ChatID, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
+	acts, err := st.Actions(ctx, rn.ID)
+	if err != nil {
+		return a.fail(err)
+	}
+	if len(acts) > 0 {
+		fmt.Fprintln(w, "actions:")
+	}
+	for _, act := range acts {
+		status := ""
+		if act.Result != "" {
+			if res := resultOf(act); res != nil {
+				status = string(res.Status)
+			}
+		}
+		fmt.Fprintf(w, "  %d.%d %-13s %-18s %-6s %s\n", act.Step, act.Idx, act.Tool, act.State, status, act.ID)
+	}
+	evs, err := st.Events(ctx, rn.ID)
+	if err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintln(w, "transitions:")
+	for _, e := range evs {
+		line := fmt.Sprintf("  %s %s", e.At.Format("15:04:05.000"), e.To)
+		if e.Reason != "" {
+			line += " (" + e.Reason + ")"
+		}
+		fmt.Fprintln(w, line)
+	}
+	if rn.FinalText != "" {
+		fmt.Fprintf(w, "final:   %s\n", rn.FinalText)
+	}
+	return exitOK
+}
+
+func (a *app) cmdCancel(ctx context.Context, args []string) int {
+	c, fs, code := a.oneRun(ctx, "cancel", args, nil)
+	if code >= 0 {
+		return code
+	}
+	st, r, err := a.open(ctx, c)
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	if _, err := r.Cancel(ctx, fs.Arg(0)); err != nil {
+		return a.fail(err)
+	}
+	return exitOK
+}
+
+func (a *app) cmdResolve(ctx context.Context, args []string) int {
+	var action, outcome string
+	c, fs, code := a.oneRun(ctx, "resolve", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&action, "action", "", "indeterminate action id (required)")
+		fs.StringVar(&outcome, "outcome", "", "what you verified: applied or not_applied (required)")
+	})
+	if code >= 0 {
+		return code
+	}
+	if action == "" || (outcome != "applied" && outcome != "not_applied") {
+		fmt.Fprintln(a.stderr, "agentd resolve: need --action and --outcome applied|not_applied")
+		return exitUsage
+	}
+	st, r, err := a.open(ctx, c)
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	if err := r.Resolve(ctx, fs.Arg(0), action, outcome == "applied"); err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintf(a.stdout, "recorded; continue with: agentd resume --db %s --script <file> %s\n", c.db, fs.Arg(0))
+	return exitOK
+}
+
+// --- salida de progreso ------------------------------------------------------
+
+func (a *app) printEvent(e run.Event) {
+	w := a.stdout
+	switch e.Kind {
+	case run.EventState:
+		if e.Run.State == store.RunCreated {
+			return // la cabecera "run <id> …" ya lo dice
+		}
+		line := "state: " + string(e.Run.State)
+		if e.Run.Reason != "" {
+			line += " (" + e.Run.Reason + ")"
+		}
+		fmt.Fprintln(w, line)
+	case run.EventContractError:
+		fmt.Fprintf(w, "  ! invalid model reply: %s\n", oneLine(e.Text, 160))
+	case run.EventActionStarted:
+		fmt.Fprintf(w, "  > %s %s\n", e.Action.Tool, oneLine(e.Action.Args, 120))
+	case run.EventActionDone:
+		if e.Result == nil {
+			return
+		}
+		text := e.Result.Output
+		if e.Result.Status != protocol.ResultOK {
+			text = e.Result.Error
+		}
+		fmt.Fprintf(w, "    %s %s: %s\n", e.Result.Status, e.Action.Tool, oneLine(text, 120))
+	}
+}
+
+func resultOf(act store.Action) *protocol.ToolResult {
+	var res protocol.ToolResult
+	if err := json.Unmarshal([]byte(act.Result), &res); err != nil {
+		return nil
+	}
+	return &res
+}
+
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
