@@ -13,7 +13,7 @@ F0. Prueba de viabilidad (semana 1).
 | TASK-001 | Inicializar la dirección del proyecto | Hecha | — |
 | TASK-002 | Esqueleto del motor y contrato del protocolo | Hecha | 001 |
 | TASK-003 | Herramientas de lectura con límites de raíz | Hecha | 002 |
-| TASK-004 | apply_patch con versión base | Pendiente | 003 |
+| TASK-004 | apply_patch con versión base | Hecha | 003 |
 | TASK-005 | Bucle de ejecución y persistencia | Pendiente | 002, 003 |
 | TASK-006 | Adaptador de Ollama | Pendiente | 005 |
 | TASK-007 | Ejecutor de pruebas acotado | Pendiente | 005 |
@@ -24,7 +24,7 @@ F0. Prueba de viabilidad (semana 1).
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-004 (TASK-005, TASK-008 y TASK-011 también están desbloqueadas).
+Ninguna. Próxima: TASK-005 (TASK-008 y TASK-011 también están desbloqueadas).
 
 ## Bloqueos
 
@@ -38,4 +38,4 @@ Ninguna. Próxima: TASK-004 (TASK-005, TASK-008 y TASK-011 también están desbl
 
 ## Próxima acción
 
-Abrir una sesión nueva y ejecutar TASK-004 (Opus, esfuerzo medio). Las raíces, la resolución de rutas con `os.Root` y la lista de secretos ya existen en `engine/internal/workspace` (TASK-003); `apply_patch` debe reutilizarlas para escribir dentro de la raíz y registrarse con `tools.Definition.Run`.
+Abrir una sesión nueva y ejecutar TASK-005 (Opus, esfuerzo medio). Para el estado "esperando aprobación", el bucle debe usar `workspace.ProposePatch` → persistir la `Proposal` (es JSON) → `workspace.ApplyPatch` tras la aprobación, o inyectar `Options.ApprovePatch`; sin aprobador, `apply_patch` nunca escribe. `workspace.IsDenied` ya cubre el rechazo del usuario (`rejected`).
