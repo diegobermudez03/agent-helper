@@ -40,6 +40,21 @@ Extensión MV3 que, en la pestaña de ChatGPT del usuario, inserta el prompt ini
 ## Notas
 
 - 2026-11-29, primera prueba manual (Juan Diego): la extensión cargó y conectó con el motor, pero el panel mostró "No reconozco esta página" (`ui_unrecognized`). Ninguna variante coincide con la interfaz actual de chatgpt.com, y no se escribió nada, como se esperaba. Se añadió el botón "Copiar diagnóstico de la página": copia la forma de la página (etiquetas, ids, clases, `data-testid`, roles, etiquetas de los controles) sin texto de mensajes ni de la barra lateral. Con ese JSON se ajusta la variante `chatgpt-testid` o se añade una nueva. La prueba E2E comprueba que el diagnóstico no lleva texto de la conversación.
+- 2026-11-30, diagnósticos en chatgpt.com (Juan Diego). La interfaz cambió respecto a lo que imitaba la variante A:
+  - El cuadro es `form[data-composer-placement] div.ProseMirror[contenteditable][role=textbox][data-composer-markdown]`, sin `#prompt-textarea`.
+  - Hay un segundo cuadro oculto, el del chat flotante.
+  - Ya no existen `data-message-author-role` ni `data-turn`. Cada pregunta y su respuesta van en `div[data-turn-key]` dentro de `div[data-virtualized-turn]` (turnos que se desmontan fuera de pantalla). El usuario es `[data-chatgpt-search-message-ids].group/user-message` y la respuesta `[data-chatgpt-assistant-response]`.
+  - El estado del turno está en `[data-talvt-turn-state=complete]`. El botón de parar es `button[aria-label=Stop]` y el código crudo va en `data-chatgpt-copy-code`.
+  - El primer mensaje sí llegó a ChatGPT y la respuesta fue el bloque `tool_calls` esperado. Lo que no funcionaba era detectar el envío y la respuesta.
+
+  Cambios:
+  - La variante `chatgpt-testid` reconoce esa estructura y usa el cuadro visible.
+  - Los mensajes se identifican por id y no por conteo, y la respuesta es el mensaje del asistente que sigue al último del usuario.
+  - El código se lee de `data-chatgpt-copy-code`.
+  - El panel pasa arriba a la derecha: abajo tapaba el botón de enviar cuando el cuadro crece.
+  - El diagnóstico copia solo valores de atributos con forma de id. Antes copió los primeros 40 caracteres de `data-chatgpt-copy-code`.
+  - El sitio de pruebas tiene la variante C, que imita esta estructura, y la prueba E2E la recorre: 86 comprobaciones.
+- Visto en la variante C: `execCommand('insertText')` en un contenteditable convierte cada salto de línea en un párrafo, y el texto enviado lleva líneas en blanco de más. No cambia el contenido. Revisar cómo queda en ChatGPT real.
 - Prueba manual en ChatGPT real (pendiente, Juan Diego), con una carpeta de prueba y nunca una con datos reales:
   1. `scripts/register-host.sh` (sin argumentos autoriza esta extensión y la de prueba; usa el motor y la base por defecto).
   2. En `chrome://extensions`, activar el modo de desarrollador, "Cargar descomprimida" y elegir `extension/agent-helper`. El id debe ser `hnpdfckddgpkleccllneojefccdpmefn`. Si Chrome pide acceso a Documentos, aceptarlo.
