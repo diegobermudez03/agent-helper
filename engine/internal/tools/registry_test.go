@@ -184,3 +184,14 @@ func TestExecute(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+func TestSchemaSignature(t *testing.T) {
+	s := &Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*Schema{
+		"path":  {Type: "string"},
+		"lines": {Type: "array", Items: &Schema{Type: "object", Required: []string{"a"}, Properties: map[string]*Schema{"a": {Type: "integer"}}}},
+		"mode":  {Type: "string", Enum: []string{"literal", "regex"}},
+	}}
+	if got, want := s.Signature(), `{lines: [{a*: integer}], mode: "literal"|"regex", path*: string}`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}

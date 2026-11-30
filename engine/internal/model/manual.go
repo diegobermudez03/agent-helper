@@ -37,10 +37,15 @@ func (m *Manual) Next(ctx context.Context, req Request) (Response, error) {
 	return Response{Text: reply}, nil
 }
 
-// ManualPrompt arma el texto que el usuario copia al chat web. El primer turno
-// lleva el prompt de sistema (contrato y herramientas) y el objetivo. Los
-// siguientes solo lo nuevo (resultados de herramientas o corrección), porque
-// el chat web ya guarda la conversación: hay que seguir en el mismo chat.
+// replyAsk es lo que cierra cada prompt: el chat web muestra Markdown, así
+// que el JSON debe ir en un bloque de código para leerse intacto.
+const replyAsk = "Reply with exactly one JSON object inside a ```json code block, nothing else.\n"
+
+// ManualPrompt arma el texto que va al chat web (lo copia el usuario o lo
+// inserta la extensión). El primer turno lleva el prompt corto para chats web
+// (contrato y herramientas) y el objetivo. Los siguientes solo lo nuevo
+// (resultados de herramientas o corrección), porque el chat web ya guarda la
+// conversación: hay que seguir en el mismo chat.
 func ManualPrompt(req Request) string {
 	last := -1
 	for i, m := range req.Messages {
@@ -50,13 +55,18 @@ func ManualPrompt(req Request) string {
 	}
 	var b strings.Builder
 	if last < 0 {
-		b.WriteString(req.System)
+		system := req.WebSystem
+		if system == "" {
+			system = req.System
+		}
+		b.WriteString(system)
 		b.WriteString("\nThe user's task:\n")
 		for _, m := range req.Messages {
 			b.WriteString(m.Content)
 			b.WriteString("\n")
 		}
-		b.WriteString("\nStart now: reply with exactly one JSON object, nothing else.\n")
+		b.WriteString("\nStart now. ")
+		b.WriteString(replyAsk)
 		return b.String()
 	}
 	b.WriteString("Engine message (same conversation). ")
@@ -70,6 +80,7 @@ func ManualPrompt(req Request) string {
 		b.WriteString(m.Content)
 		b.WriteString("\n")
 	}
-	b.WriteString("\nReply with exactly one JSON object, nothing else.\n")
+	b.WriteString("\n")
+	b.WriteString(replyAsk)
 	return b.String()
 }

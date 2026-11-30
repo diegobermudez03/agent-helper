@@ -146,6 +146,7 @@ func (h *harness) waitState(runID, want string) api.RunDetail {
 	deadline := time.Now().Add(10 * time.Second)
 	var d api.RunDetail
 	for time.Now().Before(deadline) {
+		d = api.RunDetail{} // los campos omitempty no se pisan al decodificar
 		h.must(api.MethodRunsGet, api.RunParams{RunID: runID}, &d)
 		if d.Run.State == want && !d.Run.Driving {
 			return d
@@ -370,7 +371,7 @@ func TestValidationErrors(t *testing.T) {
 	}
 	var prov api.ProvidersResult
 	h.must(api.MethodProvidersList, nil, &prov)
-	if prov.Notice == "" || len(prov.Providers) != 2 || prov.Providers[0].ID != "script:final" {
+	if prov.Notice == "" || len(prov.Providers) != 5 || prov.Providers[0].ID != "assisted:chatgpt" || prov.Providers[3].ID != "script:final" {
 		t.Fatalf("providers = %+v", prov)
 	}
 }

@@ -5,7 +5,14 @@
 // Los tiempos van en milisegundos Unix (0 = sin valor). Las ejecuciones
 // avanzan dentro del motor, no en el cliente: cerrar la app o cambiar de chat
 // no las detiene ni las redirige. El cliente consulta su estado con
-// runs.get / runs.list (no hay notificaciones empujadas todavía).
+// runs.get / runs.list (no hay notificaciones empujadas; ver ADR-0012).
+//
+// Sesión asistida (proveedor "assisted:<sitio>", ADR-0011/ADR-0012): la
+// ejecución queda en awaiting_reply con Run.PendingPrompt, el texto que la
+// extensión inserta en el chat del proveedor. Cuando el usuario lo envía y el
+// chat responde, la extensión entrega la respuesta con runs.reply indicando
+// Run.StepCount; el motor la valida con el mismo contrato que cualquier
+// modelo y, si no cumple, el siguiente PendingPrompt trae la corrección.
 package api
 
 // Métodos.
@@ -13,15 +20,19 @@ const (
 	MethodProvidersList = "providers.list"
 	MethodProjectsList  = "projects.list"
 	MethodProjectsAdd   = "projects.add"
-	MethodChatsList     = "chats.list"
-	MethodChatsCreate   = "chats.create"
-	MethodRunsList      = "runs.list"
-	MethodRunsStart     = "runs.start"
-	MethodRunsGet       = "runs.get"
-	MethodRunsDecide    = "runs.decide"
-	MethodRunsResolve   = "runs.resolve"
-	MethodRunsCancel    = "runs.cancel"
-	MethodRunsResume    = "runs.resume"
+	// MethodProjectsSummary devuelve un resumen del trabajo hecho en el
+	// proyecto, para pegarlo al empezar en otro chat o con otro proveedor.
+	MethodProjectsSummary = "projects.summary"
+	MethodChatsList       = "chats.list"
+	MethodChatsCreate     = "chats.create"
+	MethodRunsList        = "runs.list"
+	MethodRunsStart       = "runs.start"
+	MethodRunsGet         = "runs.get"
+	MethodRunsDecide      = "runs.decide"
+	MethodRunsResolve     = "runs.resolve"
+	MethodRunsCancel      = "runs.cancel"
+	MethodRunsResume      = "runs.resume"
+	MethodRunsReply       = "runs.reply"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
@@ -37,6 +48,7 @@ const (
 	RunCreated          = "created"
 	RunRunning          = "running"
 	RunAwaitingApproval = "awaiting_approval"
+	RunAwaitingReply    = "awaiting_reply" // sesión asistida: ver Run.PendingPrompt
 	RunPaused           = "paused"
 	RunIndeterminate    = "indeterminate"
 	RunCompleted        = "completed"
@@ -55,11 +67,12 @@ const (
 )
 
 // Provider es un modelo con el que se puede crear un chat. ID es lo que se
-// guarda en el chat: "ollama:<modelo>" o "script:<nombre>" (solo desarrollo).
+// guarda en el chat: "assisted:<sitio>" (chat web del usuario, sesión
+// asistida), "ollama:<modelo>" o "script:<nombre>" (solo desarrollo).
 type Provider struct {
 	ID        string `json:"id"`
 	Label     string `json:"label"`
-	Kind      string `json:"kind"` // "ollama" o "script"
+	Kind      string `json:"kind"` // "assisted", "ollama" o "script"
 	Available bool   `json:"available"`
 }
 
@@ -99,6 +112,17 @@ type Chat struct {
 	// ActiveRunID es la ejecución sin terminar del chat, si hay.
 	ActiveRunID    string `json:"active_run_id,omitempty"`
 	ActiveRunState string `json:"active_run_state,omitempty"`
+}
+
+// ProjectParams identifica un proyecto (projects.summary).
+type ProjectParams struct {
+	ProjectID string `json:"project_id"`
+}
+
+// SummaryResult responde a projects.summary. Text está en inglés, como los
+// prompts, y se puede anteponer a la tarea de una ejecución nueva.
+type SummaryResult struct {
+	Text string `json:"text"`
 }
 
 // ChatsParams son los parámetros de chats.list.
@@ -143,6 +167,12 @@ type Run struct {
 	// estado (p. ej. la carpeta del proyecto ya no existe). runs.resume
 	// reintenta.
 	DriverError string `json:"driver_error,omitempty"`
+	// PendingPrompt es el texto que hay que enviar al chat del proveedor
+	// cuando State es awaiting_reply (completo, sin recortar).
+	PendingPrompt string `json:"pending_prompt,omitempty"`
+	// ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
+	// motor aún no la procesa. No hay que volver a enviarla.
+	ReplyDelivered bool `json:"reply_delivered,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
@@ -212,4 +242,15 @@ type ResolveParams struct {
 	RunID    string `json:"run_id"`
 	ActionID string `json:"action_id"`
 	Applied  bool   `json:"applied"`
+}
+
+// ReplyParams son los parámetros de runs.reply: la respuesta del chat al
+// texto pendiente. Step es el Run.StepCount que se leyó junto con
+// PendingPrompt; si la ejecución ya avanzó (o ya recibió esa respuesta) el
+// motor responde wrong_state, así un reintento no se toma como la respuesta
+// del paso siguiente.
+type ReplyParams struct {
+	RunID string `json:"run_id"`
+	Step  int    `json:"step"`
+	Text  string `json:"text"`
 }

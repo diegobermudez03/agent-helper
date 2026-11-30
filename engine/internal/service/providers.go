@@ -17,8 +17,8 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 )
 
-// Providers resuelve el proveedor guardado en un chat ("ollama:<modelo>" o
-// "script:<nombre>") en un modelo.
+// Providers resuelve el proveedor guardado en un chat ("assisted:<sitio>",
+// "ollama:<modelo>" o "script:<nombre>") en un modelo.
 type Providers struct {
 	// OllamaURL es el servidor de Ollama; vacío usa model.DefaultOllamaURL.
 	OllamaURL string
@@ -33,9 +33,19 @@ type Providers struct {
 }
 
 const (
-	kindOllama = "ollama"
-	kindScript = "script"
+	kindAssisted = "assisted"
+	kindOllama   = "ollama"
+	kindScript   = "script"
 )
+
+// assistedSites son los chats web con sesión asistida (ADR-0011): el usuario
+// pulsa enviar en cada mensaje. Claude queda fuera por sus términos
+// (ADR-0010).
+var assistedSites = []struct{ name, label string }{
+	{"chatgpt", "ChatGPT"},
+	{"gemini", "Gemini"},
+	{"deepseek", "DeepSeek"},
+}
 
 func (p *Providers) ollamaURL() string {
 	if p.OllamaURL == "" {
@@ -48,6 +58,9 @@ func (p *Providers) ollamaURL() string {
 // lo explica en el aviso y no devuelve modelos de Ollama.
 func (p *Providers) List(ctx context.Context) api.ProvidersResult {
 	var out api.ProvidersResult
+	for _, s := range assistedSites {
+		out.Providers = append(out.Providers, api.Provider{ID: kindAssisted + ":" + s.name, Label: s.label + " · asistido", Kind: kindAssisted, Available: true})
+	}
 	names, err := p.ollamaModels(ctx)
 	if err != nil {
 		out.Notice = fmt.Sprintf("Ollama no responde en %s (%v). Ábrelo para usar modelos locales.", p.ollamaURL(), err)
@@ -59,9 +72,6 @@ func (p *Providers) List(ctx context.Context) api.ProvidersResult {
 	}
 	for _, n := range p.scripts() {
 		out.Providers = append(out.Providers, api.Provider{ID: kindScript + ":" + n, Label: "Simulado · " + n, Kind: kindScript, Available: true})
-	}
-	if out.Providers == nil {
-		out.Providers = []api.Provider{}
 	}
 	return out
 }
@@ -130,9 +140,16 @@ func (p *Providers) Check(spec string) error {
 func (p *Providers) Model(spec string) (model.Model, error) {
 	kind, name, ok := strings.Cut(spec, ":")
 	if !ok || name == "" {
-		return nil, fmt.Errorf("provider %q must look like ollama:<model> or script:<name>", spec)
+		return nil, fmt.Errorf("provider %q must look like assisted:<site>, ollama:<model> or script:<name>", spec)
 	}
 	switch kind {
+	case kindAssisted:
+		for _, s := range assistedSites {
+			if s.name == name {
+				return model.Assisted(), nil
+			}
+		}
+		return nil, fmt.Errorf("unknown assisted site %q", name)
 	case kindOllama:
 		return &model.Ollama{Model: name, BaseURL: p.ollamaURL()}, nil
 	case kindScript:

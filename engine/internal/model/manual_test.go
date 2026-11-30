@@ -67,3 +67,18 @@ func TestManualPropagatesExchangeError(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestManualPromptPrefersWebSystem(t *testing.T) {
+	p := ManualPrompt(Request{System: "LONG", WebSystem: "SHORT", Messages: []Message{{Role: RoleUser, Content: "task"}}})
+	if !strings.HasPrefix(p, "SHORT") || strings.Contains(p, "LONG") || !strings.Contains(p, "```json") {
+		t.Fatalf("prompt:\n%s", p)
+	}
+}
+
+func TestAssistedReturnsPendingPrompt(t *testing.T) {
+	_, err := Assisted().Next(context.Background(), Request{WebSystem: "SHORT", Messages: []Message{{Role: RoleUser, Content: "task"}}})
+	rp, ok := AsReplyPending(err)
+	if !ok || !strings.Contains(rp.Prompt, "SHORT") || !strings.Contains(rp.Prompt, "task") {
+		t.Fatalf("err = %v", err)
+	}
+}

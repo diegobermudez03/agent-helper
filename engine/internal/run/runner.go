@@ -7,6 +7,7 @@
 //	created → running → completed
 //	             │  ↘ failed (límites)
 //	             ├─→ awaiting_approval → running   (decisión sobre un parche)
+//	             ├─→ awaiting_reply → running      (respuesta del chat web, sesión asistida)
 //	             ├─→ paused → running              (contrato o error del modelo)
 //	             └─→ indeterminate → running       (el usuario confirma un resultado)
 //	cualquiera no terminal → cancelled
@@ -56,6 +57,7 @@ const (
 	ReasonModelError = "model_error"
 	ReasonUnknown    = "unknown_outcome"
 	ReasonApproval   = "approval"
+	ReasonReply      = "awaiting_reply"
 	ReasonCancelled  = "cancelled_by_user"
 )
 
@@ -238,6 +240,7 @@ func (r *Runner) Cancel(ctx context.Context, runID string) (store.Run, error) {
 		}
 		expect := run.State
 		run.State, run.Reason = store.RunCancelled, ReasonCancelled
+		run.PendingPrompt, run.Reply = "", ""
 		err = r.cfg.Store.SaveRun(ctx, &run, expect)
 		if _, changed := store.AsStateChanged(err); changed {
 			continue // el driver cambió el estado entretanto; reintentar
@@ -254,6 +257,22 @@ func (r *Runner) Cancel(ctx context.Context, runID string) (store.Run, error) {
 		return run, nil
 	}
 	return store.Run{}, errors.New("run: cancel kept racing with state changes")
+}
+
+// Reply entrega la respuesta del chat al texto pendiente del paso step (el
+// StepCount de la ejecución cuando quedó en awaiting_reply). La ejecución
+// sigue en awaiting_reply hasta el siguiente Resume, que la procesa con el
+// contrato como cualquier respuesta del modelo. Falla con ErrWrongState si
+// la ejecución no espera respuesta, si ya recibió una o si step no coincide.
+func (r *Runner) Reply(ctx context.Context, runID string, step int, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("run: empty reply")
+	}
+	err := r.cfg.Store.SetReply(ctx, runID, step, text)
+	if errors.Is(err, store.ErrReplyRejected) {
+		return fmt.Errorf("%w: %v", ErrWrongState, err)
+	}
+	return err
 }
 
 // Awaiting devuelve las acciones que esperan aprobación.
@@ -440,6 +459,11 @@ func (d *driver) enter() error {
 	case store.RunPaused:
 		d.run.Retries = 0
 		return d.transition(store.RunRunning, "")
+	case store.RunAwaitingReply:
+		if d.run.Reply == "" {
+			return nil // el texto sigue esperando en el chat
+		}
+		return d.transition(store.RunRunning, "")
 	case store.RunAwaitingApproval, store.RunIndeterminate:
 		want := store.ActionAwaitingApproval
 		if d.run.State == store.RunIndeterminate {
@@ -537,8 +561,15 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	if size > d.limits.MaxTranscriptBytes {
 		return d.fail(ReasonLimitSize, fmt.Sprintf("history is %d bytes, limit %d", size, d.limits.MaxTranscriptBytes))
 	}
-	resp, err := d.model.Next(ctx, req)
-	if err != nil {
+	var resp model.Response
+	if d.run.Reply != "" {
+		// Respuesta del chat entregada con runs.reply: se procesa como la
+		// respuesta del modelo y se borra al guardar el paso.
+		resp = model.Response{Text: d.run.Reply}
+	} else if resp, err = d.model.Next(ctx, req); err != nil {
+		if rp, ok := model.AsReplyPending(err); ok {
+			return d.awaitReply(rp.Prompt)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -561,6 +592,7 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 
 	next := d.run
 	next.StepCount++
+	next.Reply, next.PendingPrompt = "", ""
 	if perr != nil {
 		ce, ok := protocol.AsContractError(perr)
 		if !ok {
@@ -627,7 +659,7 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 		byStep[a.Step] = append(byStep[a.Step], *res)
 	}
 	defs := d.env.Tools.Definitions()
-	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), Tools: defs}
+	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: WebSystemPrompt(defs), Tools: defs}
 	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: d.run.Goal})
 	for _, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
@@ -899,6 +931,17 @@ func (d *driver) stopAs(to store.RunState, reason string) error {
 }
 
 func (d *driver) fail(code, detail string) error { return d.stopAs(store.RunFailed, code+": "+detail) }
+
+// awaitReply deja la ejecución esperando la respuesta del chat, con el texto
+// a enviar guardado en la base.
+func (d *driver) awaitReply(prompt string) error {
+	d.run.PendingPrompt = prompt
+	if err := d.save(store.RunAwaitingReply, fmt.Sprintf("%s: step %d", ReasonReply, d.run.StepCount+1)); err != nil {
+		d.run.PendingPrompt = ""
+		return err
+	}
+	return errStop
+}
 
 func (d *driver) pause(code, detail string) error {
 	return d.stopAs(store.RunPaused, code+": "+clip(detail, 500, "…"))

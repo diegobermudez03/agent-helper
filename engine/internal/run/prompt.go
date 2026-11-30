@@ -53,3 +53,29 @@ Rules:
 - Results can be truncated; follow the hint in the result to read the rest.
 `, protocol.MaxCallsPerTurn)
 }
+
+// WebSystemPrompt es el prompt corto para el chat web de un proveedor
+// (adaptador manual y sesión asistida): el contrato, un ejemplo y las
+// herramientas en una línea cada una. Pide la respuesta en un bloque
+// ```json porque el chat muestra Markdown: fuera de un bloque de código,
+// guiones bajos o asteriscos de los argumentos se mostrarían como formato y
+// el texto leído de la página ya no sería el JSON original.
+func WebSystemPrompt(defs []tools.Definition) string {
+	var b strings.Builder
+	b.WriteString("You are a coding agent working in the user's local project. You cannot see the project: you act only by calling tools, which a local engine runs for you; the results come back in the next message.\n\n")
+	b.WriteString("Every reply must be exactly one JSON object inside a ```json code block, with no other text, in one of two forms:\n")
+	b.WriteString(`{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"README.md"}}]}` + "\n")
+	b.WriteString(`{"type":"final","text":"<answer for the user>"}` + "\n\n")
+	b.WriteString("Rules:\n")
+	fmt.Fprintf(&b, "- Up to %d calls per reply; they run in order. Use \"final\" when the task is done or you cannot continue, and say what you changed.\n", protocol.MaxCallsPerTurn)
+	b.WriteString(`- Paths are relative to the project root. Read a file before patching it and copy old_text exactly.
+- The user reviews every write before it happens. If a patch is rejected, do not repeat it unchanged.
+- Results can be truncated; follow the hint in the result to read the rest.
+
+Tools (args; * = required):
+`)
+	for _, d := range defs {
+		fmt.Fprintf(&b, "- %s %s: %s\n", d.Name, d.Params.Signature(), d.Description)
+	}
+	return b.String()
+}

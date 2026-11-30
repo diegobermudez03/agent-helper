@@ -35,8 +35,11 @@ type Request struct {
 	// no enseña el JSON del contrato ni lista las herramientas (van por Tools).
 	// Si está vacío, usar System.
 	NativeSystem string
-	Messages     []Message
-	Tools        []tools.Definition
+	// WebSystem es el prompt corto para el chat web de un proveedor
+	// (adaptador manual y sesión asistida). Si está vacío, usar System.
+	WebSystem string
+	Messages  []Message
+	Tools     []tools.Definition
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

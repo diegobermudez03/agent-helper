@@ -227,3 +227,33 @@ func fmtNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 // Ptr es un ayudante para los campos opcionales del esquema.
 func Ptr[T any](v T) *T { return &v }
+
+// Signature resume el esquema en una línea para prompts cortos (chats web):
+// {path*: string, start_line: integer}, [T], "a"|"b". El asterisco marca los
+// campos obligatorios.
+func (s *Schema) Signature() string {
+	if s == nil {
+		return "any"
+	}
+	switch {
+	case len(s.Enum) > 0:
+		quoted := make([]string, len(s.Enum))
+		for i, e := range s.Enum {
+			quoted[i] = strconv.Quote(e)
+		}
+		return strings.Join(quoted, "|")
+	case s.Type == "array":
+		return "[" + s.Items.Signature() + "]"
+	case s.Type == "object":
+		parts := make([]string, 0, len(s.Properties))
+		for _, name := range s.propertyNames() {
+			mark := ""
+			if slices.Contains(s.Required, name) {
+				mark = "*"
+			}
+			parts = append(parts, name+mark+": "+s.Properties[name].Signature())
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	return s.Type
+}

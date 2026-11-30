@@ -36,6 +36,9 @@ const (
 	maxViewDiff   = 256 << 10
 	maxGoalBytes  = 64 << 10
 	maxTitleBytes = 200
+	// maxReplyBytes es el tope de una respuesta del chat (el contrato limita
+	// el turno a 256 KiB; algo de margen para el texto alrededor del JSON).
+	maxReplyBytes = 512 << 10
 )
 
 // Config configura el servicio.
@@ -159,18 +162,20 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList: handle(s.providers),
-		api.MethodProjectsList:  handle(s.projects),
-		api.MethodProjectsAdd:   handle(s.addProject),
-		api.MethodChatsList:     handle(s.chats),
-		api.MethodChatsCreate:   handle(s.createChat),
-		api.MethodRunsList:      handle(s.runs),
-		api.MethodRunsStart:     handle(s.startRun),
-		api.MethodRunsGet:       handle(s.getRun),
-		api.MethodRunsDecide:    handle(s.decide),
-		api.MethodRunsResolve:   handle(s.resolve),
-		api.MethodRunsCancel:    handle(s.cancel),
-		api.MethodRunsResume:    handle(s.resume),
+		api.MethodProvidersList:   handle(s.providers),
+		api.MethodProjectsList:    handle(s.projects),
+		api.MethodProjectsAdd:     handle(s.addProject),
+		api.MethodProjectsSummary: handle(s.summary),
+		api.MethodChatsList:       handle(s.chats),
+		api.MethodChatsCreate:     handle(s.createChat),
+		api.MethodRunsList:        handle(s.runs),
+		api.MethodRunsStart:       handle(s.startRun),
+		api.MethodRunsGet:         handle(s.getRun),
+		api.MethodRunsDecide:      handle(s.decide),
+		api.MethodRunsResolve:     handle(s.resolve),
+		api.MethodRunsCancel:      handle(s.cancel),
+		api.MethodRunsResume:      handle(s.resume),
+		api.MethodRunsReply:       handle(s.reply),
 	}
 }
 
@@ -317,6 +322,9 @@ func (s *Service) runOut(r store.Run) api.Run {
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr,
 	}
+	if r.State == store.RunAwaitingReply {
+		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
+	}
 	if !r.FinishedAt.IsZero() {
 		out.FinishedAt = r.FinishedAt.UnixMilli()
 	}
@@ -439,6 +447,19 @@ func (s *Service) cancel(ctx context.Context, p api.RunParams) (api.Run, error) 
 		return api.Run{}, err
 	}
 	return s.runOut(r), nil
+}
+
+func (s *Service) reply(ctx context.Context, p api.ReplyParams) (api.Run, error) {
+	if strings.TrimSpace(p.Text) == "" {
+		return api.Run{}, invalid("the reply is empty")
+	}
+	if len(p.Text) > maxReplyBytes {
+		return api.Run{}, invalid("the reply is %d bytes; the limit is %d", len(p.Text), maxReplyBytes)
+	}
+	if err := s.runner.Reply(ctx, p.RunID, p.Step, p.Text); err != nil {
+		return api.Run{}, err
+	}
+	return s.continueRun(ctx, p.RunID)
 }
 
 func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) {
