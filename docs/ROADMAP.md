@@ -27,7 +27,7 @@ Hito: demostración de desarrollo completa (corregir archivo, aprobar diff, vali
 
 Centro del producto (ADR-0011): el usuario trabaja en su chat gratuito (ChatGPT primero) y la extensión prepara cada mensaje; el usuario pulsa enviar.
 
-- Motor como servicio de fondo y puente de Native Messaging con la extensión (TASK-012).
+- Motor como servicio de fondo y puente de Native Messaging con la extensión (TASK-012, hecha; ADR-0013).
 - Sesión asistida en el motor: estado `awaiting_reply` con el texto a insertar, `runs.reply`, resumen de proyecto; la extensión consulta, sin notificaciones empujadas (TASK-013, hecha; ADR-0012).
 - Sitio de pruebas controlado que imita un chat, con variantes y E2E con Playwright (TASK-014).
 - Extensión MV3: adaptador asistido para ChatGPT (insertar prompt y resultados, leer la respuesta visible, tarjetas de aprobación, `ui_unrecognized`) (TASK-015).

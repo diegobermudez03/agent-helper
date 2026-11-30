@@ -21,7 +21,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-009 | UI del prototipo | Hecha | 004, 005, 008 |
 | TASK-010 | Adaptador manual de texto | Hecha | 005 |
 | TASK-011 | Investigación del canal del primer chat web | Hecha | — |
-| TASK-012 | Motor de fondo y puente de Native Messaging | Pendiente | 008 |
+| TASK-012 | Motor de fondo y puente de Native Messaging | Hecha | 008 |
 | TASK-013 | Sesión asistida en el motor | Hecha | 010 |
 | TASK-014 | Sitio de pruebas que imita un chat | Pendiente | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Pendiente | 012, 013, 014 |
@@ -30,7 +30,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 
 ## Tarea activa
 
-Ninguna. TASK-013 cerrada el 2026-11-29 (ADR-0012: estado `awaiting_reply`, `runs.reply`, `projects.summary`, prompt corto para chats web, esquema 2 de la base). Próxima: TASK-012 (motor de fondo y puente de Native Messaging). TASK-014 es independiente.
+Ninguna. TASK-012 cerrada el 2026-11-29 (ADR-0013: binario `agentd-host`, `enginelink` compartido en `engine/enginelink`, extensión `extension/host-test` y prueba en Chrome real con `node scripts/host-e2e.mjs`). TASK-013 cerrada antes (ADR-0012). Próxima: TASK-014 (sitio de pruebas que imita un chat), la última dependencia de TASK-015.
 
 ## Bloqueos
 
@@ -46,6 +46,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-012 (Opus, esfuerzo medio) en una sesión nueva. En paralelo, si se quiere: TASK-014 (Sonnet). TASK-015 ya tiene la API del motor que necesita (notas de TASK-013).
+Ejecutar TASK-014 (Sonnet, esfuerzo medio) en una sesión nueva. Después, TASK-015 (Opus): ya tiene la API del motor (notas de TASK-013) y el puente con Chrome (notas de TASK-012).
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).
