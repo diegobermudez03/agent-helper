@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Agent Helper: prueba del host",
+  "version": "0.1.0",
+  "description": "Extensión mínima de desarrollo: saluda al motor por Native Messaging (TASK-012).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA/iUKHCs2U9DLQQRar3urJk8waJ00nNNTAhAeoBgIV4QAJ2w8oswLDnoYGEFSTod3+2oojuBW0Ad0Erl0c+G1sbCZ8cWkVhviWMsm4HNtnBpgad7S5W9WMd1iK+eZetgtudEy9fcX1qwRvZAlXUYFaY/yOxnl4wg/JocUSQQa6WnHrlbKZWuf+NEQjToBwo22NZoA9rD1mUbvN2kN2OchAM43gm+qNv60Scql5Ao+xAVDQqqKsaIWA7S5jC4udjAT271jvlJd4T7ux5zo+kqICFTb7iIk1w0xvS+g7lg661tVBUTc8cXWnThqwwjYusJuLLbuv24o0aXK2rug/KEw7QIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Probar el host de Agent Helper"
+  }
+}

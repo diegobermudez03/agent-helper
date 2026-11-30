@@ -1,0 +1,99 @@
+#!/bin/bash
+# Registra el host de Native Messaging de Agent Helper para desarrollo (macOS).
+#
+# Compila agentd y agentd-host juntos (el host lanza el agentd que está a su
+# lado) fuera del repo: Chrome no puede ejecutar nada dentro de ~/Documents
+# (permisos TCC de macOS; el puerto se cierra con "Native host has exited").
+# Por defecto en ~/Library/Application Support/agent-helper-dev/bin. Escribe
+# el manifiesto del host, con allowed_origins limitado a las extensiones
+# dadas, en la carpeta NativeMessagingHosts de Chrome (o de un perfil concreto
+# con --profile; Chrome también la busca en su carpeta de datos).
+#
+# Uso:
+#   scripts/register-host.sh [--profile <carpeta de datos de Chrome>]
+#                            [--engine-dir <dir del motor>]
+#                            [--bin-dir <carpeta de los binarios>]
+#                            [--extension-id <id>]...
+#   scripts/register-host.sh --unregister [--profile <carpeta>]
+#
+# Sin --extension-id se autoriza solo la extensión de prueba
+# (extension/host-test). Con --engine-dir el manifiesto apunta a un envoltorio
+# que fija AGENT_HELPER_DIR, para no tocar el motor ni la base reales.
+set -euo pipefail
+
+NAME=io.github.diegobermudez03.agent_helper
+TEST_EXTENSION_ID=pjblliehkdopjgodmphmpkmchkofknmd
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT="$HOME/Library/Application Support/agent-helper-dev/bin"
+
+profile=""
+engine_dir=""
+ids=()
+unregister=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --profile) profile=$2; shift 2 ;;
+    --engine-dir) engine_dir=$2; shift 2 ;;
+    --bin-dir) OUT=$2; shift 2 ;;
+    --extension-id) ids+=("$2"); shift 2 ;;
+    --unregister) unregister=1; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+case $OUT in
+  "$HOME/Documents"*|"$HOME/Desktop"*|"$HOME/Downloads"*)
+    echo "warning: chrome cannot run a host under $OUT (macOS privacy protection)" >&2 ;;
+esac
+
+if [ -n "$profile" ]; then
+  hosts_dir=$profile/NativeMessagingHosts
+else
+  hosts_dir="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+fi
+manifest=$hosts_dir/$NAME.json
+
+if [ $unregister = 1 ]; then
+  rm -f "$manifest"
+  echo "removed $manifest"
+  exit 0
+fi
+
+[ ${#ids[@]} -eq 0 ] && ids=("$TEST_EXTENSION_ID")
+for id in "${ids[@]}"; do
+  if ! [[ $id =~ ^[a-p]{32}$ ]]; then
+    echo "invalid extension id: $id" >&2
+    exit 2
+  fi
+done
+
+mkdir -p "$OUT"
+(cd "$ROOT/engine" && CGO_ENABLED=0 go build -o "$OUT/" ./cmd/agentd ./cmd/agentd-host)
+
+path=$OUT/agentd-host
+if [ -n "$engine_dir" ]; then
+  # El nombre del envoltorio lleva un resumen del directorio para que dos
+  # registros de prueba no se pisen.
+  tag=$(printf '%s' "$engine_dir" | shasum | cut -c1-8)
+  path=$OUT/agentd-host-$tag.sh
+  printf '#!/bin/sh\nexport AGENT_HELPER_DIR=%q\nexec %q "$@"\n' "$engine_dir" "$OUT/agentd-host" > "$path"
+  chmod 0755 "$path"
+fi
+
+origins=""
+for id in "${ids[@]}"; do
+  origins+="${origins:+, }\"chrome-extension://$id/\""
+done
+
+mkdir -p "$hosts_dir"
+cat > "$manifest" <<EOF
+{
+  "name": "$NAME",
+  "description": "Agent Helper engine bridge",
+  "path": "$path",
+  "type": "stdio",
+  "allowed_origins": [$origins]
+}
+EOF
+echo "registered $manifest -> $path"
