@@ -14,10 +14,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as enginelink$0 from "./internal/enginelink/models.js";
+import * as api$0 from "../engine/api/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as api$0 from "../engine/api/models.js";
+import * as enginelink$0 from "../engine/enginelink/models.js";
 
 /**
  * AddProject registra una carpeta como proyecto (o devuelve el existente).

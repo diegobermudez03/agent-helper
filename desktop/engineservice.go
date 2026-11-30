@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/diegobermudez03/agent-helper/desktop/internal/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )

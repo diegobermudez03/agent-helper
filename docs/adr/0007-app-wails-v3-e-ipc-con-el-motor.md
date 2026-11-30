@@ -27,7 +27,7 @@ ADR-0001 fija una app Wails v3 con React/TypeScript que lanza el motor (`agentd`
 **App** (`desktop/`):
 
 - `agentd` va dentro del bundle, en `Contents/MacOS/agentd` (compilado con `CGO_ENABLED=0` por el Taskfile y firmado junto a la app con `codesign --deep`).
-- `internal/enginelink.Connect`: intenta conectar; si no hay motor, lanza `agentd serve --dir <dir>` en su propia sesión (`setsid`), con salida a `agentd.log`, y reintenta hasta 10 s. Si al arrancar respondió un motor que lanzó otro cliente a la vez, espera a que el propio salga con "ya corre" para no dejar procesos sueltos. Un motor con otro protocolo es un error: no se lanza otro encima.
+- `enginelink.Connect` (hoy `engine/enginelink`, compartido con el host de Chrome desde TASK-012): intenta conectar; si no hay motor, lanza `agentd serve --dir <dir>` en su propia sesión (`setsid`), con salida a `agentd.log`, y reintenta hasta 10 s. Si al arrancar respondió un motor que lanzó otro cliente a la vez, espera a que el propio salga con "ya corre" para no dejar procesos sueltos. Un motor con otro protocolo es un error: no se lanza otro encima.
 - El motor **no** muere al cerrar la app (lo compartirán Chrome y VS Code). La app vuelve a usarlo al abrirse.
 
 ## Alternativas

@@ -13,7 +13,7 @@ App de escritorio de Agent Helper (Wails v3 + React/TypeScript). No contiene el 
 |---|---|
 | `wails3 package` | Compila frontend, app y `agentd` y arma `bin/AgentHelper.app` con firma ad-hoc. |
 | `wails3 dev` | Modo desarrollo con recarga del frontend. |
-| `go test -race ./internal/...` | Pruebas del enlace con el motor (compilan `agentd` real). |
+| `go test -race .` | Recorre la API como la UI contra el `agentd` real. El enlace con el motor vive en `engine/enginelink` y se prueba allí. |
 
 ## Variables
 

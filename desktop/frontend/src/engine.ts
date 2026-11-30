@@ -10,7 +10,7 @@ import type {
   Run,
   RunDetail,
 } from '../bindings/github.com/diegobermudez03/agent-helper/engine/api'
-import type { Status } from '../bindings/github.com/diegobermudez03/agent-helper/desktop/internal/enginelink'
+import type { Status } from '../bindings/github.com/diegobermudez03/agent-helper/engine/enginelink'
 
 export { EngineService }
 export type { Action, Chat, Project, Provider, ProvidersResult, Run, RunDetail, Status }

@@ -1,9 +1,10 @@
-// Package enginelink conecta la app con el motor: si agentd no está
+// Package enginelink conecta un cliente con el motor: si agentd no está
 // sirviendo el directorio del motor, lo lanza como proceso propio y espera a
-// que responda el saludo del protocolo.
+// que responda el saludo del protocolo. Lo usan la consola de escritorio y el
+// host de Native Messaging de Chrome (agentd-host).
 //
-// El motor no es hijo de la app: corre en su propia sesión (setsid) y sigue
-// vivo al cerrar la app, porque más adelante lo comparten Chrome y VS Code.
+// El motor no es hijo del cliente: corre en su propia sesión (setsid) y sigue
+// vivo al cerrarse quien lo lanzó, porque lo comparten varios clientes.
 package enginelink
 
 import (
@@ -25,9 +26,9 @@ type Config struct {
 	// Por defecto ipc.DefaultDir(); la variable AGENT_HELPER_DIR lo cambia.
 	Dir string
 	// Agentd es la ruta del binario. Por defecto: $AGENTD_PATH, luego junto al
-	// ejecutable de la app (Contents/MacOS/agentd), luego el PATH.
+	// ejecutable del cliente (Contents/MacOS/agentd en la app), luego el PATH.
 	Agentd string
-	// Client identifica a la app en el saludo, p. ej. "desktop/0.1.0".
+	// Client identifica al cliente en el saludo, p. ej. "desktop/0.1.0".
 	Client string
 	// StartTimeout es cuánto se espera a que un motor recién lanzado responda.
 	StartTimeout time.Duration
@@ -61,7 +62,7 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 		return c, status(c, sock, false, ""), nil
 	}
 	if ipc.IsProtocolMismatch(err) {
-		return nil, Status{}, fmt.Errorf("the running engine is incompatible with this app: %w", err)
+		return nil, Status{}, fmt.Errorf("the running engine is incompatible with this client: %w", err)
 	}
 
 	bin, err := FindAgentd(cfg.Agentd)
@@ -93,7 +94,7 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 			return c, status(c, sock, false, ""), nil
 		}
 		if ipc.IsProtocolMismatch(err) {
-			return nil, Status{}, fmt.Errorf("the running engine is incompatible with this app: %w", err)
+			return nil, Status{}, fmt.Errorf("the running engine is incompatible with this client: %w", err)
 		}
 		select {
 		case werr := <-exited:
@@ -126,7 +127,7 @@ func (cfg *Config) defaults() error {
 		cfg.Dir = d
 	}
 	if cfg.Client == "" {
-		cfg.Client = "desktop"
+		cfg.Client = "client"
 	}
 	if cfg.StartTimeout <= 0 {
 		cfg.StartTimeout = 10 * time.Second
@@ -152,9 +153,9 @@ func settle(ctx context.Context, exited <-chan error, pid int) error {
 		if errors.As(werr, &ee) && ee.ExitCode() == exitRunning {
 			return nil
 		}
-		return fmt.Errorf("the agentd launched by this app (pid %d) ended unexpectedly: %v", pid, werr)
+		return fmt.Errorf("the agentd launched by this client (pid %d) ended unexpectedly: %v", pid, werr)
 	case <-ctx.Done():
-		return fmt.Errorf("the agentd launched by this app (pid %d) is still running next to another engine", pid)
+		return fmt.Errorf("the agentd launched by this client (pid %d) is still running next to another engine", pid)
 	}
 }
 
@@ -175,7 +176,7 @@ func FindAgentd(explicit string) (string, error) {
 	if p, err := exec.LookPath("agentd"); err == nil {
 		return p, nil
 	}
-	return "", errors.New("agentd not found next to the app, in $AGENTD_PATH or in PATH")
+	return "", errors.New("agentd not found next to this program, in $AGENTD_PATH or in PATH")
 }
 
 // launch arranca "agentd serve" en su propia sesión, con la salida en
