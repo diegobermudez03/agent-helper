@@ -20,7 +20,7 @@ TASK-009 necesita que la app cree proyectos y chats, inicie ejecuciones, muestre
 
 ## Alternativas
 
-- **Eventos empujados por el socket** (suscripción): menos latencia y menos consultas, pero exige multiplexar respuestas y eventos en la conexión, que hoy es una petición a la vez. Para un usuario local, consultar cada 0,5 s sobre un socket es barato. Se reconsidera si el puente de Chrome (F2) o VS Code lo necesitan.
+- **Eventos empujados por el socket** (suscripción): menos latencia y menos consultas, pero exige multiplexar respuestas y eventos en la conexión, que hoy es una petición a la vez. Para un usuario local, consultar cada 0,5 s sobre un socket es barato. Se reconsidera si el puente de Chrome (F2) o VS Code lo necesitan. Revisado en ADR-0012 para la sesión asistida: se sigue consultando.
 - **Conducir la ejecución desde la app** (como el CLI): más simple, pero la ejecución moriría al cerrar la app y dos clientes podrían pelearse por ella.
 - **Proveedor por ejecución o editable en el chat**: más flexible, pero al reanudar tras una aprobación podría continuar con otro modelo distinto al que empezó. El brief define el chat como "proveedor y transporte".
 

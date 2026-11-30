@@ -22,7 +22,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-010 | Adaptador manual de texto | Hecha | 005 |
 | TASK-011 | Investigación del canal del primer chat web | Hecha | — |
 | TASK-012 | Motor de fondo y puente de Native Messaging | Pendiente | 008 |
-| TASK-013 | Sesión asistida en el motor | Pendiente | 010 |
+| TASK-013 | Sesión asistida en el motor | Hecha | 010 |
 | TASK-014 | Sitio de pruebas que imita un chat | Pendiente | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Pendiente | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Pendiente | 015 |
@@ -30,7 +30,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-013 (sesión asistida en el motor). TASK-012 y TASK-014 son independientes y pueden ir en paralelo.
+Ninguna. TASK-013 cerrada el 2026-11-29 (ADR-0012: estado `awaiting_reply`, `runs.reply`, `projects.summary`, prompt corto para chats web, esquema 2 de la base). Próxima: TASK-012 (motor de fondo y puente de Native Messaging). TASK-014 es independiente.
 
 ## Bloqueos
 
@@ -46,6 +46,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-013 (Opus, esfuerzo medio) en una sesión nueva. En paralelo, si se quiere: TASK-012 (Opus) y TASK-014 (Sonnet).
+Ejecutar TASK-012 (Opus, esfuerzo medio) en una sesión nueva. En paralelo, si se quiere: TASK-014 (Sonnet). TASK-015 ya tiene la API del motor que necesita (notas de TASK-013).
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).
