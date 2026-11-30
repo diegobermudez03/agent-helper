@@ -18,7 +18,7 @@ Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propo
 ## F1. Prototipo (semanas 2–3)
 
 - Spike de Wails v3 en macOS y IPC app ↔ motor (TASK-008). **Hecha** el 2026-11-29: Wails v3.1.0 estable, socket 0600 con instancia única (ADR-0007).
-- UI: chat, proyectos, cambio entre conversaciones, diff y aprobación (TASK-009).
+- UI: chat, proyectos, cambio entre conversaciones, diff y aprobación (TASK-009). **Hecha** el 2026-11-29: las ejecuciones las conduce el motor y la UI consulta por IPC (ADR-0008).
 - Adaptador manual de texto para chats web elegidos por el usuario (TASK-010).
 
 Hito: demostración de desarrollo completa en la app de macOS (corregir archivo, aprobar diff, validar prueba) y cambio entre dos chats sin mover la ejecución.
