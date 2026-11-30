@@ -1,6 +1,6 @@
 # TASK-015: Extensión: adaptador asistido de ChatGPT
 
-- Estado: En curso (falta la prueba manual en ChatGPT real)
+- Estado: Hecha (2026-11-30)
 - Fase: F2
 - Depende de: TASK-012, TASK-013, TASK-014
 - Modelo sugerido: Opus, esfuerzo medio
@@ -20,7 +20,7 @@ Extensión MV3 que, en la pestaña de ChatGPT del usuario, inserta el prompt ini
 
 - [x] E2E contra el sitio de pruebas: tarea completa con lectura, parche aprobado y respuesta final; ningún mensaje se envía sin un clic.
 - [x] Interfaz desconocida → `ui_unrecognized`, sin insertar nada.
-- [ ] Prueba manual en ChatGPT real documentada por Juan Diego.
+- [x] Prueba manual en ChatGPT real documentada por Juan Diego.
 
 ## Evidencia
 
@@ -35,6 +35,13 @@ Extensión MV3 que, en la pestaña de ChatGPT del usuario, inserta el prompt ini
   - Con texto del usuario en el cuadro, no lo reemplaza (`composer_busy`) y el texto queda intacto.
   - `/x/` → `ui_unrecognized` y el botón de empezar desactivado. Con una ejecución esperando texto y la pestaña en `/x/`: `waiting_page`, nada insertado. Cancelar desde el panel → `cancelled`.
   - `?state=logged_out` y `?state=limit` se reconocen y no dejan empezar. Fuera de los clics del usuario no hubo ningún envío.
+- 2026-11-30, prueba manual en chatgpt.com (Juan Diego, cuenta gratuita, carpeta `~/agent-helper-prueba` con un README), tras ajustar la variante a los diagnósticos (ver Notas). Tarea: "Lee README.md y crea notes.txt con un resumen de una línea".
+  - El panel mostró "Chat listo" y cada mensaje apareció en el cuadro; Juan Diego los envió.
+  - La tarjeta mostró el cambio con el botón de aprobar. Al aprobar, el resultado quedó en el cuadro para enviarlo.
+  - La tarea terminó con "Creé notes.txt con un resumen de una línea de README.md.", y `notes.txt` quedó escrito en la carpeta con una línea de resumen.
+  - Los mensajes en el cuadro se veían bien.
+  - Defecto visto: el panel final mostraba "undefined" (una ejecución sin `reason`). Corregido en `panel.js`; la prueba E2E ahora comprueba que el panel no muestre "undefined" ni "null" (falla sin la corrección, pasa con ella).
+- `node scripts/extension-e2e.mjs` con las variantes A, B y C: `extension e2e: passed`. `node scripts/testsite-e2e.mjs`: `testsite e2e: passed`.
 - Sin regresiones: `node scripts/host-e2e.mjs` → `host e2e: passed`. El motor no cambió.
 
 ## Notas
