@@ -28,14 +28,15 @@ Ninguna. Próxima: TASK-006, que necesita Ollama instalado. Desbloqueadas sin de
 
 ## Bloqueos
 
-- TASK-006 espera a que Juan Diego instale Ollama (ADR-0004). El modelo a descargar lo elige la sesión de TASK-006 según el catálogo vigente; Juan Diego solo instala la app.
+- TASK-006: Ollama ya está instalado; falta que el servidor quede corriendo (`brew services start ollama`). El modelo a descargar lo elige la sesión de TASK-006 según el catálogo vigente.
 
 ## Entorno verificado
 
 - macOS 26.1 arm64, Xcode instalado, Homebrew.
 - Go 1.25.5 local; `engine/go.mod` y `go.work` fijan `go 1.26` + `toolchain go1.26.11`, que `GOTOOLCHAIN=auto` descarga (verificado). Node 22, pnpm 10, jq.
-- Ollama y Wails no están instalados.
+- Ollama 0.40.19 instalado con Homebrew (`/opt/homebrew/bin/ollama`); servidor en `127.0.0.1:11434` cuando corre. Wails no está instalado.
+- Apple M4 Pro, 48 GB de RAM, ~70 GB libres en disco (2026-11-29): da para modelos locales medianos-grandes.
 
 ## Próxima acción
 
-Instalar Ollama (app de macOS desde ollama.com o `brew install ollama`) y confirmar que `ollama --version` responde. Mientras tanto, la siguiente tarea independiente es TASK-007 (ejecutor de pruebas acotado, Sonnet, esfuerzo medio), que completa la herramienta que falta para el hito F0. El bucle ya está listo: `agentd run --project <dir> --script <guion.json> "<tarea>"` conduce una ejecución completa con modelo simulado (ver TASK-005 y ADR-0005).
+Ejecutar TASK-006 (Sonnet, esfuerzo medio) en una sesión nueva, con el servidor de Ollama corriendo. Primero: `curl -s http://127.0.0.1:11434/api/version` debe responder; si no, pedir a Juan Diego `brew services start ollama`. TASK-007 sigue disponible en paralelo.
