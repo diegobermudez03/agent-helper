@@ -16,6 +16,7 @@ ADR-0011 deja el escritorio como motor sin ventana y pone la interfaz en una ext
   - El host responde el `hello`. Compara la versión de la extensión con `ipc.ProtocolVersion` (la del motor con el que se compiló) y, si no coincide, responde `protocol_mismatch` sin tocar el motor. Si coincide, conecta con el motor (lo lanza si hace falta) y devuelve `{protocol, engine, pid, host, launched}`.
   - Si ya corre un motor con otra versión: `protocol_mismatch` con el mensaje "quit that engine…". No se lanza otro encima.
   - Si no se puede lanzar el motor, o la conexión se cae: `engine_unavailable`. La siguiente petición reconecta y relanza el motor. La petición que falló no se reintenta, porque puede no ser idempotente.
+  - `host.pick_folder` lo atiende el propio host: abre el diálogo de carpetas del sistema sin bloquear el puerto (ADR-0015).
   - El resto de métodos se reenvían tal cual, uno a la vez y en orden, con 60 s de límite por petición. Los errores del motor pasan sin cambios.
   - Límites: una petición de más de 1 MiB (el límite del socket) se descarta y se responde `message_too_large` con id 0, y el puerto sigue. Una respuesta que no cabe en 1 MB se cambia por `message_too_large` con su id. Un prefijo mayor de 64 MiB se trata como flujo corrupto y el host sale.
   - Al cerrarse stdin (Chrome cierra el puerto), el host sale con 0. Nada escribe en stdout salvo los mensajes; el registro va a `<dir del motor>/agentd-host.log` (0600) con el origen de la extensión.
