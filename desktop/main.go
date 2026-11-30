@@ -31,9 +31,11 @@ func main() {
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Agent Helper",
-		Width:  900,
-		Height: 600,
+		Title:     "Agent Helper",
+		Width:     1100,
+		Height:    740,
+		MinWidth:  760,
+		MinHeight: 480,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,

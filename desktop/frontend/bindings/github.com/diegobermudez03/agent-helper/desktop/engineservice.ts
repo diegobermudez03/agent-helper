@@ -3,7 +3,8 @@
 
 /**
  * EngineService expone el motor al frontend. Mantiene una conexión con
- * agentd y la rehace si se cae.
+ * agentd y la rehace si se cae. Las ejecuciones viven en el motor: la app
+ * solo las inicia, las consulta y transmite las decisiones del usuario.
  * @module
  */
 
@@ -14,6 +15,101 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as enginelink$0 from "./internal/enginelink/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as api$0 from "../engine/api/models.js";
+
+/**
+ * AddProject registra una carpeta como proyecto (o devuelve el existente).
+ */
+export function AddProject(root: string): $CancellablePromise<api$0.Project> {
+    return $Call.ByID(2914783195, root);
+}
+
+/**
+ * Cancel cancela una ejecución.
+ */
+export function Cancel(runID: string): $CancellablePromise<api$0.Run> {
+    return $Call.ByID(3491594281, runID);
+}
+
+/**
+ * Chats lista los chats de un proyecto con su ejecución activa.
+ */
+export function Chats(projectID: string): $CancellablePromise<api$0.Chat[] | null> {
+    return $Call.ByID(3123212006, projectID);
+}
+
+/**
+ * CreateChat crea un chat con un proveedor fijo.
+ */
+export function CreateChat(projectID: string, title: string, provider: string): $CancellablePromise<api$0.Chat> {
+    return $Call.ByID(2760397033, projectID, title, provider);
+}
+
+/**
+ * Decide aprueba o rechaza un parche propuesto.
+ */
+export function Decide(runID: string, actionID: string, approve: boolean): $CancellablePromise<api$0.Run> {
+    return $Call.ByID(2694252135, runID, actionID, approve);
+}
+
+/**
+ * GetRun devuelve una ejecución con sus acciones.
+ */
+export function GetRun(runID: string): $CancellablePromise<api$0.RunDetail> {
+    return $Call.ByID(86032502, runID);
+}
+
+/**
+ * PickFolder abre el selector de carpetas del sistema. Devuelve "" si el
+ * usuario cancela.
+ */
+export function PickFolder(): $CancellablePromise<string> {
+    return $Call.ByID(4236093290);
+}
+
+/**
+ * Projects lista los proyectos.
+ */
+export function Projects(): $CancellablePromise<api$0.Project[] | null> {
+    return $Call.ByID(1063504397);
+}
+
+/**
+ * Providers lista los modelos con los que se puede crear un chat.
+ */
+export function Providers(): $CancellablePromise<api$0.ProvidersResult> {
+    return $Call.ByID(84837463);
+}
+
+/**
+ * Resolve registra lo que el usuario comprobó de una acción indeterminada.
+ */
+export function Resolve(runID: string, actionID: string, applied: boolean): $CancellablePromise<api$0.Run> {
+    return $Call.ByID(3446592649, runID, actionID, applied);
+}
+
+/**
+ * Resume reintenta una ejecución pausada o detenida por un error.
+ */
+export function Resume(runID: string): $CancellablePromise<api$0.Run> {
+    return $Call.ByID(3789450484, runID);
+}
+
+/**
+ * Runs lista las ejecuciones de un chat.
+ */
+export function Runs(chatID: string): $CancellablePromise<api$0.Run[] | null> {
+    return $Call.ByID(3086241409, chatID);
+}
+
+/**
+ * StartRun envía un mensaje: abre una ejecución fijada al chat.
+ */
+export function StartRun(chatID: string, goal: string): $CancellablePromise<api$0.Run> {
+    return $Call.ByID(1245756458, chatID, goal);
+}
 
 /**
  * Status conecta con el motor (lanzándolo si no corre), comprueba que
