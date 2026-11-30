@@ -13,7 +13,7 @@ Objetivo: núcleo del motor funcionando con un modelo real, sin credenciales ni 
 - Adaptador de un modelo real: Ollama local o API oficial (TASK-006).
 - En paralelo: investigación del canal permitido para el primer chat web (TASK-011).
 
-Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propone un parche, lo aplica tras aprobación y corre `go test`, con un modelo real.
+Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propone un parche, lo aplica tras aprobación y corre `go test`, con un modelo real. **Cumplido el 2026-11-29** (TASK-007), dentro de la semana 1.
 
 ## F1. Prototipo (semanas 2–3)
 

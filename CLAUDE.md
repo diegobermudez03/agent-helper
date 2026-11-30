@@ -58,7 +58,7 @@ Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad,
 Comandos de verificación por componente (se completan a medida que existan):
 
 - Motor: `cd engine && go test -race ./... && go vet ./... && gofmt -l .` (confirmado en TASK-002 y TASK-005). Binario: `go run ./cmd/agentd --version`. El `go.work` de la raíz une los módulos Go.
-- Bucle de punta a punta con modelo simulado: `go run ./cmd/agentd run --db /tmp/x.db --project <dir> --script <guion.json> "<tarea>"`; `agentd status --db /tmp/x.db <run-id>` muestra acciones y transiciones (TASK-005). Usa siempre `--db` en pruebas para no tocar la base por defecto.
+- Bucle de punta a punta con modelo simulado: `go run ./cmd/agentd run --db /tmp/x.db --project <dir> --script <guion.json> "<tarea>"`; `agentd status --db /tmp/x.db <run-id>` muestra acciones y transiciones (TASK-005). Usa siempre `--db` en pruebas para no tocar la base por defecto. Las salidas de `run_tests` quedan junto a la base, en `<carpeta de --db>/outputs/<proyecto>/` (TASK-007).
 
 ## Aprendizajes
 
@@ -66,3 +66,4 @@ Reglas descubiertas durante el proyecto. Añadir aquí con fecha.
 
 - 2026-11-29: El repo de GitHub es público por decisión de Juan Diego. No subir nada que no deba ser público: claves, datos reales en fixtures, información personal.
 - 2026-11-29: Nunca usar cuentas, llaves ni modelos de Sezzle (incluida la cuenta de Claude de la empresa como API) dentro de la app. Para desarrollo se usa Ollama local (ADR-0004).
+- 2026-11-29: Las pruebas de `internal/testrun` lanzan procesos y comprueban que el árbol muere. Si tocas `proc_unix.go`, corre `go test -count=1 -timeout 120s ./internal/testrun/` y verifica que no queden `sleep` huérfanos (`pgrep -f 'sleep 30'`). En mutaciones manuales usa siempre `go test -timeout` y restaura el archivo en un paso aparte: una mutación del grupo de procesos cuelga la prueba (y en macOS no existe el comando `timeout`).
