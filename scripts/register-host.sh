@@ -16,13 +16,15 @@
 #                            [--extension-id <id>]...
 #   scripts/register-host.sh --unregister [--profile <carpeta>]
 #
-# Sin --extension-id se autoriza solo la extensión de prueba
-# (extension/host-test). Con --engine-dir el manifiesto apunta a un envoltorio
-# que fija AGENT_HELPER_DIR, para no tocar el motor ni la base reales.
+# Sin --extension-id se autorizan las dos extensiones de desarrollo:
+# extension/agent-helper y extension/host-test (ids fijos por su "key").
+# Con --engine-dir el manifiesto apunta a un envoltorio que fija
+# AGENT_HELPER_DIR, para no tocar el motor ni la base reales.
 set -euo pipefail
 
 NAME=io.github.diegobermudez03.agent_helper
 TEST_EXTENSION_ID=pjblliehkdopjgodmphmpkmchkofknmd
+APP_EXTENSION_ID=hnpdfckddgpkleccllneojefccdpmefn
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$HOME/Library/Application Support/agent-helper-dev/bin"
 
@@ -37,7 +39,7 @@ while [ $# -gt 0 ]; do
     --bin-dir) OUT=$2; shift 2 ;;
     --extension-id) ids+=("$2"); shift 2 ;;
     --unregister) unregister=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -60,7 +62,7 @@ if [ $unregister = 1 ]; then
   exit 0
 fi
 
-[ ${#ids[@]} -eq 0 ] && ids=("$TEST_EXTENSION_ID")
+[ ${#ids[@]} -eq 0 ] && ids=("$APP_EXTENSION_ID" "$TEST_EXTENSION_ID")
 for id in "${ids[@]}"; do
   if ! [[ $id =~ ^[a-p]{32}$ ]]; then
     echo "invalid extension id: $id" >&2

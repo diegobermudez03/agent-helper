@@ -1,0 +1,156 @@
+// Adaptadores de la página del chat (TASK-015). Un adaptador por sitio, con
+// una o más variantes de interfaz; cada variante sabe reconocerse y leer la
+// página con sus propios selectores. Si ninguna variante se reconoce, la
+// página es `ui_unrecognized` y la extensión no inserta nada.
+//
+// Contrato de una variante:
+//   name                 nombre corto (aparece en el panel y en data-variant)
+//   recognize()          true si la página tiene la forma de esta variante
+//   composer()           el cuadro de texto, o null
+//   composerUsable(el)   se puede escribir en él
+//   isLoggedOut()        aviso de inicio de sesión visible
+//   isLimited()          aviso de límite de uso visible
+//   isStreaming()        el chat está escribiendo una respuesta
+//   hasError()           el chat mostró un error tras el último mensaje
+//   messages(role)       nodos de mensaje del rol 'user' | 'assistant', en orden
+//
+// La extensión nunca pulsa enviar ni simula Enter: solo escribe en el cuadro
+// (ADR-0011). Tampoco lee tokens ni llama al backend del sitio.
+
+const $ = (sel, root = document) => root.querySelector(sel)
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
+const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0
+
+function editable(el) {
+  if (!el) return false
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return !el.disabled && !el.readOnly
+  return el.isContentEditable
+}
+
+// Variante "testid": la interfaz actual de ChatGPT (data-testid,
+// data-message-author-role, #prompt-textarea, que en chatgpt.com es un
+// editor ProseMirror y en el sitio de pruebas un textarea).
+const chatgptTestid = {
+  name: 'chatgpt-testid',
+  recognize: () => !!$('#prompt-textarea, [data-testid=send-button], [data-testid=login-button], [data-testid=usage-limit]'),
+  composer: () => $('#prompt-textarea'),
+  composerUsable: editable,
+  isLoggedOut: () => visible($('[data-testid=login-button]')),
+  isLimited: () => visible($('[data-testid=usage-limit]')),
+  isStreaming: () =>
+    visible($('[data-testid=stop-button]')) || !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming'),
+  hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), '[data-message-author-role]'),
+  messages: (role) => $$(`[data-message-author-role=${role}]`),
+}
+
+// Variante "turns": maquetación alternativa (artículos por turno, editor
+// contenteditable con aria-label, botones por aria-label). La cubre la
+// variante B del sitio de pruebas; sirve de segunda forma para los cambios
+// de interfaz que el sitio real prueba con parte de los usuarios.
+const chatgptTurns = {
+  name: 'chatgpt-turns',
+  recognize: () => !!$('[role=textbox][aria-label][contenteditable]') && !!$('button[aria-label="Send message"]'),
+  composer: () => $('[role=textbox][aria-label][contenteditable]'),
+  composerUsable: editable,
+  isLoggedOut: () => visible($('.signin')),
+  isLimited: () => visible($('.limit-reached')),
+  isStreaming: () => visible($('button[aria-label="Stop generating"]')) || !!$('article.turn.assistant.is-streaming'),
+  hasError: () => afterLastMessage($('.error-banner'), 'article.turn'),
+  messages: (role) => $$(`article.turn.${role}`),
+}
+
+// Un aviso de error cuenta solo si va después del último mensaje.
+function afterLastMessage(errEl, msgSel) {
+  if (!visible(errEl)) return false
+  const last = $$(msgSel).at(-1)
+  return !last || !!(last.compareDocumentPosition(errEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+
+const ADAPTERS = {
+  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
+}
+
+// Sitio por host. 127.0.0.1 es el sitio de pruebas (testsite/), que imita la
+// interfaz de ChatGPT.
+function siteFor(host) {
+  if (host === 'chatgpt.com' || host === 'chat.openai.com' || host === '127.0.0.1') return 'chatgpt'
+  return null
+}
+
+// Estado de la página: ready | logged_out | limit | streaming | error |
+// not_ready | ui_unrecognized.
+function inspectPage() {
+  const site = siteFor(location.hostname)
+  const adapter = site && ADAPTERS[site]
+  const variant = adapter?.variants.find((v) => {
+    try {
+      return v.recognize()
+    } catch {
+      return false
+    }
+  })
+  if (!variant) return { site, adapter, variant: null, state: 'ui_unrecognized' }
+  const composer = variant.composer()
+  let state = 'ready'
+  if (variant.isLimited()) state = 'limit'
+  else if (!variant.composerUsable(composer)) state = variant.isLoggedOut() ? 'logged_out' : 'not_ready'
+  else if (variant.isStreaming()) state = 'streaming'
+  else if (variant.hasError()) state = 'error'
+  return { site, adapter, variant, composer, state }
+}
+
+function composerText(el) {
+  if (!el) return ''
+  return (el.value !== undefined && !(el.isContentEditable) ? el.value : el.innerText).replace(/ /g, ' ')
+}
+
+const norm = (s) => s.replace(/\s+/g, ' ').trim()
+
+// Escribe texto en el cuadro como lo haría el usuario al pegar: reemplaza lo
+// que haya y dispara los eventos de entrada que la página escucha. No envía.
+function insertText(el, text) {
+  el.focus()
+  if (el instanceof HTMLTextAreaElement) {
+    el.select()
+    if (!document.execCommand('insertText', false, text) || el.value !== text) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+      setter.call(el, text)
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+    }
+  } else {
+    const sel = getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.execCommand('insertText', false, text)
+    if (norm(composerText(el)) !== norm(text)) {
+      // Editores que no aceptan insertText (p. ej. algunos ProseMirror):
+      // un evento de pegado con el texto, que el editor procesa como suyo.
+      range.selectNodeContents(el)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      const dt = new DataTransfer()
+      dt.setData('text/plain', text)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }
+  }
+  return norm(composerText(el)) === norm(text)
+}
+
+// Texto de un mensaje del asistente tal como lo escribió el modelo: los
+// bloques de código renderizados vuelven a su cerca ```json, para que el
+// motor lea el JSON sin el formato que la página aplicó al resto.
+function messageText(node) {
+  const copy = node.cloneNode(true)
+  for (const el of copy.querySelectorAll('button, [aria-hidden=true], agent-helper-card')) el.remove()
+  for (const pre of copy.querySelectorAll('pre')) {
+    const code = pre.querySelector('code') ?? pre
+    pre.replaceWith(document.createTextNode('\n```json\n' + code.textContent.replace(/\n$/, '') + '\n```\n'))
+  }
+  for (const br of copy.querySelectorAll('br')) br.replaceWith(document.createTextNode('\n'))
+  for (const block of copy.querySelectorAll('p, div, li')) block.append(document.createTextNode('\n'))
+  return copy.textContent.replace(/\n{3,}/g, '\n\n').trim()
+}
+
+self.AH = { inspectPage, insertText, composerText, messageText, ADAPTERS }
