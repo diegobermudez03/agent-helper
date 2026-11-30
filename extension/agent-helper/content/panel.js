@@ -167,6 +167,7 @@ function createPanel(handlers) {
             canResume && btn('resume', 'Reintentar', handlers.onResume, true),
             canCancel && btn('cancel', 'Cancelar la tarea', handlers.onCancel),
             finished && btn('new', 'Nueva tarea', handlers.onNewTask, true)),
+          diagnoseBlock(),
         ]
       })
     },

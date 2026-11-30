@@ -27,20 +27,36 @@ function editable(el) {
   return el.isContentEditable
 }
 
-// Variante "testid": la interfaz actual de ChatGPT (data-testid,
-// data-message-author-role, #prompt-textarea, que en chatgpt.com es un
-// editor ProseMirror y en el sitio de pruebas un textarea).
+// Variante "testid": la interfaz de ChatGPT (data-testid,
+// data-message-author-role). El cuadro es un editor ProseMirror: en
+// chatgpt.com (diagnóstico del 2026-11-30) es
+// form[data-composer-placement] div.ProseMirror[data-composer-markdown]
+// [role=textbox], sin id; antes era #prompt-textarea, que el sitio de
+// pruebas imita con un textarea. Con el cuadro vacío no hay botón de enviar.
+const COMPOSER_SEL = [
+  '#prompt-textarea',
+  'form[data-composer-placement] [data-composer-markdown][contenteditable]',
+  'form[data-composer-placement] [role=textbox][contenteditable]',
+]
+// Turnos: data-message-author-role si existe; si no, data-turn (artículo por
+// turno).
+function turnNodes(role) {
+  const byAuthor = $$('[data-message-author-role]')
+  if (byAuthor.length) return byAuthor.filter((e) => e.dataset.messageAuthorRole === role)
+  return $$(`[data-turn=${role}]`)
+}
 const chatgptTestid = {
   name: 'chatgpt-testid',
-  recognize: () => !!$('#prompt-textarea, [data-testid=send-button], [data-testid=login-button], [data-testid=usage-limit]'),
-  composer: () => $('#prompt-textarea'),
+  recognize: () => !!$([...COMPOSER_SEL, '[data-testid=send-button]', '[data-testid=login-button]', '[data-testid=usage-limit]'].join(', ')),
+  composer: () => COMPOSER_SEL.map((s) => $(s)).find(Boolean) ?? null,
   composerUsable: editable,
   isLoggedOut: () => visible($('[data-testid=login-button]')),
   isLimited: () => visible($('[data-testid=usage-limit]')),
   isStreaming: () =>
-    visible($('[data-testid=stop-button]')) || !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming'),
-  hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), '[data-message-author-role]'),
-  messages: (role) => $$(`[data-message-author-role=${role}]`),
+    visible($('[data-testid=stop-button], button[aria-label^="Stop"]')) ||
+    !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming, [data-turn=assistant][aria-busy=true]'),
+  hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), '[data-message-author-role], [data-turn]'),
+  messages: turnNodes,
 }
 
 // Variante "turns": maquetación alternativa (artículos por turno, editor
@@ -159,7 +175,7 @@ function messageText(node) {
 // barra lateral (nav, aside), donde están los títulos de las conversaciones,
 // y la propia interfaz de la extensión.
 function pageSignature() {
-  const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], article, form, main, pre, [role=alert], [role=log]'
+  const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], [data-turn], [data-message-id], [aria-busy], article, section, form, main, pre, [role=alert], [role=log], [role=status]'
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
   const counts = new Map()
   for (const el of document.querySelectorAll(SEL)) {
@@ -170,7 +186,7 @@ function pageSignature() {
     if (cls.length) sig += '.' + cls.join('.')
     for (const a of el.attributes) {
       const n = a.name
-      if (n === 'data-testid' || n === 'data-message-author-role' || n === 'role' || n === 'type' || n === 'name' || n === 'contenteditable')
+      if (n === 'data-testid' || n === 'data-message-author-role' || n === 'data-turn' || n === 'aria-busy' || n === 'role' || n === 'type' || n === 'name' || n === 'contenteditable')
         sig += `[${n}=${clip(a.value, 40)}]`
       else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, textarea, input, [contenteditable], [role=textbox], p'))
         sig += `[${n}=${clip(a.value, 40)}]`
