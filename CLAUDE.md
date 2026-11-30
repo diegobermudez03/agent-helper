@@ -57,7 +57,8 @@ Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad,
 
 Comandos de verificación por componente (se completan a medida que existan):
 
-- Motor: `cd engine && go test ./... && go vet ./...` (confirmado en TASK-002). Binario: `go run ./cmd/agentd --version`. El `go.work` de la raíz une los módulos Go.
+- Motor: `cd engine && go test -race ./... && go vet ./... && gofmt -l .` (confirmado en TASK-002 y TASK-005). Binario: `go run ./cmd/agentd --version`. El `go.work` de la raíz une los módulos Go.
+- Bucle de punta a punta con modelo simulado: `go run ./cmd/agentd run --db /tmp/x.db --project <dir> --script <guion.json> "<tarea>"`; `agentd status --db /tmp/x.db <run-id>` muestra acciones y transiciones (TASK-005). Usa siempre `--db` en pruebas para no tocar la base por defecto.
 
 ## Aprendizajes
 

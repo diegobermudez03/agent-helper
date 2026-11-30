@@ -14,3 +14,9 @@ Conectar el bucle con un modelo real usando function calling nativo y traducirlo
 - [ ] La tarea de demostración de desarrollo (leer archivo, proponer parche, aprobar) funciona de punta a punta desde el CLI.
 - [ ] Respuestas mal formadas del modelo disparan una corrección acotada y luego pausa.
 - [ ] El adaptador queda detrás de una interfaz común para sumar una API oficial después sin tocar el bucle.
+
+## Notas
+
+- El adaptador implementa `model.Model` (`engine/internal/model/model.go`): recibe `Request{System, Messages, Tools}` y devuelve `Response.Turn` (function calling nativo) o `Response.Text`. Los mensajes `RoleTool` traen `Results` tipados.
+- La corrección acotada y la pausa ya las hace el bucle (TASK-005, `max_contract_retries`); el adaptador solo traduce. Un error de transporte devuelto por `Next` pausa la ejecución (`model_error`) y es reanudable.
+- El CLI hoy exige `--script`; añadir un flag `--model ollama:<nombre>` que construya el adaptador en `cmd/agentd`.

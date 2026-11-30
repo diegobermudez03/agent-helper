@@ -1,7 +1,7 @@
 # TASK-007: Ejecutor de pruebas acotado
 
 - Estado: Pendiente
-- Fase: F1
+- Fase: F0 (adelantada: el hito F0 corre `go test`)
 - Depende de: TASK-005
 - Modelo sugerido: Sonnet, esfuerzo medio
 

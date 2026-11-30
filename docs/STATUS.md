@@ -14,7 +14,7 @@ F0. Prueba de viabilidad (semana 1).
 | TASK-002 | Esqueleto del motor y contrato del protocolo | Hecha | 001 |
 | TASK-003 | Herramientas de lectura con límites de raíz | Hecha | 002 |
 | TASK-004 | apply_patch con versión base | Hecha | 003 |
-| TASK-005 | Bucle de ejecución y persistencia | Pendiente | 002, 003 |
+| TASK-005 | Bucle de ejecución y persistencia | Hecha | 002, 003 |
 | TASK-006 | Adaptador de Ollama | Pendiente | 005 |
 | TASK-007 | Ejecutor de pruebas acotado | Pendiente | 005 |
 | TASK-008 | Spike Wails v3 e IPC | Pendiente | 002 |
@@ -24,11 +24,11 @@ F0. Prueba de viabilidad (semana 1).
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-005 (TASK-008 y TASK-011 también están desbloqueadas).
+Ninguna. Próxima: TASK-006, que necesita Ollama instalado. Desbloqueadas sin dependencias externas: TASK-007, TASK-008, TASK-010 y TASK-011.
 
 ## Bloqueos
 
-- Ninguno. Antes de TASK-006, Juan Diego instala Ollama (se le pedirá cuando toque; Claude elige el modelo a descargar).
+- TASK-006 espera a que Juan Diego instale Ollama (ADR-0004). El modelo a descargar lo elige la sesión de TASK-006 según el catálogo vigente; Juan Diego solo instala la app.
 
 ## Entorno verificado
 
@@ -38,4 +38,4 @@ Ninguna. Próxima: TASK-005 (TASK-008 y TASK-011 también están desbloqueadas).
 
 ## Próxima acción
 
-Abrir una sesión nueva y ejecutar TASK-005 (Opus, esfuerzo medio). Para el estado "esperando aprobación", el bucle debe usar `workspace.ProposePatch` → persistir la `Proposal` (es JSON) → `workspace.ApplyPatch` tras la aprobación, o inyectar `Options.ApprovePatch`; sin aprobador, `apply_patch` nunca escribe. `workspace.IsDenied` ya cubre el rechazo del usuario (`rejected`).
+Instalar Ollama (app de macOS desde ollama.com o `brew install ollama`) y confirmar que `ollama --version` responde. Mientras tanto, la siguiente tarea independiente es TASK-007 (ejecutor de pruebas acotado, Sonnet, esfuerzo medio), que completa la herramienta que falta para el hito F0. El bucle ya está listo: `agentd run --project <dir> --script <guion.json> "<tarea>"` conduce una ejecución completa con modelo simulado (ver TASK-005 y ADR-0005).

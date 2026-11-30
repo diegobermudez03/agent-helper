@@ -9,6 +9,7 @@ Objetivo: núcleo del motor funcionando con un modelo real, sin credenciales ni 
 - Monorepo, módulo Go del motor y contrato del protocolo de ejecución (TASK-002).
 - Herramientas de lectura con límites de raíz (TASK-003) y `apply_patch` con versión base (TASK-004).
 - Bucle de ejecución con modelo simulado y persistencia SQLite (TASK-005).
+- Ejecutor de pruebas acotado (TASK-007), adelantado desde F1 porque el hito lo exige.
 - Adaptador de un modelo real: Ollama local o API oficial (TASK-006).
 - En paralelo: investigación del canal permitido para el primer chat web (TASK-011).
 
@@ -16,7 +17,6 @@ Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propo
 
 ## F1. Prototipo (semanas 2–3)
 
-- Ejecutor de pruebas acotado (TASK-007).
 - Spike de Wails v3 en macOS y IPC app ↔ motor (TASK-008).
 - UI: chat, proyectos, cambio entre conversaciones, diff y aprobación (TASK-009).
 - Adaptador manual de texto para chats web elegidos por el usuario (TASK-010).
