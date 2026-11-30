@@ -1,11 +1,6 @@
 package workspace
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"math"
-
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -22,7 +17,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 				"path": pathSchema("Directory to list. Default: project root."),
 			}},
-			Run: handler(w.ListDir),
+			Run: tools.Typed(w.ListDir),
 		},
 		{
 			Name:        "read_file",
@@ -32,7 +27,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				"start_line": {Type: "integer", Description: "First line to return (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
 				"end_line":   {Type: "integer", Description: "Last line to return, inclusive. Default: as many as the limits allow.", Minimum: tools.Ptr(1.0)},
 			}},
-			Run: handler(w.ReadFile),
+			Run: tools.Typed(w.ReadFile),
 		},
 		{
 			Name:        "search_files",
@@ -45,7 +40,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				"glob":           {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the root.", MaxLength: tools.Ptr(256)},
 				"max_results":    {Type: "integer", Description: "Default 50.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
 			}},
-			Run: handler(w.SearchFiles),
+			Run: tools.Typed(w.SearchFiles),
 		},
 		{
 			Name: "apply_patch",
@@ -63,7 +58,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				}},
 				"content": {Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)},
 			}},
-			Run:         handler(w.patchTool),
+			Run:         tools.Typed(w.patchTool),
 			SideEffects: true,
 		},
 	}
@@ -73,44 +68,4 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		}
 	}
 	return nil
-}
-
-// handler adapta una función tipada a tools.Handler. Los argumentos ya
-// llegan validados contra el esquema.
-func handler[A any](fn func(context.Context, A) (tools.Output, error)) tools.Handler {
-	return func(ctx context.Context, raw json.RawMessage) (tools.Output, error) {
-		var a A
-		if err := json.Unmarshal(integralNumbers(raw), &a); err != nil {
-			return tools.Output{}, errf(KindInvalid, "", "invalid arguments: %v", err)
-		}
-		return fn(ctx, a)
-	}
-}
-
-// integralNumbers reescribe números como 37.0 o 1e2 a enteros (el esquema los
-// acepta como integer, pero encoding/json no los decodifica en un int).
-func integralNumbers(raw json.RawMessage) json.RawMessage {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var obj map[string]any
-	if dec.Decode(&obj) != nil {
-		return raw
-	}
-	for k, v := range obj {
-		n, ok := v.(json.Number)
-		if !ok {
-			continue
-		}
-		if _, err := n.Int64(); err == nil {
-			continue
-		}
-		if f, err := n.Float64(); err == nil && f == math.Trunc(f) && math.Abs(f) <= 1<<53 {
-			obj[k] = int64(f)
-		}
-	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return raw
-	}
-	return out
 }

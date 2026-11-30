@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -160,5 +161,46 @@ func TestStepLimitFails(t *testing.T) {
 	r := cli(t, "", "run", "--db", filepath.Join(tmp, "x.db"), "--project", project, "--script", script, "--max-steps", "2", "t")
 	if r.code != exitFailed || !strings.Contains(r.out, "run failed: limit_steps") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Demostración de desarrollo de F0: correr las pruebas, ver el fallo,
+// corregir con un parche aprobado y validar con las pruebas.
+func TestRunTestsFlow(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not in PATH")
+	}
+	project, tmp := t.TempDir(), t.TempDir()
+	src := "package calc\n\nfunc Add(a, b int) int { return a - b }\n"
+	os.WriteFile(filepath.Join(project, "go.mod"), []byte("module example.com/calc\n\ngo 1.21\n"), 0o644)
+	os.WriteFile(filepath.Join(project, "calc.go"), []byte(src), 0o644)
+	os.WriteFile(filepath.Join(project, "calc_test.go"), []byte("package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Fatal(\"Add(2, 3) != 5\")\n\t}\n}\n"), 0o644)
+	runTests := map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "run_tests", "args": map[string]any{"packages": []any{"./..."}}}}}
+	script := writeScript(t, tmp,
+		runTests,
+		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
+			"path": "calc.go", "base_version": workspace.Version([]byte(src)),
+			"edits": []any{map[string]any{"old_text": "a - b", "new_text": "a + b"}}}}}},
+		runTests,
+		map[string]any{"type": "final", "text": "Fixed Add; tests pass."},
+	)
+	db := filepath.Join(tmp, "agentd.db")
+	r := cli(t, "", "run", "--db", db, "--project", project, "--script", script, "--approve", "yes", "fix Add")
+	if r.code != exitOK {
+		t.Fatalf("%+v", r)
+	}
+	for _, want := range []string{"ok run_tests: $ go test -timeout=120s ./... (in .) result: FAILED (exit code 1)", "ok run_tests: $ go test -timeout=120s ./... (in .) result: PASSED", "Fixed Add; tests pass."} {
+		if !strings.Contains(strings.Join(strings.Fields(r.out), " "), want) {
+			t.Errorf("missing %q in:\n%s", want, r.out)
+		}
+	}
+	// La salida completa queda en la carpeta del motor, no en el proyecto.
+	logs, _ := filepath.Glob(filepath.Join(tmp, "outputs", "*", "*.log"))
+	if len(logs) != 2 {
+		t.Errorf("stored outputs: %v", logs)
+	}
+	entries, _ := os.ReadDir(project)
+	if len(entries) != 3 {
+		t.Errorf("project folder changed: %v", entries)
 	}
 }

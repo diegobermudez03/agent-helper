@@ -124,6 +124,7 @@ type Options struct {
 
 type root struct {
 	name string
+	abs  string // ruta absoluta de la raíz, para fijar el cwd de un proceso
 	r    *os.Root
 }
 
@@ -172,12 +173,17 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 				return nil, fmt.Errorf("workspace: duplicate root name %q", s.Name)
 			}
 		}
-		r, err := os.OpenRoot(s.Path)
+		abs, err := filepath.Abs(s.Path)
+		if err != nil {
+			w.Close()
+			return nil, fmt.Errorf("workspace: root %q: %w", s.Name, err)
+		}
+		r, err := os.OpenRoot(abs)
 		if err != nil {
 			w.Close()
 			return nil, fmt.Errorf("workspace: open root %q: %w", s.Name, err)
 		}
-		w.roots = append(w.roots, &root{name: s.Name, r: r})
+		w.roots = append(w.roots, &root{name: s.Name, abs: abs, r: r})
 	}
 	return w, nil
 }
@@ -369,4 +375,30 @@ func ioErr(shown string, err error) error {
 // open abre un archivo ya resuelto, siempre a través de os.Root.
 func (t target) open() (*os.File, error) {
 	return t.root.r.Open(osPath(t.rel))
+}
+
+// Dir resuelve una carpeta dentro de una raíz, con las mismas reglas que las
+// herramientas de lectura (sin escapes, symlinks seguidos dentro de la raíz,
+// secretos excluidos), y devuelve la ruta que ve el modelo y la ruta absoluta
+// real. Sirve para fijar el directorio de trabajo de un proceso. Entre esta
+// comprobación y el uso de la ruta, el árbol puede cambiar: quien ejecuta
+// código del proyecto no obtiene de aquí un aislamiento, solo el destino
+// autorizado.
+func (w *Workspace) Dir(p string) (shown, abs string, err error) {
+	r, rel, err := w.locate(p)
+	if err != nil {
+		return "", "", err
+	}
+	if r == nil {
+		return "", "", errf(KindInvalid, ".", "is the list of roots; name one root")
+	}
+	t, err := w.resolve(r, rel)
+	if err != nil {
+		return "", "", err
+	}
+	shown = w.display(r, t.rel)
+	if !t.info.IsDir() {
+		return "", "", errf(KindNotDir, shown, "is not a directory")
+	}
+	return shown, filepath.Join(r.abs, osPath(t.rel)), nil
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
+	"github.com/diegobermudez03/agent-helper/engine/internal/testrun"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
@@ -164,7 +165,12 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg := run.Config{Store: st, OpenEnv: openEnv, OnEvent: a.printEvent}
+	dataDir, err := filepath.Abs(filepath.Dir(c.db))
+	if err != nil {
+		st.Close()
+		return nil, nil, err
+	}
+	cfg := run.Config{Store: st, OpenEnv: envOpener(dataDir), OnEvent: a.printEvent}
 	if c.modelSpec != "" {
 		name, _ := strings.CutPrefix(c.modelSpec, "ollama:")
 		cfg.Model = &model.Ollama{Model: name, BaseURL: c.ollamaURL}
@@ -185,18 +191,30 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 	return st, run.New(cfg), nil
 }
 
-// openEnv abre la raíz del proyecto al que está fijada la ejecución.
-func openEnv(_ context.Context, p store.Project) (*run.Env, error) {
-	ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.RootPath}}, workspace.Options{})
-	if err != nil {
-		return nil, err
+// envOpener abre la raíz del proyecto al que está fijada la ejecución. Las
+// salidas de run_tests van a <carpeta de la base>/outputs/<proyecto>, fuera
+// de la raíz del proyecto.
+func envOpener(dataDir string) func(context.Context, store.Project) (*run.Env, error) {
+	return func(_ context.Context, p store.Project) (*run.Env, error) {
+		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.RootPath}}, workspace.Options{})
+		if err != nil {
+			return nil, err
+		}
+		reg := tools.NewRegistry()
+		if err := ws.Register(reg); err != nil {
+			ws.Close()
+			return nil, err
+		}
+		tester, err := testrun.New(testrun.Config{Workspace: ws, OutputDir: filepath.Join(dataDir, "outputs", p.ID)})
+		if err == nil {
+			err = tester.Register(reg)
+		}
+		if err != nil {
+			ws.Close()
+			return nil, err
+		}
+		return &run.Env{Tools: reg, Patcher: ws, Close: ws.Close}, nil
 	}
-	reg := tools.NewRegistry()
-	if err := ws.Register(reg); err != nil {
-		ws.Close()
-		return nil, err
-	}
-	return &run.Env{Tools: reg, Patcher: ws, Close: ws.Close}, nil
 }
 
 func (a *app) fail(err error) int {
