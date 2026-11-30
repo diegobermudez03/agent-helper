@@ -68,14 +68,15 @@ export interface Proposal {
 
 /**
  * Provider es un modelo con el que se puede crear un chat. ID es lo que se
- * guarda en el chat: "ollama:<modelo>" o "script:<nombre>" (solo desarrollo).
+ * guarda en el chat: "assisted:<sitio>" (chat web del usuario, sesión
+ * asistida), "ollama:<modelo>" o "script:<nombre>" (solo desarrollo).
  */
 export interface Provider {
     "id": string;
     "label": string;
 
     /**
-     * "ollama" o "script"
+     * "assisted", "ollama" o "script"
      */
     "kind": string;
     "available": boolean;
@@ -121,6 +122,18 @@ export interface Run {
      * reintenta.
      */
     "driver_error"?: string;
+
+    /**
+     * PendingPrompt es el texto que hay que enviar al chat del proveedor
+     * cuando State es awaiting_reply (completo, sin recortar).
+     */
+    "pending_prompt"?: string;
+
+    /**
+     * ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
+     * motor aún no la procesa. No hay que volver a enviarla.
+     */
+    "reply_delivered"?: boolean;
 }
 
 /**

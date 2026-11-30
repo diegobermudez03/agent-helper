@@ -102,7 +102,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 }
 .badge.provider { color: var(--fg); }
 .state-running, .state-created { color: var(--accent); border-color: var(--accent); }
-.state-awaiting_approval, .state-paused, .state-indeterminate { color: var(--warn); border-color: var(--warn); }
+.state-awaiting_approval, .state-awaiting_reply, .state-paused, .state-indeterminate { color: var(--warn); border-color: var(--warn); }
 .state-completed { color: var(--add-fg); border-color: var(--add-fg); }
 .state-failed { color: var(--error); border-color: var(--error); }
 

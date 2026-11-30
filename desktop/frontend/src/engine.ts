@@ -25,6 +25,7 @@ export const STATE_LABEL: Record<string, string> = {
   created: 'En cola',
   running: 'Trabajando…',
   awaiting_approval: 'Espera tu aprobación',
+  awaiting_reply: 'Espera la respuesta del chat',
   paused: 'En pausa',
   indeterminate: 'Necesita tu revisión',
   completed: 'Terminada',
