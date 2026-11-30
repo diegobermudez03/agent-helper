@@ -7,7 +7,7 @@
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
 // 2. Carga extension/agent-helper con Extensions.loadUnpacked (CDP).
-// 3. Por cada variante (a, b): elige la carpeta y escribe la tarea en el panel,
+// 3. Por cada variante (a, b, c): elige la carpeta y escribe la tarea en el panel,
 //    y "el usuario" (clics reales con Input.dispatchMouseEvent) pulsa enviar
 //    en cada mensaje que la extensión deja en el cuadro. El guion del sitio
 //    pide read_file, luego apply_patch (aprobado en la tarjeta) y luego final.
@@ -103,6 +103,7 @@ const setField = (name, value) =>
 const V = {
   a: { input: '#prompt-textarea', send: '[data-testid=send-button]', variant: 'chatgpt-testid' },
   b: { input: '[role=textbox][aria-label]', send: 'button[aria-label="Send message"]', variant: 'chatgpt-turns' },
+  c: { input: 'form[data-composer-placement=thread] [contenteditable]', send: '[data-testid=send-button]', variant: 'chatgpt-testid', reply: '[data-chatgpt-assistant-response]' },
 }
 const composer = (v) => `(() => { const e = document.querySelector(${J(v.input)}); return e.value !== undefined ? e.value : e.innerText })()`
 
@@ -158,7 +159,7 @@ try {
 
     // apply_patch → tarjeta junto a la respuesta que lo pidió.
     check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), `${name}: tarjeta de aprobación visible`)
-    const card = await p.ev(`(() => { const c = document.querySelector('agent-helper-card'); return { diff: c.shadowRoot.querySelector('[name=diff]').textContent, afterReply: c.previousElementSibling?.matches(${J(name === 'a' ? '[data-message-author-role=assistant]' : 'article.turn.assistant')}) } })()`)
+    const card = await p.ev(`(() => { const c = document.querySelector('agent-helper-card'); return { diff: c.shadowRoot.querySelector('[name=diff]').textContent, afterReply: c.previousElementSibling?.matches(${J(v.reply ?? (name === 'a' ? '[data-message-author-role=assistant]' : 'article.turn.assistant'))}) } })()`)
     check(card.diff.includes('+hola') && card.afterReply, `${name}: la tarjeta muestra el diff y va después de la respuesta del chat`)
     await p.ev(`${inCard('[name=approve]')}.click()`)
     await sleep(1500)
