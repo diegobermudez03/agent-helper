@@ -48,12 +48,16 @@ function turnNodes(role) {
 const chatgptTestid = {
   name: 'chatgpt-testid',
   recognize: () => !!$([...COMPOSER_SEL, '[data-testid=send-button]', '[data-testid=login-button]', '[data-testid=usage-limit]'].join(', ')),
-  composer: () => COMPOSER_SEL.map((s) => $(s)).find(Boolean) ?? null,
+  // Puede haber dos cuadros (conversación y chat flotante): el visible.
+  composer: () => {
+    const all = COMPOSER_SEL.flatMap((s) => $$(s))
+    return all.find(visible) ?? all[0] ?? null
+  },
   composerUsable: editable,
   isLoggedOut: () => visible($('[data-testid=login-button]')),
   isLimited: () => visible($('[data-testid=usage-limit]')),
   isStreaming: () =>
-    visible($('[data-testid=stop-button], button[aria-label^="Stop"]')) ||
+    $$('[data-testid=stop-button], button[aria-label^="Stop"]').some(visible) ||
     !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming, [data-turn=assistant][aria-busy=true]'),
   hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), '[data-message-author-role], [data-turn]'),
   messages: turnNodes,
@@ -177,12 +181,12 @@ function messageText(node) {
 function pageSignature() {
   const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], [data-turn], [data-message-id], [aria-busy], article, section, form, main, pre, [role=alert], [role=log], [role=status]'
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
-  const counts = new Map()
-  for (const el of document.querySelectorAll(SEL)) {
-    if (el.closest('nav, aside, agent-helper-root, agent-helper-card')) continue
+  // dataValues: en las cadenas de contenedores también van los valores de
+  // data-* (ids, roles, estados), que es lo que distingue un turno de otro.
+  const sigOf = (el, dataValues) => {
     let sig = el.tagName.toLowerCase()
     if (el.id) sig += '#' + clip(el.id, 40)
-    const cls = [...el.classList].slice(0, 4).map((c) => clip(c, 30))
+    const cls = [...el.classList].slice(0, dataValues ? 6 : 4).map((c) => clip(c, 30))
     if (cls.length) sig += '.' + cls.join('.')
     for (const a of el.attributes) {
       const n = a.name
@@ -190,12 +194,39 @@ function pageSignature() {
         sig += `[${n}=${clip(a.value, 40)}]`
       else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, textarea, input, [contenteditable], [role=textbox], p'))
         sig += `[${n}=${clip(a.value, 40)}]`
+      else if (n.startsWith('data-') && dataValues) sig += `[${n}=${clip(a.value, 40)}]`
       else if (n.startsWith('data-') || n === 'disabled' || n === 'hidden') sig += `[${n}]`
     }
     if (el.isContentEditable) sig += ' (editable)'
+    if (dataValues && !visible(el)) sig += ' (oculto)'
+    return sig
+  }
+  const counts = new Map()
+  for (const el of document.querySelectorAll(SEL)) {
+    if (el.closest('nav, aside, agent-helper-root, agent-helper-card')) continue
+    const sig = sigOf(el, false)
     counts.set(sig, (counts.get(sig) ?? 0) + 1)
   }
   const page = inspectPage()
+  // Cadenas de contenedores, del elemento hacia arriba hasta main, de los
+  // puntos que delatan un mensaje: bloques de código y botones de cada turno.
+  const scope = page.composer?.closest('main') ?? document
+  const anchors = []
+  const add = (label, el) => el && !el.closest('agent-helper-root, agent-helper-card') && anchors.push([label, el])
+  add('composer', page.composer)
+  for (const pre of [...scope.querySelectorAll('pre')].slice(-2)) add('pre', pre)
+  for (const label of ['Copy message', 'Edit message', 'Copy', 'Read aloud', 'Good response', 'More actions', 'Stop'])
+    add('button ' + label, [...scope.querySelectorAll(`button[aria-label="${label}"]`)].at(-1))
+  const paths = anchors.map(([label, el]) => {
+    const chain = []
+    for (let e = el; e && e !== document.body && chain.length < 16; e = e.parentElement) {
+      // Hermanos del mismo padre: cuántos hay ayuda a ver la lista de turnos.
+      const sib = e.parentElement ? e.parentElement.children.length : 0
+      chain.push(sigOf(e, true) + (sib > 1 ? ` {${sib} hijos en el padre}` : ''))
+      if (e.tagName === 'MAIN') break
+    }
+    return { anchor: label, chain }
+  })
   return JSON.stringify({
     agent_helper: chrome.runtime.getManifest().version,
     host: location.hostname,
@@ -207,6 +238,9 @@ function pageSignature() {
       try { r = v.recognize() } catch (e) { r = 'error: ' + e.message }
       return { name: v.name, recognize: r }
     }),
+    user_messages: page.variant ? page.variant.messages('user').length : null,
+    assistant_messages: page.variant ? page.variant.messages('assistant').length : null,
+    paths,
     elements: [...counts].slice(0, 250).map(([sig, n]) => (n > 1 ? `${sig} ×${n}` : sig)),
   }, null, 1)
 }
