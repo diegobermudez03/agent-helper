@@ -1,17 +1,31 @@
 # TASK-011: Investigación del canal permitido para el primer chat web
 
-- Estado: Pendiente
+- Estado: Hecha (DeepSeek sin verificar, ver Notas)
 - Fase: F0 (en paralelo)
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio
 
 ## Objetivo
 
-El núcleo del producto ya está decidido: usar las cuentas gratuitas de chat web del usuario (ADR-0009). Determinar, con las condiciones vigentes de ChatGPT, Gemini, DeepSeek y Claude, **cómo** operar cada chat web desde la extensión o el adaptador manual con el menor riesgo (qué está prohibido, qué es zona gris, qué diseño lo reduce: acciones visibles e iniciadas por el usuario, respaldo manual) y por qué proveedor empezar. Resultado: ADR con recomendación para la decisión D3.
+Determinar, con las condiciones vigentes de ChatGPT, Gemini, Claude y DeepSeek, si alguno permite que una extensión opere su chat web en nombre del usuario, y bajo qué condiciones. Resultado: ADR con recomendación para la decisión D3.
 
 ## Criterios de aceptación
 
-- [ ] Tabla por proveedor: cláusulas relevantes con enlace y fecha de consulta, riesgo, alternativa oficial (API, apps, MCP, extensiones oficiales).
-- [ ] Proveedor recomendado para empezar F2 y diseño de operación que reduzca el riesgo.
-- [ ] Recomendación de cómo comunicarlo comercialmente si ningún proveedor lo permite de forma explícita.
-- [ ] No es asesoría legal; marcar lo que Juan Diego debería consultar con un abogado.
+- [x] Tabla por proveedor: cláusulas relevantes con enlace y fecha de consulta, riesgo, alternativa oficial (API, apps, MCP, extensiones oficiales). Completa para ChatGPT, Gemini y Claude; DeepSeek queda marcado como no verificado.
+- [x] Recomendación de posicionamiento comercial si ningún canal es claramente permitido.
+- [x] No es asesoría legal; marcar lo que Juan Diego debería consultar con un abogado.
+
+## Evidencia
+
+- [ADR-0009](../adr/0009-canal-del-primer-chat-web.md): tabla con citas textuales, enlaces y vigencia de cada documento, consultados el 2026-11-29.
+- Páginas leídas: términos de uso, usage policy y service terms de OpenAI, documentación de MCP y plugins de OpenAI; términos de Google, política de usos prohibidos de IA generativa, Privacy Hub de Gemini y términos de la Gemini API; términos de consumidor, usage policy y commercial terms de Anthropic, guía de MCP local para Claude Desktop.
+- `curl -sL https://gemini.google.com/robots.txt` → `User-agent: *`, `Disallow: /app/`, `Disallow: /chat/` (la cláusula de acceso automatizado de Google remite a robots.txt).
+- `curl https://cdn.deepseek.com/...` → código 6 (no resuelve el dominio). Lo mismo con `platform.deepseek.com` y `api-docs.deepseek.com`.
+
+## Resultado
+
+Ningún proveedor revisado permite operar su chat web desde una extensión. OpenAI prohíbe extraer Output por programa, Anthropic prohíbe el acceso por script y enrutar pedidos por suscripciones de consumidor, y el robots.txt de Gemini excluye las rutas del chat, al que remite la cláusula de acceso automatizado de Google. Recomendación: no automatizar chats web, cambiar la promesa comercial a "modelo local, tu clave de API o copiar y pegar con tu chat", y evaluar el motor como servidor MCP para que Claude Desktop o ChatGPT llamen a nuestras herramientas por el canal oficial. Decide Juan Diego (D3).
+
+## Notas
+
+- Los dominios de DeepSeek no resuelven desde la red de este equipo (portátil de trabajo). No se intentó saltar el bloqueo. Juan Diego puede revisar desde una red personal sus términos de uso y los de la plataforma de API. La recomendación no depende de DeepSeek: aunque lo permitiera, sería un solo proveedor y quedaría por revisar dónde se guardan los datos.

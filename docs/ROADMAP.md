@@ -30,7 +30,7 @@ Hito: demostración de desarrollo completa en la app de macOS (corregir archivo,
 - Sitio controlado con variantes y E2E con Playwright.
 - Descarga o importación de recursos (imágenes) al proyecto.
 
-Depende de: TASK-011 para decidir si se conecta un proveedor real o solo el sitio de pruebas.
+Depende de: D3. La investigación (TASK-011, ADR-0009) no encontró ningún proveedor que permita operar su chat web; la propuesta es probar solo contra el sitio controlado y evaluar un servidor MCP del motor para Claude Desktop.
 
 ## F3. Beta privada (semanas 6–8)
 

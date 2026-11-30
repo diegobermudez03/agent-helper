@@ -20,15 +20,15 @@ F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008
 | TASK-008 | Spike Wails v3 e IPC | Hecha | 002 |
 | TASK-009 | UI del prototipo | Hecha | 004, 005, 008 |
 | TASK-010 | Adaptador manual de texto | Hecha | 005 |
-| TASK-011 | Investigación del canal del primer chat web | Pendiente | — |
+| TASK-011 | Investigación del canal del primer chat web | Hecha (DeepSeek sin verificar) | — |
 
 ## Tarea activa
 
-Ninguna. TASK-011 (investigación del canal del primer chat web) sigue disponible.
+Ninguna. TASK-011 cerrada con [ADR-0009](adr/0009-canal-del-primer-chat-web.md) (propuesta); falta la decisión D3 de Juan Diego.
 
 ## Bloqueos
 
-Ninguno.
+- D3 (Juan Diego): aceptar o cambiar la propuesta de ADR-0009. Define el alcance de F2 y el mensaje comercial. No frena el cierre de F1.
 
 ## Entorno verificado
 
@@ -40,6 +40,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-011 (Opus, esfuerzo medio) en una sesión nueva. Con ADR-0009 cambia su enfoque: el núcleo ya es el chat web del usuario; la tarea define cómo operar cada proveedor con el menor riesgo.
+Juan Diego decide D3 con [ADR-0009](adr/0009-canal-del-primer-chat-web.md). Resumen: ningún chat web revisado (ChatGPT, Gemini, Claude) permite que una extensión lo opere; se propone no automatizarlos, vender "modelo local, tu clave de API o copiar y pegar", y evaluar el motor como servidor MCP para Claude Desktop. Opcional: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven). Con ADR-0009 cambia su enfoque: el núcleo ya es el chat web del usuario; la tarea define cómo operar cada proveedor con el menor riesgo.
 
 Cuando pueda, Juan Diego revisa la app a ojo (la sesión no ve la ventana): `cd desktop && ~/go/bin/wails3 package`, abrir `bin/AgentHelper.app`, agregar una carpeta de prueba, crear un chat con `Ollama · qwen3.8:27b`, pedir un cambio pequeño, aprobar o rechazar el diff, cambiar de chat mientras trabaja y cancelar otra ejecución. Para probar sin Ollama: `AGENTD_SCRIPTS=<carpeta con guiones .json>` al abrir la app desde terminal (ver CLAUDE.md). Anotar en STATUS lo que se vea mal.
