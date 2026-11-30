@@ -39,8 +39,8 @@ const (
 
 const usage = `usage:
   agentd --version
-  agentd run     --project <dir> --script <file> [flags] "<task>"
-  agentd resume  --script <file> [flags] <run-id>
+  agentd run     --project <dir> (--script <file> | --model ollama:<name>) [flags] "<task>"
+  agentd resume  (--script <file> | --model ollama:<name>) [flags] <run-id>
   agentd status  [--db <file>] <run-id>
   agentd cancel  [--db <file>] <run-id>
   agentd resolve [--db <file>] --action <id> --outcome applied|not_applied <run-id>
@@ -93,6 +93,8 @@ func (a *app) main(ctx context.Context, args []string) int {
 type common struct {
 	db          string
 	script      string
+	modelSpec   string
+	ollamaURL   string
 	scriptDelay time.Duration
 	approve     string
 }
@@ -102,7 +104,9 @@ func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
 	fs.SetOutput(a.stderr)
 	fs.StringVar(&c.db, "db", "", "database file (default: <user config dir>/agent-helper/agentd.db)")
 	if driving {
-		fs.StringVar(&c.script, "script", "", "scripted model: JSON array of replies (required)")
+		fs.StringVar(&c.script, "script", "", "scripted model: JSON array of replies")
+		fs.StringVar(&c.modelSpec, "model", "", "real model: ollama:<name> (e.g. ollama:qwen3.8:27b)")
+		fs.StringVar(&c.ollamaURL, "ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 		fs.DurationVar(&c.scriptDelay, "script-delay", 0, "simulated model latency per reply")
 		fs.StringVar(&c.approve, "approve", "ask", "patch approval: ask (stdin), yes or no")
 	}
@@ -113,14 +117,27 @@ func (c *common) check(driving bool) error {
 	if !driving {
 		return nil
 	}
-	if c.script == "" {
-		return errors.New("--script is required (the scripted model is the only model for now)")
+	if (c.script == "") == (c.modelSpec == "") {
+		return errors.New("give exactly one of --script (scripted model) or --model ollama:<name>")
+	}
+	if c.modelSpec != "" {
+		if name, ok := strings.CutPrefix(c.modelSpec, "ollama:"); !ok || name == "" {
+			return fmt.Errorf("--model must look like ollama:<name> (got %q)", c.modelSpec)
+		}
 	}
 	switch c.approve {
 	case "ask", "yes", "no":
 		return nil
 	}
 	return fmt.Errorf("--approve must be ask, yes or no (got %q)", c.approve)
+}
+
+// modelFlag reconstruye el flag de modelo para las sugerencias de reanudar.
+func (c *common) modelFlag() string {
+	if c.modelSpec != "" {
+		return "--model " + c.modelSpec
+	}
+	return "--script " + c.script
 }
 
 func defaultDB() (string, error) {
@@ -148,7 +165,10 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 		return nil, nil, err
 	}
 	cfg := run.Config{Store: st, OpenEnv: openEnv, OnEvent: a.printEvent}
-	if c.script != "" {
+	if c.modelSpec != "" {
+		name, _ := strings.CutPrefix(c.modelSpec, "ollama:")
+		cfg.Model = &model.Ollama{Model: name, BaseURL: c.ollamaURL}
+	} else if c.script != "" {
 		f, err := os.Open(c.script)
 		if err != nil {
 			st.Close()
@@ -273,7 +293,7 @@ func (a *app) drive(ctx context.Context, r *run.Runner, runID string, c *common)
 		got, err := r.Resume(ctx, runID)
 		if err != nil {
 			if ctx.Err() != nil {
-				fmt.Fprintf(a.stdout, "interrupted; progress is saved. Continue with: agentd resume --db %s --script %s %s\n", c.db, c.script, runID)
+				fmt.Fprintf(a.stdout, "interrupted; progress is saved. Continue with: agentd resume --db %s %s %s\n", c.db, c.modelFlag(), runID)
 				return exitInterrupted
 			}
 			return a.fail(err)
@@ -289,7 +309,7 @@ func (a *app) drive(ctx context.Context, r *run.Runner, runID string, c *common)
 			fmt.Fprintln(a.stdout, "run cancelled")
 			return exitCancelled
 		case store.RunPaused:
-			fmt.Fprintf(a.stdout, "run paused: %s\nContinue with: agentd resume --db %s --script %s %s\n", got.Reason, c.db, c.script, runID)
+			fmt.Fprintf(a.stdout, "run paused: %s\nContinue with: agentd resume --db %s %s %s\n", got.Reason, c.db, c.modelFlag(), runID)
 			return exitNeedsUser
 		case store.RunIndeterminate:
 			ind, err := r.Indeterminate(ctx, runID)
@@ -335,7 +355,7 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 			fmt.Fprintf(a.stdout, "apply this change? [y/N] ")
 			answer, ok2 := a.readLine()
 			if !ok2 {
-				fmt.Fprintf(a.stdout, "\nno answer; the change is still waiting. Continue with: agentd resume --db %s --script %s %s\n", c.db, c.script, runID)
+				fmt.Fprintf(a.stdout, "\nno answer; the change is still waiting. Continue with: agentd resume --db %s %s %s\n", c.db, c.modelFlag(), runID)
 				return false, exitNeedsUser
 			}
 			switch strings.ToLower(strings.TrimSpace(answer)) {

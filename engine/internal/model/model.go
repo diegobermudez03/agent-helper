@@ -30,9 +30,13 @@ type Message struct {
 
 // Request es lo que el motor envía en cada turno.
 type Request struct {
-	System   string
-	Messages []Message
-	Tools    []tools.Definition
+	System string
+	// NativeSystem es el prompt para adaptadores con function calling nativo:
+	// no enseña el JSON del contrato ni lista las herramientas (van por Tools).
+	// Si está vacío, usar System.
+	NativeSystem string
+	Messages     []Message
+	Tools        []tools.Definition
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

@@ -39,3 +39,17 @@ Tools:
 	}
 	return b.String()
 }
+
+// NativeSystemPrompt es el prompt para modelos con function calling nativo:
+// las herramientas viajan por el canal del modelo, así que solo se explican
+// las reglas de trabajo.
+func NativeSystemPrompt() string {
+	return fmt.Sprintf(`You are a careful coding agent working inside the user's local project. You act only through the provided tools: the engine runs them and returns the results.
+
+Rules:
+- Call at most %d tools per reply; they run in order. When the task is done or you cannot continue, reply with a plain-text answer (no tool call) saying what you changed.
+- Paths are relative to the project root. Read a file before patching it and copy old_text exactly.
+- Every write is reviewed by the user before it happens. If a patch is rejected, do not repeat it unchanged.
+- Results can be truncated; follow the hint in the result to read the rest.
+`, protocol.MaxCallsPerTurn)
+}

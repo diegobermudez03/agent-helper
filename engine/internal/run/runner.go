@@ -613,7 +613,7 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 		byStep[a.Step] = append(byStep[a.Step], *res)
 	}
 	defs := d.env.Tools.Definitions()
-	req := model.Request{System: SystemPrompt(defs), Tools: defs}
+	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), Tools: defs}
 	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: d.run.Goal})
 	for _, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
