@@ -3,11 +3,13 @@
 // perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
+//   E2E_SHOTS=<carpeta> node scripts/extension-e2e.mjs   # además guarda capturas del panel
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
 // 2. Carga extension/agent-helper con Extensions.loadUnpacked (CDP).
-// 3. Por cada variante (a, b, c): elige la carpeta y escribe la tarea en el panel,
+// 3. Por cada variante (a, b, c): elige la carpeta con el diálogo (el host usa
+//    un selector simulado, --picker) y escribe la tarea en el panel,
 //    y "el usuario" (clics reales con Input.dispatchMouseEvent) pulsa enviar
 //    en cada mensaje que la extensión deja en el cuadro. El guion del sitio
 //    pide read_file, luego apply_patch (aprobado en la tarjeta) y luego final.
@@ -16,8 +18,11 @@
 // 4. Interfaz desconocida (/x/): ui_unrecognized y ni una letra insertada,
 //    también con una ejecución esperando texto en esa pestaña.
 // 5. Estados sin sesión y límite: la extensión no inserta.
+// 6. Mismo proyecto desde dos chats (TASK-016): el historial junta las dos
+//    tareas, la segunda empieza con el resumen de la primera y el resumen se
+//    puede copiar.
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -31,9 +36,15 @@ const site = `http://127.0.0.1:${port}`
 const base = mkdtempSync('/tmp/exte2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
+// Selector de carpetas simulado: devuelve la ruta de next-pick y la borra; sin
+// ese archivo, el usuario cancela.
+const nextPick = join(base, 'next-pick')
+const picker = join(base, 'pick.sh')
+writeFileSync(picker, `#!/bin/sh\n[ -f '${nextPick}' ] || exit 1\ncat '${nextPick}'\nrm -f '${nextPick}'\n`)
+chmodSync(picker, 0o755)
 
 execFileSync(join(root, 'scripts/register-host.sh'),
-  ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId], { stdio: 'inherit' })
+  ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker], { stdio: 'inherit' })
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
 const chrome = spawn(chromeBin, [
@@ -92,6 +103,13 @@ async function open(path) {
       await page.until(`document.readyState === 'complete'`)
     },
     close: () => cdp('Target.closeTarget', { targetId }),
+    // Captura de la pestaña si se pidió E2E_SHOTS (revisión visual del panel).
+    shot: async (name) => {
+      if (!process.env.E2E_SHOTS) return
+      mkdirSync(process.env.E2E_SHOTS, { recursive: true })
+      const { data } = await cdp('Page.captureScreenshot', { format: 'png' }, sessionId)
+      writeFileSync(join(process.env.E2E_SHOTS, name + '.png'), Buffer.from(data, 'base64'))
+    },
   }
   await page.goto(path)
   return page
@@ -126,6 +144,25 @@ async function userSends(p, v, label, sentBefore) {
   return text
 }
 
+// Elige la carpeta con el diálogo (simulado) desde el panel.
+async function pickFolder(p, dir, label) {
+  writeFileSync(nextPick, dir)
+  await p.click(inPanel('[name=pick]'))
+  check(await p.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`), `${label}: carpeta elegida con el diálogo`)
+}
+
+// Recorre una tarea completa con el guion del sitio: tres envíos del usuario
+// y la aprobación del parche. Devuelve el primer mensaje.
+async function completeTask(p, v, label) {
+  const first = await userSends(p, v, `${label} paso 1`, 0)
+  await userSends(p, v, `${label} paso 2`, 1)
+  check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), `${label}: tarjeta de aprobación`)
+  await p.click(inCard('[name=approve]'))
+  await userSends(p, v, `${label} paso 3`, 2)
+  check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), `${label}: la tarea termina`)
+  return first
+}
+
 try {
   for (let i = 0; i < 50; i++) { try { await fetch(site + '/api/log'); break } catch { await sleep(100) } }
   const { id } = await cdp('Extensions.loadUnpacked', { path: extDir })
@@ -135,13 +172,19 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const dir = project('proj-' + name)
     const p = await open(`/${name}/?chunk=20`)
-    check(await p.until(`${attr('page')} === 'ready' && ${attr('variant')} === ${J(v.variant)} && !!${inPanel('[name=path]')}`), `${name}: página reconocida (${v.variant}) y lista`)
+    check(await p.until(`${attr('page')} === 'ready' && ${attr('variant')} === ${J(v.variant)} && !!${inPanel('[name=pick]')}`), `${name}: página reconocida (${v.variant}) y lista`)
 
-    // Carpeta y tarea desde el panel.
-    await p.ev(setField('path', dir))
-    await p.click(inPanel('[name=add]'))
-    check(await p.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`), `${name}: carpeta agregada y elegida`)
+    // Carpeta (con el diálogo) y tarea desde el panel.
     await p.ev(setField('goal', 'Crea notes.txt con un saludo'))
+    if (name === 'a') {
+      // Cerrar el diálogo sin elegir no cambia nada ni muestra un error.
+      await p.click(inPanel('[name=pick]'))
+      check(await p.until(`${inPanel('[name=pick]')}?.disabled === true`), 'a: el botón espera mientras el diálogo está abierto')
+      check(await p.until(`${inPanel('[name=pick]')}?.disabled === false`) && !(await p.ev(`!!${inPanel('.err')}`)) &&
+        (await p.ev(`${inPanel('[name=project]')}.value`)) === '', 'a: cancelar el diálogo no agrega carpeta ni muestra error')
+    }
+    await pickFolder(p, dir, name)
+    check((await p.ev(`${inPanel('[name=goal]')}.value`)) === 'Crea notes.txt con un saludo', `${name}: la tarea escrita sigue en el campo tras elegir la carpeta`)
     await p.click(inPanel('[name=start]'))
 
     if (name === 'a') {
@@ -176,8 +219,8 @@ try {
     check(log.length === 3 && log.every((e) => e.via === 'click'), `${name}: tres envíos, todos con clic real (${log.map((e) => e.via).join(',')})`)
     // Nueva tarea y diagnóstico: la forma de la página, sin el texto de la conversación.
     await p.click(inPanel('[name=new]'))
-    check(await p.until(`${attr('phase')} === 'idle' && !!${inPanel('[name=diagnose]')}`), `${name}: "Nueva tarea" vuelve al panel inicial`)
-    await p.click(inPanel('[name=diagnose]'))
+    check(await p.until(`${attr('phase')} === 'idle' && !!${inPanel('[name=copy-diagnosis]')}`), `${name}: "Nueva tarea" vuelve al panel inicial`)
+    await p.click(inPanel('[name=copy-diagnosis]'))
     await p.until(`!!${inPanel('[name=diagnosis]')}?.value`)
     const diag = await p.ev(`${inPanel('[name=diagnosis]')}.value`)
     const d = JSON.parse(diag)
@@ -191,7 +234,7 @@ try {
   const px = await open('/x/')
   check(await px.until(`${attr('page')} === 'ui_unrecognized'`), 'x: ui_unrecognized')
   check(await px.until(`${inPanel('[name=start]')}?.disabled === true`), 'x: no deja empezar una tarea')
-  await px.click(inPanel('[name=diagnose]'))
+  await px.click(inPanel('[name=copy-diagnosis]'))
   await px.until(`!!${inPanel('[name=diagnosis]')}?.value`)
   const dx = JSON.parse(await px.ev(`${inPanel('[name=diagnosis]')}.value`))
   check(dx.state === 'ui_unrecognized' && dx.variants.every((x) => x.recognize === false), 'x: el diagnóstico dice qué variantes se probaron y que ninguna coincide')
@@ -202,9 +245,12 @@ try {
   const dir = project('proj-x')
   const pt = await open('/a/?chunk=20')
   await pt.until(`${attr('page')} === 'ready'`)
+  // Sin diálogo: escribir la ruta sigue disponible.
+  await pt.click(inPanel('[name=type-path]'))
+  await pt.until(`!!${inPanel('[name=path]')}`)
   await pt.ev(setField('path', dir))
   await pt.click(inPanel('[name=add]'))
-  await pt.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`)
+  check(await pt.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`), 'a: carpeta agregada escribiendo la ruta')
   // Antes de empezar, la pestaña pasa a /x/ tras escribir la tarea: se empieza
   // en /a/ con el cuadro ocupado para que no se inserte, y luego se navega.
   await pt.ev(`(() => { const e = document.querySelector('#prompt-textarea'); e.value = 'texto mío'; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -226,6 +272,64 @@ try {
     await ps.close()
   }
   check((await logOf()).length === 0, 'ningún envío fuera de los clics del usuario')
+
+  // Mismo proyecto desde dos chats (TASK-016).
+  await fetch(site + '/api/reset', { method: 'POST' })
+  const shared = project('proj-shared')
+  const t1 = await open('/a/?chunk=20')
+  await t1.until(`${attr('page')} === 'ready' && !!${inPanel('[name=pick]')}`)
+  await pickFolder(t1, shared, 'chat 1')
+  await t1.ev(setField('goal', 'Crea notes.txt con un saludo'))
+  check(!(await t1.ev(`!!${inPanel('[name=with-summary]')}`)), 'chat 1: sin tareas anteriores no ofrece el resumen')
+  await t1.click(inPanel('[name=start]'))
+  await completeTask(t1, V.a, 'chat 1')
+  await t1.click(inPanel('[name=tab-history]'))
+  check(await t1.until(`${PANEL}.dataset.view === 'history' && ${inPanel('li.run')}?.dataset.state === 'completed'`), 'chat 1: el historial muestra la tarea terminada')
+  check(/1 cambio aprobado/.test(await t1.ev(`${inPanel('li.run')}.textContent`)), 'chat 1: el historial cuenta el cambio aprobado')
+
+  rmSync(join(shared, 'notes.txt'))
+  await fetch(site + '/api/reset', { method: 'POST' })
+  const t2 = await open('/b/?chunk=20')
+  await t2.until(`${attr('page')} === 'ready' && !!${inPanel('[name=project]')}?.options.length`)
+  await t2.until(`[...${inPanel('[name=project]')}.options].some((o) => o.title.endsWith(${J(shared)}))`)
+  await t2.ev(`(() => { const s = ${inPanel('[name=project]')}; s.value = [...s.options].find((o) => o.title.endsWith(${J(shared)})).value; s.dispatchEvent(new Event('change')) })()`)
+  check(await t2.until(`${inPanel('[name=with-summary]')}?.checked === true`), 'chat 2: ofrece contarle lo hecho antes, marcado por defecto')
+  await t2.shot('1-chat2-idle-con-resumen')
+  await t2.click(inPanel('[name=tab-history]'))
+  check(await t2.until(`${inPanel('li.run [title]')}?.title === 'Crea notes.txt con un saludo'`), 'chat 2: el historial muestra la tarea del chat 1')
+  check(!/este chat/.test(await t2.ev(`${inPanel('li.run')}.textContent`)), 'chat 2: la tarea del chat 1 no figura como de este chat')
+  await t2.click(inPanel('[name=tab-history]'))
+  await t2.ev(setField('goal', 'Agrega otra vez notes.txt'))
+  await t2.click(inPanel('[name=start]'))
+  const first2 = await completeTask(t2, V.b, 'chat 2')
+  check(first2.includes('Agrega otra vez notes.txt') && first2.includes('Context from earlier work') && first2.includes('Task: Crea notes.txt con un saludo'),
+    'chat 2: el primer mensaje trae la tarea y el resumen de lo hecho en el chat 1')
+  check(readFileSync(join(shared, 'notes.txt'), 'utf8') === 'hola\n', 'chat 2: notes.txt escrito otra vez tras aprobar')
+
+  // El chat 1 ve las dos tareas, cada una con su chat.
+  check(await t1.until(`${inPanel('[name=runs]')}?.children.length === 2`, 10000), 'chat 1: el historial se actualiza con la tarea del chat 2')
+  const runs = await t1.ev(`[...${inPanel('[name=runs]')}.children].map((li) => ({ chat: li.dataset.chatId, text: li.textContent }))`)
+  check(runs[0].text.includes('Agrega otra vez') && runs[0].text.includes('empezó con el resumen') && !runs[0].text.includes('este chat') &&
+    runs[1].text.includes('este chat') && runs[0].chat !== runs[1].chat, 'chat 1: la más nueva primero, cada una con su chat')
+  await t1.click(`${inPanel('[name=runs]')}.children[1].querySelector('[name=details]')`)
+  check(await t1.until(`${inPanel('[name=runs]')}.children[1].querySelectorAll('[name=actions] li').length === 2`), 'chat 1: "Ver acciones" lista las acciones de la tarea')
+  await t1.shot('2-chat1-historial')
+  const acts = await t1.ev(`[...${inPanel('[name=runs]')}.children[1].querySelectorAll('[name=actions] li')].map((li) => li.textContent)`)
+  check(acts[0].startsWith('read_file README.md') && acts[1].includes('apply_patch notes.txt') && acts[1].includes('aprobado y aplicado'), `chat 1: acciones ${J(acts)}`)
+  await t1.click(inPanel('[name=copy-summary]'))
+  check(await t1.until(`${inPanel('[name=summary]')}?.value.includes('Agrega otra vez notes.txt')`), 'chat 1: "Copiar resumen" da el resumen con las dos tareas')
+
+  // Minimizar el panel se recuerda al recargar.
+  await t1.shot('3-chat1-resumen-copiado')
+  await t1.click(inPanel('[name=collapse]'))
+  check(await t1.until(`${PANEL}.dataset.view === 'collapsed'`), 'el panel se minimiza')
+  await t1.shot('4-minimizado')
+  await t1.goto('/a/?chunk=20')
+  check(await t1.until(`${PANEL}?.dataset.view === 'collapsed' && ${attr('phase')} === 'done'`), 'sigue minimizado tras recargar, con la tarea de la pestaña')
+  await t1.click(inPanel('[name=collapse]'))
+  check(await t1.until(`${PANEL}.dataset.view === 'task'`), 'el panel se vuelve a abrir')
+  await t1.close()
+  await t2.close()
 } catch (err) {
   console.error(err)
   failed = true

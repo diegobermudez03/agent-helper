@@ -15,17 +15,21 @@
 const HOST = 'io.github.diegobermudez03.agent_helper'
 const PROTOCOL = 1
 const TIMEOUT_MS = 70_000
+// host.pick_folder espera a que el usuario elija en el diálogo del sistema
+// (el host lo cierra a los 10 min).
+const PICK_TIMEOUT_MS = 11 * 60_000
 
 // Métodos que un script de contenido puede pedir.
 const ALLOWED = new Set([
-  'providers.list', 'projects.list', 'projects.add', 'projects.summary',
+  'host.pick_folder',
+  'providers.list', 'projects.list', 'projects.add', 'projects.summary', 'projects.history',
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply',
 ])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.summary', 'chats.list', 'runs.list', 'runs.get'])
+const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get'])
 
 let port = null
 let ready = null // Promise del hello del puerto actual
@@ -44,7 +48,7 @@ function post(method, params) {
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(rpcError('timeout', `${method}: no answer from the engine`))
-    }, TIMEOUT_MS)
+    }, method === 'host.pick_folder' ? PICK_TIMEOUT_MS : TIMEOUT_MS)
     pending.set(id, { resolve, reject, timer })
     try {
       port.postMessage({ id, method, params })

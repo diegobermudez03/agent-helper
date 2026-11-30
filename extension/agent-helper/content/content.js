@@ -12,6 +12,9 @@
 //      que pidió el cambio.
 //    - el resto: muestra el estado en el panel.
 //
+// 3. Mantiene el historial del proyecto (projects.history: tareas de todos
+//    los chats y proveedores) en la vista "Historial" del panel (TASK-016).
+//
 // Nunca pulsa enviar ni simula Enter. El estado de la pestaña vive en el
 // service worker (sobrevive a recargas): runId, chatId, projectId,
 // insertedStep (paso cuyo texto ya se escribió), baseUserKey (último mensaje
@@ -41,25 +44,79 @@
   let runError = ''
   let insertRequested = false
   let lastReply = null // {step, text}: la respuesta se entrega cuando deja de cambiar
+  let picking = false // el diálogo de carpetas del sistema está abierto
+  let typePath = false // mostrar el campo para escribir la ruta
+  let history = { projectId: '', runs: [], total: 0, at: 0, error: '' }
+  let lastRunState = ''
+
+  // El proyecto de la pestaña: el de su ejecución, o el elegido en el panel.
+  // Elegir otro proyecto suelta el chat del motor de la pestaña (era de otro
+  // proyecto); la conversación del proveedor sigue siendo la misma.
+  async function selectProject(id) {
+    projectId = id
+    chrome.storage.local.set({ lastProject: id })
+    if (!tab?.runId && tab?.projectId !== id) {
+      tab = id ? { projectId: id } : null
+      await saveTab()
+    }
+    history.at = 0
+  }
+
+  async function addProject(path) {
+    idleError = ''
+    try {
+      const p = await rpc('projects.add', { root: path.trim() })
+      projectsAt = 0
+      typePath = false
+      await selectProject(p.id)
+    } catch (err) {
+      idleError = 'No pude agregar la carpeta: ' + err.message
+    }
+  }
 
   const panel = createPanel({
-    onSelectProject(id) {
-      projectId = id
-      chrome.storage.local.set({ lastProject: id })
+    async onSelectProject(id) {
+      await selectProject(id)
+      tick()
     },
     async onAddProject(path) {
+      await addProject(path)
+      tick()
+    },
+    // Diálogo de carpetas del sistema, abierto por el host (host.pick_folder).
+    async onPickFolder() {
       idleError = ''
+      picking = true
+      tick()
       try {
-        const p = await rpc('projects.add', { root: path.trim() })
-        projectId = p.id
-        chrome.storage.local.set({ lastProject: p.id })
-        projectsAt = 0
+        const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta en la que Agent Helper puede trabajar' })
+        if (r.path) await addProject(r.path)
       } catch (err) {
-        idleError = 'No pude agregar la carpeta: ' + err.message
+        if (err.code === 'unsupported') {
+          typePath = true
+          idleError = 'No puedo abrir el selector de carpetas en este equipo. Escribe la ruta de la carpeta.'
+        } else if (err.code === 'busy') idleError = 'Ya hay una ventana abierta para elegir la carpeta.'
+        else idleError = 'No pude abrir el selector de carpetas: ' + err.message
+      } finally {
+        picking = false
       }
       tick()
     },
-    async onStart(id, goal) {
+    onTypePath(v) {
+      typePath = v
+      tick()
+    },
+    onView() {
+      history.at = 0
+      tick()
+    },
+    onCollapse(v) {
+      chrome.storage.local.set({ panelCollapsed: v })
+    },
+    onHistoryChanged: () => tick(),
+    onRunDetails: async (runId) => (await rpc('runs.get', { run_id: runId })).actions ?? [],
+    onSummary: async () => (await rpc('projects.summary', { project_id: history.projectId })).text,
+    async onStart(id, goal, withSummary) {
       idleError = ''
       goal = goal.trim()
       const page = inspectPage()
@@ -73,14 +130,15 @@
         if (!chatId) chatId = await newChat()
         let run
         try {
-          run = await rpc('runs.start', { chat_id: chatId, goal })
+          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary })
         } catch (err) {
           if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
           chatId = await newChat()
-          run = await rpc('runs.start', { chat_id: chatId, goal })
+          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary })
         }
         tab = { runId: run.id, chatId, projectId: id }
         await saveTab()
+        history.at = 0
       } catch (err) {
         idleError = 'No pude empezar la tarea: ' + err.message
       }
@@ -125,24 +183,54 @@
     not_ready: 'Abre una conversación del chat para continuar.',
   }
 
-  async function idle(page) {
-    if (Date.now() - projectsAt > 10_000) {
+  async function refreshProjects() {
+    if (Date.now() - projectsAt <= 10_000) return
+    try {
+      projects = (await rpc('projects.list', {})).projects ?? []
+      projectsAt = Date.now()
+      if (!projectId) projectId = (await chrome.storage.local.get('lastProject')).lastProject ?? ''
+      if (!projects.some((p) => p.id === projectId)) projectId = ''
+      if (idleError.startsWith('No pude hablar')) idleError = ''
+    } catch (err) {
+      idleError = 'No pude hablar con el motor de Agent Helper: ' + err.message
+    }
+  }
+
+  // Historial del proyecto de la pestaña, cada ~5 s o al cambiar algo.
+  async function refreshHistory() {
+    const id = tab?.runId ? tab.projectId : projectId
+    if (!id) history = { projectId: '', runs: [], total: 0, at: Date.now(), error: '' }
+    else if (id !== history.projectId || Date.now() - history.at > 5_000) {
       try {
-        projects = (await rpc('projects.list', {})).projects ?? []
-        projectsAt = Date.now()
-        if (!projectId) projectId = (await chrome.storage.local.get('lastProject')).lastProject ?? ''
-        if (!projects.some((p) => p.id === projectId)) projectId = ''
-        if (idleError.startsWith('No pude hablar')) idleError = ''
+        const r = await rpc('projects.history', { project_id: id, limit: 30 })
+        history = { projectId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
       } catch (err) {
-        idleError = 'No pude hablar con el motor de Agent Helper: ' + err.message
+        const runs = history.projectId === id ? history.runs : []
+        history = { projectId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
       }
     }
+    panel.showHistory({
+      project: projects.find((p) => p.id === history.projectId) ?? null,
+      runs: history.runs,
+      total: history.total,
+      chatId: tab?.chatId ?? '',
+      error: history.error,
+    })
+  }
+
+  async function idle(page) {
+    const earlier = history.projectId === projectId ? history.total : 0
     panel.showIdle({
       projects,
       projectId,
       canStart: page.state === 'ready',
       notice: page.state === 'ready' ? '' : PAGE_WAIT[page.state],
       error: idleError,
+      picking,
+      typePath,
+      earlierTasks: earlier,
+      // Si este chat ya trabajó en la carpeta, ya lo sabe.
+      summaryDefault: earlier > 0 && !(tab?.chatId && tab.projectId === projectId),
     })
   }
 
@@ -296,8 +384,13 @@
     }
     const finished = ['completed', 'cancelled', 'failed'].includes(run.state)
     if (finished) runError = ''
+    if (run.state !== lastRunState) {
+      lastRunState = run.state
+      history.at = 0
+    }
     panel.showRun({
       run,
+      project: projects.find((p) => p.id === tab.projectId) ?? null,
       phase,
       message,
       error: runError,
@@ -321,8 +414,10 @@
       panel.ensureAttached()
       const page = inspectPage()
       panel.setPage(page.state, page.variant?.name)
+      await refreshProjects()
       if (!tab?.runId) await idle(page)
       else await withRun(page)
+      await refreshHistory()
     } catch (err) {
       console.warn('agent-helper', err)
     } finally {
@@ -331,9 +426,10 @@
     }
   }
 
-  send({ type: 'tab:get' }).then((r) => {
+  Promise.all([send({ type: 'tab:get' }), chrome.storage.local.get('panelCollapsed')]).then(([r, prefs]) => {
     tab = r?.value ?? null
     projectId = tab?.projectId ?? ''
+    panel.setCollapsed(!!prefs.panelCollapsed)
     tick()
   })
 })()
