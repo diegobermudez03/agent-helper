@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/service"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
@@ -20,6 +23,9 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	var c common
 	fs := a.flags("serve", &c, false)
 	dir := fs.String("dir", "", "engine directory for the socket and lock (default: <user config dir>/agent-helper)")
+	ollamaURL := fs.String("ollama-url", model.DefaultOllamaURL, "Ollama server URL")
+	scripts := fs.String("scripts", os.Getenv("AGENTD_SCRIPTS"), "development only: folder of scripted models (<name>.json → provider script:<name>); default $AGENTD_SCRIPTS")
+	scriptDelay := fs.Duration("script-delay", 0, "simulated latency per scripted reply")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -35,10 +41,22 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		*dir = d
 	}
 	logger := log.New(a.stderr, "agentd: ", log.LstdFlags)
+	if *scripts != "" {
+		abs, err := filepath.Abs(*scripts)
+		if err != nil {
+			return a.fail(err)
+		}
+		*scripts = abs
+	}
+	// Los métodos se enlazan al servicio después de abrir la base, que solo se
+	// abre con el candado tomado.
+	var svc *service.Service
+	methods := map[string]ipc.Handler{}
 	srv, err := ipc.Listen(ipc.ServerConfig{
 		Dir:      *dir,
 		Protocol: protocol.Version,
 		Engine:   version.Engine,
+		Methods:  methods,
 		Logf:     logger.Printf,
 	})
 	if errors.Is(err, ipc.ErrAlreadyRunning) {
@@ -58,6 +76,27 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 	defer st.Close()
+	dataDir, err := filepath.Abs(filepath.Dir(c.db))
+	if err != nil {
+		srv.Close()
+		return a.fail(err)
+	}
+	svc = service.New(service.Config{
+		Store:     st,
+		DataDir:   dataDir,
+		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay},
+		Logf:      logger.Printf,
+	})
+	for name, h := range svc.Methods() {
+		methods[name] = h
+	}
+	if err := svc.Start(ctx); err != nil {
+		srv.Close()
+		return a.fail(err)
+	}
+	// Al salir, las ejecuciones en curso quedan en running y se reanudan en el
+	// próximo arranque; se espera a que guarden su estado antes de cerrar la base.
+	defer svc.Wait()
 
 	fmt.Fprintf(a.stdout, "agentd %s (protocol %d) listening on %s, db %s\n", version.Engine, protocol.Version, srv.Path(), c.db)
 	if err := srv.Serve(ctx); err != nil {

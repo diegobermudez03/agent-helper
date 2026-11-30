@@ -318,3 +318,82 @@ func (s *Store) Events(ctx context.Context, runID string) ([]RunEvent, error) {
 	}
 	return out, rows.Err()
 }
+
+// ListProjects devuelve los proyectos por fecha de creación.
+func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, root_path, created_at FROM projects ORDER BY created_at, rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Project
+	for rows.Next() {
+		var p Project
+		var created int64
+		if err := rows.Scan(&p.ID, &p.Name, &p.RootPath, &created); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = time.UnixMilli(created)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ChatSummary es un chat con su ejecución sin terminar, si la tiene.
+type ChatSummary struct {
+	Chat
+	ActiveRunID    string
+	ActiveRunState RunState
+}
+
+// ListChats devuelve los chats de un proyecto por fecha de creación, cada uno
+// con su ejecución sin terminar (si hay).
+func (s *Store) ListChats(ctx context.Context, projectID string) ([]ChatSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.project_id, c.title, c.transport, c.created_at,
+			coalesce(r.id, ''), coalesce(r.state, '')
+		FROM chats c
+		LEFT JOIN runs r ON r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')
+		WHERE c.project_id = ? ORDER BY c.created_at, c.rowid`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChatSummary
+	for rows.Next() {
+		var c ChatSummary
+		var created int64
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &created, &c.ActiveRunID, &c.ActiveRunState); err != nil {
+			return nil, err
+		}
+		c.CreatedAt = time.UnixMilli(created)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// RunsInState devuelve las ejecuciones en alguno de los estados dados, de la
+// más vieja a la más nueva.
+func (s *Store) RunsInState(ctx context.Context, states ...RunState) ([]Run, error) {
+	if len(states) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(states))
+	for i, st := range states {
+		args[i] = st
+	}
+	q := `SELECT ` + runCols + ` FROM runs WHERE state IN (?` + strings.Repeat(",?", len(states)-1) + `) ORDER BY created_at, rowid`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

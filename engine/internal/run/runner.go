@@ -93,7 +93,11 @@ type Env struct {
 // Config configura el Runner.
 type Config struct {
 	Store *store.Store
+	// Model atiende todas las ejecuciones, salvo que ModelFor esté definido.
 	Model model.Model
+	// ModelFor elige el modelo de cada ejecución (por ejemplo, el proveedor
+	// de su chat). Se consulta en cada Resume.
+	ModelFor func(ctx context.Context, r store.Run) (model.Model, error)
 	// OpenEnv abre las herramientas del proyecto al que está fijada la
 	// ejecución (su raíz sale de la base, no del llamador).
 	OpenEnv func(ctx context.Context, p store.Project) (*Env, error)
@@ -207,7 +211,16 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 	if env.Close != nil {
 		defer env.Close()
 	}
-	d := &driver{r: r, st: r.cfg.Store, run: run, env: env, limits: limits, bg: context.WithoutCancel(ctx)}
+	m := r.cfg.Model
+	if r.cfg.ModelFor != nil {
+		if m, err = r.cfg.ModelFor(ctx, run); err != nil {
+			return run, fmt.Errorf("run: model for %s: %w", run.ID, err)
+		}
+	}
+	if m == nil {
+		return run, errors.New("run: no model configured")
+	}
+	d := &driver{r: r, st: r.cfg.Store, run: run, env: env, model: m, limits: limits, bg: context.WithoutCancel(ctx)}
 	return d.drive(ctx)
 }
 
@@ -385,6 +398,7 @@ type driver struct {
 	st     *store.Store
 	run    store.Run
 	env    *Env
+	model  model.Model
 	limits Limits
 	bg     context.Context // para persistir aunque ctx se cancele
 	mark   time.Time       // inicio del tramo activo sin contabilizar
@@ -523,7 +537,7 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	if size > d.limits.MaxTranscriptBytes {
 		return d.fail(ReasonLimitSize, fmt.Sprintf("history is %d bytes, limit %d", size, d.limits.MaxTranscriptBytes))
 	}
-	resp, err := d.r.cfg.Model.Next(ctx, req)
+	resp, err := d.model.Next(ctx, req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

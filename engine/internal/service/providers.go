@@ -1,0 +1,157 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/model"
+)
+
+// Providers resuelve el proveedor guardado en un chat ("ollama:<modelo>" o
+// "script:<nombre>") en un modelo.
+type Providers struct {
+	// OllamaURL es el servidor de Ollama; vacío usa model.DefaultOllamaURL.
+	OllamaURL string
+	// ScriptsDir habilita modelos simulados para desarrollo y pruebas: cada
+	// <nombre>.json de la carpeta es el proveedor "script:<nombre>". Vacío
+	// los desactiva.
+	ScriptsDir string
+	// ScriptDelay simula la latencia de los modelos simulados.
+	ScriptDelay time.Duration
+	// HTTP consulta la lista de modelos de Ollama; nil usa uno con timeout corto.
+	HTTP *http.Client
+}
+
+const (
+	kindOllama = "ollama"
+	kindScript = "script"
+)
+
+func (p *Providers) ollamaURL() string {
+	if p.OllamaURL == "" {
+		return model.DefaultOllamaURL
+	}
+	return strings.TrimRight(p.OllamaURL, "/")
+}
+
+// List devuelve los proveedores disponibles ahora. Si Ollama no responde,
+// lo explica en el aviso y no devuelve modelos de Ollama.
+func (p *Providers) List(ctx context.Context) api.ProvidersResult {
+	var out api.ProvidersResult
+	names, err := p.ollamaModels(ctx)
+	if err != nil {
+		out.Notice = fmt.Sprintf("Ollama no responde en %s (%v). Ábrelo para usar modelos locales.", p.ollamaURL(), err)
+	} else if len(names) == 0 {
+		out.Notice = "Ollama está corriendo pero no tiene modelos descargados (ollama pull <modelo>)."
+	}
+	for _, n := range names {
+		out.Providers = append(out.Providers, api.Provider{ID: kindOllama + ":" + n, Label: "Ollama · " + n, Kind: kindOllama, Available: true})
+	}
+	for _, n := range p.scripts() {
+		out.Providers = append(out.Providers, api.Provider{ID: kindScript + ":" + n, Label: "Simulado · " + n, Kind: kindScript, Available: true})
+	}
+	if out.Providers == nil {
+		out.Providers = []api.Provider{}
+	}
+	return out
+}
+
+func (p *Providers) ollamaModels(ctx context.Context) ([]string, error) {
+	client := p.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 2 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.ollamaURL()+"/api/tags", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.Unwrap(err) // sin repetir la URL
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var body struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&body); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, m := range body.Models {
+		if m.Name != "" {
+			names = append(names, m.Name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func (p *Providers) scripts() []string {
+	if p.ScriptsDir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(p.ScriptsDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && e.Type().IsRegular() && n != "" {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// Check valida un proveedor antes de guardarlo en un chat o de iniciar una
+// ejecución. No exige que Ollama esté corriendo: si no responde, la ejecución
+// queda en pausa con el error y se puede reanudar.
+func (p *Providers) Check(spec string) error {
+	_, err := p.Model(spec)
+	return err
+}
+
+// Model construye el modelo de un proveedor.
+func (p *Providers) Model(spec string) (model.Model, error) {
+	kind, name, ok := strings.Cut(spec, ":")
+	if !ok || name == "" {
+		return nil, fmt.Errorf("provider %q must look like ollama:<model> or script:<name>", spec)
+	}
+	switch kind {
+	case kindOllama:
+		return &model.Ollama{Model: name, BaseURL: p.ollamaURL()}, nil
+	case kindScript:
+		if p.ScriptsDir == "" {
+			return nil, errors.New("scripted providers are disabled (start agentd serve with --scripts)")
+		}
+		if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+			return nil, fmt.Errorf("invalid script name %q", name)
+		}
+		f, err := os.Open(filepath.Join(p.ScriptsDir, name+".json"))
+		if err != nil {
+			return nil, fmt.Errorf("script %q: %w", name, err)
+		}
+		defer f.Close()
+		replies, err := model.LoadScript(f)
+		if err != nil {
+			return nil, err
+		}
+		return &model.Scripted{Replies: replies, Delay: p.ScriptDelay}, nil
+	}
+	return nil, fmt.Errorf("unknown provider kind %q", kind)
+}

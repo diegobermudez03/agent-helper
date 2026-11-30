@@ -254,3 +254,50 @@ func TestStepsAndActions(t *testing.T) {
 		t.Fatalf("journal_mode = %s %v", mode, err)
 	}
 }
+
+func TestListProjectsChatsAndRunsInState(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, c1 := seed(t, s)
+	p2, err := s.EnsureProject(ctx, "otro", "/tmp/otro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := s.CreateChat(ctx, p.ID, "segundo", "ollama:x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := s.ListProjects(ctx)
+	if err != nil || len(ps) != 2 || ps[0].ID != p.ID || ps[1].ID != p2.ID {
+		t.Fatalf("projects = %+v, %v", ps, err)
+	}
+	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c1.ID, Goal: "g", Limits: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "g", Limits: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done.State = RunCancelled
+	if err := s.SaveRun(ctx, &done, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	chats, err := s.ListChats(ctx, p.ID)
+	if err != nil || len(chats) != 2 {
+		t.Fatalf("chats = %+v, %v", chats, err)
+	}
+	if chats[0].ID != c1.ID || chats[0].ActiveRunID != r1.ID || chats[0].ActiveRunState != RunCreated {
+		t.Fatalf("chat 1 = %+v", chats[0])
+	}
+	if chats[1].ID != c2.ID || chats[1].ActiveRunID != "" || chats[1].Transport != "ollama:x" {
+		t.Fatalf("chat 2 = %+v", chats[1])
+	}
+	if other, err := s.ListChats(ctx, p2.ID); err != nil || len(other) != 0 {
+		t.Fatalf("other project chats = %+v, %v", other, err)
+	}
+	got, err := s.RunsInState(ctx, RunCreated, RunRunning)
+	if err != nil || len(got) != 1 || got[0].ID != r1.ID {
+		t.Fatalf("runs in state = %+v, %v", got, err)
+	}
+}
