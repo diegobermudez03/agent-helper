@@ -1,0 +1,34 @@
+# SO y editores
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Claude Code: ajustes locales de cada máquina
+.claude/settings.local.json
+
+# Go
+*.test
+*.out
+/bin/
+dist/
+coverage.*
+
+# Node
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+
+# Builds de escritorio
+desktop/build/bin/
+desktop/frontend/dist/
+
+# Datos locales y secretos
+*.db
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.example
+*.pem
+*.key

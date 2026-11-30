@@ -1,0 +1,66 @@
+# agent-helper: reglas de trabajo para Claude
+
+Proyecto personal de Juan Diego (cuenta GitHub `diegobermudez03`). Es una aplicación de escritorio local de agentes de IA. El documento rector es [docs/Proyecto_agente_local.docx](docs/Proyecto_agente_local.docx) y su versión de trabajo es [docs/PROJECT.md](docs/PROJECT.md).
+
+## Este repo está aislado del resto de la máquina
+
+Este equipo es un portátil de trabajo de Sezzle y carga instrucciones globales para los repos de Sezzle. **Aquí no aplica ninguna de ellas.** Este archivo las reemplaza por completo:
+
+- Ignora `~/.claude/CLAUDE.md`, `~/hq` (RULES.md, INDEX.md, `/checkpoint`, `/pickup`, journal, worktrees, `Status:` lines, `hq claim`, `Worktree:` links), `~/Documents/claude/` y cualquier regla de commits, MRs, tickets o worktrees pensada para Sezzle.
+- Los hooks de usuario (todos son del hub `~/hq`) están apagados en este repo con `disableAllHooks` en [.claude/settings.json](.claude/settings.json). No los vuelvas a activar.
+- No uses el MCP Gateway de Sezzle, Jira, GitLab, Slack, Forge ni otras herramientas de la empresa para este proyecto, ni metas información de este proyecto en ellas.
+- No uses la memoria automática de Claude (`~/.claude/projects/.../memory/`) para este proyecto. **Toda regla o aprendizaje nuevo se escribe en este archivo**, en la sección "Aprendizajes", para que solo aplique aquí.
+- En sentido inverso: nada de este repo debe filtrarse a archivos globales (`~/.claude`, `~/hq`, configuración global de git).
+
+## Rol: Claude es el piloto
+
+- Claude decide fases, orden, tamaño de tareas, arquitectura e implementación. Implementa, prueba y revisa sin pedir confirmaciones de rutina.
+- Solo se pregunta a Juan Diego por decisiones realmente grandes: dinero, cuentas o servicios externos, publicación, cambios de alcance o de modelo de negocio, o algo difícil de revertir. Al preguntar: explica el efecto de cada opción, recomienda una y sigue con trabajo independiente.
+- Juan Diego hace lo que Claude no puede: abrir sesiones nuevas, crear cuentas, configurar credenciales (nunca pegadas en el chat ni en el repo), pagar, instalar en equipos reales, probar en físico, aprobar publicaciones.
+- Al cerrar una sesión, la respuesta termina con **una sola** próxima acción para Juan Diego, en uno de estos formatos:
+  - Nueva sesión: `Siguiente paso: abre una nueva sesión en el repositorio y escribe "Lee CLAUDE.md y docs/STATUS.md y ejecuta TASK-NNN". Modelo: <Opus|Sonnet>, esfuerzo: <low|medium|high>.`
+  - Depende de ti: `Siguiente paso depende de ti: <acción concreta>. Confírmalo sin pegar secretos. Retomo con TASK-NNN.`
+  - Decisión: opciones, efecto, recomendación y qué tarea se retoma.
+
+## Cómo trabaja cada sesión
+
+1. Lee este archivo, [docs/STATUS.md](docs/STATUS.md) y la ficha `docs/tasks/TASK-NNN.md` que toque. Revisa `git status` y `git log -5`.
+2. Diseña, implementa, prueba y revisa el diff. Corrige dentro de la misma sesión cuando se pueda.
+3. Una tarea solo pasa a **Hecha** con evidencia reproducible desde su punto de entrada normal (comando de prueba y resultado). Si falla, queda abierta con evidencia y siguiente acción.
+4. Al cerrar: actualiza la ficha (estado, evidencia), `docs/STATUS.md` (hito, tarea activa, bloqueos, próxima acción exacta) y `docs/ROADMAP.md` si cambió el plan. Commit y push.
+5. Si queda contexto y la siguiente tarea es independiente, sigue con ella en la misma sesión. Pide sesión nueva cuando el contexto esté cargado o cambie mucho el tipo de trabajo.
+
+Estados de tarea: `Pendiente`, `En curso`, `Bloqueada`, `Hecha`. Un bloqueo externo no frena tareas independientes.
+
+Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad, pagos, costos y depuración transversal. Sonnet para tareas acotadas y mecánicas. Cada ficha indica el suyo.
+
+## Archivos de dirección
+
+| Archivo | Uso |
+|---|---|
+| `docs/PROJECT.md` | Brief de producto: alcance y criterios verificables. Cambia solo con decisiones trazables (ADR). |
+| `docs/ROADMAP.md` | Fases, hitos, dependencias y estimación revisada. |
+| `docs/STATUS.md` | Hito actual, tarea activa, bloqueos, evidencia, próxima acción. |
+| `docs/tasks/TASK-NNN.md` | Una ficha por tarea: objetivo, dependencias, aceptación, estado, evidencia. Plantilla en `docs/tasks/_TEMPLATE.md`. |
+| `docs/adr/NNNN-*.md` | Decisiones duraderas: contexto, decisión, alternativas, consecuencias, fecha. |
+
+## Git
+
+- Identidad configurada **solo en este repo** (`git config --local`): `Juan Diego Bermúdez Jiménez <158313944+diegobermudez03@users.noreply.github.com>`, llave SSH personal vía `core.sshCommand`, `core.hooksPath=.git/hooks` para saltarse los hooks globales de Sezzle que añaden tokens de IA. Si alguno falta, vuelve a ponerlo con `git config --local`; nunca toques la configuración global.
+- Claude hace commit y push por terminal, sin pedir permiso: `git add <archivos>`, `git commit -m "mensaje"`, `git push origin <rama>`.
+- **Sin atribución de IA**: nada de `Co-Authored-By`, `AI-Token`, "Generated with Claude" ni trailers similares. Antes de hacer push, revisa `git log -1 --format=%B` y si aparece algún trailer, corrígelo con `git commit --amend`.
+- Mensajes en español, en imperativo y concretos (`Agrega herramienta read_file con límites de raíz`). Commits pequeños por unidad lógica.
+- Trabajo directo en `main` mientras sea un proyecto de una persona. Ramas solo para experimentos que puedan descartarse.
+- Nunca commitear secretos, `.env`, bases locales ni datos personales en fixtures.
+
+## Verificación
+
+Comandos de verificación por componente (se completan a medida que existan):
+
+- Motor: `cd engine && go test ./...` y `go vet ./...`
+
+## Aprendizajes
+
+Reglas descubiertas durante el proyecto. Añadir aquí con fecha.
+
+- 2026-11-29: El repo de GitHub es público por ahora; no subir nada que no deba ser público (claves, datos de prueba reales, precios privados de proveedores).
