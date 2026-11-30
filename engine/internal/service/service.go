@@ -166,6 +166,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodProjectsList:    handle(s.projects),
 		api.MethodProjectsAdd:     handle(s.addProject),
 		api.MethodProjectsSummary: handle(s.summary),
+		api.MethodProjectsHistory: handle(s.history),
 		api.MethodChatsList:       handle(s.chats),
 		api.MethodChatsCreate:     handle(s.createChat),
 		api.MethodRunsList:        handle(s.runs),
@@ -320,7 +321,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Goal: r.Goal, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
-		Driving: driving, DriverError: derr,
+		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
 	}
 	if r.State == store.RunAwaitingReply {
 		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
@@ -361,7 +362,17 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if err := s.cfg.Providers.Check(c.Transport); err != nil {
 		return api.Run{}, invalid("%v", err)
 	}
-	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Limits: s.cfg.Limits})
+	var summary string
+	if p.WithSummary {
+		text, n, err := s.summaryText(ctx, c.ProjectID)
+		if err != nil {
+			return api.Run{}, err
+		}
+		if n > 0 {
+			summary = text
+		}
+	}
+	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: summary, Limits: s.cfg.Limits})
 	if err != nil {
 		return api.Run{}, err
 	}

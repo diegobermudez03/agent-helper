@@ -153,7 +153,10 @@ type StartRequest struct {
 	ProjectID string
 	ChatID    string
 	Goal      string
-	Limits    Limits // los campos en cero toman DefaultLimits
+	// Context acompaña al objetivo en el primer mensaje (p. ej. el resumen
+	// del trabajo anterior en el proyecto). Opcional.
+	Context string
+	Limits  Limits // los campos en cero toman DefaultLimits
 }
 
 // Create registra una ejecución nueva sin avanzarla. Falla con
@@ -167,7 +170,7 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 		return store.Run{}, err
 	}
 	raw, _ := json.Marshal(l)
-	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal, Limits: string(raw)})
+	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal, Limits: string(raw), Context: strings.TrimSpace(req.Context)})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -660,7 +663,11 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	}
 	defs := d.env.Tools.Definitions()
 	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: WebSystemPrompt(defs), Tools: defs}
-	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: d.run.Goal})
+	first := d.run.Goal
+	if d.run.Context != "" {
+		first += "\n\n" + d.run.Context
+	}
+	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: first})
 	for _, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
 		switch st.Kind {

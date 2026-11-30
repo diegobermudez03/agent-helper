@@ -65,14 +65,17 @@ type Chat struct {
 	CreatedAt time.Time
 }
 
-// Run es una ejecución. ProjectID, ChatID, Goal y Limits no cambian después
-// de crearla (la base lo impone con un trigger).
+// Run es una ejecución. ProjectID, ChatID, Goal, Limits y Context no cambian
+// después de crearla (la base lo impone con un trigger).
 type Run struct {
 	ID        string
 	ProjectID string
 	ChatID    string
 	Goal      string
 	Limits    string // JSON, lo interpreta el paquete run
+	// Context es el resumen del trabajo anterior en el proyecto que acompaña
+	// al objetivo en el primer mensaje (vacío si no se pidió).
+	Context   string
 	State     RunState
 	Reason    string
 	StepCount int
@@ -163,6 +166,7 @@ type NewRun struct {
 	ChatID    string
 	Goal      string
 	Limits    string
+	Context   string
 }
 
 // CreateRun crea una ejecución en estado created. Falla con ErrChatBusy si la
@@ -171,7 +175,7 @@ type NewRun struct {
 func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	now := s.ms()
 	r := Run{
-		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits,
+		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
 		State: RunCreated, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -183,8 +187,8 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, state, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.State, now, now)
+		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, state, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.State, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -212,13 +216,13 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 	return id, err
 }
 
-const runCols = `id, project_id, chat_id, goal, limits, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
+const runCols = `id, project_id, chat_id, goal, limits, context, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
 	var finished sql.NullInt64
-	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.State, &r.Reason, &r.StepCount,
+	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err

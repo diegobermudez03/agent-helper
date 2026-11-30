@@ -23,6 +23,9 @@ const (
 	// MethodProjectsSummary devuelve un resumen del trabajo hecho en el
 	// proyecto, para pegarlo al empezar en otro chat o con otro proveedor.
 	MethodProjectsSummary = "projects.summary"
+	// MethodProjectsHistory devuelve las ejecuciones del proyecto de todos
+	// sus chats y proveedores, de la más nueva a la más vieja.
+	MethodProjectsHistory = "projects.history"
 	MethodChatsList       = "chats.list"
 	MethodChatsCreate     = "chats.create"
 	MethodRunsList        = "runs.list"
@@ -125,6 +128,34 @@ type SummaryResult struct {
 	Text string `json:"text"`
 }
 
+// HistoryParams son los parámetros de projects.history. Limit acota cuántas
+// ejecuciones se devuelven (0 = 50, máximo 200).
+type HistoryParams struct {
+	ProjectID string `json:"project_id"`
+	Limit     int    `json:"limit,omitempty"`
+}
+
+// HistoryRun es una ejecución del historial del proyecto, con el chat del
+// que viene y el recuento de sus acciones.
+type HistoryRun struct {
+	Run
+	Provider  string `json:"provider"`
+	ChatTitle string `json:"chat_title"`
+	// Actions cuenta las llamadas a herramientas; ChangesApplied y
+	// ChangesDenied, los parches aplicados y los rechazados (por el usuario o
+	// por el motor).
+	Actions        int `json:"actions"`
+	ChangesApplied int `json:"changes_applied"`
+	ChangesDenied  int `json:"changes_denied"`
+}
+
+// HistoryResult responde a projects.history. Total es el número de
+// ejecuciones del proyecto (puede ser mayor que len(Runs)).
+type HistoryResult struct {
+	Runs  []HistoryRun `json:"runs"`
+	Total int          `json:"total"`
+}
+
 // ChatsParams son los parámetros de chats.list.
 type ChatsParams struct {
 	ProjectID string `json:"project_id"`
@@ -173,6 +204,9 @@ type Run struct {
 	// ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
 	// motor aún no la procesa. No hay que volver a enviarla.
 	ReplyDelivered bool `json:"reply_delivered,omitempty"`
+	// WithSummary: el primer mensaje llevó el resumen del trabajo anterior
+	// en el proyecto (runs.start con with_summary).
+	WithSummary bool `json:"with_summary,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
@@ -181,10 +215,14 @@ type RunsResult struct {
 }
 
 // StartRunParams son los parámetros de runs.start. La ejecución queda fijada
-// al chat y a su proyecto.
+// al chat y a su proyecto. Con WithSummary, el primer mensaje lleva después
+// de la tarea el resumen del trabajo anterior en el proyecto (el de
+// projects.summary), para seguir en otro chat o con otro proveedor; si el
+// proyecto no tiene ejecuciones anteriores no se añade nada.
 type StartRunParams struct {
-	ChatID string `json:"chat_id"`
-	Goal   string `json:"goal"`
+	ChatID      string `json:"chat_id"`
+	Goal        string `json:"goal"`
+	WithSummary bool   `json:"with_summary,omitempty"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).

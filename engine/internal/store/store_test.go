@@ -38,7 +38,7 @@ func TestMigrations(t *testing.T) {
 	ctx := context.Background()
 	s, file := openTest(t)
 	v, err := s.SchemaVersion(ctx)
-	if err != nil || v != 2 {
+	if err != nil || v != 3 {
 		t.Fatalf("version = %d, %v", v, err)
 	}
 	info, err := os.Stat(file)
@@ -118,11 +118,15 @@ func TestRunIsPinned(t *testing.T) {
 	s, _ := openTest(t)
 	p, c := seed(t, s)
 	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Context: "antes"})
+	if got, err := s.GetRun(ctx, r.ID); err != nil || got.Context != "antes" {
+		t.Fatalf("context = %q, %v", got.Context, err)
+	}
 	for _, q := range []string{
 		`UPDATE runs SET chat_id = '` + c2.ID + `' WHERE id = ?`,
 		`UPDATE runs SET goal = 'otro' WHERE id = ?`,
 		`UPDATE runs SET limits = '{"max_steps":1}' WHERE id = ?`,
+		`UPDATE runs SET context = 'otro' WHERE id = ?`,
 	} {
 		if _, err := s.db.Exec(q, r.ID); err == nil || !strings.Contains(err.Error(), "pinned") {
 			t.Fatalf("%s: %v", q, err)

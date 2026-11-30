@@ -134,6 +134,12 @@ export interface Run {
      * motor aún no la procesa. No hay que volver a enviarla.
      */
     "reply_delivered"?: boolean;
+
+    /**
+     * WithSummary: el primer mensaje llevó el resumen del trabajo anterior
+     * en el proyecto (runs.start con with_summary).
+     */
+    "with_summary"?: boolean;
 }
 
 /**

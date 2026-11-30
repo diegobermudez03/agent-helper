@@ -44,11 +44,11 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 2 {
+	if v, _ := s.SchemaVersion(ctx); v != 3 {
 		t.Fatalf("version %d", v)
 	}
 	r, err := s.GetRun(ctx, "run_1")
-	if err != nil || r.State != RunAwaitingApproval || r.StepCount != 1 || r.PendingPrompt != "" || r.Reply != "" {
+	if err != nil || r.State != RunAwaitingApproval || r.StepCount != 1 || r.PendingPrompt != "" || r.Reply != "" || r.Context != "" {
 		t.Fatalf("run = %+v, %v", r, err)
 	}
 	if st, _ := s.Steps(ctx, "run_1"); len(st) != 1 {
@@ -71,6 +71,9 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET goal = 'other' WHERE id = 'run_1'`); err == nil {
 		t.Fatal("pinned goal changed")
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET context = 'other' WHERE id = 'run_1'`); err == nil {
+		t.Fatal("pinned context changed")
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET state = 'awaiting_reply' WHERE id = 'run_1'`); err != nil {
 		t.Fatalf("awaiting_reply rejected: %v", err)
