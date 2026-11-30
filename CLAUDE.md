@@ -63,4 +63,5 @@ Comandos de verificación por componente (se completan a medida que existan):
 
 Reglas descubiertas durante el proyecto. Añadir aquí con fecha.
 
-- 2026-11-29: El repo de GitHub es público por ahora; no subir nada que no deba ser público (claves, datos de prueba reales, precios privados de proveedores).
+- 2026-11-29: El repo de GitHub es público por decisión de Juan Diego. No subir nada que no deba ser público: claves, datos reales en fixtures, información personal.
+- 2026-11-29: Nunca usar cuentas, llaves ni modelos de Sezzle (incluida la cuenta de Claude de la empresa como API) dentro de la app. Para desarrollo se usa Ollama local (ADR-0004).

@@ -62,6 +62,6 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 | D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003 |
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
 | D3 | Canal permitido del primer chat web (validez comercial del puente) | Juan Diego con la investigación de TASK-011 | Posicionamiento comercial, alcance de F2 | Pendiente |
-| D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Pendiente |
+| D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, ADR-0004 |
 | D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |
