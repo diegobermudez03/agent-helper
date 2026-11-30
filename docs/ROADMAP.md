@@ -19,7 +19,7 @@ Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propo
 
 - Spike de Wails v3 en macOS y IPC app ↔ motor (TASK-008). **Hecha** el 2026-11-29: Wails v3.1.0 estable, socket 0600 con instancia única (ADR-0007).
 - UI: chat, proyectos, cambio entre conversaciones, diff y aprobación (TASK-009). **Hecha** el 2026-11-29: las ejecuciones las conduce el motor y la UI consulta por IPC (ADR-0008).
-- Adaptador manual de texto para chats web elegidos por el usuario (TASK-010).
+- Adaptador manual de texto para chats web elegidos por el usuario (TASK-010): primer camino real del producto (ADR-0009).
 
 Hito: demostración de desarrollo completa en la app de macOS (corregir archivo, aprobar diff, validar prueba) y cambio entre dos chats sin mover la ejecución.
 
@@ -61,7 +61,7 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 |---|---|---|---|---|
 | D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003 |
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
-| D3 | Canal permitido del primer chat web (validez comercial del puente) | Juan Diego con la investigación de TASK-011 | Posicionamiento comercial, alcance de F2 | Pendiente |
-| D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, ADR-0004 |
+| D3 | Cómo operar cada chat web con el menor riesgo frente a sus condiciones de uso | Juan Diego con la investigación de TASK-011 | Alcance de F2, qué consultar con un abogado | Pendiente. El núcleo ya está decidido: chats web del usuario (ADR-0009) |
+| D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
 | D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |

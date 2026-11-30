@@ -4,7 +4,7 @@ Actualizado: 2026-11-29
 
 ## Hito actual
 
-F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008, TASK-009 y TASK-010 hechas: la app tiene proyectos, chats con proveedor, progreso, diff con aprobación/rechazo y cancelación; las ejecuciones las conduce el motor (ADR-0008). Para cerrar el hito falta la demostración con Ollama en la app.
+F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008, TASK-009 y TASK-010 hechas: la app tiene proyectos, chats con proveedor, progreso, diff con aprobación/rechazo y cancelación; las ejecuciones las conduce el motor (ADR-0008). Para cerrar el hito falta la demostración en la app, con Ollama solo como modelo de prueba. Núcleo del producto aclarado: chats web gratuitos del usuario (ADR-0009).
 
 ## Tareas
 
@@ -40,6 +40,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-011 (Opus, esfuerzo medio) en una sesión nueva.
+Ejecutar TASK-011 (Opus, esfuerzo medio) en una sesión nueva. Con ADR-0009 cambia su enfoque: el núcleo ya es el chat web del usuario; la tarea define cómo operar cada proveedor con el menor riesgo.
 
 Cuando pueda, Juan Diego revisa la app a ojo (la sesión no ve la ventana): `cd desktop && ~/go/bin/wails3 package`, abrir `bin/AgentHelper.app`, agregar una carpeta de prueba, crear un chat con `Ollama · qwen3.8:27b`, pedir un cambio pequeño, aprobar o rechazar el diff, cambiar de chat mientras trabaja y cancelar otra ejecución. Para probar sin Ollama: `AGENTD_SCRIPTS=<carpeta con guiones .json>` al abrir la app desde terminal (ver CLAUDE.md). Anotar en STATUS lo que se vea mal.

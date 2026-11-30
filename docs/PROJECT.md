@@ -1,10 +1,10 @@
 # Brief de producto
 
-Fuente: [Proyecto_agente_local.docx](Proyecto_agente_local.docx) (29 nov 2026). Este archivo es la versión de trabajo. Si cambia algo del alcance, se registra en un ADR y se actualiza aquí. Las referencias `[NN]` apuntan a las fuentes numeradas del Word.
+Fuente: [Proyecto_agente_local.docx](Proyecto_agente_local.docx) (29 nov 2026), generado con IA. **Si el documento y lo que dice Juan Diego difieren, manda Juan Diego.** Este archivo es la versión de trabajo. Si cambia algo del alcance, se registra en un ADR y se actualiza aquí. Las referencias `[NN]` apuntan a las fuentes numeradas del Word.
 
 ## Qué es
 
-Una aplicación de escritorio que convierte conversaciones de IA en acciones que el usuario revisa y ejecuta en su computador. Proyectos, archivos y permisos viven en el equipo. Funciona con una API oficial o un modelo local, y una extensión de Chrome puede enlazar chats web cuando el proveedor lo permita.
+Una aplicación de escritorio que conecta las cuentas gratuitas que el usuario ya tiene en chats de IA (ChatGPT, Gemini, DeepSeek y similares) y les da capacidad de actuar en su computador: leer y editar archivos del proyecto y correr herramientas, con permisos y aprobación del usuario. Proyectos, archivos y permisos viven en el equipo. La conexión con el chat web va por una extensión de Chrome o, como respaldo, copiando y pegando (adaptador manual). Ollama se usa solo para desarrollo y pruebas (ADR-0009).
 
 Meta comercial: prueba gratuita de 14 días y pago único sin renovación, con costo de infraestructura marginal bajo y una licencia que funciona offline.
 
@@ -23,7 +23,7 @@ Primera demostración completa: abrir un PDF local, construir una guía en un pr
 
 - macOS primero, luego Windows. Un solo equipo por usuario (cambiar de máquina = exportar proyecto + reactivar licencia).
 - Texto y archivos corrientes con funciones delimitadas. VS Code y catálogo ampliado después del primer recorrido estable.
-- La validación de mercado se hace con una tarea local completa usando API oficial u Ollama. **La promesa de reutilizar la cuota de un chat web no se anuncia hasta validar un canal permitido por ese proveedor.**
+- El núcleo es usar la cuenta gratuita de chat web del usuario (ADR-0009). Ollama solo sirve para probar el motor. TASK-011 define, por proveedor, cómo hacerlo con el menor riesgo frente a sus condiciones de uso y qué consultar con un abogado antes de vender.
 
 ## Arquitectura
 
