@@ -17,14 +17,14 @@ Determinar, con las condiciones vigentes de ChatGPT, Gemini, Claude y DeepSeek, 
 
 ## Evidencia
 
-- [ADR-0009](../adr/0009-canal-del-primer-chat-web.md): tabla con citas textuales, enlaces y vigencia de cada documento, consultados el 2026-11-29.
+- [ADR-0010](../adr/0010-condiciones-de-uso-de-los-chats-web.md): tabla con citas textuales, enlaces y vigencia de cada documento, consultados el 2026-11-29.
 - Páginas leídas: términos de uso, usage policy y service terms de OpenAI, documentación de MCP y plugins de OpenAI; términos de Google, política de usos prohibidos de IA generativa, Privacy Hub de Gemini y términos de la Gemini API; términos de consumidor, usage policy y commercial terms de Anthropic, guía de MCP local para Claude Desktop.
 - `curl -sL https://gemini.google.com/robots.txt` → `User-agent: *`, `Disallow: /app/`, `Disallow: /chat/` (la cláusula de acceso automatizado de Google remite a robots.txt).
 - `curl https://cdn.deepseek.com/...` → código 6 (no resuelve el dominio). Lo mismo con `platform.deepseek.com` y `api-docs.deepseek.com`.
 
 ## Resultado
 
-Ningún proveedor revisado permite operar su chat web desde una extensión. OpenAI prohíbe extraer Output por programa, Anthropic prohíbe el acceso por script y enrutar pedidos por suscripciones de consumidor, y el robots.txt de Gemini excluye las rutas del chat, al que remite la cláusula de acceso automatizado de Google. Recomendación: no automatizar chats web, cambiar la promesa comercial a "modelo local, tu clave de API o copiar y pegar con tu chat", y evaluar el motor como servidor MCP para que Claude Desktop o ChatGPT llamen a nuestras herramientas por el canal oficial. Decide Juan Diego (D3).
+Ningún proveedor revisado permite operar su chat web desde una extensión. OpenAI prohíbe extraer Output por programa, Anthropic prohíbe el acceso por script y enrutar pedidos por suscripciones de consumidor, y el robots.txt de Gemini excluye las rutas del chat, al que remite la cláusula de acceso automatizado de Google. La recomendación original (salir de los chats web hacia modelo local o clave de API) se escribió sin conocer ADR-0009 y queda reemplazada: con el núcleo en la cuenta gratuita del usuario, ADR-0010 compara copiar y pegar, MCP desde el chat y extensión que opera la pestaña, y recomienda las dos primeras. Decide Juan Diego (D3). La investigación no se rehace: los hallazgos sobre los términos no dependen del enfoque.
 
 ## Notas
 

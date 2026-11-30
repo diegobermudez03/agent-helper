@@ -1,7 +1,7 @@
-# ADR-0009: Canal permitido para el primer chat web
+# ADR-0010: Condiciones de uso de los chats web (investigación de TASK-011)
 
 - Fecha: 2026-11-29
-- Estado: Propuesta. Pendiente de la decisión D3 de Juan Diego.
+- Estado: Hallazgos aceptados como investigación. La "Decisión propuesta" original queda reemplazada por la sección "Opciones dentro de ADR-0009"; D3 sigue pendiente de Juan Diego.
 
 > Esto no es asesoría legal. Es una lectura del texto de los términos publicados, consultados el 2026-11-29. Lo que conviene revisar con un abogado está al final.
 
@@ -20,7 +20,9 @@ El brief contempla una extensión de Chrome que opera el chat web de un proveedo
 
 Coincidencias en los cuatro (los que se pudieron leer): todos prohíben usar las salidas para entrenar modelos que compitan con ellos, eludir límites o protecciones y prestar la cuenta. Ninguno ofrece un permiso explícito para que un tercero opere su chat web.
 
-## Decisión propuesta
+## Decisión propuesta original (antes de ADR-0009)
+
+Se escribió en paralelo a ADR-0009, sin conocerlo. Proponía salir de los chats web; Juan Diego decidió después que el núcleo son las cuentas gratuitas del usuario y que Ollama es solo para pruebas. Se conserva como referencia.
 
 1. **Ningún chat web se automatiza con la extensión** mientras no exista un permiso explícito del proveedor. La F2 se construye y prueba solo contra el sitio controlado; ningún adaptador de proveedor real se publica ni se habilita en la configuración firmada.
 2. **La promesa comercial deja de ser "reutiliza la cuota de tu chat web"** y pasa a: *"Tus archivos y permisos se quedan en tu computador. Funciona con un modelo local gratuito o con tu propia clave de API, y puedes trabajar con el chat que ya usas copiando y pegando."* Las tres vías son legítimas:
@@ -28,6 +30,18 @@ Coincidencias en los cuatro (los que se pudieron leer): todos prohíben usar las
    - **Clave propia** (OpenAI, Gemini, Anthropic, DeepSeek): vía sancionada por cada proveedor; el usuario paga por uso.
    - **Adaptador manual** (TASK-010): el usuario copia el prompt y pega la respuesta. Lo hace una persona, sin automatizar el sitio. Se expone en la app como proveedor "Chat web (copiar y pegar)".
 3. **Nueva vía a evaluar: el motor como servidor MCP.** En lugar de que nosotros operemos el chat, el chat del proveedor llama a nuestras herramientas por el canal oficial: Claude Desktop con un servidor MCP local por stdio (usa la suscripción del usuario sin violar nada) y, para ChatGPT, un plugin MCP por HTTPS o el canal de socios aprobados. Esto conserva casi todo el valor de "usar la suscripción que ya pagas" y cambia el alcance de F2, por eso lo decide Juan Diego.
+
+## Opciones dentro de ADR-0009
+
+El núcleo decidido es que el usuario use su cuenta gratuita de chat web con una IA que actúa en su equipo. Los hallazgos de arriba no cambian con ese enfoque; lo que cambia es la pregunta: por qué vía conectar esa cuenta con la app. De menor a mayor riesgo:
+
+| Vía | Cómo funciona | Riesgo frente a los términos | Valor para el usuario |
+|---|---|---|---|
+| **A. Copiar y pegar** (TASK-010) | La app muestra el prompt, el usuario lo pega en su chat y pega la respuesta de vuelta. | Bajo: lo hace una persona; no hay acceso automatizado. | Funciona con cualquier chat y cuenta gratuita. Fricción alta en tareas de muchos pasos. |
+| **B. El chat llama a la app por MCP** | La app expone sus herramientas como servidor MCP; el chat del proveedor (Claude Desktop con MCP local, conectores o plugins MCP de ChatGPT, herramientas MCP de Gemini) las llama con la aprobación del usuario. | Bajo: es el canal oficial de cada proveedor. | Experiencia fluida con la cuenta del usuario. **Sin verificar** qué planes gratuitos lo habilitan; ChatGPT limita el MCP local de escritorio a socios aprobados. Una integración por proveedor. |
+| **C. La extensión opera el chat web** | La extensión escribe en la pestaña del usuario y lee la respuesta. | Alto o muy alto: OpenAI prohíbe extraer Output por programa, Anthropic prohíbe el acceso por script y enrutar suscripciones de consumidor, Google remite a un robots.txt que excluye el chat; DeepSeek sin verificar. Riesgos: suspensión de la cuenta del usuario, retiro de la extensión de Chrome Web Store, responsabilidad del vendedor (consultar abogado). | La experiencia más directa y con cualquier proveedor web, pero frágil ante cambios de interfaz. |
+
+Recomendación de Claude: construir el producto sobre **A y B** (las dos usan la cuenta gratuita del usuario de forma permitida) y mantener **C** como capacidad técnica probada solo contra el sitio controlado, habilitándola por proveedor únicamente si su texto lo permite (DeepSeek por verificar) o tras consulta legal. Decide Juan Diego (D3).
 
 ## Alternativas
 

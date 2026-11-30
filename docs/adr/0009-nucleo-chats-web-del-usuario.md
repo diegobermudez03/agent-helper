@@ -12,11 +12,11 @@ El brief (`PROJECT.md`, generado a partir de un documento hecho con IA) ponía c
 - El producto conecta las **cuentas gratuitas que el usuario ya tiene** en ChatGPT, Gemini, DeepSeek y similares con la app, que hace de intermediaria y le da a esa IA capacidad de actuar: leer y editar archivos del proyecto, correr herramientas, con permisos y aprobación del usuario.
 - **Ollama es solo para desarrollo y pruebas**: probar el motor sin depender de un sitio web. No es una función del producto ni se anuncia.
 - Las APIs oficiales de pago no son el núcleo. Si algún día se agregan, serán una opción secundaria.
-- El puente de Chrome (F2) y el adaptador manual de texto (TASK-010) pasan a ser el camino principal, no un extra.
+- Conectar la cuenta del usuario es el camino principal, no un extra. La vía concreta (adaptador manual, MCP desde el chat o extensión de Chrome) se decide en D3 (ADR-0010).
 
 ## Riesgos
 
-- **Condiciones de uso**: algunos proveedores restringen operar su chat web de forma automatizada (el brief ya citaba la restricción de ChatGPT individual). La decisión del núcleo está tomada; TASK-011 ya no decide *si* se hace, sino *cómo* hacerlo con el menor riesgo por proveedor (operación visible en la pestaña del usuario, acciones iniciadas por él, adaptador manual como respaldo) y qué conviene consultar con un abogado antes de vender.
+- **Condiciones de uso**: TASK-011 (ADR-0010) encontró que OpenAI y Anthropic prohíben literalmente que un programa opere o lea su chat web, y que Google lo restringe vía robots.txt; DeepSeek sin verificar. La decisión del núcleo (usar la cuenta del usuario) se mantiene; la vía para conectarla (copiar y pegar, MCP desde el chat, o extensión que opera la pestaña) es la decisión D3, con opciones y riesgos en ADR-0010.
 - **Fragilidad**: los sitios cambian su interfaz sin aviso. Los adaptadores por variante y el estado `ui_unrecognized` del brief siguen siendo necesarios.
 - **Límites de las cuentas gratuitas** (mensajes por hora, modelos más pequeños): el agente debe gastar pocos turnos y enviar contexto compacto.
 

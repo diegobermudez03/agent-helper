@@ -23,7 +23,7 @@ Primera demostración completa: abrir un PDF local, construir una guía en un pr
 
 - macOS primero, luego Windows. Un solo equipo por usuario (cambiar de máquina = exportar proyecto + reactivar licencia).
 - Texto y archivos corrientes con funciones delimitadas. VS Code y catálogo ampliado después del primer recorrido estable.
-- El núcleo es usar la cuenta gratuita de chat web del usuario (ADR-0009). Ollama solo sirve para probar el motor. TASK-011 define, por proveedor, cómo hacerlo con el menor riesgo frente a sus condiciones de uso y qué consultar con un abogado antes de vender.
+- El núcleo es usar la cuenta gratuita de chat web del usuario (ADR-0009). Ollama solo sirve para probar el motor. Los términos de OpenAI y Anthropic prohíben que un programa opere su chat web y Google lo restringe (ADR-0010); la vía para conectar la cuenta (copiar y pegar, MCP desde el chat o extensión) es la decisión D3.
 
 ## Arquitectura
 

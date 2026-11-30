@@ -24,11 +24,11 @@ F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008
 
 ## Tarea activa
 
-Ninguna. TASK-011 cerrada con [ADR-0009](adr/0009-canal-del-primer-chat-web.md) (propuesta); falta la decisión D3 de Juan Diego.
+Ninguna. TASK-011 cerrada: sus hallazgos están en [ADR-0010](adr/0010-condiciones-de-uso-de-los-chats-web.md), reencuadrados con el núcleo de ADR-0009.
 
 ## Bloqueos
 
-- D3 (Juan Diego): aceptar o cambiar la propuesta de ADR-0009. Define el alcance de F2 y el mensaje comercial. No frena el cierre de F1.
+- D3 (Juan Diego): por qué vía se conecta la cuenta gratuita del usuario (copiar y pegar, el chat llama a la app por MCP, o extensión que opera la pestaña). Opciones, riesgos y recomendación en ADR-0010. Define F2. No frena el cierre de F1.
 
 ## Entorno verificado
 
@@ -40,6 +40,6 @@ Ninguna. TASK-011 cerrada con [ADR-0009](adr/0009-canal-del-primer-chat-web.md) 
 
 ## Próxima acción
 
-Juan Diego decide D3 con [ADR-0009](adr/0009-canal-del-primer-chat-web.md). Resumen: ningún chat web revisado (ChatGPT, Gemini, Claude) permite que una extensión lo opere; se propone no automatizarlos, vender "modelo local, tu clave de API o copiar y pegar", y evaluar el motor como servidor MCP para Claude Desktop. Opcional: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven). Con ADR-0009 cambia su enfoque: el núcleo ya es el chat web del usuario; la tarea define cómo operar cada proveedor con el menor riesgo.
+Juan Diego decide D3 con [ADR-0010](adr/0010-condiciones-de-uso-de-los-chats-web.md). Recomendación de Claude: construir sobre copiar y pegar + MCP desde el chat (permitidas) y dejar la extensión probada solo contra el sitio controlado hasta tener permiso o consulta legal. Opcional: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven).
 
 Cuando pueda, Juan Diego revisa la app a ojo (la sesión no ve la ventana): `cd desktop && ~/go/bin/wails3 package`, abrir `bin/AgentHelper.app`, agregar una carpeta de prueba, crear un chat con `Ollama · qwen3.8:27b`, pedir un cambio pequeño, aprobar o rechazar el diff, cambiar de chat mientras trabaja y cancelar otra ejecución. Para probar sin Ollama: `AGENTD_SCRIPTS=<carpeta con guiones .json>` al abrir la app desde terminal (ver CLAUDE.md). Anotar en STATUS lo que se vea mal.

@@ -30,7 +30,7 @@ Hito: demostración de desarrollo completa en la app de macOS (corregir archivo,
 - Sitio controlado con variantes y E2E con Playwright.
 - Descarga o importación de recursos (imágenes) al proyecto.
 
-Depende de: D3. La investigación (TASK-011, ADR-0009) no encontró ningún proveedor que permita operar su chat web; la propuesta es probar solo contra el sitio controlado y evaluar un servidor MCP del motor para Claude Desktop.
+Depende de: D3 (ADR-0010). TASK-011 no encontró ningún proveedor que permita que una extensión opere su chat web. Opciones para conectar la cuenta gratuita del usuario (ADR-0009): copiar y pegar, el chat llama a la app por MCP, o extensión que opera la pestaña. Mientras se decide, la extensión se prueba solo contra el sitio controlado.
 
 ## F3. Beta privada (semanas 6–8)
 
@@ -61,7 +61,7 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 |---|---|---|---|---|
 | D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003 |
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
-| D3 | Cómo operar cada chat web con el menor riesgo frente a sus condiciones de uso | Juan Diego con la investigación de TASK-011 | Alcance de F2, qué consultar con un abogado | Pendiente. El núcleo ya está decidido: chats web del usuario (ADR-0009) |
+| D3 | Vía para conectar la cuenta gratuita del usuario: copiar y pegar, MCP desde el chat o extensión que opera la pestaña | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2, qué consultar con un abogado | Pendiente. Núcleo decidido (ADR-0009); recomendación en ADR-0010 |
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
 | D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |
