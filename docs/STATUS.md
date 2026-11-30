@@ -30,7 +30,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 
 ## Tarea activa
 
-TASK-015. La extensión `extension/agent-helper` funciona contra el sitio de pruebas: `node scripts/extension-e2e.mjs` sale en verde con las variantes A y B, aprobación en tarjeta, `ui_unrecognized`, recarga y ningún envío sin clic (ADR-0014). Faltan la prueba manual en ChatGPT real (Juan Diego, pasos en la ficha) y los ajustes de selectores que salgan de ella.
+TASK-015. La extensión `extension/agent-helper` funciona contra el sitio de pruebas: `node scripts/extension-e2e.mjs` sale en verde con las variantes A y B, aprobación en tarjeta, `ui_unrecognized`, recarga y ningún envío sin clic (ADR-0014). En la primera prueba manual, chatgpt.com dio `ui_unrecognized`: hay que ajustar los selectores con el diagnóstico que copia el panel (botón nuevo) y repetir la prueba.
 
 ## Bloqueos
 
@@ -46,6 +46,6 @@ TASK-015. La extensión `extension/agent-helper` funciona contra el sitio de pru
 
 ## Próxima acción
 
-Juan Diego hace la prueba manual de TASK-015 en ChatGPT real (pasos en [TASK-015](tasks/TASK-015.md), Notas) y cuenta el resultado. Con eso se cierra TASK-015 (o se ajusta la variante `chatgpt-testid`) y sigue TASK-016.
+Juan Diego recarga la extensión, abre una conversación en chatgpt.com, pulsa "Copiar diagnóstico de la página" y pega el JSON en la sesión. Con eso se ajusta la variante y se repite la prueba manual (pasos en [TASK-015](tasks/TASK-015.md), Notas). Con eso se cierra TASK-015 (o se ajusta la variante `chatgpt-testid`) y sigue TASK-016.
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).

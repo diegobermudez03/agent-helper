@@ -39,6 +39,7 @@ Extensión MV3 que, en la pestaña de ChatGPT del usuario, inserta el prompt ini
 
 ## Notas
 
+- 2026-11-29, primera prueba manual (Juan Diego): la extensión cargó y conectó con el motor, pero el panel mostró "No reconozco esta página" (`ui_unrecognized`). Ninguna variante coincide con la interfaz actual de chatgpt.com, y no se escribió nada, como se esperaba. Se añadió el botón "Copiar diagnóstico de la página": copia la forma de la página (etiquetas, ids, clases, `data-testid`, roles, etiquetas de los controles) sin texto de mensajes ni de la barra lateral. Con ese JSON se ajusta la variante `chatgpt-testid` o se añade una nueva. La prueba E2E comprueba que el diagnóstico no lleva texto de la conversación.
 - Prueba manual en ChatGPT real (pendiente, Juan Diego), con una carpeta de prueba y nunca una con datos reales:
   1. `scripts/register-host.sh` (sin argumentos autoriza esta extensión y la de prueba; usa el motor y la base por defecto).
   2. En `chrome://extensions`, activar el modo de desarrollador, "Cargar descomprimida" y elegir `extension/agent-helper`. El id debe ser `hnpdfckddgpkleccllneojefccdpmefn`. Si Chrome pide acceso a Documentos, aceptarlo.
