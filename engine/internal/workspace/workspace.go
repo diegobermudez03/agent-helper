@@ -1,0 +1,361 @@
+// Package workspace da acceso de solo lectura a las raíces que el usuario
+// autoriza, y expone las herramientas list_dir, search_files y read_file.
+//
+// Seguridad, en dos capas:
+//
+//  1. Toda E/S pasa por os.Root, que impide salir de la raíz con "..",
+//     rutas absolutas o symlinks, incluso si el árbol cambia durante la
+//     operación.
+//  2. Antes de abrir nada, el motor resuelve la ruta componente a componente
+//     (siguiendo symlinks con un máximo de saltos) para conocer la ruta real
+//     dentro de la raíz. Así rechaza escapes con un error claro y aplica la
+//     lista de secretos también a symlinks que apuntan a un secreto.
+//
+// Límite conocido: los hard links a archivos de fuera de la raíz no se pueden
+// distinguir de un archivo normal; os.Root tampoco los detecta.
+package workspace
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// Límites por llamada, verificados en el motor. Son constantes a propósito:
+// el modelo no puede ampliarlos.
+const (
+	MaxPathChars  = 1024 // longitud máxima de una ruta recibida
+	MaxSymlinkHop = 16   // saltos de symlink al resolver una ruta
+
+	MaxReadLines = 400      // líneas por llamada a read_file
+	MaxReadBytes = 64 << 10 // bytes de salida por llamada a read_file
+	MaxLineBytes = 2000     // bytes por línea antes de recortarla
+	MaxFileBytes = 16 << 20 // read_file rechaza archivos más grandes
+
+	MaxListEntries = 500 // entradas por llamada a list_dir
+
+	MaxSearchResults     = 100     // coincidencias por llamada a search_files
+	DefaultSearchResults = 50      // si el modelo no pide otro valor
+	MaxSnippetBytes      = 300     // bytes por fragmento de coincidencia
+	MaxSearchFiles       = 5000    // archivos examinados por llamada
+	MaxSearchFileBytes   = 1 << 20 // archivos más grandes se omiten en búsquedas
+	MaxSearchOutputBytes = 64 << 10
+	MaxQueryChars        = 512
+
+	sniffBytes = 8 << 10 // bytes iniciales donde se busca un NUL (binario)
+)
+
+// DefaultSkipDirs son directorios que search_files no recorre por ruido. No
+// son secretos: list_dir y read_file sí acceden a ellos.
+var DefaultSkipDirs = []string{".git", "node_modules"}
+
+// Kind clasifica los errores de las herramientas.
+type Kind string
+
+const (
+	KindInvalid     Kind = "invalid"      // argumento mal formado
+	KindOutsideRoot Kind = "outside_root" // la ruta sale de la raíz
+	KindSecret      Kind = "secret"       // excluido por la lista de secretos
+	KindNotFound    Kind = "not_found"
+	KindNotDir      Kind = "not_dir"
+	KindIsDir       Kind = "is_dir"
+	KindNotRegular  Kind = "not_regular" // dispositivo, FIFO, socket
+	KindBinary      Kind = "binary"
+	KindTooLarge    Kind = "too_large"
+	KindSymlinkLoop Kind = "symlink_loop"
+	KindIO          Kind = "io"
+)
+
+// Error es un error de herramienta. Message está en inglés, pensado para el
+// modelo, y nunca incluye rutas absolutas del equipo.
+type Error struct {
+	Kind    Kind
+	Path    string // ruta tal como la ve el modelo
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Path == "" {
+		return e.Message
+	}
+	return e.Path + ": " + e.Message
+}
+
+// IsDenied indica si el error corresponde a una acción rechazada por política
+// (fuera de raíz o secreto), para reportarla como "denied" y no como fallo.
+func IsDenied(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && (e.Kind == KindOutsideRoot || e.Kind == KindSecret)
+}
+
+func errf(kind Kind, p, format string, args ...any) *Error {
+	return &Error{Kind: kind, Path: p, Message: fmt.Sprintf(format, args...)}
+}
+
+// RootSpec es una carpeta autorizada. Name es como el modelo la ve cuando hay
+// varias raíces.
+type RootSpec struct {
+	Name string
+	Path string
+}
+
+// Options configura el acceso. Los campos nil usan los valores por defecto.
+type Options struct {
+	// SecretPatterns sustituye a DefaultSecretPatterns (ver Denylist).
+	SecretPatterns []string
+	// SkipDirs sustituye a DefaultSkipDirs en search_files.
+	SkipDirs []string
+}
+
+type root struct {
+	name string
+	r    *os.Root
+}
+
+// Workspace agrupa las raíces autorizadas. Es seguro para uso concurrente.
+type Workspace struct {
+	roots    []*root
+	secrets  *Denylist
+	skipDirs []string
+}
+
+var rootNamePattern = func(s string) bool {
+	if s == "" || len(s) > 64 || s == "." || s == ".." {
+		return false
+	}
+	return !strings.ContainsAny(s, `/\:`+"\x00")
+}
+
+// New abre las raíces. Con una sola raíz las rutas son relativas a ella; con
+// varias, el primer componente de la ruta es el nombre de la raíz.
+func New(specs []RootSpec, opts Options) (*Workspace, error) {
+	if len(specs) == 0 {
+		return nil, errors.New("workspace: at least one root is required")
+	}
+	patterns := opts.SecretPatterns
+	if patterns == nil {
+		patterns = DefaultSecretPatterns
+	}
+	secrets, err := NewDenylist(patterns)
+	if err != nil {
+		return nil, err
+	}
+	skip := opts.SkipDirs
+	if skip == nil {
+		skip = DefaultSkipDirs
+	}
+	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip)}
+	for _, s := range specs {
+		if !rootNamePattern(s.Name) {
+			w.Close()
+			return nil, fmt.Errorf("workspace: invalid root name %q", s.Name)
+		}
+		for _, existing := range w.roots {
+			if existing.name == s.Name {
+				w.Close()
+				return nil, fmt.Errorf("workspace: duplicate root name %q", s.Name)
+			}
+		}
+		r, err := os.OpenRoot(s.Path)
+		if err != nil {
+			w.Close()
+			return nil, fmt.Errorf("workspace: open root %q: %w", s.Name, err)
+		}
+		w.roots = append(w.roots, &root{name: s.Name, r: r})
+	}
+	return w, nil
+}
+
+// Close libera las raíces.
+func (w *Workspace) Close() error {
+	var errs []error
+	for _, r := range w.roots {
+		errs = append(errs, r.r.Close())
+	}
+	return errors.Join(errs...)
+}
+
+func (w *Workspace) multi() bool { return len(w.roots) > 1 }
+
+// target es una ruta ya resuelta dentro de una raíz.
+type target struct {
+	root *root
+	rel  string      // ruta real dentro de la raíz, con "/", "" = la raíz
+	info fs.FileInfo // Lstat del destino final (nunca un symlink)
+}
+
+// display devuelve la ruta tal como la ve el modelo.
+func (w *Workspace) display(r *root, rel string) string {
+	if w.multi() {
+		if rel == "" {
+			return r.name
+		}
+		return r.name + "/" + rel
+	}
+	if rel == "" {
+		return "."
+	}
+	return rel
+}
+
+// clean valida una ruta recibida y la normaliza a forma relativa con "/".
+// Devuelve "." para la raíz. La limpieza es léxica (como path.Clean): en
+// "link/../x" el ".." anula "link" sin seguirlo. Los ".." que aparecen al
+// expandir symlinks sí se aplican sobre la ruta real (ver resolve).
+func clean(p string) (string, error) {
+	if p == "" {
+		p = "."
+	}
+	if len(p) > MaxPathChars {
+		return "", errf(KindInvalid, "", "path is longer than %d characters", MaxPathChars)
+	}
+	if strings.ContainsRune(p, 0) {
+		return "", errf(KindInvalid, "", "path contains a NUL byte")
+	}
+	if path.IsAbs(p) || filepath.IsAbs(p) || filepath.VolumeName(p) != "" || strings.HasPrefix(p, `\`) {
+		return "", errf(KindOutsideRoot, p, "absolute paths are not allowed; use a path relative to the project root")
+	}
+	c := path.Clean(p)
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return "", errf(KindOutsideRoot, p, "path escapes the project root")
+	}
+	return c, nil
+}
+
+// locate elige la raíz y devuelve la ruta relativa a ella ("." = raíz). Con
+// varias raíces y ruta ".", devuelve root nil (la vista de todas las raíces).
+func (w *Workspace) locate(p string) (*root, string, error) {
+	c, err := clean(p)
+	if err != nil {
+		return nil, "", err
+	}
+	if !w.multi() {
+		return w.roots[0], c, nil
+	}
+	if c == "." {
+		return nil, ".", nil
+	}
+	first, rest, _ := strings.Cut(c, "/")
+	for _, r := range w.roots {
+		if r.name == first {
+			if rest == "" {
+				rest = "."
+			}
+			return r, rest, nil
+		}
+	}
+	return nil, "", errf(KindNotFound, p, "unknown root %q (roots: %s)", first, strings.Join(w.rootNames(), ", "))
+}
+
+func (w *Workspace) rootNames() []string {
+	names := make([]string, len(w.roots))
+	for i, r := range w.roots {
+		names[i] = r.name
+	}
+	return names
+}
+
+func osPath(rel string) string {
+	if rel == "" {
+		return "."
+	}
+	return filepath.FromSlash(rel)
+}
+
+// resolve sigue la ruta componente a componente dentro de la raíz, como haría
+// el sistema operativo, y devuelve la ruta real. Rechaza symlinks absolutos o
+// que salgan de la raíz, cadenas de más de MaxSymlinkHop saltos y cualquier
+// componente (pedido o real) que la lista de secretos excluya.
+func (w *Workspace) resolve(r *root, rel string) (target, error) {
+	shownRel := rel
+	if rel == "." {
+		shownRel = ""
+	}
+	shown := w.display(r, shownRel)
+	if rel != "." && w.secrets.Match(rel) {
+		return target{}, errf(KindSecret, shown, "excluded by the secrets list; ask the user to share the needed value instead")
+	}
+	pending := splitPath(rel)
+	var resolved []string
+	hops := 0
+	for len(pending) > 0 {
+		part := pending[0]
+		pending = pending[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if len(resolved) == 0 {
+				return target{}, errf(KindOutsideRoot, shown, "path escapes the project root")
+			}
+			resolved = resolved[:len(resolved)-1]
+			continue
+		}
+		cand := path.Join(append(slices.Clone(resolved), part)...)
+		info, err := r.r.Lstat(osPath(cand))
+		if err != nil {
+			return target{}, ioErr(shown, err)
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			resolved = append(resolved, part)
+			continue
+		}
+		hops++
+		if hops > MaxSymlinkHop {
+			return target{}, errf(KindSymlinkLoop, shown, "too many levels of symbolic links")
+		}
+		link, err := r.r.Readlink(osPath(cand))
+		if err != nil {
+			return target{}, ioErr(shown, err)
+		}
+		link = filepath.ToSlash(link)
+		if path.IsAbs(link) || filepath.IsAbs(link) || filepath.VolumeName(link) != "" {
+			return target{}, errf(KindOutsideRoot, shown, "symbolic link points outside the project root")
+		}
+		pending = append(splitPath(link), pending...)
+	}
+	real := path.Join(resolved...)
+	if real != "" && w.secrets.Match(real) {
+		return target{}, errf(KindSecret, shown, "links to a file excluded by the secrets list")
+	}
+	info, err := r.r.Lstat(osPath(real))
+	if err != nil {
+		return target{}, ioErr(shown, err)
+	}
+	return target{root: r, rel: real, info: info}, nil
+}
+
+func splitPath(p string) []string {
+	if p == "" || p == "." {
+		return nil
+	}
+	return strings.Split(p, "/")
+}
+
+// ioErr traduce errores del sistema sin exponer rutas absolutas.
+func ioErr(shown string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return errf(KindNotFound, shown, "no such file or directory")
+	case errors.Is(err, fs.ErrPermission):
+		return errf(KindIO, shown, "permission denied")
+	case strings.Contains(err.Error(), "path escapes from parent"):
+		// Mensaje de os.Root: segunda capa de defensa.
+		return errf(KindOutsideRoot, shown, "path escapes the project root")
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return errf(KindIO, shown, "%v", pe.Err)
+	}
+	return errf(KindIO, shown, "i/o error")
+}
+
+// open abre un archivo ya resuelto, siempre a través de os.Root.
+func (t target) open() (*os.File, error) {
+	return t.root.r.Open(osPath(t.rel))
+}

@@ -1,0 +1,171 @@
+package workspace
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+)
+
+// ReadFileArgs son los argumentos de read_file. Las líneas empiezan en 1;
+// EndLine 0 significa "hasta donde permitan los límites".
+type ReadFileArgs struct {
+	Path      string `json:"path"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+}
+
+// ReadFile devuelve un intervalo de líneas numeradas. Si los límites cortan
+// el intervalo, Truncated es true y el texto indica el start_line siguiente.
+func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output, error) {
+	r, rel, err := w.locate(a.Path)
+	if err != nil {
+		return tools.Output{}, err
+	}
+	if r == nil {
+		return tools.Output{}, errf(KindIsDir, ".", "is the list of roots; use list_dir")
+	}
+	t, err := w.resolve(r, rel)
+	if err != nil {
+		return tools.Output{}, err
+	}
+	shown := w.display(r, t.rel)
+	switch {
+	case t.info.IsDir():
+		return tools.Output{}, errf(KindIsDir, shown, "is a directory; use list_dir")
+	case !t.info.Mode().IsRegular():
+		return tools.Output{}, errf(KindNotRegular, shown, "is not a regular file")
+	case t.info.Size() > MaxFileBytes:
+		return tools.Output{}, errf(KindTooLarge, shown, "file is %d bytes; read_file accepts up to %d", t.info.Size(), MaxFileBytes)
+	}
+
+	start := max(a.StartLine, 1)
+	if a.EndLine != 0 && a.EndLine < start {
+		return tools.Output{}, errf(KindInvalid, shown, "end_line (%d) is before start_line (%d)", a.EndLine, start)
+	}
+	end := start + MaxReadLines - 1
+	if a.EndLine != 0 {
+		end = min(a.EndLine, end)
+	}
+
+	f, err := t.open()
+	if err != nil {
+		return tools.Output{}, ioErr(shown, err)
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(io.LimitReader(f, MaxFileBytes+1), 64<<10)
+	if head, _ := br.Peek(sniffBytes); bytes.IndexByte(head, 0) >= 0 {
+		return tools.Output{}, errf(KindBinary, shown, "binary file; read_file only returns text")
+	}
+
+	var body strings.Builder
+	lastShown, total := 0, 0
+	budgetHit := false
+	for {
+		if total%4096 == 0 {
+			if err := ctx.Err(); err != nil {
+				return tools.Output{}, err
+			}
+		}
+		line, cut, err := readLine(br)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return tools.Output{}, ioErr(shown, err)
+		}
+		total++
+		if total < start || total > end || budgetHit {
+			continue
+		}
+		entry := fmt.Sprintf("%d\t%s", total, line)
+		if cut {
+			entry += fmt.Sprintf(" … [line cut at %d bytes]", MaxLineBytes)
+		}
+		if body.Len()+len(entry)+1 > MaxReadBytes {
+			budgetHit = true
+			continue
+		}
+		body.WriteString(entry)
+		body.WriteByte('\n')
+		lastShown = total
+	}
+
+	if total == 0 {
+		return tools.Output{Text: shown + " (empty file)\n"}, nil
+	}
+	if start > total {
+		return tools.Output{}, errf(KindInvalid, shown, "start_line %d is past the end of the file (%d lines)", start, total)
+	}
+
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s (lines %d-%d of %d)\n", shown, start, lastShown, total)
+	out.WriteString(body.String())
+	truncated := lastShown < total && (a.EndLine == 0 || lastShown < a.EndLine)
+	if truncated {
+		fmt.Fprintf(&out, "[truncated: showing lines %d-%d of %d; continue with start_line=%d]\n", start, lastShown, total, lastShown+1)
+	}
+	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+}
+
+// readLine lee una línea sin el salto final (ni "\r"). Si supera
+// MaxLineBytes, devuelve los primeros bytes (sin partir una runa) y descarta
+// el resto. Devuelve io.EOF solo cuando no queda nada por leer.
+func readLine(br *bufio.Reader) (line []byte, cut bool, err error) {
+	var buf []byte
+	read := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			read = true
+		}
+		if room := MaxLineBytes + 1 - len(buf); room > 0 {
+			buf = append(buf, chunk[:min(len(chunk), room)]...)
+		} else if len(chunk) > 0 {
+			cut = true
+		}
+		switch {
+		case err == nil:
+			return finishLine(buf, cut)
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF):
+			if !read {
+				return nil, false, io.EOF
+			}
+			return finishLine(buf, cut)
+		default:
+			return nil, false, err
+		}
+	}
+}
+
+func finishLine(buf []byte, cut bool) ([]byte, bool, error) {
+	buf = bytes.TrimSuffix(buf, []byte("\n"))
+	buf = bytes.TrimSuffix(buf, []byte("\r"))
+	if len(buf) > MaxLineBytes {
+		buf, cut = buf[:MaxLineBytes], true
+	}
+	if cut {
+		buf = trimToRune(buf)
+	}
+	return buf, cut, nil
+}
+
+// trimToRune quita una runa UTF-8 incompleta al final.
+func trimToRune(b []byte) []byte {
+	for i := 0; i < utf8.UTFMax && len(b) > 0; i++ {
+		r, size := utf8.DecodeLastRune(b)
+		if r != utf8.RuneError || size != 1 {
+			return b
+		}
+		b = b[:len(b)-1]
+	}
+	return b
+}

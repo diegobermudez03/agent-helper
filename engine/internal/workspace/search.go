@@ -1,0 +1,276 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+)
+
+// SearchArgs son los argumentos de search_files.
+type SearchArgs struct {
+	Query         string `json:"query"`
+	Path          string `json:"path"`
+	Mode          string `json:"mode"` // "literal" (por defecto) o "regex" (sintaxis RE2)
+	CaseSensitive bool   `json:"case_sensitive"`
+	Glob          string `json:"glob"` // filtra archivos por nombre, o por ruta si tiene "/"
+	MaxResults    int    `json:"max_results"`
+}
+
+// SearchFiles busca texto línea a línea bajo una ruta. No sigue symlinks,
+// omite binarios, secretos, archivos grandes y DefaultSkipDirs. Se detiene al
+// llegar a max_results, MaxSearchFiles o MaxSearchOutputBytes.
+func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output, error) {
+	if a.Query == "" {
+		return tools.Output{}, errf(KindInvalid, "", "query must not be empty")
+	}
+	if utf8.RuneCountInString(a.Query) > MaxQueryChars {
+		return tools.Output{}, errf(KindInvalid, "", "query is longer than %d characters", MaxQueryChars)
+	}
+	expr := a.Query
+	if a.Mode != "regex" {
+		expr = regexp.QuoteMeta(expr)
+	}
+	if !a.CaseSensitive {
+		expr = "(?i)" + expr
+	}
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return tools.Output{}, errf(KindInvalid, "", "invalid regex: %v", err)
+	}
+	glob := strings.ToLower(strings.Trim(a.Glob, "/"))
+	if glob != "" {
+		if _, err := path.Match(glob, ""); err != nil {
+			return tools.Output{}, errf(KindInvalid, "", "invalid glob %q", a.Glob)
+		}
+	}
+	limit := a.MaxResults
+	if limit <= 0 {
+		limit = DefaultSearchResults
+	}
+	limit = min(limit, MaxSearchResults)
+
+	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit}
+	r, rel, err := w.locate(a.Path)
+	if err != nil {
+		return tools.Output{}, err
+	}
+	roots := w.roots
+	if r != nil {
+		roots = []*root{r}
+	}
+	for _, root := range roots {
+		start := rel
+		if r == nil {
+			start = "."
+		}
+		t, err := w.resolve(root, start)
+		if err != nil {
+			return tools.Output{}, err
+		}
+		if t.info.IsDir() {
+			err = s.walk(root, t.rel)
+		} else {
+			err = s.file(root, t.rel, t.info)
+		}
+		if errors.Is(err, errStop) {
+			break
+		}
+		if err != nil {
+			return tools.Output{}, err
+		}
+	}
+	return s.output(), nil
+}
+
+var errStop = errors.New("search stopped")
+
+type searcher struct {
+	w     *Workspace
+	ctx   context.Context
+	re    *regexp.Regexp
+	glob  string
+	limit int
+
+	out          strings.Builder
+	matches      int
+	filesMatched int
+	scanned      int
+	skipBinary   int
+	skipLarge    int
+	stopReason   string
+}
+
+func (s *searcher) walk(r *root, dir string) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	d, err := r.r.Open(osPath(dir))
+	if err != nil {
+		return nil // carpeta ilegible: se omite sin abortar la búsqueda
+	}
+	entries, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, e := range entries {
+		rel := path.Join(dir, e.Name())
+		if s.w.secrets.Match(rel) || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		if e.IsDir() {
+			if slices.Contains(s.w.skipDirs, e.Name()) {
+				continue
+			}
+			if err := s.walk(r, rel); err != nil {
+				return err
+			}
+			continue
+		}
+		if !e.Type().IsRegular() || !s.globMatch(rel) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if err := s.file(r, rel, info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *searcher) globMatch(rel string) bool {
+	if s.glob == "" {
+		return true
+	}
+	subject := strings.ToLower(path.Base(rel))
+	if strings.Contains(s.glob, "/") {
+		subject = strings.ToLower(rel)
+	}
+	ok, _ := path.Match(s.glob, subject)
+	return ok
+}
+
+// file busca en un archivo. Binarios y archivos grandes se cuentan en el
+// resumen en lugar de fallar.
+func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errf(KindNotRegular, s.w.display(r, rel), "is not a regular file")
+	}
+	if s.scanned == MaxSearchFiles {
+		s.stopReason = fmt.Sprintf("examined %d files", MaxSearchFiles)
+		return errStop
+	}
+	if info.Size() > MaxSearchFileBytes {
+		s.skipLarge++
+		return nil
+	}
+	s.scanned++
+	f, err := r.r.Open(osPath(rel))
+	if err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxSearchFileBytes))
+	f.Close()
+	if err != nil {
+		return nil
+	}
+	if bytes.IndexByte(data[:min(len(data), sniffBytes)], 0) >= 0 {
+		s.skipBinary++
+		return nil
+	}
+	shown := s.w.display(r, rel)
+	matched := false
+	for n := 1; len(data) > 0; n++ {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i], data[i+1:]
+		} else {
+			data = nil
+		}
+		loc := s.re.FindIndex(line)
+		if loc == nil {
+			continue
+		}
+		if s.matches == s.limit {
+			s.stopReason = fmt.Sprintf("reached max_results=%d", s.limit)
+			return errStop
+		}
+		entry := fmt.Sprintf("%s:%d: %s\n", shown, n, snippet(bytes.TrimSuffix(line, []byte("\r")), loc[0]))
+		if s.out.Len()+len(entry) > MaxSearchOutputBytes {
+			s.stopReason = fmt.Sprintf("output reached %d bytes", MaxSearchOutputBytes)
+			return errStop
+		}
+		s.out.WriteString(entry)
+		s.matches++
+		if !matched {
+			matched = true
+			s.filesMatched++
+		}
+	}
+	return nil
+}
+
+// snippet recorta la línea a MaxSnippetBytes alrededor de la coincidencia,
+// sin partir runas.
+func snippet(line []byte, at int) string {
+	trimmed := bytes.TrimLeft(line, " \t")
+	at = max(0, at-(len(line)-len(trimmed)))
+	line = trimmed
+	if len(line) <= MaxSnippetBytes {
+		return string(line)
+	}
+	start := max(0, min(at-MaxSnippetBytes/3, len(line)-MaxSnippetBytes))
+	for start > 0 && !utf8.RuneStart(line[start]) {
+		start--
+	}
+	end := min(len(line), start+MaxSnippetBytes)
+	for end < len(line) && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	var b strings.Builder
+	if start > 0 {
+		b.WriteString("…")
+	}
+	b.Write(line[start:end])
+	if end < len(line) {
+		b.WriteString("…")
+	}
+	return b.String()
+}
+
+func (s *searcher) output() tools.Output {
+	var b strings.Builder
+	b.WriteString(s.out.String())
+	if s.matches == 0 {
+		b.WriteString("no matches\n")
+	}
+	fmt.Fprintf(&b, "[%d matches in %d files; examined %d files", s.matches, s.filesMatched, s.scanned)
+	if s.skipBinary > 0 {
+		fmt.Fprintf(&b, "; skipped %d binary", s.skipBinary)
+	}
+	if s.skipLarge > 0 {
+		fmt.Fprintf(&b, "; skipped %d over %d bytes", s.skipLarge, MaxSearchFileBytes)
+	}
+	b.WriteString("]\n")
+	if s.stopReason != "" {
+		fmt.Fprintf(&b, "[truncated: stopped after %s; narrow the query, path or glob]\n", s.stopReason)
+	}
+	return tools.Output{Text: b.String(), Truncated: s.stopReason != ""}
+}

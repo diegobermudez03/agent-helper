@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -138,5 +139,48 @@ func TestDefinitionsSorted(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "apply_patch,list_dir,read_file" {
 		t.Fatalf("orden = %v", names)
+	}
+}
+
+func TestExecute(t *testing.T) {
+	r := NewRegistry()
+	var got string
+	err := r.Register(Definition{
+		Name:   "echo",
+		Params: objectSchema(map[string]*Schema{"msg": {Type: "string"}}),
+		Run: func(_ context.Context, args json.RawMessage) (Output, error) {
+			got = string(args)
+			return Output{Text: "ok", Truncated: true}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Register(Definition{Name: "catalog_only", Params: objectSchema(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	out, err := r.Execute(ctx, "echo", json.RawMessage(`{"msg":"hi"}`))
+	if err != nil || out.Text != "ok" || !out.Truncated || got != `{"msg":"hi"}` {
+		t.Fatalf("out = %+v, err = %v, args = %s", out, err, got)
+	}
+	if _, err := r.Execute(ctx, "echo", nil); err != nil || got != "{}" {
+		t.Fatalf("args nil: err = %v, args = %s", err, got)
+	}
+	var ae *ArgsError
+	if _, err := r.Execute(ctx, "echo", json.RawMessage(`{"msg":1}`)); !errors.As(err, &ae) {
+		t.Fatalf("err = %v, want ArgsError", err)
+	}
+	if _, err := r.Execute(ctx, "nope", nil); !errors.Is(err, ErrUnknownTool) {
+		t.Fatalf("err = %v, want ErrUnknownTool", err)
+	}
+	if _, err := r.Execute(ctx, "catalog_only", nil); !errors.Is(err, ErrNotExecutable) {
+		t.Fatalf("err = %v, want ErrNotExecutable", err)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := r.Execute(cctx, "echo", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }

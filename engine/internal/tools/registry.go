@@ -1,9 +1,11 @@
 // Package tools define el catálogo de herramientas que el motor ofrece al
-// modelo: nombre, descripción y esquema de argumentos. La ejecución de cada
-// herramienta llega en tareas posteriores.
+// modelo: nombre, descripción, esquema de argumentos y, si la herramienta es
+// ejecutable, su Handler.
 package tools
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +19,23 @@ type Definition struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Params      *Schema `json:"parameters"`
+	// Run ejecuta la herramienta. Recibe argumentos ya validados contra
+	// Params. Puede ser nil en definiciones solo de catálogo.
+	Run Handler `json:"-"`
 }
+
+// Output es el resultado de una herramienta. Truncated indica que el motor
+// recortó la salida por sus límites; Text explica cómo continuar.
+type Output struct {
+	Text      string
+	Truncated bool
+}
+
+// Handler ejecuta una herramienta con argumentos JSON ya validados.
+type Handler func(ctx context.Context, args json.RawMessage) (Output, error)
+
+// ErrNotExecutable se devuelve al ejecutar una herramienta registrada sin Run.
+var ErrNotExecutable = errors.New("tool has no handler")
 
 // ErrUnknownTool se devuelve al validar argumentos de una herramienta no registrada.
 var ErrUnknownTool = errors.New("unknown tool")
@@ -107,4 +125,29 @@ func (r *Registry) ValidateArgs(name string, args json.RawMessage) error {
 		return ErrUnknownTool
 	}
 	return def.Params.Validate("args", args)
+}
+
+// Execute valida los argumentos y ejecuta la herramienta. Args vacío o null
+// cuenta como {}. Devuelve ErrUnknownTool, *ArgsError, ErrNotExecutable o el
+// error de la herramienta.
+func (r *Registry) Execute(ctx context.Context, name string, args json.RawMessage) (Output, error) {
+	if a := bytes.TrimSpace(args); len(a) == 0 || bytes.Equal(a, []byte("null")) {
+		args = json.RawMessage("{}")
+	}
+	r.mu.RLock()
+	def, ok := r.tools[name]
+	r.mu.RUnlock()
+	if !ok {
+		return Output{}, ErrUnknownTool
+	}
+	if err := def.Params.Validate("args", args); err != nil {
+		return Output{}, err
+	}
+	if def.Run == nil {
+		return Output{}, fmt.Errorf("tools: %s: %w", name, ErrNotExecutable)
+	}
+	if err := ctx.Err(); err != nil {
+		return Output{}, err
+	}
+	return def.Run(ctx, args)
 }
