@@ -21,20 +21,25 @@ Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propo
 - UI: chat, proyectos, cambio entre conversaciones, diff y aprobación (TASK-009). **Hecha** el 2026-11-29: las ejecuciones las conduce el motor y la UI consulta por IPC (ADR-0008).
 - Adaptador manual de texto para chats web elegidos por el usuario (TASK-010): primer camino real del producto (ADR-0009).
 
-Hito: demostración de desarrollo completa en la app de macOS (corregir archivo, aprobar diff, validar prueba) y cambio entre dos chats sin mover la ejecución.
+Hito: demostración de desarrollo completa (corregir archivo, aprobar diff, validar prueba) y cambio entre dos chats sin mover la ejecución. **Cumplido el 2026-11-29** con la consola de desarrollo y el modelo simulado (TASK-009) y el adaptador manual (TASK-010). Con ADR-0011 la app de escritorio queda como consola de desarrollo, no como interfaz del producto.
 
-## F2. Puente de Chrome (semanas 4–5)
+## F2. Modo asistido en el chat del proveedor (semanas 4–6)
 
-- Host de Native Messaging, emparejamiento autenticado, protocolo versionado.
-- Extensión MV3 con adaptadores por variante, clasificación de estados, `ui_unrecognized`.
-- Sitio controlado con variantes y E2E con Playwright.
-- Descarga o importación de recursos (imágenes) al proyecto.
+Centro del producto (ADR-0011): el usuario trabaja en su chat gratuito (ChatGPT primero) y la extensión prepara cada mensaje; el usuario pulsa enviar.
 
-Depende de: D3 (ADR-0010). TASK-011 no encontró ningún proveedor que permita que una extensión opere su chat web. Opciones para conectar la cuenta gratuita del usuario (ADR-0009): copiar y pegar, el chat llama a la app por MCP, o extensión que opera la pestaña. Mientras se decide, la extensión se prueba solo contra el sitio controlado.
+- Motor como servicio de fondo y puente de Native Messaging con la extensión (TASK-012).
+- Sesión asistida en el motor: estado "esperando respuesta del chat", `Exchange` para la extensión, notificaciones de lo que hay que insertar (TASK-013).
+- Sitio de pruebas controlado que imita un chat, con variantes y E2E con Playwright (TASK-014).
+- Extensión MV3: adaptador asistido para ChatGPT (insertar prompt y resultados, leer la respuesta visible, tarjetas de aprobación, `ui_unrecognized`) (TASK-015).
+- Panel lateral: proyecto, carpetas autorizadas (diálogo del sistema vía host), historial y resumen para continuar en otro chat (TASK-016).
+- Validación con 3–5 personas no técnicas en una tarea real (TASK-017, Juan Diego).
+- Después de validar: adaptadores de Gemini y DeepSeek.
+
+Hito: una persona no técnica completa una tarea real (editar un archivo de su carpeta con aprobación) desde su cuenta gratuita de ChatGPT, con un clic de enviar por paso.
 
 ## F3. Beta privada (semanas 6–8)
 
-- Instalador macOS (sin firma pública o con firma si ya hay cuenta de Apple Developer).
+- Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
 - Herramientas de archivos frecuentes: XLSX, DOCX, PDF.
 - Cliente MCP (stdio y HTTP con OAuth + PKCE) y un conector autenticado (Google Drive/Docs).
 - Exportación e importación de proyectos.
@@ -61,7 +66,7 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 |---|---|---|---|---|
 | D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003 |
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
-| D3 | Vía para conectar la cuenta gratuita del usuario: copiar y pegar, MCP desde el chat o extensión que opera la pestaña | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2, qué consultar con un abogado | Pendiente. Núcleo decidido (ADR-0009); recomendación en ADR-0010 |
+| D3 | Vía para conectar la cuenta gratuita del usuario | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2 | Decidida: modo asistido en el chat del proveedor, el usuario envía cada mensaje; escritorio solo motor (ADR-0011) |
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
 | D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |

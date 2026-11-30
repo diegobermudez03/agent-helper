@@ -4,7 +4,7 @@ Actualizado: 2026-11-29
 
 ## Hito actual
 
-F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008, TASK-009 y TASK-010 hechas: la app tiene proyectos, chats con proveedor, progreso, diff con aprobación/rechazo y cancelación; las ejecuciones las conduce el motor (ADR-0008). Para cerrar el hito falta la demostración en la app, con Ollama solo como modelo de prueba. Núcleo del producto aclarado: chats web gratuitos del usuario (ADR-0009).
+F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11-29 (TASK-008 a TASK-010). D3 decidida: el usuario trabaja en su chat gratuito, la extensión prepara cada mensaje y él pulsa enviar; el escritorio es solo el motor. La app Wails queda como consola de desarrollo.
 
 ## Tareas
 
@@ -21,14 +21,20 @@ F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008
 | TASK-009 | UI del prototipo | Hecha | 004, 005, 008 |
 | TASK-010 | Adaptador manual de texto | Hecha | 005 |
 | TASK-011 | Investigación del canal del primer chat web | Hecha (DeepSeek sin verificar) | — |
+| TASK-012 | Motor de fondo y puente de Native Messaging | Pendiente | 008 |
+| TASK-013 | Sesión asistida en el motor | Pendiente | 010 |
+| TASK-014 | Sitio de pruebas que imita un chat | Pendiente | — |
+| TASK-015 | Extensión: adaptador asistido de ChatGPT | Pendiente | 012, 013, 014 |
+| TASK-016 | Panel lateral y proyectos entre proveedores | Pendiente | 015 |
+| TASK-017 | Validación con personas no técnicas | Pendiente | 015 |
 
 ## Tarea activa
 
-Ninguna. TASK-011 cerrada: sus hallazgos están en [ADR-0010](adr/0010-condiciones-de-uso-de-los-chats-web.md), reencuadrados con el núcleo de ADR-0009.
+Ninguna. Próxima: TASK-013 (sesión asistida en el motor). TASK-012 y TASK-014 son independientes y pueden ir en paralelo.
 
 ## Bloqueos
 
-- D3 (Juan Diego): por qué vía se conecta la cuenta gratuita del usuario (copiar y pegar, el chat llama a la app por MCP, o extensión que opera la pestaña). Opciones, riesgos y recomendación en ADR-0010. Define F2. No frena el cierre de F1.
+Ninguno.
 
 ## Entorno verificado
 
@@ -40,6 +46,6 @@ Ninguna. TASK-011 cerrada: sus hallazgos están en [ADR-0010](adr/0010-condicion
 
 ## Próxima acción
 
-Juan Diego decide D3 con [ADR-0010](adr/0010-condiciones-de-uso-de-los-chats-web.md). Recomendación de Claude: construir sobre copiar y pegar + MCP desde el chat (permitidas) y dejar la extensión probada solo contra el sitio controlado hasta tener permiso o consulta legal. Opcional: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven).
+Ejecutar TASK-013 (Opus, esfuerzo medio) en una sesión nueva. En paralelo, si se quiere: TASK-012 (Opus) y TASK-014 (Sonnet).
 
-Cuando pueda, Juan Diego revisa la app a ojo (la sesión no ve la ventana): `cd desktop && ~/go/bin/wails3 package`, abrir `bin/AgentHelper.app`, agregar una carpeta de prueba, crear un chat con `Ollama · qwen3.8:27b`, pedir un cambio pequeño, aprobar o rechazar el diff, cambiar de chat mientras trabaja y cancelar otra ejecución. Para probar sin Ollama: `AGENTD_SCRIPTS=<carpeta con guiones .json>` al abrir la app desde terminal (ver CLAUDE.md). Anotar en STATUS lo que se vea mal.
+Opcional para Juan Diego: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven), antes de su adaptador.
