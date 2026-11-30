@@ -143,7 +143,7 @@ func TestSymlinksInsideRoot(t *testing.T) {
 			t.Fatalf("%s: %v", p, err)
 		}
 		// La cabecera muestra la ruta real.
-		if !strings.HasPrefix(out.Text, "src/util.go (lines 1-3 of 3)") {
+		if !strings.HasPrefix(out.Text, "src/util.go (lines 1-3 of 3, version "+Version([]byte("package src\n// TODO: arreglar\nfunc Util() {}\n"))+")") {
 			t.Errorf("%s: %q", p, out.Text)
 		}
 	}
@@ -223,6 +223,7 @@ func lines(n int, f func(i int) string) string {
 func TestReadFileRanges(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "n.txt"), lines(1000, func(i int) string { return fmt.Sprintf("line %d", i) }))
+	nv := versionOf(t, filepath.Join(dir, "n.txt"))
 	w, err := New([]RootSpec{{Name: "p", Path: dir}}, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -237,11 +238,11 @@ func TestReadFileRanges(t *testing.T) {
 		truncated     bool
 		footer        string
 	}{
-		{name: "por defecto", args: ReadFileArgs{Path: "n.txt"}, header: "n.txt (lines 1-400 of 1000)", first: "1\tline 1", last: "400\tline 400", truncated: true, footer: "continue with start_line=401"},
-		{name: "intervalo", args: ReadFileArgs{Path: "n.txt", StartLine: 37, EndLine: 70}, header: "n.txt (lines 37-70 of 1000)", first: "37\tline 37", last: "70\tline 70"},
-		{name: "final", args: ReadFileArgs{Path: "n.txt", StartLine: 995}, header: "n.txt (lines 995-1000 of 1000)", first: "995\tline 995", last: "1000\tline 1000"},
-		{name: "end_line pasado el final", args: ReadFileArgs{Path: "n.txt", StartLine: 999, EndLine: 5000}, header: "n.txt (lines 999-1000 of 1000)", first: "999\tline 999", last: "1000\tline 1000"},
-		{name: "más de 400 pedidas", args: ReadFileArgs{Path: "n.txt", StartLine: 100, EndLine: 900}, header: "n.txt (lines 100-499 of 1000)", first: "100\tline 100", last: "499\tline 499", truncated: true, footer: "continue with start_line=500"},
+		{name: "por defecto", args: ReadFileArgs{Path: "n.txt"}, header: "n.txt (lines 1-400 of 1000, version " + nv + ")", first: "1\tline 1", last: "400\tline 400", truncated: true, footer: "continue with start_line=401"},
+		{name: "intervalo", args: ReadFileArgs{Path: "n.txt", StartLine: 37, EndLine: 70}, header: "n.txt (lines 37-70 of 1000, version " + nv + ")", first: "37\tline 37", last: "70\tline 70"},
+		{name: "final", args: ReadFileArgs{Path: "n.txt", StartLine: 995}, header: "n.txt (lines 995-1000 of 1000, version " + nv + ")", first: "995\tline 995", last: "1000\tline 1000"},
+		{name: "end_line pasado el final", args: ReadFileArgs{Path: "n.txt", StartLine: 999, EndLine: 5000}, header: "n.txt (lines 999-1000 of 1000, version " + nv + ")", first: "999\tline 999", last: "1000\tline 1000"},
+		{name: "más de 400 pedidas", args: ReadFileArgs{Path: "n.txt", StartLine: 100, EndLine: 900}, header: "n.txt (lines 100-499 of 1000, version " + nv + ")", first: "100\tline 100", last: "499\tline 499", truncated: true, footer: "continue with start_line=500"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -304,7 +305,7 @@ func TestReadFileLimitsAndFormats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "long.txt (lines 1-2 of 2)\n1\t" + strings.Repeat("y", MaxLineBytes) + fmt.Sprintf(" … [line cut at %d bytes]\n2\tshort\n", MaxLineBytes)
+	want := "long.txt (lines 1-2 of 2, version " + versionOf(t, filepath.Join(dir, "long.txt")) + ")\n1\t" + strings.Repeat("y", MaxLineBytes) + fmt.Sprintf(" … [line cut at %d bytes]\n2\tshort\n", MaxLineBytes)
 	if out.Text != want || out.Truncated {
 		t.Errorf("línea larga: %q", out.Text[len(out.Text)-80:])
 	}
@@ -318,9 +319,9 @@ func TestReadFileLimitsAndFormats(t *testing.T) {
 	}
 
 	for p, want := range map[string]string{
-		"crlf.txt":  "crlf.txt (lines 1-2 of 2)\n1\ta\n2\tb\n",
-		"nonl.txt":  "nonl.txt (lines 1-2 of 2)\n1\ta\n2\tb\n",
-		"empty.txt": "empty.txt (empty file)\n",
+		"crlf.txt":  "crlf.txt (lines 1-2 of 2, version " + Version([]byte("a\r\nb\r\n")) + ")\n1\ta\n2\tb\n",
+		"nonl.txt":  "nonl.txt (lines 1-2 of 2, version " + Version([]byte("a\nb")) + ")\n1\ta\n2\tb\n",
+		"empty.txt": "empty.txt (empty file, version " + Version(nil) + ")\n",
 	} {
 		out, err := w.ReadFile(ctx, ReadFileArgs{Path: p})
 		if err != nil || out.Text != want {
@@ -520,7 +521,7 @@ func TestMultipleRoots(t *testing.T) {
 		t.Fatalf("raíces: %q, %v", out.Text, err)
 	}
 	out, err = w.ReadFile(ctx, ReadFileArgs{Path: "back/y.txt"})
-	if err != nil || !strings.HasPrefix(out.Text, "back/y.txt (lines 1-1 of 1)") {
+	if err != nil || !strings.HasPrefix(out.Text, "back/y.txt (lines 1-1 of 1, version ") {
 		t.Fatalf("lectura: %q, %v", out.Text, err)
 	}
 	out, err = w.SearchFiles(ctx, SearchArgs{Query: "hello"})
@@ -552,14 +553,14 @@ func TestRegisterAndExecute(t *testing.T) {
 	if err := w.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(reg.Names(), ","); got != "list_dir,read_file,search_files" {
+	if got := strings.Join(reg.Names(), ","); got != "apply_patch,list_dir,read_file,search_files" {
 		t.Fatalf("nombres = %s", got)
 	}
 	out, err := reg.Execute(ctx, "read_file", json.RawMessage(`{"path":"main.go","start_line":3.0,"end_line":4}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Text != "main.go (lines 3-4 of 5)\n3\tfunc main() {\n4\t\tprintln(\"hola\")\n" {
+	if out.Text != "main.go (lines 3-4 of 5, version "+Version([]byte("package main\n\nfunc main() {\n\tprintln(\"hola\")\n}\n"))+")\n3\tfunc main() {\n4\t\tprintln(\"hola\")\n" {
 		t.Errorf("read_file: %q", out.Text)
 	}
 	if _, err := reg.Execute(ctx, "list_dir", nil); err != nil {

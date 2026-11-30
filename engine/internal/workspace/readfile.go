@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +61,9 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		return tools.Output{}, ioErr(shown, err)
 	}
 	defer f.Close()
-	br := bufio.NewReaderSize(io.LimitReader(f, MaxFileBytes+1), 64<<10)
+	// El hash de todo el archivo da la versión que exige apply_patch.
+	hash := sha256.New()
+	br := bufio.NewReaderSize(io.TeeReader(io.LimitReader(f, MaxFileBytes+1), hash), 64<<10)
 	if head, _ := br.Peek(sniffBytes); bytes.IndexByte(head, 0) >= 0 {
 		return tools.Output{}, errf(KindBinary, shown, "binary file; read_file only returns text")
 	}
@@ -97,15 +101,16 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		lastShown = total
 	}
 
+	version := hex.EncodeToString(hash.Sum(nil))[:versionHexChars]
 	if total == 0 {
-		return tools.Output{Text: shown + " (empty file)\n"}, nil
+		return tools.Output{Text: fmt.Sprintf("%s (empty file, version %s)\n", shown, version)}, nil
 	}
 	if start > total {
 		return tools.Output{}, errf(KindInvalid, shown, "start_line %d is past the end of the file (%d lines)", start, total)
 	}
 
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s (lines %d-%d of %d)\n", shown, start, lastShown, total)
+	fmt.Fprintf(&out, "%s (lines %d-%d of %d, version %s)\n", shown, start, lastShown, total, version)
 	out.WriteString(body.String())
 	truncated := lastShown < total && (a.EndLine == 0 || lastShown < a.EndLine)
 	if truncated {

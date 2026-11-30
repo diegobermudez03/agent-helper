@@ -1,5 +1,6 @@
-// Package workspace da acceso de solo lectura a las raíces que el usuario
-// autoriza, y expone las herramientas list_dir, search_files y read_file.
+// Package workspace da acceso a las raíces que el usuario autoriza y expone
+// las herramientas list_dir, search_files, read_file y apply_patch. La
+// escritura (patch.go) siempre pasa por propuesta, aprobación y aplicación.
 //
 // Seguridad, en dos capas:
 //
@@ -69,6 +70,11 @@ const (
 	KindTooLarge    Kind = "too_large"
 	KindSymlinkLoop Kind = "symlink_loop"
 	KindIO          Kind = "io"
+	KindNoMatch     Kind = "no_match" // old_text no aparece o aparece varias veces
+	KindStale       Kind = "stale"    // base_version ya no es la actual
+	KindExists      Kind = "exists"   // se pidió crear un archivo que ya existe
+	KindConflict    Kind = "conflict" // el archivo cambió entre propuesta y aplicación
+	KindRejected    Kind = "rejected" // el usuario no aprobó la escritura
 )
 
 // Error es un error de herramienta. Message está en inglés, pensado para el
@@ -87,10 +93,11 @@ func (e *Error) Error() string {
 }
 
 // IsDenied indica si el error corresponde a una acción rechazada por política
-// (fuera de raíz o secreto), para reportarla como "denied" y no como fallo.
+// o por el usuario (fuera de raíz, secreto, parche no aprobado), para
+// reportarla como "denied" y no como fallo.
 func IsDenied(err error) bool {
 	var e *Error
-	return errors.As(err, &e) && (e.Kind == KindOutsideRoot || e.Kind == KindSecret)
+	return errors.As(err, &e) && (e.Kind == KindOutsideRoot || e.Kind == KindSecret || e.Kind == KindRejected)
 }
 
 func errf(kind Kind, p, format string, args ...any) *Error {
@@ -110,6 +117,9 @@ type Options struct {
 	SecretPatterns []string
 	// SkipDirs sustituye a DefaultSkipDirs en search_files.
 	SkipDirs []string
+	// ApprovePatch decide cada apply_patch. Si es nil, apply_patch nunca
+	// escribe: sin aprobación no hay escritura.
+	ApprovePatch ApproveFunc
 }
 
 type root struct {
@@ -122,6 +132,7 @@ type Workspace struct {
 	roots    []*root
 	secrets  *Denylist
 	skipDirs []string
+	approve  ApproveFunc
 }
 
 var rootNamePattern = func(s string) bool {
@@ -149,7 +160,7 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 	if skip == nil {
 		skip = DefaultSkipDirs
 	}
-	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip)}
+	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch}
 	for _, s := range specs {
 		if !rootNamePattern(s.Name) {
 			w.Close()

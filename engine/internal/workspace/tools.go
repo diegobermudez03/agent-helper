@@ -9,7 +9,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// Register añade list_dir, search_files y read_file al registro. Las
+// Register añade list_dir, search_files, read_file y apply_patch al registro. Las
 // descripciones están en inglés porque las leen los modelos.
 func (w *Workspace) Register(reg *tools.Registry) error {
 	pathSchema := func(desc string) *tools.Schema {
@@ -26,7 +26,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "read_file",
-			Description: "Read a text file as numbered lines. Returns at most 400 lines per call; when output is truncated it says which start_line to use next.",
+			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns at most 400 lines per call; when output is truncated it says which start_line to use next.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":       pathSchema("File to read, relative to the project root."),
 				"start_line": {Type: "integer", Description: "First line to return (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
@@ -46,6 +46,24 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				"max_results":    {Type: "integer", Description: "Default 50.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
 			}},
 			Run: handler(w.SearchFiles),
+		},
+		{
+			Name: "apply_patch",
+			Description: "Change a text file by replacing exact blocks of text, or create a new file. The user reviews the diff before anything is written. " +
+				"To edit: base_version is the version shown by read_file, and each edits[].old_text must be copied exactly from the file (without line numbers) and match only once; include nearby lines if needed. " +
+				`To create a file: base_version "new" and "content". If the file changed since you read it, the patch is refused: read it again.`,
+			Params: &tools.Schema{Type: "object", Required: []string{"path", "base_version"}, Properties: map[string]*tools.Schema{
+				"path":         pathSchema("File to change or create, relative to the project root."),
+				"base_version": {Type: "string", Description: `Version from the read_file header, or "new" to create a file.`, MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
+				"edits": {Type: "array", Description: "Replacements, applied to the current file.", MaxItems: tools.Ptr(MaxPatchEdits), Items: &tools.Schema{
+					Type: "object", Required: []string{"old_text", "new_text"}, Properties: map[string]*tools.Schema{
+						"old_text": {Type: "string", Description: "Exact text to replace; must appear once.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxEditChars)},
+						"new_text": {Type: "string", Description: "Replacement text (empty to delete).", MaxLength: tools.Ptr(MaxEditChars)},
+					},
+				}},
+				"content": {Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)},
+			}},
+			Run: handler(w.patchTool),
 		},
 	}
 	for _, d := range defs {
