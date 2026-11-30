@@ -1,0 +1,235 @@
+// Package protocol define el contrato común entre los adaptadores de modelo y
+// el motor. Un turno del modelo es exactamente uno de:
+//
+//	{"type":"tool_calls","calls":[{"tool":"read_file","args":{...}}]}
+//	{"type":"final","text":"..."}
+//
+// Los adaptadores traducen function calling o texto estructurado a ModelTurn.
+// Todo turno pasa por Validate antes de ejecutarse; si no cumple, el motor
+// devuelve al modelo el mensaje de ContractError.Feedback para pedir una
+// corrección acotada.
+package protocol
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+)
+
+// Version es la versión del protocolo motor ↔ clientes. Sube cuando cambia de
+// forma incompatible cualquier mensaje del contrato o del IPC.
+const Version = 1
+
+// Límites del contrato, verificados por el motor.
+const (
+	MaxTurnBytes    = 256 << 10 // tamaño máximo de un turno crudo
+	MaxCallsPerTurn = 8         // llamadas a herramientas por turno
+	MaxFinalChars   = 32 << 10  // longitud máxima de la respuesta final
+)
+
+// TurnType distingue los dos tipos de turno del modelo.
+type TurnType string
+
+const (
+	TurnToolCalls TurnType = "tool_calls"
+	TurnFinal     TurnType = "final"
+)
+
+// ToolCall es una llamada propuesta por el modelo. El motor asigna los ids de
+// acción; el modelo solo propone.
+type ToolCall struct {
+	Tool string          `json:"tool"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// ModelTurn es un turno del modelo ya traducido al contrato común.
+type ModelTurn struct {
+	Type  TurnType   `json:"type"`
+	Calls []ToolCall `json:"calls,omitempty"`
+	Text  string     `json:"text,omitempty"`
+}
+
+// ResultStatus es el resultado de ejecutar una llamada.
+type ResultStatus string
+
+const (
+	ResultOK    ResultStatus = "ok"
+	ResultError ResultStatus = "error"
+	// ResultDenied: el motor o el usuario rechazaron la acción.
+	ResultDenied ResultStatus = "denied"
+)
+
+// ToolResult es lo que el motor devuelve al modelo por cada llamada.
+type ToolResult struct {
+	ActionID  string       `json:"action_id"`
+	Tool      string       `json:"tool"`
+	Status    ResultStatus `json:"status"`
+	Output    string       `json:"output,omitempty"`
+	Error     string       `json:"error,omitempty"`
+	Truncated bool         `json:"truncated,omitempty"`
+}
+
+// Catalog es lo que el protocolo necesita del registro de herramientas.
+// *tools.Registry lo cumple.
+type Catalog interface {
+	Names() []string
+	ValidateArgs(tool string, args json.RawMessage) error
+}
+
+// Code clasifica los errores de contrato.
+type Code string
+
+const (
+	CodeTooLarge       Code = "too_large"
+	CodeNoJSON         Code = "no_json"
+	CodeIncompleteJSON Code = "incomplete_json"
+	CodeInvalidJSON    Code = "invalid_json"
+	CodeMultipleJSON   Code = "multiple_json"
+	CodeUnknownField   Code = "unknown_field"
+	CodeUnknownType    Code = "unknown_type"
+	CodeEmptyCalls     Code = "empty_calls"
+	CodeTooManyCalls   Code = "too_many_calls"
+	CodeMissingTool    Code = "missing_tool"
+	CodeUnknownTool    Code = "unknown_tool"
+	CodeInvalidArgs    Code = "invalid_args"
+	CodeEmptyFinal     Code = "empty_final"
+	CodeFinalTooLong   Code = "final_too_long"
+	CodeMixedTurn      Code = "mixed_turn"
+)
+
+// ContractError indica que la salida del modelo no cumple el contrato. Message
+// es corto y está pensado para el modelo (en inglés, que los modelos locales
+// siguen mejor).
+type ContractError struct {
+	Code    Code
+	Message string
+}
+
+func (e *ContractError) Error() string {
+	return fmt.Sprintf("contract error (%s): %s", e.Code, e.Message)
+}
+
+// Feedback es el texto que el motor devuelve al modelo para pedir corrección.
+func (e *ContractError) Feedback() string {
+	return "Your last reply did not follow the protocol: " + e.Message +
+		`. Reply with exactly one JSON object: {"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]} or {"type":"final","text":"<answer>"}.`
+}
+
+// AsContractError extrae un *ContractError de err, si lo hay.
+func AsContractError(err error) (*ContractError, bool) {
+	var ce *ContractError
+	ok := errors.As(err, &ce)
+	return ce, ok
+}
+
+func contractErr(code Code, format string, args ...any) *ContractError {
+	return &ContractError{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// Parse decodifica un turno JSON estricto (sin texto alrededor) y lo valida.
+func Parse(raw []byte, cat Catalog) (ModelTurn, error) {
+	if len(raw) > MaxTurnBytes {
+		return ModelTurn{}, contractErr(CodeTooLarge, "reply is larger than %d bytes", MaxTurnBytes)
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ModelTurn{}, contractErr(CodeNoJSON, "reply is empty")
+	}
+	if !json.Valid(trimmed) {
+		return ModelTurn{}, classifyInvalid(trimmed)
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	var turn ModelTurn
+	if err := dec.Decode(&turn); err != nil {
+		return ModelTurn{}, decodeErr(err)
+	}
+	if err := Validate(turn, cat); err != nil {
+		return ModelTurn{}, err
+	}
+	return turn, nil
+}
+
+// ParseText acepta texto estructurado: el JSON puede venir solo, rodeado de
+// texto o dentro de una cerca ```json. Debe haber exactamente un objeto JSON.
+func ParseText(text string, cat Catalog) (ModelTurn, error) {
+	if len(text) > MaxTurnBytes {
+		return ModelTurn{}, contractErr(CodeTooLarge, "reply is larger than %d bytes", MaxTurnBytes)
+	}
+	block, err := ExtractJSON(text)
+	if err != nil {
+		return ModelTurn{}, err
+	}
+	return Parse(block, cat)
+}
+
+// Validate comprueba un turno ya decodificado, venga de texto o de function
+// calling nativo. Normaliza args ausentes o null a {}.
+func Validate(turn ModelTurn, cat Catalog) error {
+	switch turn.Type {
+	case TurnFinal:
+		if len(turn.Calls) > 0 {
+			return contractErr(CodeMixedTurn, `a "final" reply must not include "calls"`)
+		}
+		if strings.TrimSpace(turn.Text) == "" {
+			return contractErr(CodeEmptyFinal, `"final" requires a non-empty "text"`)
+		}
+		if utf8.RuneCountInString(turn.Text) > MaxFinalChars {
+			return contractErr(CodeFinalTooLong, `"text" is longer than %d characters`, MaxFinalChars)
+		}
+		return nil
+	case TurnToolCalls:
+		if turn.Text != "" {
+			return contractErr(CodeMixedTurn, `a "tool_calls" reply must not include "text"; send the answer later as "final"`)
+		}
+		if len(turn.Calls) == 0 {
+			return contractErr(CodeEmptyCalls, `"tool_calls" requires at least one call`)
+		}
+		if len(turn.Calls) > MaxCallsPerTurn {
+			return contractErr(CodeTooManyCalls, "at most %d calls per reply", MaxCallsPerTurn)
+		}
+		for i := range turn.Calls {
+			c := &turn.Calls[i]
+			if c.Tool == "" {
+				return contractErr(CodeMissingTool, `calls[%d] has no "tool"`, i)
+			}
+			if a := bytes.TrimSpace(c.Args); len(a) == 0 || bytes.Equal(a, []byte("null")) {
+				c.Args = json.RawMessage("{}")
+			}
+			err := cat.ValidateArgs(c.Tool, c.Args)
+			var ae *tools.ArgsError
+			switch {
+			case err == nil:
+			case errors.Is(err, tools.ErrUnknownTool):
+				return contractErr(CodeUnknownTool, "calls[%d]: unknown tool %q (available: %s)", i, c.Tool, strings.Join(cat.Names(), ", "))
+			case errors.As(err, &ae):
+				return contractErr(CodeInvalidArgs, "calls[%d] %s: %s", i, c.Tool, ae.Error())
+			default:
+				return contractErr(CodeInvalidArgs, "calls[%d] %s: %v", i, c.Tool, err)
+			}
+		}
+		return nil
+	case "":
+		return contractErr(CodeUnknownType, `missing "type"; use "tool_calls" or "final"`)
+	default:
+		return contractErr(CodeUnknownType, `unknown type %q; use "tool_calls" or "final"`, turn.Type)
+	}
+}
+
+func decodeErr(err error) error {
+	msg := err.Error()
+	if field, ok := strings.CutPrefix(msg, "json: unknown field "); ok {
+		return contractErr(CodeUnknownField, "unknown field %s", field)
+	}
+	var te *json.UnmarshalTypeError
+	if errors.As(err, &te) {
+		return contractErr(CodeInvalidJSON, "field %q has the wrong type (%s)", te.Field, te.Value)
+	}
+	return contractErr(CodeInvalidJSON, "reply is not a valid turn object")
+}
