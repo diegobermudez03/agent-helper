@@ -84,7 +84,7 @@ function createPanel(handlers) {
     // usuario escribe en los campos entre una consulta y otra.
     if (key === lastKey) return
     lastKey = key
-    view.replaceChildren(...build())
+    view.replaceChildren(...build().flat().filter((k) => k != null && k !== false && k !== ""))
   }
 
   // Botón "Copiar diagnóstico": copia la forma de la página (sin texto de
