@@ -40,8 +40,8 @@ const (
 const usage = `usage:
   agentd --version
   agentd serve   [--dir <dir>] [--db <file>]
-  agentd run     --project <dir> (--script <file> | --model ollama:<name>) [flags] "<task>"
-  agentd resume  (--script <file> | --model ollama:<name>) [flags] <run-id>
+  agentd run     --project <dir> (--script <file> | --model ollama:<name> | --model manual) [flags] "<task>"
+  agentd resume  (--script <file> | --model ollama:<name> | --model manual) [flags] <run-id>
   agentd status  [--db <file>] <run-id>
   agentd cancel  [--db <file>] <run-id>
   agentd resolve [--db <file>] --action <id> --outcome applied|not_applied <run-id>
@@ -108,7 +108,7 @@ func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
 	fs.StringVar(&c.db, "db", "", "database file (default: <user config dir>/agent-helper/agentd.db)")
 	if driving {
 		fs.StringVar(&c.script, "script", "", "scripted model: JSON array of replies")
-		fs.StringVar(&c.modelSpec, "model", "", "real model: ollama:<name> (e.g. ollama:qwen3.8:27b)")
+		fs.StringVar(&c.modelSpec, "model", "", "real model: ollama:<name> (e.g. ollama:qwen3.8:27b), or manual (copy prompts to a web chat and paste replies)")
 		fs.StringVar(&c.ollamaURL, "ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 		fs.DurationVar(&c.scriptDelay, "script-delay", 0, "simulated model latency per reply")
 		fs.StringVar(&c.approve, "approve", "ask", "patch approval: ask (stdin), yes or no")
@@ -121,9 +121,9 @@ func (c *common) check(driving bool) error {
 		return nil
 	}
 	if (c.script == "") == (c.modelSpec == "") {
-		return errors.New("give exactly one of --script (scripted model) or --model ollama:<name>")
+		return errors.New("give exactly one of --script (scripted model) or --model ollama:<name>|manual")
 	}
-	if c.modelSpec != "" {
+	if c.modelSpec != "" && c.modelSpec != manualSpec {
 		if name, ok := strings.CutPrefix(c.modelSpec, "ollama:"); !ok || name == "" {
 			return fmt.Errorf("--model must look like ollama:<name> (got %q)", c.modelSpec)
 		}
@@ -173,7 +173,9 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 		return nil, nil, err
 	}
 	cfg := run.Config{Store: st, OpenEnv: service.OpenEnv(dataDir), OnEvent: a.printEvent}
-	if c.modelSpec != "" {
+	if c.modelSpec == manualSpec {
+		cfg.Model = &model.Manual{Exchange: &terminalExchange{a: a}}
+	} else if c.modelSpec != "" {
 		name, _ := strings.CutPrefix(c.modelSpec, "ollama:")
 		cfg.Model = &model.Ollama{Model: name, BaseURL: c.ollamaURL}
 	} else if c.script != "" {
@@ -191,6 +193,54 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 		cfg.Model = &model.Scripted{Replies: replies, Delay: c.scriptDelay}
 	}
 	return st, run.New(cfg), nil
+}
+
+// manualSpec elige el adaptador manual de texto (TASK-010).
+const manualSpec = "manual"
+
+// pasteEnd cierra una respuesta pegada (el texto pegado puede tener líneas
+// en blanco, así que no sirve una línea vacía).
+const pasteEnd = "END"
+
+// terminalExchange muestra el prompt en la terminal y lee la respuesta pegada
+// hasta una línea que sea solo END o hasta el fin de la entrada.
+type terminalExchange struct{ a *app }
+
+func (t *terminalExchange) Ask(ctx context.Context, prompt string) (string, error) {
+	a := t.a
+	fmt.Fprintf(a.stdout, "\n===== COPY THIS INTO YOUR WEB CHAT =====\n%s===== END OF PROMPT =====\n", strings.TrimSuffix(prompt, "\n")+"\n")
+	fmt.Fprintf(a.stdout, "Paste the chat's reply, then a line with only %s: \n", pasteEnd)
+	type result struct {
+		text string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		var b strings.Builder
+		got := false
+		for {
+			line, ok := a.readLine()
+			if !ok {
+				if !got {
+					done <- result{err: model.ErrNoReply}
+					return
+				}
+				break
+			}
+			if strings.TrimSpace(line) == pasteEnd {
+				break
+			}
+			got = true
+			b.WriteString(line)
+		}
+		done <- result{text: b.String()}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-done:
+		return r.text, r.err
+	}
 }
 
 func (a *app) fail(err error) int {

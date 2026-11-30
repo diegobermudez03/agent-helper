@@ -204,3 +204,46 @@ func TestRunTestsFlow(t *testing.T) {
 		t.Errorf("project folder changed: %v", entries)
 	}
 }
+
+func TestManualModelCorrectsPastedReply(t *testing.T) {
+	project, tmp := t.TempDir(), t.TempDir()
+	db := filepath.Join(tmp, "agentd.db")
+	src := "package main\n\nfunc add(a, b int) int { return a - b }\n"
+	os.WriteFile(filepath.Join(project, "main.go"), []byte(src), 0o644)
+	patch, _ := json.Marshal(map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
+		"path": "main.go", "base_version": workspace.Version([]byte(src)),
+		"edits": []any{map[string]any{"old_text": "a - b", "new_text": "a + b"}}}}}})
+	stdin := "Sure, I will fix it.\n\nEND\n" + // inválida: sin JSON
+		"Reading first:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"main.go\"}}]}\n```\nEND\n" +
+		string(patch) + "\nEND\n" +
+		`{"type":"final","text":"Fixed add."}` + "\nEND\n"
+
+	r := cli(t, stdin, "run", "--db", db, "--project", project, "--model", "manual", "--approve", "yes", "fix add")
+	if r.code != 0 {
+		t.Fatalf("run: %+v", r)
+	}
+	// El primer prompt enseña el contrato; tras la respuesta inválida, el
+	// siguiente trae la corrección para copiar de vuelta.
+	for _, want := range []string{
+		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
+		"Your last reply did not follow the protocol: reply contains no JSON object",
+		"Results of your tool calls", "Fixed add.",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("output lacks %q:\n%s", want, r.out)
+		}
+	}
+	got, _ := os.ReadFile(filepath.Join(project, "main.go"))
+	if !strings.Contains(string(got), "a + b") {
+		t.Errorf("patch not applied: %s", got)
+	}
+}
+
+func TestManualModelWithoutReplyPauses(t *testing.T) {
+	project, tmp := t.TempDir(), t.TempDir()
+	db := filepath.Join(tmp, "agentd.db")
+	r := cli(t, "", "run", "--db", db, "--project", project, "--model", "manual", "do it")
+	if r.code != exitNeedsUser || !strings.Contains(r.out, "no reply was pasted") || !strings.Contains(r.out, "--model manual") {
+		t.Fatalf("%+v", r)
+	}
+}

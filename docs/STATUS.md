@@ -4,7 +4,7 @@ Actualizado: 2026-11-29
 
 ## Hito actual
 
-F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008 y TASK-009 hechas: la app tiene proyectos, chats con proveedor, progreso, diff con aprobación/rechazo y cancelación; las ejecuciones las conduce el motor (ADR-0008). Para cerrar el hito faltan TASK-010 y la demostración con Ollama en la app.
+F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008, TASK-009 y TASK-010 hechas: la app tiene proyectos, chats con proveedor, progreso, diff con aprobación/rechazo y cancelación; las ejecuciones las conduce el motor (ADR-0008). Para cerrar el hito falta la demostración con Ollama en la app.
 
 ## Tareas
 
@@ -19,12 +19,12 @@ F1. Prototipo (semanas 2–3). F0 se cumplió el 2026-11-29 (TASK-007). TASK-008
 | TASK-007 | Ejecutor de pruebas acotado | Hecha | 005 |
 | TASK-008 | Spike Wails v3 e IPC | Hecha | 002 |
 | TASK-009 | UI del prototipo | Hecha | 004, 005, 008 |
-| TASK-010 | Adaptador manual de texto | Pendiente | 005 |
+| TASK-010 | Adaptador manual de texto | Hecha | 005 |
 | TASK-011 | Investigación del canal del primer chat web | Pendiente | — |
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-010 (adaptador manual de texto). TASK-011 sigue disponible en paralelo.
+Ninguna. TASK-011 (investigación del canal del primer chat web) sigue disponible.
 
 ## Bloqueos
 
@@ -40,6 +40,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-010 (Sonnet, esfuerzo medio) en una sesión nueva.
+Ejecutar TASK-011 (Opus, esfuerzo medio) en una sesión nueva.
 
 Cuando pueda, Juan Diego revisa la app a ojo (la sesión no ve la ventana): `cd desktop && ~/go/bin/wails3 package`, abrir `bin/AgentHelper.app`, agregar una carpeta de prueba, crear un chat con `Ollama · qwen3.8:27b`, pedir un cambio pequeño, aprobar o rechazar el diff, cambiar de chat mientras trabaja y cancelar otra ejecución. Para probar sin Ollama: `AGENTD_SCRIPTS=<carpeta con guiones .json>` al abrir la app desde terminal (ver CLAUDE.md). Anotar en STATUS lo que se vea mal.
