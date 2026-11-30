@@ -4,9 +4,13 @@
 // con el motor por su socket; si el motor no corre, lo lanza (paquete
 // enginelink), y el motor sigue vivo cuando Chrome cierra el host.
 //
+// Además atiende host.pick_folder: abre el diálogo de carpetas del sistema
+// (osascript en macOS; zenity o kdialog en Linux) y devuelve la ruta.
+//
 // Variables de entorno (desarrollo): AGENT_HELPER_DIR cambia el directorio
 // del motor y AGENTD_PATH el binario del motor; por defecto se usa el agentd
-// que esté junto a este ejecutable. El registro va a <dir>/agentd-host.log.
+// que esté junto a este ejecutable. AGENT_HELPER_PICKER reemplaza el diálogo
+// por un comando (pruebas). El registro va a <dir>/agentd-host.log.
 package main
 
 import (
@@ -63,9 +67,10 @@ func main() {
 	logger.Printf("start pid %d origin %q", os.Getpid(), origin)
 
 	h := &nmhost.Host{
-		Origin:  origin,
-		Version: version.Engine,
-		Logf:    logger.Printf,
+		Origin:     origin,
+		Version:    version.Engine,
+		Logf:       logger.Printf,
+		PickFolder: pickFolder,
 		Connect: func(ctx context.Context, client string) (*ipc.Client, enginelink.Status, error) {
 			c := cfg
 			c.Client = client

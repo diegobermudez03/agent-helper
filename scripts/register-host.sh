@@ -14,12 +14,15 @@
 #                            [--engine-dir <dir del motor>]
 #                            [--bin-dir <carpeta de los binarios>]
 #                            [--extension-id <id>]...
+#                            [--picker <comando>]
 #   scripts/register-host.sh --unregister [--profile <carpeta>]
 #
 # Sin --extension-id se autorizan las dos extensiones de desarrollo:
 # extension/agent-helper y extension/host-test (ids fijos por su "key").
 # Con --engine-dir el manifiesto apunta a un envoltorio que fija
-# AGENT_HELPER_DIR, para no tocar el motor ni la base reales.
+# AGENT_HELPER_DIR, para no tocar el motor ni la base reales. Con --picker el
+# envoltorio fija AGENT_HELPER_PICKER: el host usa ese comando en lugar del
+# diálogo de carpetas del sistema (pruebas).
 set -euo pipefail
 
 NAME=io.github.diegobermudez03.agent_helper
@@ -30,6 +33,7 @@ OUT="$HOME/Library/Application Support/agent-helper-dev/bin"
 
 profile=""
 engine_dir=""
+picker=""
 ids=()
 unregister=0
 while [ $# -gt 0 ]; do
@@ -38,8 +42,9 @@ while [ $# -gt 0 ]; do
     --engine-dir) engine_dir=$2; shift 2 ;;
     --bin-dir) OUT=$2; shift 2 ;;
     --extension-id) ids+=("$2"); shift 2 ;;
+    --picker) picker=$2; shift 2 ;;
     --unregister) unregister=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -74,12 +79,17 @@ mkdir -p "$OUT"
 (cd "$ROOT/engine" && CGO_ENABLED=0 go build -o "$OUT/" ./cmd/agentd ./cmd/agentd-host)
 
 path=$OUT/agentd-host
-if [ -n "$engine_dir" ]; then
-  # El nombre del envoltorio lleva un resumen del directorio para que dos
+if [ -n "$engine_dir$picker" ]; then
+  # El nombre del envoltorio lleva un resumen de sus variables para que dos
   # registros de prueba no se pisen.
-  tag=$(printf '%s' "$engine_dir" | shasum | cut -c1-8)
+  tag=$(printf '%s\n%s' "$engine_dir" "$picker" | shasum | cut -c1-8)
   path=$OUT/agentd-host-$tag.sh
-  printf '#!/bin/sh\nexport AGENT_HELPER_DIR=%q\nexec %q "$@"\n' "$engine_dir" "$OUT/agentd-host" > "$path"
+  {
+    printf '#!/bin/sh\n'
+    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\n' "$engine_dir"
+    [ -n "$picker" ] && printf 'export AGENT_HELPER_PICKER=%q\n' "$picker"
+    printf 'exec %q "$@"\n' "$OUT/agentd-host"
+  } > "$path"
   chmod 0755 "$path"
 fi
 

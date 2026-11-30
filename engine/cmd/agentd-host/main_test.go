@@ -104,6 +104,11 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	dir := filepath.Join(base, "engine")
+	picker := filepath.Join(base, "picker.sh")
+	if err := os.WriteFile(picker, []byte("#!/bin/sh\necho "+base+"/\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(PickerEnv, picker)
 
 	h1 := startHost(t, bin, dir)
 	var hello nmhost.HelloResult
@@ -127,6 +132,11 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	var providers json.RawMessage
 	if e := h1.call("providers.list", nil, &providers); e != nil || !strings.Contains(string(providers), "assisted:chatgpt") {
 		t.Errorf("providers.list = %s, %v", providers, e)
+	}
+	// El diálogo de carpetas lo atiende el host.
+	var picked nmhost.PickFolderResult
+	if e := h1.call(nmhost.MethodPickFolder, nmhost.PickFolderParams{Prompt: "x"}, &picked); e != nil || picked.Path != base {
+		t.Errorf("pick_folder = %+v, %v", picked, e)
 	}
 	h1.close()
 

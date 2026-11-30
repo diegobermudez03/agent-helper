@@ -74,7 +74,7 @@ type chrome struct {
 	next  uint64
 }
 
-func runHost(t *testing.T, dir string) *chrome {
+func runHost(t *testing.T, dir string, opts ...func(*Host)) *chrome {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -86,6 +86,9 @@ func runHost(t *testing.T, dir string) *chrome {
 			// Sin binario de agentd: un motor caído es un error, no un lanzamiento.
 			return enginelink.Connect(ctx, enginelink.Config{Dir: dir, Client: client, Agentd: "/nonexistent/agentd"})
 		},
+	}
+	for _, o := range opts {
+		o(h)
 	}
 	c := &chrome{t: t, in: inW, out: outR, ended: make(chan error, 1)}
 	go func() {
