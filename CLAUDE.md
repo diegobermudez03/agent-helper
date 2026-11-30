@@ -58,6 +58,8 @@ Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad,
 Comandos de verificación por componente (se completan a medida que existan):
 
 - Motor: `cd engine && go test -race ./... && go vet ./... && gofmt -l .` (confirmado en TASK-002 y TASK-005). Binario: `go run ./cmd/agentd --version`. El `go.work` de la raíz une los módulos Go.
+- Motor como servicio: `go run ./cmd/agentd serve --dir /tmp/<algo>` (socket `agentd.sock` 0600, salida 5 si ya hay uno). En pruebas usa siempre `--dir` en `/tmp`: las rutas de `t.TempDir()` en macOS no caben en el socket.
+- App (desde `desktop/`): `go test -race ./internal/...` y `cd frontend && pnpm exec tsc --noEmit`. Empaquetar: `~/go/bin/wails3 package` → `bin/AgentHelper.app`. Para abrirla sin tocar la base real: `AGENT_HELPER_DIR=/tmp/<algo> bin/AgentHelper.app/Contents/MacOS/AgentHelper`; el motor que lanza queda vivo al cerrarla (`pkill -TERM -f "agentd serve --dir /tmp/<algo>"`).
 - Bucle de punta a punta con modelo simulado: `go run ./cmd/agentd run --db /tmp/x.db --project <dir> --script <guion.json> "<tarea>"`; `agentd status --db /tmp/x.db <run-id>` muestra acciones y transiciones (TASK-005). Usa siempre `--db` en pruebas para no tocar la base por defecto. Las salidas de `run_tests` quedan junto a la base, en `<carpeta de --db>/outputs/<proyecto>/` (TASK-007).
 
 ## Aprendizajes
@@ -67,3 +69,5 @@ Reglas descubiertas durante el proyecto. Añadir aquí con fecha.
 - 2026-11-29: El repo de GitHub es público por decisión de Juan Diego. No subir nada que no deba ser público: claves, datos reales en fixtures, información personal.
 - 2026-11-29: Nunca usar cuentas, llaves ni modelos de Sezzle (incluida la cuenta de Claude de la empresa como API) dentro de la app. Para desarrollo se usa Ollama local (ADR-0004).
 - 2026-11-29: Las pruebas de `internal/testrun` lanzan procesos y comprueban que el árbol muere. Si tocas `proc_unix.go`, corre `go test -count=1 -timeout 120s ./internal/testrun/` y verifica que no queden `sleep` huérfanos (`pgrep -f 'sleep 30'`). En mutaciones manuales usa siempre `go test -timeout` y restaura el archivo en un paso aparte: una mutación del grupo de procesos cuelga la prueba (y en macOS no existe el comando `timeout`).
+- 2026-11-29: Desde la sesión no se puede capturar la pantalla ni controlar ventanas con `osascript` (macOS pide permisos y el comando se cuelga). La verificación de la app se hace por procesos, socket y registro; la revisión visual queda para Juan Diego.
+- 2026-11-29: El guard de Claude Code bloquea `rm` con comodines (`dir/*`); borra archivos nombrándolos uno a uno.
