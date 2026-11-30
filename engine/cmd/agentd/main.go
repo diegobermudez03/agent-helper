@@ -1,6 +1,6 @@
-// Command agentd es el proceso del motor local. Por ahora ofrece un CLI de
-// desarrollo para conducir ejecuciones con un modelo simulado guionado; el
-// IPC con la app llega en tareas posteriores.
+// Command agentd es el proceso del motor local. "agentd serve" atiende a la
+// app por un socket Unix del usuario (paquete ipc); el resto de comandos son
+// un CLI de desarrollo para conducir ejecuciones.
 package main
 
 import (
@@ -35,11 +35,13 @@ const (
 	exitUsage       = 2
 	exitNeedsUser   = 3 // espera aprobación, pausada o indeterminada
 	exitCancelled   = 4
+	exitRunning     = 5 // serve: ya hay un motor en ese directorio
 	exitInterrupted = 130
 )
 
 const usage = `usage:
   agentd --version
+  agentd serve   [--dir <dir>] [--db <file>]
   agentd run     --project <dir> (--script <file> | --model ollama:<name>) [flags] "<task>"
   agentd resume  (--script <file> | --model ollama:<name>) [flags] <run-id>
   agentd status  [--db <file>] <run-id>
@@ -71,6 +73,8 @@ func (a *app) main(ctx context.Context, args []string) int {
 	case "--version", "-version":
 		fmt.Fprintf(a.stdout, "agentd %s (protocol %d)\n", version.Engine, protocol.Version)
 		return exitOK
+	case "serve":
+		return a.cmdServe(ctx, args[1:])
 	case "run":
 		return a.cmdRun(ctx, args[1:])
 	case "resume":

@@ -19,11 +19,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
-// Version es la versión del protocolo motor ↔ clientes. Sube cuando cambia de
-// forma incompatible cualquier mensaje del contrato o del IPC.
-const Version = 1
+// Version es la versión del protocolo motor ↔ clientes. Se define en
+// ipc.ProtocolVersion para que los clientes fuera del módulo la compartan.
+const Version = ipc.ProtocolVersion
 
 // Límites del contrato, verificados por el motor.
 const (
