@@ -1,6 +1,6 @@
 # TASK-011: Investigación del canal permitido para el primer chat web
 
-- Estado: Hecha (DeepSeek sin verificar, ver Notas)
+- Estado: Hecha
 - Fase: F0 (en paralelo)
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio
@@ -11,7 +11,7 @@ Determinar, con las condiciones vigentes de ChatGPT, Gemini, Claude y DeepSeek, 
 
 ## Criterios de aceptación
 
-- [x] Tabla por proveedor: cláusulas relevantes con enlace y fecha de consulta, riesgo, alternativa oficial (API, apps, MCP, extensiones oficiales). Completa para ChatGPT, Gemini y Claude; DeepSeek queda marcado como no verificado.
+- [x] Tabla por proveedor: cláusulas relevantes con enlace y fecha de consulta, riesgo, alternativa oficial (API, apps, MCP, extensiones oficiales). Completa para los cuatro; DeepSeek se completó el 2026-11-29 con una copia de archivo de sus términos (el portátil bloquea sus dominios).
 - [x] Recomendación de posicionamiento comercial si ningún canal es claramente permitido.
 - [x] No es asesoría legal; marcar lo que Juan Diego debería consultar con un abogado.
 

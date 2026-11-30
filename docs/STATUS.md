@@ -20,7 +20,7 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-008 | Spike Wails v3 e IPC | Hecha | 002 |
 | TASK-009 | UI del prototipo | Hecha | 004, 005, 008 |
 | TASK-010 | Adaptador manual de texto | Hecha | 005 |
-| TASK-011 | Investigación del canal del primer chat web | Hecha (DeepSeek sin verificar) | — |
+| TASK-011 | Investigación del canal del primer chat web | Hecha | — |
 | TASK-012 | Motor de fondo y puente de Native Messaging | Pendiente | 008 |
 | TASK-013 | Sesión asistida en el motor | Pendiente | 010 |
 | TASK-014 | Sitio de pruebas que imita un chat | Pendiente | — |
@@ -48,4 +48,4 @@ Ninguno.
 
 Ejecutar TASK-013 (Opus, esfuerzo medio) en una sesión nueva. En paralelo, si se quiere: TASK-012 (Opus) y TASK-014 (Sonnet).
 
-Opcional para Juan Diego: revisar los términos de DeepSeek desde una red personal (desde el portátil no resuelven), antes de su adaptador.
+Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).

@@ -24,3 +24,7 @@ Consultado el 2026-11-29 con búsqueda web. Fuentes mayormente secundarias (fich
 - La vía C existe en productos publicados y usados (HARPA, MCP SuperAssistant), así que hoy es una **zona gris tolerada**, no un caso perseguido de forma sistemática, salvo Anthropic.
 - Que se tolere no la vuelve permitida: el texto de OpenAI y Anthropic la prohíbe, el riesgo recae sobre la cuenta del usuario y el precedente de Anthropic muestra cambios bruscos. Un producto de pago es más visible que una extensión gratuita.
 - Lo que parece reducir el riesgo, a juzgar por lo que se tolera: operar la pestaña visible como lo haría el usuario (escribir en el cuadro de texto y leer la respuesta en pantalla), volumen humano, cada ejecución iniciada por el usuario, nunca extraer ni reutilizar tokens contra el backend, ningún servidor nuestro en el camino de la sesión, y no ofrecer Claude por esta vía.
+
+## DeepSeek (verificado 2026-11-29)
+
+Sus términos (actualizados el 27 de marzo de 2026, leídos en una copia de archivo) prohíben capturar o copiar contenido con robots o arañas, pero no mencionan extensiones ni herramientas de terceros; asignan las salidas al usuario con uso amplio. Detalle y citas en ADR-0010. Es el proveedor con menos fricción para el modo asistido; los riesgos que quedan son la ley aplicable (China) y dónde se procesan los datos.
