@@ -14,9 +14,11 @@
 //
 // Nunca pulsa enviar ni simula Enter. El estado de la pestaña vive en el
 // service worker (sobrevive a recargas): runId, chatId, projectId,
-// insertedStep (paso cuyo texto ya se escribió), baseUser/baseAsst (cuántos
-// mensajes había al escribirlo), deliveredStep y anchorIndex (mensaje del
-// asistente que se entregó, donde van las tarjetas).
+// insertedStep (paso cuyo texto ya se escribió), baseUserKey (último mensaje
+// del usuario al escribirlo), deliveredStep y anchorKey (mensaje del
+// asistente que se entregó, donde van las tarjetas). Los mensajes se
+// identifican por su id (adapter keyOf) y, si la variante no tiene, por su
+// posición.
 ;(() => {
   if (window.top !== window || document.getElementById('agent-helper-root')) return
 
@@ -154,6 +156,12 @@
     return true
   }
 
+  const keyAt = (v, nodes, i) => (i >= 0 && nodes[i] && v.keyOf?.(nodes[i])) || '#' + i
+  const lastUserKey = (v) => {
+    const users = v.messages('user')
+    return users.length ? keyAt(v, users, users.length - 1) : null
+  }
+
   // Ejecución esperando la respuesta del chat. Devuelve [fase, mensaje, opciones].
   async function awaitingReply(page, run) {
     const step = run.step_count
@@ -166,12 +174,14 @@
       if (composerText(page.composer).trim() && !insertRequested)
         return ['composer_busy', 'El cuadro del chat tiene texto. Pulsa "Insertar el mensaje" para reemplazarlo.', { canInsert: true }]
       if (!insert(page, run)) return ['insert_failed', 'No se escribió el mensaje.', { canInsert: true }]
-      tab = { ...tab, insertedStep: step, baseUser: v.messages('user').length, baseAsst: v.messages('assistant').length }
+      tab = { ...tab, insertedStep: step, baseUserKey: lastUserKey(v) }
       lastReply = null
       await saveTab()
       return ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
     }
-    if (v.messages('user').length <= tab.baseUser) {
+    const users = v.messages('user')
+    const sentKey = lastUserKey(v)
+    if (!sentKey || sentKey === tab.baseUserKey) {
       // Aún no lo envía. Si borró el texto (o recargó la página), ofrecer
       // escribirlo otra vez.
       if (insertRequested && page.state === 'ready' && insert(page, run))
@@ -180,7 +190,10 @@
         return ['reinsert', 'El mensaje ya no está en el cuadro del chat.', { canInsert: true }]
       return ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
     }
-    const replies = v.messages('assistant').slice(tab.baseAsst)
+    // Respuestas: mensajes del asistente después del que envió el usuario.
+    const lastUser = users.at(-1)
+    const all = v.messages('assistant')
+    const replies = all.filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
       if (page.state === 'error') return ['chat_error', PAGE_WAIT.error]
       return ['waiting_reply', 'Esperando la respuesta del chat…']
@@ -202,15 +215,16 @@
         return ['reply_failed', 'La respuesta del chat no llegó al motor.']
       }
     }
-    tab = { ...tab, deliveredStep: step, anchorIndex: tab.baseAsst + replies.length - 1 }
+    tab = { ...tab, deliveredStep: step, anchorKey: keyAt(v, all, all.indexOf(replies.at(-1))) }
     await saveTab()
     return ['delivered', 'Leyendo la respuesta del chat…']
   }
 
   function approvals(page, run, actions) {
     const waiting = actions.filter((a) => a.state === 'awaiting_approval' && a.proposal)
-    const msgs = page.variant?.messages('assistant') ?? []
-    const anchor = msgs[tab.anchorIndex] ?? msgs.at(-1) ?? null
+    const v = page.variant
+    const msgs = v?.messages('assistant') ?? []
+    const anchor = msgs.find((m, i) => keyAt(v, msgs, i) === tab.anchorKey) ?? msgs.at(-1) ?? null
     for (const a of waiting) {
       placeCard(anchor, a, async (actionId, approve) => {
         try {

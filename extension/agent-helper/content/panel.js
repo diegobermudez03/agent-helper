@@ -63,7 +63,9 @@ const PAGE_TEXT = {
 function createPanel(handlers) {
   const host = document.createElement('agent-helper-root')
   host.id = 'agent-helper-root'
-  host.style.cssText = 'position:fixed;right:16px;bottom:96px;z-index:2147483647;width:320px;max-width:calc(100vw - 32px)'
+  // Arriba a la derecha: abajo taparía el botón de enviar del chat cuando el
+  // cuadro crece con un mensaje largo.
+  host.style.cssText = 'position:fixed;right:16px;top:64px;z-index:2147483647;width:320px;max-width:calc(100vw - 32px);max-height:calc(100vh - 200px);overflow:auto;border-radius:10px'
   const root = host.attachShadow({ mode: 'open' })
   root.append(h('style', {}, STYLES))
 

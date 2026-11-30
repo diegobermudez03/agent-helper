@@ -13,6 +13,7 @@
         "https://chat.openai.com/*",
         "http://127.0.0.1/a/*",
         "http://127.0.0.1/b/*",
+        "http://127.0.0.1/c/*",
         "http://127.0.0.1/x/*"
       ],
       "js": ["content/adapters.js", "content/panel.js", "content/content.js"],

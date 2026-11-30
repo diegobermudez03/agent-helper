@@ -38,12 +38,33 @@ const COMPOSER_SEL = [
   'form[data-composer-placement] [data-composer-markdown][contenteditable]',
   'form[data-composer-placement] [role=textbox][contenteditable]',
 ]
-// Turnos: data-message-author-role si existe; si no, data-turn (artículo por
-// turno).
+// Conversación de la página: el main del cuadro visible (deja fuera el chat
+// flotante).
+function threadRoot() {
+  const c = chatgptTestid.composer()
+  return c?.closest('main') ?? document
+}
+// Turnos, de la marca más antigua a la actual:
+// - data-message-author-role (ChatGPT hasta 2025; sitio de pruebas A);
+// - chatgpt.com 2026-11 (diagnóstico; sitio de pruebas C): cada pregunta y
+//   su respuesta van en div[data-turn-key]; el mensaje del usuario es
+//   [data-chatgpt-search-message-ids].group/user-message y la respuesta
+//   [data-chatgpt-assistant-response];
+// - data-turn=<rol>.
+const NEW_USER = '[data-chatgpt-search-message-ids][class~="group/user-message"]'
+const NEW_ASSISTANT = '[data-chatgpt-assistant-response]'
 function turnNodes(role) {
-  const byAuthor = $$('[data-message-author-role]')
+  const root = threadRoot()
+  const byAuthor = $$('[data-message-author-role]', root)
   if (byAuthor.length) return byAuthor.filter((e) => e.dataset.messageAuthorRole === role)
-  return $$(`[data-turn=${role}]`)
+  const current = $$(role === 'user' ? NEW_USER : NEW_ASSISTANT, root)
+  if (current.length || $(`${NEW_USER}, ${NEW_ASSISTANT}`, root)) return current
+  return $$(`[data-turn=${role}]`, root)
+}
+// Id estable de un mensaje: ChatGPT desmonta los turnos fuera de la
+// pantalla, así que contar mensajes no basta.
+function turnKey(node) {
+  return node.dataset.messageId || node.closest('[data-turn-key]')?.dataset.turnKey || node.dataset.chatgptSearchMessageIds || ''
 }
 const chatgptTestid = {
   name: 'chatgpt-testid',
@@ -58,9 +79,16 @@ const chatgptTestid = {
   isLimited: () => visible($('[data-testid=usage-limit]')),
   isStreaming: () =>
     $$('[data-testid=stop-button], button[aria-label^="Stop"]').some(visible) ||
-    !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming, [data-turn=assistant][aria-busy=true]'),
-  hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), '[data-message-author-role], [data-turn]'),
+    !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming, [data-turn=assistant][aria-busy=true]') ||
+    lastTurnBusy(),
+  hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   messages: turnNodes,
+  keyOf: turnKey,
+}
+// El último turno de chatgpt.com dice si terminó (data-talvt-turn-state).
+function lastTurnBusy() {
+  const st = $$('[data-talvt-turn-state]', threadRoot()).at(-1)
+  return !!st && st.dataset.talvtTurnState !== 'complete'
 }
 
 // Variante "turns": maquetación alternativa (artículos por turno, editor
@@ -163,7 +191,10 @@ function insertText(el, text) {
 // motor lea el JSON sin el formato que la página aplicó al resto.
 function messageText(node) {
   const copy = node.cloneNode(true)
-  for (const el of copy.querySelectorAll('button, [aria-hidden=true], agent-helper-card')) el.remove()
+  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], agent-helper-card')) el.remove()
+  // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
+  for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]'))
+    el.replaceWith(document.createTextNode('\n```json\n' + el.dataset.chatgptCopyCode.replace(/\n$/, '') + '\n```\n'))
   for (const pre of copy.querySelectorAll('pre')) {
     const code = pre.querySelector('code') ?? pre
     pre.replaceWith(document.createTextNode('\n```json\n' + code.textContent.replace(/\n$/, '') + '\n```\n'))
@@ -178,6 +209,14 @@ function messageText(node) {
 // accesibilidad de controles) sin el texto de los mensajes. Deja fuera la
 // barra lateral (nav, aside), donde están los títulos de las conversaciones,
 // y la propia interfaz de la extensión.
+// Un valor de atributo que se puede copiar al diagnóstico: ids, claves y
+// estados (sin espacios, comillas ni llaves), o una lista de ids. Nunca el de
+// atributos que guardan contenido para copiarlo.
+function idLike(name, value) {
+  if (/copy|text|content|title|label/i.test(name)) return false
+  return /^[\w:.\-\/=]{0,80}$/.test(value) || /^([0-9a-f-]{8,}\s*)+$/i.test(value)
+}
+
 function pageSignature() {
   const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], [data-turn], [data-message-id], [aria-busy], article, section, form, main, pre, [role=alert], [role=log], [role=status]'
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
@@ -194,7 +233,7 @@ function pageSignature() {
         sig += `[${n}=${clip(a.value, 40)}]`
       else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, textarea, input, [contenteditable], [role=textbox], p'))
         sig += `[${n}=${clip(a.value, 40)}]`
-      else if (n.startsWith('data-') && dataValues) sig += `[${n}=${clip(a.value, 40)}]`
+      else if (n.startsWith('data-') && dataValues && idLike(n, a.value)) sig += `[${n}=${clip(a.value, 40)}]`
       else if (n.startsWith('data-') || n === 'disabled' || n === 'hidden') sig += `[${n}]`
     }
     if (el.isContentEditable) sig += ' (editable)'
