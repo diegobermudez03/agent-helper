@@ -172,6 +172,15 @@ try {
     check(existsSync(join(dir, 'notes.txt')) && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', `${name}: notes.txt escrito tras aprobar`)
     const log = await logOf()
     check(log.length === 3 && log.every((e) => e.via === 'click'), `${name}: tres envíos, todos con clic real (${log.map((e) => e.via).join(',')})`)
+    // Nueva tarea y diagnóstico: la forma de la página, sin el texto de la conversación.
+    await p.click(inPanel('[name=new]'))
+    check(await p.until(`${attr('phase')} === 'idle' && !!${inPanel('[name=diagnose]')}`), `${name}: "Nueva tarea" vuelve al panel inicial`)
+    await p.click(inPanel('[name=diagnose]'))
+    await p.until(`!!${inPanel('[name=diagnosis]')}?.value`)
+    const diag = await p.ev(`${inPanel('[name=diagnosis]')}.value`)
+    const d = JSON.parse(diag)
+    check(d.variant === v.variant && d.elements.length > 0, `${name}: el diagnóstico describe la página (${d.elements.length} formas)`)
+    check(!/Listo|hola|Proyecto de prueba|notes\.txt|Crea notes/.test(diag), `${name}: el diagnóstico no lleva texto de la conversación`)
     await p.close()
   }
 
@@ -179,7 +188,11 @@ try {
   await fetch(site + '/api/reset', { method: 'POST' })
   const px = await open('/x/')
   check(await px.until(`${attr('page')} === 'ui_unrecognized'`), 'x: ui_unrecognized')
-  check(await px.ev(`${inPanel('[name=start]')}?.disabled === true`), 'x: no deja empezar una tarea')
+  check(await px.until(`${inPanel('[name=start]')}?.disabled === true`), 'x: no deja empezar una tarea')
+  await px.click(inPanel('[name=diagnose]'))
+  await px.until(`!!${inPanel('[name=diagnosis]')}?.value`)
+  const dx = JSON.parse(await px.ev(`${inPanel('[name=diagnosis]')}.value`))
+  check(dx.state === 'ui_unrecognized' && dx.variants.every((x) => x.recognize === false), 'x: el diagnóstico dice qué variantes se probaron y que ninguna coincide')
   await px.close()
 
   // Una ejecución esperando texto en una pestaña que pasa a una interfaz

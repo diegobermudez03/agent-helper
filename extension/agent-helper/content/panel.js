@@ -85,6 +85,28 @@ function createPanel(handlers) {
     view.replaceChildren(...build())
   }
 
+  // Botón "Copiar diagnóstico": copia la forma de la página (sin texto de
+  // los mensajes) y la deja visible por si el portapapeles no está disponible.
+  const diagnoseBlock = () => {
+    const out = h('textarea', { name: 'diagnosis', class: 'hidden', readonly: true })
+    const note = h('p', { class: 'muted hidden', name: 'diagnosis-note' })
+    const b = h('button', { name: 'diagnose' }, 'Copiar diagnóstico de la página')
+    b.addEventListener('click', trusted(async () => {
+      const text = handlers.onDiagnose()
+      out.value = text
+      out.classList.remove('hidden')
+      note.classList.remove('hidden')
+      try {
+        await navigator.clipboard.writeText(text)
+        note.textContent = 'Copiado. No incluye el texto de tus conversaciones.'
+      } catch {
+        out.select()
+        note.textContent = 'Selecciona el texto de arriba y cópialo. No incluye el texto de tus conversaciones.'
+      }
+    }))
+    return h('div', {}, h('div', { class: 'row' }, b), out, note)
+  }
+
   return {
     host,
     ensureAttached,
@@ -119,6 +141,7 @@ function createPanel(handlers) {
           h('div', { class: 'row' }, start),
           notice && h('p', { class: 'muted' }, notice),
           error && h('p', { class: 'err' }, error),
+          diagnoseBlock(),
         ]
       })
     },

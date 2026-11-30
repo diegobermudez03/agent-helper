@@ -84,6 +84,7 @@
       }
       tick()
     },
+    onDiagnose: () => pageSignature(),
     onInsert() {
       insertRequested = true
       tick()

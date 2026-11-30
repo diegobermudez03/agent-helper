@@ -153,4 +153,46 @@ function messageText(node) {
   return copy.textContent.replace(/\n{3,}/g, '\n\n').trim()
 }
 
-self.AH = { inspectPage, insertText, composerText, messageText, ADAPTERS }
+// Diagnóstico para ajustar un adaptador cuando el sitio cambia: la forma de
+// la página (etiquetas, ids, clases, data-testid, roles, etiquetas de
+// accesibilidad de controles) sin el texto de los mensajes. Deja fuera la
+// barra lateral (nav, aside), donde están los títulos de las conversaciones,
+// y la propia interfaz de la extensión.
+function pageSignature() {
+  const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], article, form, main, pre, [role=alert], [role=log]'
+  const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
+  const counts = new Map()
+  for (const el of document.querySelectorAll(SEL)) {
+    if (el.closest('nav, aside, agent-helper-root, agent-helper-card')) continue
+    let sig = el.tagName.toLowerCase()
+    if (el.id) sig += '#' + clip(el.id, 40)
+    const cls = [...el.classList].slice(0, 4).map((c) => clip(c, 30))
+    if (cls.length) sig += '.' + cls.join('.')
+    for (const a of el.attributes) {
+      const n = a.name
+      if (n === 'data-testid' || n === 'data-message-author-role' || n === 'role' || n === 'type' || n === 'name' || n === 'contenteditable')
+        sig += `[${n}=${clip(a.value, 40)}]`
+      else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, textarea, input, [contenteditable], [role=textbox], p'))
+        sig += `[${n}=${clip(a.value, 40)}]`
+      else if (n.startsWith('data-') || n === 'disabled' || n === 'hidden') sig += `[${n}]`
+    }
+    if (el.isContentEditable) sig += ' (editable)'
+    counts.set(sig, (counts.get(sig) ?? 0) + 1)
+  }
+  const page = inspectPage()
+  return JSON.stringify({
+    agent_helper: chrome.runtime.getManifest().version,
+    host: location.hostname,
+    path: location.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{20,}/gi, ':id'),
+    state: page.state,
+    variant: page.variant?.name ?? null,
+    variants: (page.adapter?.variants ?? []).map((v) => {
+      let r
+      try { r = v.recognize() } catch (e) { r = 'error: ' + e.message }
+      return { name: v.name, recognize: r }
+    }),
+    elements: [...counts].slice(0, 250).map(([sig, n]) => (n > 1 ? `${sig} ×${n}` : sig)),
+  }, null, 1)
+}
+
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, ADAPTERS }
