@@ -1,6 +1,6 @@
 # TASK-015: Extensión: adaptador asistido de ChatGPT
 
-- Estado: Pendiente
+- Estado: En curso (falta la prueba manual en ChatGPT real)
 - Fase: F2
 - Depende de: TASK-012, TASK-013, TASK-014
 - Modelo sugerido: Opus, esfuerzo medio
@@ -18,10 +18,33 @@ Extensión MV3 que, en la pestaña de ChatGPT del usuario, inserta el prompt ini
 
 ## Criterios de aceptación
 
-- [ ] E2E contra el sitio de pruebas: tarea completa con lectura, parche aprobado y respuesta final; ningún mensaje se envía sin un clic.
-- [ ] Interfaz desconocida → `ui_unrecognized`, sin insertar nada.
+- [x] E2E contra el sitio de pruebas: tarea completa con lectura, parche aprobado y respuesta final; ningún mensaje se envía sin un clic.
+- [x] Interfaz desconocida → `ui_unrecognized`, sin insertar nada.
 - [ ] Prueba manual en ChatGPT real documentada por Juan Diego.
 
 ## Evidencia
 
+2026-11-29. Decisiones en [ADR-0014](../adr/0014-extension-en-modo-asistido.md).
+
+- `node scripts/extension-e2e.mjs`: `extension e2e: passed` (tres corridas seguidas, sin procesos `agentd` sueltos). Usa Chrome 158 headless, con perfil, binarios, motor y proyectos en `/tmp`, y la extensión `extension/agent-helper` cargada por CDP con id fijo `hnpdfckddgpkleccllneojefccdpmefn`. Comprueba:
+  - Variantes A (`chatgpt-testid`) y B (`chatgpt-turns`): agregar la carpeta y escribir la tarea en el panel. Cada uno de los tres mensajes queda en el cuadro y, tras 1,5 s, el sitio no registró ningún envío. El clic real lo envía.
+  - El 1.º mensaje trae el contrato y la tarea, el 2.º el resultado de `read_file` y el 3.º el del parche.
+  - Tarjeta de aprobación con el diff (`+hola`), colocada después de la respuesta que pidió el parche. Un `.click()` de script no aprueba y nada se escribe antes del clic real. Después, `notes.txt` = `hola\n`.
+  - El panel muestra la respuesta final y el estado `completed`. El registro del sitio tiene 3 envíos, todos `click`.
+  - Recargar la pestaña antes de enviar: la ejecución sigue y el panel ofrece reinsertar.
+  - Con texto del usuario en el cuadro, no lo reemplaza (`composer_busy`) y el texto queda intacto.
+  - `/x/` → `ui_unrecognized` y el botón de empezar desactivado. Con una ejecución esperando texto y la pestaña en `/x/`: `waiting_page`, nada insertado. Cancelar desde el panel → `cancelled`.
+  - `?state=logged_out` y `?state=limit` se reconocen y no dejan empezar. Fuera de los clics del usuario no hubo ningún envío.
+- Sin regresiones: `node scripts/host-e2e.mjs` → `host e2e: passed`. El motor no cambió.
+
 ## Notas
+
+- Prueba manual en ChatGPT real (pendiente, Juan Diego), con una carpeta de prueba y nunca una con datos reales:
+  1. `scripts/register-host.sh` (sin argumentos autoriza esta extensión y la de prueba; usa el motor y la base por defecto).
+  2. En `chrome://extensions`, activar el modo de desarrollador, "Cargar descomprimida" y elegir `extension/agent-helper`. El id debe ser `hnpdfckddgpkleccllneojefccdpmefn`. Si Chrome pide acceso a Documentos, aceptarlo.
+  3. Crear una carpeta de prueba (p. ej. `~/agent-helper-prueba` con un `README.md`) y abrir chatgpt.com con la cuenta gratuita. Abajo a la derecha aparece el panel "Agent Helper" con la insignia "Chat listo".
+  4. Pegar la ruta de la carpeta, pulsar Agregar, escribir una tarea ("Lee README.md y crea notes.txt con un resumen de una línea") y pulsar "Preparar el primer mensaje".
+  5. En cada mensaje que aparezca en el cuadro, revisar y pulsar enviar. Aprobar o rechazar la tarjeta del cambio.
+  6. Anotar: si la insignia dijo "Chat listo"; si el texto apareció completo en el cuadro (ChatGPT usa un editor ProseMirror, distinto del sitio de pruebas); si la respuesta se entregó sola al terminar; dónde apareció la tarjeta; el texto final; y cualquier mensaje de error del panel. Si algo falla: captura de pantalla y el texto del panel. Con la consola de la página abierta (Cmd+Opt+J), los avisos llevan el prefijo `agent-helper`.
+- Los `matches` del manifiesto incluyen `http://127.0.0.1/{a,b,x}/*` para el sitio de pruebas (`node testsite/server.mjs`). Hay que quitarlos al empaquetar para la tienda (F3).
+- Para TASK-016: el panel actual vive dentro de la página (`content/panel.js`). El panel lateral (`chrome.sidePanel`) puede reutilizar `rpc` del service worker y el estado por pestaña (`tab:get`).

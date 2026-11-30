@@ -24,17 +24,17 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-012 | Motor de fondo y puente de Native Messaging | Hecha | 008 |
 | TASK-013 | Sesión asistida en el motor | Hecha | 010 |
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
-| TASK-015 | Extensión: adaptador asistido de ChatGPT | Pendiente | 012, 013, 014 |
+| TASK-015 | Extensión: adaptador asistido de ChatGPT | En curso | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Pendiente | 015 |
 | TASK-017 | Validación con personas no técnicas | Pendiente | 015 |
 
 ## Tarea activa
 
-Ninguna. TASK-014 cerrada el 2026-11-29: sitio `testsite/` con variantes A y B, interfaz desconocida y estados; se prueba con `node scripts/testsite-e2e.mjs`. TASK-012 y TASK-013 cerradas antes (ADR-0013, ADR-0012). Próxima: TASK-015 (extensión: adaptador asistido de ChatGPT); sus tres dependencias están hechas.
+TASK-015. La extensión `extension/agent-helper` funciona contra el sitio de pruebas: `node scripts/extension-e2e.mjs` sale en verde con las variantes A y B, aprobación en tarjeta, `ui_unrecognized`, recarga y ningún envío sin clic (ADR-0014). Faltan la prueba manual en ChatGPT real (Juan Diego, pasos en la ficha) y los ajustes de selectores que salgan de ella.
 
 ## Bloqueos
 
-Ninguno.
+- TASK-015 espera la prueba manual de Juan Diego en chatgpt.com con su cuenta gratuita. No bloquea a TASK-016 en lo que no depende de los selectores reales.
 
 ## Entorno verificado
 
@@ -46,6 +46,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-015 (Opus) en una sesión nueva: ya tiene el sitio de pruebas (TASK-014), la API del motor (notas de TASK-013) y el puente con Chrome (notas de TASK-012).
+Juan Diego hace la prueba manual de TASK-015 en ChatGPT real (pasos en [TASK-015](tasks/TASK-015.md), Notas) y cuenta el resultado. Con eso se cierra TASK-015 (o se ajusta la variante `chatgpt-testid`) y sigue TASK-016.
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).
