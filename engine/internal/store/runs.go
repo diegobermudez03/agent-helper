@@ -17,7 +17,10 @@ const (
 	RunCreated          RunState = "created"
 	RunRunning          RunState = "running"
 	RunAwaitingApproval RunState = "awaiting_approval"
-	RunPaused           RunState = "paused"
+	// RunAwaitingReply: el texto de PendingPrompt espera a que el usuario lo
+	// envíe en el chat del proveedor y la respuesta llegue (sesión asistida).
+	RunAwaitingReply RunState = "awaiting_reply"
+	RunPaused        RunState = "paused"
 	// RunIndeterminate: el resultado de una acción con efectos es desconocido
 	// y el usuario debe revisarlo antes de seguir. Nunca se repite sola.
 	RunIndeterminate RunState = "indeterminate"
@@ -33,8 +36,9 @@ func (s RunState) Terminal() bool {
 
 var runTransitions = map[RunState][]RunState{
 	RunCreated:          {RunRunning, RunCancelled, RunFailed},
-	RunRunning:          {RunAwaitingApproval, RunPaused, RunIndeterminate, RunCompleted, RunCancelled, RunFailed},
+	RunRunning:          {RunAwaitingApproval, RunAwaitingReply, RunPaused, RunIndeterminate, RunCompleted, RunCancelled, RunFailed},
 	RunAwaitingApproval: {RunRunning, RunCancelled},
+	RunAwaitingReply:    {RunRunning, RunCancelled},
 	RunPaused:           {RunRunning, RunCancelled},
 	RunIndeterminate:    {RunRunning, RunCancelled},
 }
@@ -64,17 +68,23 @@ type Chat struct {
 // Run es una ejecución. ProjectID, ChatID, Goal y Limits no cambian después
 // de crearla (la base lo impone con un trigger).
 type Run struct {
-	ID         string
-	ProjectID  string
-	ChatID     string
-	Goal       string
-	Limits     string // JSON, lo interpreta el paquete run
-	State      RunState
-	Reason     string
-	StepCount  int
-	Retries    int
-	ActiveMs   int64
-	FinalText  string
+	ID        string
+	ProjectID string
+	ChatID    string
+	Goal      string
+	Limits    string // JSON, lo interpreta el paquete run
+	State     RunState
+	Reason    string
+	StepCount int
+	Retries   int
+	ActiveMs  int64
+	FinalText string
+	// PendingPrompt es el texto a enviar al chat mientras State es
+	// awaiting_reply.
+	PendingPrompt string
+	// Reply es la respuesta del chat entregada y aún no procesada; el paso
+	// que la consume la borra en la misma transacción.
+	Reply      string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	FinishedAt time.Time // cero si no terminó
@@ -202,14 +212,14 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 	return id, err
 }
 
-const runCols = `id, project_id, chat_id, goal, limits, state, reason, step_count, retries, active_ms, final_text, created_at, updated_at, finished_at`
+const runCols = `id, project_id, chat_id, goal, limits, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
 	var finished sql.NullInt64
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.State, &r.Reason, &r.StepCount,
-		&r.Retries, &r.ActiveMs, &r.FinalText, &created, &updated, &finished)
+		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -274,8 +284,8 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 		finished = sql.NullInt64{Int64: r.FinishedAt.UnixMilli(), Valid: true}
 	}
 	res, err := tx.q.ExecContext(ctx, `UPDATE runs SET state = ?, reason = ?, step_count = ?, retries = ?, active_ms = ?,
-		final_text = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
-		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, now, finished, r.ID, expect)
+		final_text = ?, pending_prompt = ?, reply = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply, now, finished, r.ID, expect)
 	if err != nil {
 		return err
 	}
@@ -291,6 +301,38 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 		return tx.addEvent(ctx, r.ID, expect, r.State, r.Reason)
 	}
 	return nil
+}
+
+// ErrReplyRejected: la respuesta no corresponde al texto pendiente (la
+// ejecución no espera respuesta, ya recibió una, o es de otro paso).
+var ErrReplyRejected = errors.New("reply rejected")
+
+// SetReply guarda la respuesta del chat a la ejecución runID solo si sigue en
+// awaiting_reply, en el paso step y sin otra respuesta entregada. Así una
+// respuesta repetida (por un reintento del cliente) no se toma como la del
+// paso siguiente.
+func (s *Store) SetReply(ctx context.Context, runID string, step int, reply string) error {
+	return s.Update(ctx, func(tx *Tx) error {
+		res, err := tx.q.ExecContext(ctx, `UPDATE runs SET reply = ?, updated_at = ?
+			WHERE id = ? AND state = ? AND step_count = ? AND reply = ''`,
+			reply, tx.s.ms(), runID, RunAwaitingReply, step)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			return nil
+		}
+		cur, err := tx.GetRun(ctx, runID)
+		switch {
+		case err != nil:
+			return err
+		case cur.State != RunAwaitingReply:
+			return fmt.Errorf("%w: run %s is %s, not %s", ErrReplyRejected, runID, cur.State, RunAwaitingReply)
+		case cur.StepCount != step:
+			return fmt.Errorf("%w: the pending text is for step %d, not %d", ErrReplyRejected, cur.StepCount, step)
+		}
+		return fmt.Errorf("%w: run %s already has a reply for step %d", ErrReplyRejected, runID, step)
+	})
 }
 
 func (tx *Tx) addEvent(ctx context.Context, runID string, from, to RunState, reason string) error {
@@ -367,6 +409,25 @@ func (s *Store) ListChats(ctx context.Context, projectID string) ([]ChatSummary,
 		}
 		c.CreatedAt = time.UnixMilli(created)
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ProjectRuns devuelve las ejecuciones de un proyecto (de todos sus chats),
+// de la más vieja a la más nueva.
+func (s *Store) ProjectRuns(ctx context.Context, projectID string) ([]Run, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+runCols+` FROM runs WHERE project_id = ? ORDER BY created_at, rowid`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

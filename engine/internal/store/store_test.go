@@ -38,7 +38,7 @@ func TestMigrations(t *testing.T) {
 	ctx := context.Background()
 	s, file := openTest(t)
 	v, err := s.SchemaVersion(ctx)
-	if err != nil || v != 1 {
+	if err != nil || v != 2 {
 		t.Fatalf("version = %d, %v", v, err)
 	}
 	info, err := os.Stat(file)
