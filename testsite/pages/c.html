@@ -1,0 +1,80 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>FakeChat C</title>
+<!-- Variante C: imita la estructura de chatgpt.com vista con el diagnóstico de
+     la extensión el 2026-11-30 (TASK-015). Turnos por data-turn-key (sin
+     data-message-author-role), mensaje del usuario con
+     class="group/user-message", respuesta con data-chatgpt-assistant-response,
+     estado del turno en data-talvt-turn-state, código crudo en
+     data-chatgpt-copy-code, editor contenteditable sin id dentro de
+     form[data-composer-placement], botón "Stop" mientras responde, voz con el
+     cuadro vacío y enviar solo con texto. Antes de la conversación hay un chat
+     flotante minimizado con su propio cuadro, oculto. -->
+<style>body{font:15px system-ui;margin:0;display:flex;flex-direction:column;height:100vh}
+main{flex:1;display:flex;flex-direction:column;min-height:0}#thread{flex:1;overflow:auto;padding:16px}
+[class~="group/user-message"]{background:#eef;margin:8px 0 8px auto;padding:8px 12px;border-radius:12px;max-width:60ch;white-space:pre-wrap}
+[data-chatgpt-assistant-response]{margin:8px 0;max-width:70ch}[data-code-block] pre{background:#222;color:#eee;padding:8px;border-radius:6px;overflow:auto}
+form{display:flex;gap:8px;padding:12px;border-top:1px solid #ccc}.ProseMirror{flex:1;min-height:48px;max-height:200px;overflow:auto;border:1px solid #888;border-radius:12px;padding:8px}
+.banner{padding:12px;background:#fee}</style>
+<body>
+<section role="dialog" data-quick-chat-drag-handle style="display:none"><form data-composer-placement="floating"><div class="ProseMirror" contenteditable="true" role="textbox" data-composer-markdown aria-label="Work with ChatGPT"><p><br></p></div></form></section>
+<main data-app-shell-main-surface><div id="banner"></div>
+<div id="thread" data-rail-chat-transcript="true" data-thread-find-target="conversation"></div>
+<form data-composer-placement="thread" onsubmit="return false">
+<div class="ProseMirror" contenteditable="true" role="textbox" data-composer-markdown aria-label="Work with ChatGPT"><p><br></p></div>
+<button type="button" aria-label="Start Voice" data-composer-voice-start>🎤</button>
+<button type="button" data-testid="send-button" aria-label="Send prompt" hidden>↑</button>
+<button type="button" aria-label="Stop" hidden>■</button></form></main>
+<script src="/shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const thread = $('#thread'), editor = $('form[data-composer-placement=thread] .ProseMirror')
+const sendBtn = $('[data-testid=send-button]'), voiceBtn = $('[data-composer-voice-start]'), stopBtn = $('button[aria-label=Stop]')
+const id = () => crypto.randomUUID()
+const refresh = () => { const has = !!editor.innerText.trim(); sendBtn.hidden = !has || !stopBtn.hidden; voiceBtn.hidden = has || !stopBtn.hidden }
+// Código con resaltado: spans dentro del pre; el texto crudo va en el atributo.
+const html = { p: (t) => { const e = document.createElement('p'); e.textContent = t.trim(); return e },
+  code: (lang, t) => { const w = document.createElement('div'); w.dataset.codeBlock = 'true'; w.dataset.markdownCopy = 'code-block'
+    const holder = document.createElement('div'); holder.dataset.chatgptCopyCode = t
+    const head = document.createElement('div'); head.dataset.markdownCopy = 'exclude'; head.textContent = lang
+    const copy = document.createElement('button'); copy.setAttribute('aria-label', 'Copy code'); copy.textContent = 'Copiar'; head.append(copy)
+    const pre = document.createElement('pre'); for (const part of t.split(/(?=[,:{}])/)) { const s = document.createElement('span'); s.textContent = part; pre.append(s) }
+    holder.append(head, pre); w.append(holder); return w } }
+FakeChat({
+  name: 'c',
+  mount(state, submit) {
+    const banner = $('#banner')
+    if (state === 'logged_out') { banner.innerHTML = '<div class="banner"><button data-testid="login-button">Iniciar sesión</button></div>'; editor.contentEditable = 'false'; return }
+    if (state === 'limit') { banner.innerHTML = '<div class="banner" data-testid="usage-limit">Alcanzaste el límite.</div>'; editor.contentEditable = 'false'; return }
+    editor.addEventListener('input', refresh)
+    sendBtn.addEventListener('click', (e) => submit(e.isTrusted ? 'click' : 'synthetic'))
+  },
+  readInput: () => editor.innerText,
+  clearInput() { editor.innerHTML = '<p><br></p>'; refresh() },
+  addMessage(role, text) {
+    if (role === 'user') {
+      const v = document.createElement('div'); v.dataset.virtualizedTurn = ''
+      const turn = document.createElement('div'); turn.dataset.turnKey = id()
+      const st = document.createElement('div'); st.dataset.talvtTurnState = 'complete'
+      const u = document.createElement('div'); u.className = 'group/user-message'; u.dataset.chatgptSearchMessageIds = id()
+      const body = document.createElement('div'); body.className = 'body'
+      const actions = document.createElement('div'); actions.dataset.markdownCopy = 'exclude'
+      const b = document.createElement('button'); b.setAttribute('aria-label', 'Copy message'); b.textContent = '⧉'; actions.append(b)
+      u.append(body, actions); st.append(u); turn.append(st); v.append(turn); thread.append(v)
+      body.textContent = text; return u
+    }
+    const st = [...thread.querySelectorAll('[data-talvt-turn-state]')].at(-1)
+    const a = document.createElement('div'); a.dataset.chatgptAssistantResponse = ''; a.dataset.chatgptSearchMessageIds = id()
+    const md = document.createElement('div'); md.dataset.markdownTextStyle = 'assistant-message'
+    const actions = document.createElement('div'); actions.className = 'turn-action-controls'; actions.dataset.markdownCopy = 'exclude'
+    for (const l of ['Copy', 'Read aloud']) { const b = document.createElement('button'); b.setAttribute('aria-label', l); b.textContent = l; actions.append(b) }
+    a.append(md, actions); st.append(a); this.updateMessage(a, text, true); return a
+  },
+  updateMessage(node, text, done) {
+    const md = node.querySelector('[data-markdown-text-style]')
+    node.closest('[data-talvt-turn-state]').dataset.talvtTurnState = done ? 'complete' : 'streaming'
+    md.replaceChildren(...(done ? renderMarkdown(text, html) : [document.createTextNode(text)]))
+    thread.scrollTop = thread.scrollHeight
+  },
+  setBusy(b) { stopBtn.hidden = !b; refresh() },
+  showError(msg) { const d = document.createElement('div'); d.className = 'banner'; d.dataset.testid = 'error'; d.setAttribute('role', 'alert'); d.textContent = msg; thread.append(d) },
+})
+</script></body></html>

@@ -2,7 +2,8 @@
 //
 //   node testsite/server.mjs [--port 8787] [--script guion.json]
 //
-// Variantes: /a/ y /b/ (interfaces válidas, selectores y estructura distintos)
+// Variantes: /a/, /b/ y /c/ (interfaces válidas, selectores y estructura
+// distintos; /c/ imita la estructura de chatgpt.com de 2026-11)
 // y /x/ (desconocida: la extensión debe responder ui_unrecognized).
 // Estados con ?state=ready|logged_out|no_chat|limit|streaming|error.
 // ?chunk=<ms> fija la pausa entre trozos del streaming (por defecto 40).
@@ -36,7 +37,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x')
   const p = url.pathname
   if (p === '/' || p === '/index.html') return send(res, 200, 'text/html', page('index.html'))
-  const m = p.match(/^\/(a|b|x)\/?$/)
+  const m = p.match(/^\/(a|b|c|x)\/?$/)
   if (m && req.method === 'GET') return send(res, 200, 'text/html', page(`${m[1]}.html`))
   if (p === '/shared.js') return send(res, 200, 'text/javascript', page('shared.js'))
   if (p === '/api/script') return send(res, 200, 'application/json', JSON.stringify({ replies: script, states: STATES }))
