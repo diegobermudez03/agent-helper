@@ -170,6 +170,7 @@ try {
     check(third.includes('notes.txt'), `${name}: el tercer mensaje trae el resultado del parche`)
     check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), `${name}: la tarea termina`)
     check((await p.ev(`${inPanel('[name=final]')}?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${name}: el panel muestra la respuesta final`)
+    check(!/undefined|null/.test(await p.ev(`[...${PANEL}.shadowRoot.querySelectorAll('div.box *')].map((e) => e.childNodes.length ? [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : '').join(' ')`)), `${name}: el panel no muestra "undefined" ni "null"`)
     check(existsSync(join(dir, 'notes.txt')) && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', `${name}: notes.txt escrito tras aprobar`)
     const log = await logOf()
     check(log.length === 3 && log.every((e) => e.via === 'click'), `${name}: tres envíos, todos con clic real (${log.map((e) => e.via).join(',')})`)
