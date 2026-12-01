@@ -1,0 +1,48 @@
+AGENT HELPER - VERSIÓN DE PRUEBA
+================================
+
+Agent Helper deja que tu chat gratuito de ChatGPT lea y edite archivos de
+una carpeta que tú eliges. La extensión escribe cada mensaje en el chat y tú
+decides cuándo enviarlo. Antes de cambiar un archivo te muestra el cambio y
+espera a que lo apruebes.
+
+Necesitas: un Mac (Apple silicon o Intel), Google Chrome y una cuenta de
+ChatGPT (sirve la gratuita).
+
+Esta versión es de prueba: no está firmada por Apple y solo trabaja con
+archivos de texto (.txt, .md, .csv). Todavía no abre Word, Excel ni PDF.
+
+
+INSTALAR
+--------
+1. Abre la app Terminal (Cmd+Espacio, escribe "Terminal").
+2. Escribe "bash " (con un espacio al final), arrastra el archivo
+   instalar.sh desde esta carpeta a la ventana de Terminal y pulsa Enter.
+3. Sigue los pasos que muestra al terminar para cargar la extensión en
+   Chrome.
+
+No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
+  ~/AgentHelper/extension   la extensión que cargas en Chrome
+  ~/AgentHelper/practica    archivos de ejemplo para probar
+  ~/Library/Application Support/AgentHelper   el programa
+
+
+USAR
+----
+1. Abre chatgpt.com en Chrome. Arriba a la derecha aparece el panel
+   "Agent Helper".
+2. Pulsa "Agregar carpeta…" y elige la carpeta con la que quieres trabajar
+   (por ejemplo ~/AgentHelper/practica).
+3. Escribe en el panel lo que quieres que haga y pulsa "Preparar el primer
+   mensaje".
+4. Cuando el panel deje un mensaje en el cuadro del chat, revísalo y pulsa
+   enviar. Repite hasta que la tarea termine.
+5. Si el chat propone cambiar un archivo, aparece una tarjeta con el cambio:
+   apruébalo o recházalo.
+
+
+DESINSTALAR
+-----------
+  bash desinstalar.sh                 quita el programa, deja tus datos
+  bash desinstalar.sh --borrar-datos  quita también proyectos e historial
+Después quita la extensión en chrome://extensions.

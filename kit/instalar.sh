@@ -1,0 +1,98 @@
+#!/bin/bash
+# Instala Agent Helper (versión de prueba) para el usuario actual de este Mac.
+#
+#   bash instalar.sh [--reiniciar-practica]
+#
+# - Copia el motor y el host a ~/Library/Application Support/AgentHelper/bin.
+# - Registra el host para Google Chrome (solo la extensión de Agent Helper).
+# - Copia la extensión a ~/AgentHelper/extension para cargarla en Chrome.
+# - Copia los archivos de práctica a ~/AgentHelper/practica. Si ya existen,
+#   los deja; con --reiniciar-practica guarda la carpeta anterior con la fecha
+#   y pone una copia limpia.
+# No pide contraseña de administrador ni instala nada fuera de tu carpeta.
+set -euo pipefail
+
+NAME=io.github.diegobermudez03.agent_helper
+EXTENSION_ID=hnpdfckddgpkleccllneojefccdpmefn
+KIT=$(cd "$(dirname "$0")" && pwd)
+BIN="$HOME/Library/Application Support/AgentHelper/bin"
+HOSTS="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+WORK="$HOME/AgentHelper"
+
+reset_practice=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --reiniciar-practica) reset_practice=1; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "Opción desconocida: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ "$(uname)" != Darwin ]; then
+  echo "Este kit solo funciona en macOS." >&2
+  exit 1
+fi
+for f in bin/agentd bin/agentd-host extension/manifest.json practica; do
+  if [ ! -e "$KIT/$f" ]; then
+    echo "Falta $f junto a instalar.sh: descomprime el kit completo y vuelve a intentarlo." >&2
+    exit 1
+  fi
+done
+if [ ! -d "/Applications/Google Chrome.app" ] && [ ! -d "$HOME/Applications/Google Chrome.app" ]; then
+  echo "Aviso: no encontré Google Chrome en Aplicaciones. Hace falta para usar Agent Helper." >&2
+fi
+
+# Un motor de una instalación anterior seguiría corriendo con el binario
+# viejo: se detiene y el host lanza el nuevo cuando Chrome lo necesite.
+pkill -TERM -f "$BIN/agentd serve" 2>/dev/null || true
+
+mkdir -p "$BIN"
+cp "$KIT/bin/agentd" "$KIT/bin/agentd-host" "$BIN/"
+chmod 0755 "$BIN/agentd" "$BIN/agentd-host"
+
+mkdir -p "$WORK"
+rm -rf "$WORK/extension"
+cp -R "$KIT/extension" "$WORK/extension"
+
+if [ -e "$WORK/practica" ] && [ $reset_practice = 1 ]; then
+  mv "$WORK/practica" "$WORK/practica-anterior-$(date +%Y%m%d-%H%M%S)"
+fi
+practice_note="Archivos de práctica: $WORK/practica"
+if [ -e "$WORK/practica" ]; then
+  practice_note="$practice_note (ya existían; no los toqué)"
+else
+  cp -R "$KIT/practica" "$WORK/practica"
+fi
+
+# Lo copiado de un .zip descargado lleva la marca de cuarentena y, sin firma
+# de Apple, macOS no dejaría a Chrome ejecutar el host.
+xattr -dr com.apple.quarantine "$BIN" "$WORK" 2>/dev/null || true
+
+mkdir -p "$HOSTS"
+cat > "$HOSTS/$NAME.json" <<EOF
+{
+  "name": "$NAME",
+  "description": "Agent Helper engine bridge",
+  "path": "$BIN/agentd-host",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$EXTENSION_ID/"]
+}
+EOF
+
+if ! "$BIN/agentd-host" --version >/dev/null 2>&1; then
+  echo "El host quedó copiado pero no arranca en este Mac. Revisa Ajustes del Sistema > Privacidad y seguridad." >&2
+  exit 1
+fi
+
+cat <<EOF
+Listo. Agent Helper $(cat "$KIT/VERSION" 2>/dev/null || echo "") quedó instalado.
+$practice_note
+
+Falta cargar la extensión en Chrome (una sola vez):
+  1. Abre chrome://extensions y activa "Modo de desarrollador" (arriba a la derecha).
+  2. Pulsa "Cargar extensión sin empaquetar" y elige la carpeta:
+       $WORK/extension
+     (en el diálogo, Cmd+Shift+H va a tu carpeta personal; ahí está AgentHelper).
+  3. Abre chatgpt.com: arriba a la derecha aparece el panel "Agent Helper".
+Si Chrome ya tenía la extensión cargada, pulsa el botón de recargar de su tarjeta.
+EOF

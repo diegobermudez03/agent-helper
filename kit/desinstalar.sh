@@ -1,0 +1,45 @@
+#!/bin/bash
+# Desinstala Agent Helper (versión de prueba) del usuario actual.
+#
+#   bash desinstalar.sh [--borrar-datos]
+#
+# Detiene el motor, quita el registro del host en Chrome, los binarios y la
+# copia de la extensión. Deja ~/AgentHelper/practica y los datos del motor
+# (proyectos e historial). Con --borrar-datos borra también esos datos y toda
+# la carpeta ~/AgentHelper.
+# La extensión hay que quitarla a mano en chrome://extensions.
+set -euo pipefail
+
+NAME=io.github.diegobermudez03.agent_helper
+APP="$HOME/Library/Application Support/AgentHelper"
+BIN="$APP/bin"
+MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/$NAME.json"
+WORK="$HOME/AgentHelper"
+DATA="$HOME/Library/Application Support/agent-helper"
+
+wipe=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --borrar-datos) wipe=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) echo "Opción desconocida: $1" >&2; exit 2 ;;
+  esac
+done
+
+pkill -TERM -f "$BIN/agentd serve" 2>/dev/null || true
+
+# Solo se quita el registro si apunta a esta instalación (no a una de desarrollo).
+if [ -f "$MANIFEST" ] && grep -qF "$BIN/agentd-host" "$MANIFEST"; then
+  rm -f "$MANIFEST"
+fi
+rm -rf "$APP"
+rm -rf "$WORK/extension"
+
+if [ $wipe = 1 ]; then
+  sleep 1 # el motor cierra la base antes de borrarla
+  rm -rf "$DATA" "$WORK"
+  echo "Agent Helper desinstalado y sus datos borrados."
+else
+  echo "Agent Helper desinstalado. Quedan los datos del motor ($DATA) y $WORK/practica."
+fi
+echo "Quita también la extensión en chrome://extensions (botón Quitar)."
