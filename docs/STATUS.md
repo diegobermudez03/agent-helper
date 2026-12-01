@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-11-30
+Actualizado: 2026-12-01
 
 ## Hito actual
 
@@ -25,18 +25,14 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-013 | Sesión asistida en el motor | Hecha | 010 |
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
-| TASK-016 | Panel lateral y proyectos entre proveedores | En curso (falta prueba manual del diálogo) | 015 |
+| TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
 | TASK-017 | Validación con personas no técnicas | Pendiente | 015 |
 
 ## Tarea activa
 
-TASK-016, con el código hecho y probado (ADR-0015):
-- "Agregar carpeta…" pide al host el diálogo del sistema (`host.pick_folder`).
-- El historial del proyecto junta las tareas de todos los chats y proveedores (`projects.history`).
-- Una tarea en otro chat puede empezar con el resumen de lo hecho (`runs.start {with_summary}`, migración 0003).
-- "Copiar resumen para otro chat".
+TASK-017 (validación con personas no técnicas). Claude prepara primero el guion de las sesiones y cómo instalar la extensión y el host en el equipo de cada persona.
 
-La prueba E2E recorre el mismo proyecto desde dos chats (134 comprobaciones). Falta que Juan Diego pruebe a mano que el diálogo real de macOS se abre al frente desde Chrome.
+TASK-016 quedó Hecha el 2026-12-01 (ADR-0015): diálogo de carpetas desde el host, historial del proyecto entre chats, resumen para seguir en otro chat. Juan Diego probó el diálogo real de macOS en su Chrome.
 
 ## Bloqueos
 
@@ -52,11 +48,9 @@ Ninguno.
 
 ## Próxima acción
 
-Juan Diego prueba el diálogo real:
-1. Cierra el motor viejo: `pkill -TERM -f "agentd serve"`. El nuevo migra la base al esquema 3 al arrancar.
-2. Ejecuta `scripts/register-host.sh` y recarga la extensión en `chrome://extensions`.
-3. En chatgpt.com pulsa "Agregar carpeta…" en el panel y elige una carpeta.
-
-Si funciona, TASK-016 pasa a Hecha y sigue TASK-017 (validación con personas no técnicas). Si el diálogo no sale o sale detrás de Chrome, se ajusta con lo que diga `~/Library/Application Support/agent-helper/agentd-host.log`.
+TASK-017, parte de Claude:
+- Escribir el guion de las sesiones: tarea real, qué observar y preguntas.
+- Ver qué hace falta para que una persona no técnica instale la extensión y el host en su equipo (hoy hace falta Go y `register-host.sh`).
+- Dejar a Juan Diego los pasos concretos para hacer las sesiones.
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).

@@ -34,6 +34,6 @@ ADR-0011 pide un panel lateral con el proyecto activo, sus carpetas, el historia
 
 ## Consecuencias y riesgos
 
-- Que el diálogo de `osascript` salga al frente desde un proceso lanzado por Chrome no se puede comprobar desde la sesión: la prueba usa el comando simulado. Juan Diego lo prueba a mano en su Chrome. Si el diálogo sale detrás de Chrome, o macOS pide un permiso, se ajusta (p. ej. con `System Events`, que sí pide permiso de Automatización).
+- Que el diálogo de `osascript` salga al frente desde un proceso lanzado por Chrome no se puede comprobar desde la sesión: la prueba usa el comando simulado. Juan Diego lo prueba a mano en su Chrome. Si el diálogo sale detrás de Chrome, o macOS pide un permiso, se ajusta (p. ej. con `System Events`, que sí pide permiso de Automatización). Comprobado el 2026-12-01: en macOS 26 el diálogo sale al frente sin pedir permisos.
 - La base pasa al esquema 3. Una base del esquema 1 o 2 migra sola, con `context` vacío.
 - El historial consulta cada ~5 s mientras el panel está abierto: con 30 ejecuciones y sus acciones es barato en SQLite local.

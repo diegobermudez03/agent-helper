@@ -1,6 +1,6 @@
 # TASK-016: Panel lateral y proyectos entre proveedores
 
-- Estado: En curso (código hecho y probado; falta la prueba manual del diálogo real de macOS)
+- Estado: Hecha
 - Fase: F2
 - Depende de: TASK-015
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -19,7 +19,7 @@ Panel lateral de la extensión con el proyecto activo, sus carpetas autorizadas,
 
 - [x] Agregar una carpeta desde el panel sin escribir rutas (con el diálogo simulado del host en la prueba E2E).
 - [x] El mismo proyecto usado desde dos chats distintos conserva su historial.
-- [ ] Prueba manual de Juan Diego: "Agregar carpeta…" abre el diálogo de macOS al frente, y la carpeta elegida queda en el panel.
+- [x] Prueba manual de Juan Diego: "Agregar carpeta…" abre el diálogo de macOS al frente, y la carpeta elegida queda en el panel.
 
 ## Evidencia
 
@@ -43,6 +43,7 @@ Panel lateral de la extensión con el proyecto activo, sus carpetas autorizadas,
     - "Ver acciones" lista `read_file README.md: hecho` y `apply_patch notes.txt (+1 −0): aprobado y aplicado`. "Copiar resumen" incluye las dos tareas.
     - Minimizar se conserva al recargar.
   - `E2E_SHOTS=<carpeta>` guarda capturas del panel. Se revisaron a ojo (idle con resumen, historial con acciones, minimizado).
+- 2026-12-01, prueba manual de Juan Diego en su Chrome con chatgpt.com, tras reinstalar con `scripts/register-host.sh`, cerrar el motor viejo y recargar la extensión: "Agregar carpeta…" abrió el diálogo de macOS al frente y la carpeta elegida quedó en el panel. El primer intento falló con `unknown method "host.pick_folder"`: seguían instalados y en marcha el host y el motor del 29/11.
 - Sin regresiones: `node scripts/host-e2e.mjs` → `host e2e: passed`. Desde `desktop/`: `go test -race .` → ok, bindings regenerados, `pnpm exec tsc --noEmit` sin errores.
 
 ## Notas
