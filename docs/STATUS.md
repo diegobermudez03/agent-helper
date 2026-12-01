@@ -26,11 +26,11 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
-| TASK-017 | Validación con personas no técnicas | Pendiente | 015 |
+| TASK-017 | Validación con personas no técnicas | En curso | 015 |
 
 ## Tarea activa
 
-TASK-017 (validación con personas no técnicas). Claude prepara primero el guion de las sesiones y cómo instalar la extensión y el host en el equipo de cada persona.
+TASK-017 (validación con personas no técnicas). La parte de Claude está hecha (2026-12-01): guion en [validacion/guion-sesiones.md](validacion/guion-sesiones.md), plantilla de notas y kit de instalación sin Go (`scripts/build-tester-kit.sh`, probado con `node scripts/kit-e2e.mjs`). Faltan la sesión piloto y 3–5 sesiones de Juan Diego.
 
 TASK-016 quedó Hecha el 2026-12-01 (ADR-0015): diálogo de carpetas desde el host, historial del proyecto entre chats, resumen para seguir en otro chat. Juan Diego probó el diálogo real de macOS en su Chrome.
 
@@ -48,9 +48,11 @@ Ninguno.
 
 ## Próxima acción
 
-TASK-017, parte de Claude:
-- Escribir el guion de las sesiones: tarea real, qué observar y preguntas.
-- Ver qué hace falta para que una persona no técnica instale la extensión y el host en su equipo (hoy hace falta Go y `register-host.sh`).
-- Dejar a Juan Diego los pasos concretos para hacer las sesiones.
+Juan Diego, TASK-017:
+1. `scripts/build-tester-kit.sh` y sesión piloto contigo mismo con el kit (sección "Antes de la primera sesión" del guion). Si ChatGPT ya no se reconoce, pasa el diagnóstico a Claude antes de seguir.
+2. 3–5 sesiones con el guion; notas anonimizadas en `docs/validacion/sesiones/P<n>.md`.
+3. Con 3 sesiones o más: sesión de Claude para resumir y registrar la decisión en un ADR (seguir, ajustar el flujo o reconsiderar el envío automático).
+
+Mientras tanto, Claude puede avanzar en trabajo que no depende del resultado (p. ej. herramientas de texto adicionales), pero no conviene invertir en Gemini/DeepSeek ni en rediseñar el panel antes de validar.
 
 Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).

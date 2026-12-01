@@ -32,7 +32,7 @@ Centro del producto (ADR-0011): el usuario trabaja en su chat gratuito (ChatGPT 
 - Sitio de pruebas controlado que imita un chat, con variantes (TASK-014); el E2E con la extensión cargada se hace en TASK-015.
 - Extensión MV3: adaptador asistido para ChatGPT (insertar prompt y resultados, leer la respuesta visible, tarjetas de aprobación, `ui_unrecognized`) (TASK-015).
 - Panel lateral: proyecto, carpetas autorizadas (diálogo del sistema vía host), historial y resumen para continuar en otro chat (TASK-016, hecha el 2026-12-01; ADR-0015). El panel sigue dentro de la página; `chrome.sidePanel` se reconsidera tras TASK-017.
-- Validación con 3–5 personas no técnicas en una tarea real (TASK-017, Juan Diego).
+- Validación con 3–5 personas no técnicas en una tarea real (TASK-017, Juan Diego). Guion y kit de instalación sin Go listos el 2026-12-01; faltan las sesiones.
 - Después de validar: adaptadores de Gemini y DeepSeek.
 
 Hito: una persona no técnica completa una tarea real (editar un archivo de su carpeta con aprobación) desde su cuenta gratuita de ChatGPT, con un clic de enviar por paso.
