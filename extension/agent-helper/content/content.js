@@ -128,9 +128,14 @@
         const newChat = async () =>
           (await rpc('chats.create', { project_id: id, title: goal.slice(0, 60), provider: page.adapter.provider })).id
         if (!chatId) chatId = await newChat()
+        // Protocolo v2: las instrucciones van una vez por conversación. Si la
+        // conversación de la página no muestra ninguna marca nuestra (otra
+        // conversación, o ChatGPT desmontó los mensajes viejos), se envían
+        // completas otra vez: cuesta texto, no mensajes.
+        const fresh = !page.variant.messages('user').some((m) => V2_MARK.test(m.textContent))
         let run
         try {
-          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary })
+          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary, fresh_conversation: fresh })
         } catch (err) {
           if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
           chatId = await newChat()
@@ -173,6 +178,9 @@
       tick()
     },
   })
+
+  // Marca del protocolo v2 al principio de cada mensaje del motor (ADR-0018).
+  const V2_MARK = /^\[agent-helper:2 run=[A-Za-z0-9_]{1,64} step=[1-9]\d{0,5}\]/m
 
   const PAGE_WAIT = {
     ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',

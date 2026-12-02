@@ -252,6 +252,20 @@ try {
     await p.click(inCard('[name=approve]'))
     await userSends(p, v, 'largo paso 3', 3)
     check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), 'largo: la tarea termina')
+
+    // Segunda tarea en la misma conversación: la página ya tiene las marcas
+    // del protocolo, así que el ciclo empieza con el recordatorio y no repite
+    // las instrucciones (ADR-0018).
+    await p.click(inPanel('[name=new]'))
+    check(await p.until(`${attr('phase')} === 'idle'`), 'largo: nueva tarea en la misma conversación')
+    await p.ev(setField('goal', 'Ahora una segunda cosa'))
+    await p.click(inPanel('[name=start]'))
+    check(await p.until(`${attr('phase')} === 'prompt_inserted'`), 'largo: segundo ciclo escrito en el cuadro')
+    const again = await p.ev(composer(v))
+    check(/^\[agent-helper:2 run=run_[0-9a-f]+ step=1\]/.test(again) && again.includes('New cycle in this conversation') && !again.includes('Tools (args'),
+      `largo: el segundo ciclo lleva la marca y solo el recordatorio (${again.length} caracteres)`)
+    await p.click(inPanel('[name=cancel]'))
+    check(await p.until(`${attr('runState')} === 'cancelled'`), 'largo: el segundo ciclo se cancela')
     await p.close()
   }
 
