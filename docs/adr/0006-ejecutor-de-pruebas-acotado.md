@@ -1,7 +1,7 @@
 # ADR-0006: Ejecutor de pruebas acotado
 
 - Fecha: 2026-11-29
-- Estado: Aceptada (TASK-007)
+- Estado: Reemplazada por [ADR-0021](0021-terminal-red-y-permisos.md) (2026-12-01): no habrá herramientas atadas a un lenguaje; `run_tests` se retira a favor de `run_command`. La gestión de procesos, timeout y salida de este ADR se reutiliza.
 
 ## Contexto
 

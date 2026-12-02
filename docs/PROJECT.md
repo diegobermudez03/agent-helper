@@ -58,7 +58,7 @@ Cada mensaje del usuario abre una ejecución. El motor envía objetivo, contexto
 
 - El adaptador traduce function calling o texto estructurado a este contrato. Si el texto no cumple, pide una corrección acotada o pausa. Fragmentos de streaming nunca se ejecutan.
 - El motor asigna ids de ejecución y acción y conserva el registro.
-- Herramientas base: `search_files`, `list_dir`, `read_file` (intervalos numerados, truncado explícito y forma de continuar), `apply_patch` (con versión base, diff y verificación de que el archivo no cambió), ejecución de pruebas (código de salida y salida acotada, cancelable). El resto del catálogo se descubre bajo demanda.
+- Herramientas base: `search_files`, `list_dir`, `read_file` (intervalos numerados, truncado explícito y forma de continuar), `apply_patch` (con versión base, diff y verificación de que el archivo no cambió), `delete_path`, `move_path`, `run_command` (cualquier comando de terminal, con código de salida y salida acotada, cancelable), `http_request` y MCP. Ninguna herramienta es específica de un lenguaje de programación: la IA decide qué comandos usar para correr, probar o depurar, y las operaciones propias son facilidades que también puede hacer por terminal (ADR-0021). El resto del catálogo se descubre bajo demanda.
 - Recuperación: transiciones persistidas, una ejecución activa por conversación externa. Si el resultado de una escritura externa es desconocido, estado **indeterminado** y revisión antes de repetir.
 
 ## Permisos
@@ -67,8 +67,9 @@ El motor decide toda autorización; modelo, páginas, archivos y MCP solo propon
 
 - Lectura: solo en raíces elegidas, con acceso resistente a escape (Go `os.Root`), también con symlinks. [33]
 - Escritura: diff y aprobación; verificar versión base; escritura atómica en la misma carpeta; secretos fuera del contexto automático.
-- Terminal: empezar con pruebas conocidas (`go test`); argumentos estructurados, carpeta autorizada, timeout, salida acotada.
-- HTTP y MCP: destinos y permisos explícitos; mostrar destino y efecto antes de escribir afuera.
+- Terminal: cualquier comando por la shell del usuario, con timeout, muerte del árbol de procesos y salida acotada. Un comando no tiene límites de raíz: lo protege el modo de permisos (ADR-0021).
+- HTTP y MCP: mostrar destino y efecto antes de ejecutar, según el modo de permisos.
+- Modos de permisos por proyecto, decididos en el motor: Preguntar (por defecto: cambios, comandos, red y MCP se aprueban), Aceptar cambios de archivos, Sin preguntar (con aviso). Las lecturas propias no piden aprobación (ADR-0021).
 - Terceros: confirmar mensajes, eventos con invitados y cambios a documentos compartidos.
 - Límites por ejecución de pasos, tiempo, tamaño de salida y archivos, verificados en el motor.
 

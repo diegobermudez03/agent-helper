@@ -1,0 +1,60 @@
+# ADR-0021: Terminal completa, red y modos de permisos; nada específico de un lenguaje
+
+- Fecha: 2026-12-01
+- Estado: Aceptada (alcance decidido por Juan Diego; diseño de Claude). Reemplaza ADR-0006 (ejecutor de pruebas acotado a `go test`) y la línea "Terminal" de los permisos de `PROJECT.md`. Se apoya en ADR-0016 (modos de envío) y ADR-0018 (protocolo v2).
+
+## Contexto
+
+En la prueba manual de TASK-021 la IA no pudo ejecutar un `hello.py`: el motor solo ofrece `run_tests`, con un único ejecutor, `go test` (ADR-0006, decisión de F0 tomada para empezar por pruebas conocidas). Juan Diego aclaró el alcance, que siempre fue este:
+
+- La IA trabaja como un agente de código tipo Claude Code: entiende la carpeta, navega, lee, ejecuta, depura y modifica **con comandos de terminal**, decidiendo ella qué comando usar para correr, probar o depurar cualquier cosa.
+- **Nada de operaciones específicas de un lenguaje de programación.** Puede que más adelante haya MCP u operaciones para aplicaciones concretas, pero no ahora.
+- Las operaciones propias del producto (navegar, leer, escribir, borrar archivos de texto; HTTP; MCP para binarios como Office o PDF) son **facilidades**: si la IA prefiere, hace lo mismo con la terminal (`cd`, `ls`, `cat`, `curl`, `rm`…).
+- Lo mínimo: comandos de terminal, llamadas de red, cualquier escritura o depuración y llamadas MCP. Si cada acción necesita aprobación depende del modo que elija el usuario.
+
+## Decisión
+
+### Herramientas
+
+- **`run_command {command, cwd?, timeout_seconds?}`**: un comando de terminal tal cual, ejecutado por la shell del usuario (`$SHELL -c`, o `/bin/zsh` si falta), en `cwd` (por defecto, la carpeta actual de la ejecución, que empieza en el directorio de trabajo del proyecto). Admite `cd`, tuberías, redirecciones, `&&`, variables. El motor recuerda la carpeta en la que termina cada comando y la usa como `cwd` del siguiente, como una terminal abierta.
+  - Se reutiliza lo que ya funciona de `internal/testrun`: grupo de procesos y muerte del árbol al vencer o cancelar, timeout (120 s por defecto, tope 600 s), salida completa guardada fuera del proyecto y leída con `read_output`, resumen compacto con recorte por sitio (ADR-0018), una ejecución a la vez por ejecución del motor.
+  - Resultado: comando, carpeta, código de salida (o TIMED OUT), duración y la cola de stdout+stderr.
+  - Un comando puede cambiar cualquier cosa: tras un corte del motor queda **indeterminado** y no se repite solo.
+- **`run_tests` se retira** del protocolo (y su enum de ejecutores). Probar es un `run_command` más.
+- **Operaciones propias de archivos de texto**: `list_dir`, `read_file(s)`, `search_files`, `apply_patch` (crear y cambiar, con versión base y diff), más **`delete_path`** y **`move_path`**. Son el camino recomendado porque muestran un diff o un efecto claro antes de aprobar, pero no son el único.
+- **`http_request {method, url, headers?, body?}`**: facilidad para llamadas de red con resultado acotado; `curl` por terminal también vale.
+- **MCP** (TASK-023): llamadas a servidores MCP, con la misma clasificación de permisos.
+
+### Modos de permisos
+
+Cada acción tiene una clase: **lectura** (listar, leer, buscar, `read_output`), **cambio de archivos** (`apply_patch`, `delete_path`, `move_path`), **comando** (`run_command`), **red** (`http_request`) y **MCP** (la del servidor; por defecto, como comando). El motor decide con el modo del proyecto (`projects.update {permission_mode}`), guardado en el motor porque el motor decide toda autorización (`PROJECT.md`):
+
+| Modo | Lectura | Cambio de archivos | Comando, red, MCP |
+|---|---|---|---|
+| **Preguntar** (por defecto) | sin aprobación | aprobar en el panel | aprobar en el panel |
+| **Aceptar cambios de archivos** | sin aprobación | automático | aprobar en el panel |
+| **Sin preguntar** | sin aprobación | automático | automático |
+
+- La aprobación de un comando muestra el texto exacto y la carpeta. "Sin preguntar" lleva un aviso de riesgo en el panel, como el envío automático, y no se activa sin confirmarlo.
+- Es independiente del **modo de envío** (ADR-0016, ADR-0020): el envío decide quién manda los mensajes al chat; el permiso decide qué acciones se ejecutan sin preguntar. Trabajo sin intervención = envío automático + "Sin preguntar".
+- Detener (ADR-0020) y cancelar la tarea siguen disponibles en todos los modos; cancelar mata el comando en curso.
+
+### Qué protege y qué no
+
+- Las operaciones propias siguen con límites de raíz, exclusión de secretos y zonas sensibles de la carpeta personal (ADR-0017).
+- **Un comando no tiene esos límites**: puede leer o cambiar todo lo que el usuario puede. La protección es la aprobación (modos Preguntar y Aceptar cambios) y lo que el usuario delega. El panel y la documentación lo dicen con claridad.
+- Entorno de los comandos: el del usuario (PATH, HOME, locale…), quitando variables con forma de secreto (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*_KEY`, `AWS_*`, etc.), para que no viajen al chat por accidente. Es una protección de esfuerzo razonable, no una garantía.
+
+## Alternativas
+
+- **Sumar ejecutores al enum de `run_tests`** (`pytest`, `npm test`…): sigue atado a lenguajes concretos, que es justo lo que se descarta.
+- **`run_command` con argv sin shell**: más fácil de analizar, pero la IA no podría usar `cd`, tuberías ni redirecciones como en una terminal real. La aprobación muestra el texto completo, que es lo que el usuario entiende.
+- **Lista de comandos permitidos**: la IA debe poder usar cualquier herramienta instalada; con usuarios no técnicos una lista sería inmanejable. El control es el modo de permisos.
+- **Modo de permisos en la extensión**: el motor es quien autoriza; además el modo vale igual desde cualquier proveedor o desde la consola de desarrollo.
+
+## Consecuencias
+
+- `PROJECT.md` se actualiza: herramientas base y la línea "Terminal" de permisos.
+- Tareas: TASK-026 (`run_command` y retiro de `run_tests`), TASK-027 (modos de permisos en motor y panel), TASK-028 (`delete_path`, `move_path`, `http_request`). TASK-023 (MCP) clasifica sus herramientas con estas clases. TASK-017 valida sobre esta experiencia.
+- Cambian las instrucciones del protocolo v2 (herramientas nuevas, `run_tests` fuera): según ADR-0018, el cambio llega a un chat abierto solo con un ciclo `fresh_conversation`.
+- `PROJECT.md` y el Word decían "empezar con pruebas conocidas (`go test`)": manda la decisión de Juan Diego.
