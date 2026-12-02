@@ -53,6 +53,7 @@ details>summary{cursor:pointer;color:var(--muted);font-size:12px}
 .steps ul{margin:2px 0 0;padding:0;list-style:none}
 .steps ul li{font:12px/1.45 ui-monospace,Menlo,monospace;word-break:break-all}
 .steps ul li[data-status=error],.steps ul li[data-status=denied]{color:var(--bad)}
+.steps li.handoff{padding:2px 0 4px 8px;color:var(--muted);font-size:11px;font-style:italic}
 .state{font-size:12px;color:var(--muted);margin-top:6px}
 .state.bad{color:var(--bad)}
 .live{display:flex;gap:6px;align-items:center;font-size:12px;margin-top:6px}

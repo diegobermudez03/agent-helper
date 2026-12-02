@@ -17,6 +17,9 @@
 // la extensión, TASK-021).
 // En /c/, ?plain_send=1 quita el data-testid del botón de enviar y le pone la
 // etiqueta en español (la extensión debe encontrarlo junto al cuadro).
+// ?convmax=<n> admite n mensajes por conversación y luego avisa que llegó a su
+// límite (TASK-022); ?shared_count=1 hace que el guion siga de una
+// conversación a otra.
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'

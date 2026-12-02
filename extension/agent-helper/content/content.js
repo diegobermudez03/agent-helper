@@ -21,6 +21,13 @@
 // 4. Publica una vista (proyecto, chat con sus ciclos y pasos, fase actual)
 //    a los paneles conectados y al indicador de la página.
 //
+// Varias conversaciones por chat (TASK-022, ADR-0023): si la ejecución dice
+// new_conversation, su texto pendiente es un traspaso y va a una conversación
+// nueva del sitio: la extensión la abre (navega a newConversationTarget) y lo
+// escribe ahí. Si el chat avisa que la conversación llegó a su límite
+// (conv_full), o el usuario lo pide en el panel, se lo pide al motor con
+// runs.new_conversation. Para el usuario sigue siendo el mismo chat.
+//
 // Modos de envío por sitio (TASK-021, ADR-0016, ADR-0020), guardados en
 // chrome.storage.local (sendPrefs[site] = {mode, interval, rejected}):
 //   manual   el usuario pulsa enviar en el chat (fase prompt_inserted).
@@ -41,7 +48,9 @@
 // terminar), insertedStep (paso cuyo texto ya se escribió), readyAt (cuándo),
 // baseUserKey (último mensaje del usuario al escribirlo), approvedStep (paso
 // aprobado para enviar), hold (envío detenido), clicked ({step, at}: la
-// extensión pulsó enviar), deliveredStep, tooLongStuck y dismissed
+// extensión pulsó enviar), deliveredStep, tooLongStuck, handoff ({runId,
+// step, key, from, tries, at}: la conversación nueva que se abrió para un
+// traspaso) y dismissed
 // (propuestas de memoria descartadas). Los mensajes se identifican por su id
 // (adapter keyOf) y, si la variante no tiene, por su posición.
 //
@@ -63,6 +72,11 @@
   const SEND_CONFIRM_MS = 4000 // tras el clic, cuánto esperar a que el chat lo muestre
   const BUTTON_WAIT_MS = 5000 // cuánto esperar a que aparezca el botón de enviar
   const SHOW_PENDING = new Set(['approve_send', 'countdown', 'send_stopped'])
+  // Fases en las que el usuario puede pedir seguir en una conversación nueva:
+  // el texto del paso no llegó al chat, o el chat dio error.
+  const NEW_CONV_PHASES = new Set(['approve_send', 'prompt_inserted', 'countdown', 'send_stopped', 'composer_busy', 'reinsert', 'insert_failed', 'chat_error'])
+  const OPEN_WAIT_MS = 8000 // tras navegar, cuánto esperar a que cargue la conversación nueva
+  const OPEN_TRIES = 3
   const PREVIEW_CHARS = 20000 // texto del mensaje que se muestra en el panel
   let sendPrefs = {}
   let started = false // el estado de la pestaña ya se leyó
@@ -132,6 +146,7 @@
     not_ready: 'Abre una conversación del chat para continuar.',
     too_long: 'El chat rechazó el último mensaje por largo.',
     too_long_stuck: 'El chat rechaza el mensaje por largo y no se puede partir más. Cancela la tarea y pídela en partes más pequeñas.',
+    conv_full: 'El chat dice que esta conversación llegó a su límite.',
   }
 
   // Exclusión mutua entre el ciclo y las órdenes del panel: las dos cambian
@@ -330,7 +345,7 @@
       fetched++
       try {
         const x = await rpc('runs.get', { run_id: r.id })
-        details.set(r.id, { updatedAt: x.run.updated_at, run: x.run, actions: x.actions ?? [] })
+        details.set(r.id, { updatedAt: x.run.updated_at, run: x.run, actions: x.actions ?? [], handoffs: x.handoffs ?? [] })
       } catch {}
     }
   }
@@ -343,7 +358,8 @@
     if (!projectId()) return 'Elige un proyecto.'
     if (tab?.runId) return 'Espera a que termine la tarea en curso.'
     const page = inspectPage()
-    if (page.state !== 'ready') return PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    // conv_full: el ciclo empieza y pasa enseguida a una conversación nueva.
+    if (page.state !== 'ready' && page.state !== 'conv_full') return PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const pid = projectId()
     const newChat = async () =>
       (await rpc('chats.create', { project_id: pid, title: text.slice(0, 60), provider: page.adapter.provider })).id
@@ -391,6 +407,10 @@
       return ['waiting_page', PAGE_WAIT[page.state]]
     const v = page.variant
     if (tab.insertedStep !== step) {
+      if (run.new_conversation) {
+        const opening = await openConversation(page, run)
+        if (opening) return opening
+      } else if (page.state === 'conv_full') return requestNewConversation(run, 'provider')
       // too_long: el aviso del mensaje rechazado sigue en la página, pero el
       // cuadro sirve para el mensaje rehecho.
       if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT[page.state]]
@@ -424,6 +444,10 @@
     const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
       if (page.state === 'too_long') return messageTooLong(v, run)
+      if (page.state === 'conv_full') {
+        if (!run.new_conversation) return requestNewConversation(run, 'provider')
+        return ['chat_error', 'El chat dice que la conversación nueva también llegó a su límite. Acorta la tarea o cancélala.']
+      }
       if (page.state === 'error') return ['chat_error', PAGE_WAIT.error]
       return ['waiting_reply', 'Esperando la respuesta del chat…']
     }
@@ -488,6 +512,55 @@
     return ['sending', 'Enviando el mensaje al chat…']
   }
 
+  // El texto pendiente es un traspaso: va a una conversación nueva del sitio.
+  // Devuelve null si la pestaña ya la muestra (vacía, la que se abrió para
+  // este paso) o la fase mientras se abre. Navegar no es enviar: se hace en
+  // todos los modos.
+  async function openConversation(page, run) {
+    const step = run.step_count
+    const here = conversationKey()
+    const h = tab.handoff?.runId === run.id && tab.handoff.step === step ? tab.handoff : null
+    if (h && here === h.key) {
+      if (!page.variant.messages('user').length) return null
+      // La conversación "nueva" ya tiene mensajes: no es la que se abrió.
+    } else if (h && Date.now() - h.at < OPEN_WAIT_MS) return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
+    if ((h?.tries ?? 0) >= OPEN_TRIES) {
+      // No se pudo abrir sola: vale una conversación vacía que abra el usuario.
+      if (here !== h.from && page.state === 'ready' && !page.variant.messages('user').length) {
+        tab = { ...tab, handoff: { ...h, key: here } }
+        await saveTab()
+        return null
+      }
+      return ['handoff_failed', 'No pude abrir una conversación nueva en el chat. Ábrela tú (nuevo chat) y el mensaje se escribirá ahí, o cancela la tarea.']
+    }
+    if (page.state === 'streaming') return ['waiting_page', PAGE_WAIT.streaming]
+    const target = newConversationTarget()
+    tab = { ...tab, handoff: { runId: run.id, step, key: target.key, from: here, tries: (h?.tries ?? 0) + 1, at: Date.now() }, clicked: null }
+    await saveTab()
+    location.assign(target.url)
+    return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
+  }
+
+  // Pide al motor que el texto del paso vaya a una conversación nueva (el
+  // chat avisó del límite o lo pidió el usuario). El texto rehecho es otro:
+  // en "aprobar y enviar" se aprueba otra vez, salvo el primer mensaje del
+  // ciclo, que escribió el usuario.
+  async function requestNewConversation(run, reason) {
+    const step = run.step_count
+    try {
+      await rpc('runs.new_conversation', { run_id: run.id, step, reason })
+    } catch (err) {
+      if (err.code !== 'wrong_state') {
+        runError = 'No pude pedir una conversación nueva: ' + err.message
+        return ['reply_failed', 'No pude pasar a una conversación nueva.']
+      }
+      return ['chat_error', 'El chat no acepta más mensajes en esta conversación y no pude pasar a otra. Cancela la tarea o pide seguir en una nueva.']
+    }
+    tab = { ...tab, insertedStep: null, approvedStep: step === 0 ? 0 : null, clicked: null, handoff: null, hold: false }
+    await saveTab()
+    return ['new_conversation', 'Preparo el traspaso a una conversación nueva…']
+  }
+
   async function rejectSite(page, why) {
     await updatePrefs(page.site, { rejected: { at: Date.now(), reason: `${page.adapter.label} ${why}.` } })
   }
@@ -530,7 +603,7 @@
       return
     }
     const run = detail.run
-    details.set(run.id, { updatedAt: run.updated_at, run, actions: detail.actions ?? [] })
+    details.set(run.id, { updatedAt: run.updated_at, run, actions: detail.actions ?? [], handoffs: detail.handoffs ?? [] })
     if (FINISHED.has(run.state)) {
       // El ciclo terminó: la pestaña queda libre para el siguiente mensaje.
       tab = idleTab()
@@ -585,6 +658,9 @@
       runId: run.id, state: run.state, step: run.step_count, phase, message, error: runError,
       canInsert: !!opts.canInsert, canResume: !!opts.canResume, canCancel: true,
       canApproveSend: !!opts.canApproveSend, canStop: !!opts.canStop, canContinue: !!opts.canContinue, sendAt: opts.sendAt ?? 0,
+      // El texto es un traspaso a una conversación nueva; o se puede pedir.
+      newConversation: !!run.new_conversation,
+      canNewConversation: run.state === 'awaiting_reply' && !run.new_conversation && !run.reply_delivered && NEW_CONV_PHASES.has(phase) && opts.canNewConversation !== false,
       // El mensaje que se va a enviar, para revisarlo en el panel.
       pending: SHOW_PENDING.has(phase) ? clip(run.pending_prompt ?? '', PREVIEW_CHARS) : '',
       pendingChars: SHOW_PENDING.has(phase) ? (run.pending_prompt ?? '').length : 0,
@@ -624,6 +700,7 @@
       return {
         id: r.id, goal: r.goal, state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
+        handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
       }
     })
@@ -635,7 +712,7 @@
     let sendBlocked = ''
     if (!projectId()) sendBlocked = 'Elige o crea un proyecto para empezar.'
     else if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
-    else if (!ready) sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    else if (!ready && page.state !== 'conv_full') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const firstInChat = !tab?.chatId
     const others = earlier.projectId === projectId() ? earlier.total : 0
     return {
@@ -694,7 +771,7 @@
       else if (active.phase === 'approve_send') msg = 'aprueba el envío del mensaje en el panel lateral.'
       else if (active.phase === 'countdown') msg = `envío al chat en ${Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000))} s (puedes detenerlo en el panel).`
       else msg = active.message
-      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate'].includes(active.phase) ? 'act' : ''
+      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate', 'handoff_failed'].includes(active.phase) ? 'act' : ''
     } else if (page.state === 'ui_unrecognized') {
       msg = 'no reconozco esta página.'
       tone = 'bad'
@@ -778,6 +855,14 @@
           tab = { ...tab, clicked: null, readyAt: Date.now() }
           await saveTab()
         }
+        return null
+      }
+      case 'newConversation': {
+        // El usuario pide seguir en una conversación nueva (p. ej. el chat
+        // pasó a un modelo más pequeño o va lento).
+        const run = details.get(tab?.runId)?.run
+        if (!run || m.runId !== run.id || !active?.canNewConversation) return 'Ahora no se puede pasar a una conversación nueva.'
+        await requestNewConversation(run, 'user')
         return null
       }
       case 'cancel':

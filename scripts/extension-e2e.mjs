@@ -9,6 +9,7 @@
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
+//   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -926,6 +927,83 @@ try {
     check(await q.until(`${cycle(rd)}?.dataset.state === 'completed'`, 20000), 'corte: con la respuesta, la tarea sigue y termina')
     const lastMsg = (await logOf()).at(-1)?.text ?? ''
     check(lastMsg.includes('did NOT take effect'), 'corte: la IA recibe que el comando no se ejecutó')
+    await q.close()
+    await p.close()
+  }
+  // Varias conversaciones por chat (TASK-022, ADR-0023). Con ?convmax=2 el
+  // sitio admite dos mensajes por conversación y luego avisa que llegó a su
+  // límite; con ?shared_count=1 el guion sigue en la conversación nueva.
+  if (!only || only === 'handoff') {
+    const dir = folder('proj-handoff')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=5&accept_synthetic=1&script=handoff&shared_count=1&convmax=2&conv=ho1', 'traspaso')
+    const q = await openPanel(p.tabId, 'traspaso', { newWindow: true })
+    await newProject(q, 'Traspaso', dir, 'traspaso')
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+    if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
+      await q.click(Q('[data-mode=auto] input'))
+      if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
+    }
+    check(await q.until(`${summary}.startsWith('Envío: Automático')`), 'traspaso: modo automático')
+    await q.ev(setField('interval', '3'))
+    await q.click(Q('[name=set-interval]'))
+    check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), 'traspaso: 3 s entre mensajes')
+
+    // (c) Un ciclo de cinco mensajes en conversaciones de dos: el chat avisa
+    // dos veces que la conversación se llenó y la extensión sigue en otra,
+    // sin ningún clic del usuario.
+    const r1 = await panelSends(q, 'Revisa el proyecto entero', 'traspaso c')
+    let handoffSeen = false
+    for (let t = 0; t < 90000; t += 200) {
+      const st = await q.ev(`${cycle(r1)}?.dataset.state`).catch(() => '')
+      if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+      handoffSeen ||= (await q.ev(ds('phase')).catch(() => '')) === 'new_conversation'
+      await sleep(200)
+    }
+    check((await q.ev(`${cycle(r1)}?.dataset.state`)) === 'completed', 'traspaso c: el ciclo largo termina sin intervención del usuario')
+    check(handoffSeen, 'traspaso c: el panel mostró que abría una conversación nueva')
+    check((await q.ev(`${cycle(r1)}.querySelector('[name=final]')?.textContent`)) === 'Revisé el proyecto en tres conversaciones del chat.', 'traspaso c: respuesta final en el panel')
+    const log1 = await logOf()
+    const handoffMsgs = log1.filter((e) => e.text.includes('continues a task that started in another conversation'))
+    check(log1.length === 7 && log1.every((e) => e.via === 'synthetic'),
+      `traspaso c: siete envíos de la extensión (cinco respuestas y dos rechazos por conversación llena) (${log1.length})`)
+    check(handoffMsgs.length === 2 && handoffMsgs.every((e) => e.text.includes('reached its limit') && e.text.includes('Revisa el proyecto entero') &&
+      e.text.includes('agent-helper protocol v2') && /\[agent-helper:2 run=\w+ step=[35]\]/.test(e.text)),
+      'traspaso c: los dos mensajes a conversaciones nuevas llevan instrucciones, el mensaje del usuario y lo hecho')
+    const conv = await p.ev(`new URLSearchParams(location.search).get('conv')`)
+    check(conv !== 'ho1' && conv.startsWith('n'), `traspaso c: la pestaña muestra otra conversación del sitio (${conv})`)
+    const d1 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r1)} })`)
+    check(J((d1.handoffs ?? []).map((x) => [x.step, x.conversation, x.reason])) === J([[2, 2, 'provider'], [4, 3, 'provider']]),
+      `traspaso c: el motor registra los dos traspasos (${J(d1.handoffs)})`)
+    check(await q.until(`${cycle(r1)}.querySelectorAll('[name=handoff]').length === 2`), 'traspaso c: el panel muestra los dos cambios de conversación en los pasos')
+    check((await q.ev(`document.querySelectorAll('.cycle').length`)) === 1, 'traspaso c: para el usuario sigue siendo un solo chat')
+    await q.shot('21-traspaso')
+
+    // (b) Aprobar y enviar: el usuario pide seguir en una conversación nueva
+    // antes de aprobar el paso 2; el traspaso se aprueba como cualquier
+    // mensaje y el ciclo termina en el mismo chat.
+    await q.click(Q('[data-mode=approve] input'))
+    check(await q.until(`${summary}.startsWith('Envío: Aprobar y enviar')`), 'traspaso b: modo aprobar y enviar')
+    check(await q.until(`${ds('phase')} === 'idle' && !${Q('[name=send]')}.disabled`), 'traspaso b: el chat adopta la conversación nueva y admite otro mensaje')
+    const r2 = await panelSends(q, 'Y ahora lista la carpeta', 'traspaso b')
+    check(await q.until(`${ds('phase')} === 'approve_send' && !!${Q('[name=new-conversation]')}`, 20000), 'traspaso b: el paso 2 espera aprobación y ofrece seguir en una conversación nueva')
+    const before = (await logOf()).length
+    await q.ev(`${Q('[name=new-conversation]')}.click()`)
+    await sleep(800)
+    check((await q.ev(ds('phase'))) === 'approve_send', 'traspaso b: un clic de script no cambia de conversación')
+    await q.click(Q('[name=new-conversation]'))
+    check(await q.until(`${ds('phase')} === 'approve_send' && ${Q('[name=pending] summary')}?.textContent.includes('una conversación nueva')`, 20000),
+      'traspaso b: abre otra conversación y pide aprobar el traspaso')
+    check((await logOf()).length === before, 'traspaso b: nada se envió sin aprobar')
+    check((await q.ev(`${Q('[name=pending-text]')}.textContent`)).includes('the user asked to continue in a new conversation'), 'traspaso b: el traspaso dice que lo pidió el usuario')
+    await q.click(Q('[name=approve-send]'))
+    check(await q.until(`${cycle(r2)}?.dataset.state === 'completed'`, 20000), 'traspaso b: el ciclo termina')
+    const d2 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r2)} })`)
+    check(d2.run.chat_id === d1.run.chat_id && J((d2.handoffs ?? []).map((x) => x.reason)) === J(['user']),
+      'traspaso b: mismo chat del motor y un traspaso pedido por el usuario')
+    const chats = await swEval(`self.agentHelper.rpc('chats.list', { project_id: ${J(d1.run.project_id)} })`)
+    check(chats.chats.length === 1 && chats.chats[0].conversation === 4, `traspaso: un chat lógico en su cuarta conversación del sitio (${J(chats.chats.map((c) => c.conversation))})`)
     await q.close()
     await p.close()
   }

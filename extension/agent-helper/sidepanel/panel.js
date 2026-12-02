@@ -422,6 +422,16 @@ function memoryCard(run) {
     status)
 }
 
+// Motivo de un traspaso a una conversación nueva (TASK-022, ADR-0023).
+const HANDOFF_WHY = {
+  budget: 'la anterior creció demasiado',
+  provider: 'el chat avisó que la anterior llegó a su límite',
+  user: 'lo pediste tú',
+}
+const handoffLine = (x) =>
+  h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason },
+    `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason}). Para ti es el mismo chat.`)
+
 function stepsBlock(run, isActive) {
   const bySteps = new Map()
   for (const a of run.actions) {
@@ -429,17 +439,22 @@ function stepsBlock(run, isActive) {
     bySteps.get(a.step).push(a)
   }
   const steps = [...bySteps.values()]
-  if (!steps.length && !isActive) return null
+  const handoffs = run.handoffs ?? []
+  if (!steps.length && !handoffs.length && !isActive) return null
+  // Un traspaso del paso s va después de las acciones del paso s (lleva sus
+  // resultados a la conversación nueva).
+  const items = [
+    ...steps.map((acts, i) => [acts[0].step, h('li', { class: 'step', 'data-step': acts[0].step },
+      h('span', {}, `Paso ${i + 1}`),
+      h('ul', {}, acts.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }, actionLine(a)))))]),
+    ...handoffs.map((x) => [x.step + 0.5, handoffLine(x)]),
+  ].sort((a, b) => a[0] - b[0]).map((x) => x[1])
   const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive
   const d = h('details', { class: 'steps', name: 'steps', open },
     h('summary', {}, steps.length
       ? `Procesamiento: ${plural(steps.length, 'paso', 'pasos')}, ${plural(run.actions.length, 'acción', 'acciones')}`
       : 'Procesamiento'),
-    steps.length
-      ? h('ol', {}, steps.map((acts, i) => h('li', { class: 'step', 'data-step': acts[0].step },
-        h('span', {}, `Paso ${i + 1}`),
-        h('ul', {}, acts.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }, actionLine(a)))))))
-      : h('p', { class: 'muted small' }, 'Aún sin acciones.'))
+    items.length ? h('ol', {}, items) : h('p', { class: 'muted small' }, 'Aún sin acciones.'))
   // Solo cuenta lo que eligió el usuario (el evento toggle salta también al
   // crear el elemento abierto).
   d.querySelector('summary').addEventListener('click', (e) => e.isTrusted && openSteps.set(run.id, !d.open))
@@ -488,7 +503,7 @@ const secondsLeft = (at) => String(Math.max(1, Math.ceil((at - Date.now()) / 100
 
 function renderStatus() {
   const a = view.active
-  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length])
+  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.canNewConversation])
   if (key === lastStatusKey) return
   lastStatusKey = key
   const box = $('#status')
@@ -506,7 +521,7 @@ function renderStatus() {
   let pending = null
   if (a.pending) {
     pending = h('details', { class: 'pending', name: 'pending', open: pendingOpen },
-      h('summary', {}, `Mensaje del paso ${a.step + 1} para el chat (${a.pendingChars.toLocaleString()} caracteres)`),
+      h('summary', {}, `Mensaje del paso ${a.step + 1} para ${a.newConversation ? 'una conversación nueva del chat' : 'el chat'} (${a.pendingChars.toLocaleString()} caracteres)`),
       h('pre', { name: 'pending-text' }, a.pending + (a.pendingChars > a.pending.length ? '\n…' : '')))
     pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
   }
@@ -522,6 +537,7 @@ function renderStatus() {
       a.canContinue && once('continue-send', 'Seguir', 'continueSend', {}, 'primary'),
       a.canInsert && btn('insert', 'Insertar el mensaje', async () => report(await cmd('insert')), 'primary'),
       a.canResume && btn('resume', 'Reintentar', async () => report(await cmd('resume')), 'primary'),
+      a.canNewConversation && once('new-conversation', 'Seguir en una conversación nueva', 'newConversation', { runId: a.runId }),
       a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel'))))))
 }
 

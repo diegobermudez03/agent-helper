@@ -15,12 +15,22 @@ window.FakeChat = function FakeChat(ui) {
   // chat que acepta el envío hecho por la extensión (TASK-021). Sin él, el
   // sitio lo rechaza, como uno que exige gestos reales.
   const acceptSynthetic = q.get('accept_synthetic') === '1'
+  // ?convmax=<n>: la conversación admite n mensajes; el siguiente muestra el
+  // aviso de que llegó a su límite y hay que empezar otra (TASK-022). No
+  // consume respuesta del guion.
+  const convMax = Number(q.get('convmax') || 0)
+  // ?shared_count=1: las respuestas del guion siguen de una conversación a
+  // otra de la misma página (un ciclo que pasa a otra conversación sigue el
+  // mismo guion).
+  const sharedCount = q.get('shared_count') === '1'
   const key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
   const store = conv ? localStorage : sessionStorage
+  const countKey = sharedCount ? 'fakechat:' + location.pathname + ':shared' : key
+  const countStore = sharedCount ? localStorage : store
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
   const save = () => conv && store.setItem(key + ':msgs', JSON.stringify(saved))
   let replies = []
-  let sent = Number(store.getItem(key) || 0)
+  let sent = Number(countStore.getItem(countKey) || 0)
   let busy = false
 
   const log = (via, text) =>
@@ -60,8 +70,10 @@ window.FakeChat = function FakeChat(ui) {
     save()
     if (maxLen && text.length > maxLen)
       return ui.showError('The message you submitted was too long, please reload the conversation and submit something shorter.')
+    if (convMax && saved.filter((m) => m.role === 'user').length > convMax)
+      return ui.showError("You've reached the maximum length for this conversation, but you can keep talking by starting a new chat.")
     const n = sent++
-    store.setItem(key, String(sent))
+    countStore.setItem(countKey, String(sent))
     await reply(n)
   }
 

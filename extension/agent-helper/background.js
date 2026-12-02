@@ -33,7 +33,7 @@ const ALLOWED = new Set([
   'projects.set_memory', 'projects.summary', 'projects.history',
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
-  'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long',
+  'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test',
 ])
 // Configurar un servidor MCP es decidir qué programa ejecuta el motor: solo

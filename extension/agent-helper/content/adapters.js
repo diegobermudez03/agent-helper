@@ -13,6 +13,7 @@
 //   isStreaming()        el chat está escribiendo una respuesta
 //   hasError()           el chat mostró un error tras el último mensaje
 //   tooLong()            ese error dice que el mensaje era demasiado largo
+//   conversationFull()   ese error dice que la conversación llegó a su límite
 //   messages(role)       nodos de mensaje del rol 'user' | 'assistant', en orden
 //   sendButton()         el botón de enviar visible, o null
 //
@@ -88,6 +89,7 @@ const chatgptTestid = {
     lastTurnBusy(),
   hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   tooLong: () => tooLongNotice('[data-testid=error], [role=alert]', `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
+  conversationFull: () => noticeMatches(CONV_FULL, '[data-testid=error], [role=alert]', `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   messages: turnNodes,
   keyOf: turnKey,
   // chatgpt.com: data-testid=send-button / #composer-submit-button, oculto
@@ -146,6 +148,7 @@ const chatgptTurns = {
   isStreaming: () => visible($('button[aria-label="Stop generating"]')) || !!$('article.turn.assistant.is-streaming'),
   hasError: () => afterLastMessage($('.error-banner'), 'article.turn'),
   tooLong: () => tooLongNotice('.error-banner', 'article.turn'),
+  conversationFull: () => noticeMatches(CONV_FULL, '.error-banner', 'article.turn'),
   messages: (role) => $$(`article.turn.${role}`),
   sendButton: () => [$('button[aria-label="Send message"]')].find(visible) ?? null,
 }
@@ -162,8 +165,17 @@ function afterLastMessage(errEl, msgSel) {
 // se reconoce por las palabras, en inglés o español.
 const TOO_LONG = /too long|too large|demasiado larg|muy larg/i
 function tooLongNotice(sel, msgSel) {
-  return [...document.querySelectorAll(sel)].some((e) => afterLastMessage(e, msgSel) && TOO_LONG.test(e.textContent))
+  return noticeMatches(TOO_LONG, sel, msgSel)
 }
+function noticeMatches(re, sel, msgSel) {
+  return [...document.querySelectorAll(sel)].some((e) => afterLastMessage(e, msgSel) && re.test(e.textContent))
+}
+
+// TASK-022: el chat dice que la conversación llegó a su límite y que hay que
+// empezar otra. ChatGPT decía "You've reached the maximum length for this
+// conversation, but you can keep talking by starting a new chat."; no está
+// confirmado en 2026 (se verifica en TASK-025). Se reconoce por las palabras.
+const CONV_FULL = /maximum (length|context) for this (conversation|chat)|conversation (is too long|has reached)|start(ing)? a new chat|longitud máxima de (esta|la) conversación|(inicia|empieza|abre) (un|una) (chat|conversación) nuev/i
 
 const ADAPTERS = {
   chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
@@ -177,8 +189,10 @@ function siteFor(host) {
 }
 
 // Estado de la página: ready | logged_out | limit | streaming | error |
-// too_long | not_ready | ui_unrecognized. too_long es un error tras el último
-// mensaje que dice que era demasiado largo; el cuadro sigue usable.
+// too_long | conv_full | not_ready | ui_unrecognized. too_long es un error
+// tras el último mensaje que dice que era demasiado largo; conv_full, uno que
+// dice que la conversación llegó a su límite. En los dos el cuadro sigue
+// usable.
 function inspectPage() {
   const site = siteFor(location.hostname)
   const adapter = site && ADAPTERS[site]
@@ -195,7 +209,7 @@ function inspectPage() {
   if (variant.isLimited()) state = 'limit'
   else if (!variant.composerUsable(composer)) state = variant.isLoggedOut() ? 'logged_out' : 'not_ready'
   else if (variant.isStreaming()) state = 'streaming'
-  else if (variant.hasError()) state = variant.tooLong?.() ? 'too_long' : 'error'
+  else if (variant.hasError()) state = variant.conversationFull?.() ? 'conv_full' : variant.tooLong?.() ? 'too_long' : 'error'
   return { site, adapter, variant, composer, state }
 }
 
@@ -219,6 +233,19 @@ function pageMarkers(variant) {
 function conversationKey() {
   if (location.hostname === '127.0.0.1') return location.pathname + '?' + (new URLSearchParams(location.search).get('conv') ?? '')
   return location.pathname
+}
+
+// Dirección de una conversación nueva del sitio (TASK-022): en ChatGPT, la
+// raíz; en el sitio de pruebas, la misma página con otro conv. Devuelve
+// {url, key}: key es lo que dirá conversationKey() al llegar.
+function newConversationTarget() {
+  if (location.hostname === '127.0.0.1') {
+    const q = new URLSearchParams(location.search)
+    const conv = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
+    q.set('conv', conv)
+    return { url: location.pathname + '?' + q, key: location.pathname + '?' + conv }
+  }
+  return { url: '/', key: '/' }
 }
 
 function composerText(el) {
@@ -379,4 +406,4 @@ function clickSend(variant) {
 // Sitios donde se puede activar el modo automático (ADR-0016). Claude nunca.
 const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, clickSend, ADAPTERS, AUTO_SITES }
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, clickSend, ADAPTERS, AUTO_SITES }
