@@ -60,6 +60,18 @@ const (
 	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
 	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
 	MethodRunsMessageTooLong = "runs.message_too_long"
+
+	// Servidores MCP (TASK-023, ADR-0022). Son del motor, no de un proyecto.
+	// MethodMCPList devuelve los servidores configurados con su estado.
+	MethodMCPList = "mcp.list"
+	// MethodMCPSave crea (sin id) o reemplaza un servidor. Los secretos solo
+	// se escriben: van al llavero del sistema y nunca vuelven al cliente.
+	MethodMCPSave = "mcp.save"
+	// MethodMCPRemove borra un servidor, lo detiene y borra sus secretos.
+	MethodMCPRemove = "mcp.remove"
+	// MethodMCPTest lanza un servidor guardado aparte, lista sus herramientas
+	// y lo cierra.
+	MethodMCPTest = "mcp.test"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
@@ -376,7 +388,7 @@ type Command struct {
 // Effect es otra acción con efectos que espera (o esperó) aprobación
 // (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
 type Effect struct {
-	// Kind: "delete", "move" o "http".
+	// Kind: "delete", "move", "http" o "mcp".
 	Kind string `json:"kind"`
 
 	// Borrar y mover. Path es lo que se borra o el origen; To, el destino.
@@ -400,6 +412,18 @@ type Effect struct {
 	Body           string   `json:"body,omitempty"`
 	BodyTruncated  bool     `json:"body_truncated,omitempty"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+
+	// MCP: el servidor (su nombre), la herramienta, su descripción y los
+	// argumentos (JSON con sangría, quizá recortado). ReadOnly y Destructive
+	// son las pistas que declara el servidor (no garantías).
+	Server             string `json:"server,omitempty"`
+	Tool               string `json:"tool,omitempty"`
+	ToolTitle          string `json:"tool_title,omitempty"`
+	ToolDescription    string `json:"tool_description,omitempty"`
+	Arguments          string `json:"arguments,omitempty"`
+	ArgumentsTruncated bool   `json:"arguments_truncated,omitempty"`
+	ReadOnly           bool   `json:"read_only,omitempty"`
+	Destructive        bool   `json:"destructive,omitempty"`
 }
 
 // Header es una cabecera de una petición HTTP.
@@ -463,4 +487,73 @@ type ReplyParams struct {
 	RunID string `json:"run_id"`
 	Step  int    `json:"step"`
 	Text  string `json:"text"`
+}
+
+// MCPServer es un servidor MCP configurado, con su estado en el motor.
+type MCPServer struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env"`
+	// SecretNames son las variables secretas (sus valores están en el llavero).
+	SecretNames []string `json:"secret_names"`
+	Enabled     bool     `json:"enabled"`
+	// Running: el motor lo tiene en marcha. ServerName y ServerVersion son
+	// los que dijo el servidor; Tools, cuántas herramientas tiene (-1 = no se
+	// sabe aún). Error y Stderr explican el último fallo.
+	Running       bool   `json:"running"`
+	ServerName    string `json:"server_name,omitempty"`
+	ServerVersion string `json:"server_version,omitempty"`
+	Tools         int    `json:"tools"`
+	Error         string `json:"error,omitempty"`
+	Stderr        string `json:"stderr,omitempty"`
+	// MissingSecrets son variables secretas que no están en el llavero.
+	MissingSecrets []string `json:"missing_secrets,omitempty"`
+	CreatedAt      int64    `json:"created_at"`
+	UpdatedAt      int64    `json:"updated_at"`
+}
+
+// MCPServersResult responde a mcp.list.
+type MCPServersResult struct {
+	Servers []MCPServer `json:"servers"`
+	// SecretsSupported: este sistema tiene llavero para guardar secretos.
+	SecretsSupported bool `json:"secrets_supported"`
+}
+
+// SaveMCPParams son los parámetros de mcp.save. Sin ID crea el servidor.
+// Secrets: nombre → valor nuevo (se guarda en el llavero) o null (se borra).
+// Los secretos que no aparecen se conservan. Enabled nil = encendido al
+// crear y sin cambios al reemplazar.
+type SaveMCPParams struct {
+	ID      string             `json:"id,omitempty"`
+	Name    string             `json:"name"`
+	Command string             `json:"command"`
+	Args    []string           `json:"args,omitempty"`
+	Env     map[string]string  `json:"env,omitempty"`
+	Secrets map[string]*string `json:"secrets,omitempty"`
+	Enabled *bool              `json:"enabled,omitempty"`
+}
+
+// MCPServerParams identifica un servidor (mcp.remove, mcp.test).
+type MCPServerParams struct {
+	ID string `json:"id"`
+}
+
+// MCPTool es una herramienta de un servidor, para la vista.
+type MCPTool struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	ReadOnly    bool   `json:"read_only,omitempty"`
+}
+
+// MCPTestResult responde a mcp.test.
+type MCPTestResult struct {
+	OK            bool      `json:"ok"`
+	ServerName    string    `json:"server_name,omitempty"`
+	ServerVersion string    `json:"server_version,omitempty"`
+	Tools         []MCPTool `json:"tools"`
+	Error         string    `json:"error,omitempty"`
+	Stderr        string    `json:"stderr,omitempty"`
 }

@@ -78,7 +78,7 @@ func WebSystemPrompt(defs []tools.Definition) string {
 - Long results are cut; the cut says how to read the rest.
 `)
 	if hasMCP(defs) {
-		b.WriteString("- The user may have connected external tools (MCP servers). Check them with mcp_list before saying something cannot be done.\n")
+		b.WriteString("- Outside services and apps the user connected (MCP servers) are reached with mcp_list and mcp_call. When the task needs something the other tools cannot do, check mcp_list before saying it cannot be done.\n")
 	}
 	b.WriteString("\nTools (args; * = required):\n")
 	for _, d := range defs {

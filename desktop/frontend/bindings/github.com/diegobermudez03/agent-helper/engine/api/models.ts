@@ -78,7 +78,7 @@ export interface Command {
  */
 export interface Effect {
     /**
-     * Kind: "delete", "move" o "http".
+     * Kind: "delete", "move", "http" o "mcp".
      */
     "kind": string;
 
@@ -114,6 +114,20 @@ export interface Effect {
     "body"?: string;
     "body_truncated"?: boolean;
     "timeout_seconds"?: number;
+
+    /**
+     * MCP: el servidor (su nombre), la herramienta, su descripción y los
+     * argumentos (JSON con sangría, quizá recortado). ReadOnly y Destructive
+     * son las pistas que declara el servidor (no garantías).
+     */
+    "server"?: string;
+    "tool"?: string;
+    "tool_title"?: string;
+    "tool_description"?: string;
+    "arguments"?: string;
+    "arguments_truncated"?: boolean;
+    "read_only"?: boolean;
+    "destructive"?: boolean;
 }
 
 /**

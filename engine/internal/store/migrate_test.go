@@ -294,3 +294,48 @@ func TestMigrationFromV5AddsPermissionMode(t *testing.T) {
 		t.Fatalf("stored %+v", got)
 	}
 }
+
+// TASK-023: una base del esquema 6 con datos pasa al 7 sin perderlos y con la
+// tabla de servidores MCP vacía; los nombres no distinguen mayúsculas.
+func TestMigrationFromV6AddsMCPServers(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 6, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at, permission_mode) VALUES ('prj_a', 'billing', '/w/billing', 'm', 2, 1, 'no_ask')`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if p, err := s.GetProject(ctx, "prj_a"); err != nil || p.PermissionMode != PermissionNoAsk || p.Memory != "m" {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	if l, err := s.ListMCPServers(ctx); err != nil || len(l) != 0 {
+		t.Fatalf("servers = %+v, %v", l, err)
+	}
+	m, err := s.SaveMCPServer(ctx, MCPServer{Name: "GitHub", Command: "npx", Args: []string{"-y", "pkg"},
+		Env: map[string]string{"LOG": "1"}, SecretNames: []string{"GITHUB_TOKEN"}, Enabled: true})
+	if err != nil || m.ID == "" || !m.Enabled || m.Args[1] != "pkg" || m.Env["LOG"] != "1" || m.SecretNames[0] != "GITHUB_TOKEN" {
+		t.Fatalf("saved = %+v, %v", m, err)
+	}
+	if _, err := s.SaveMCPServer(ctx, MCPServer{Name: "github", Command: "x"}); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	m.Enabled, m.Args, m.Env, m.SecretNames = false, nil, nil, nil
+	m2, err := s.SaveMCPServer(ctx, m)
+	if err != nil || m2.Enabled || len(m2.Args) != 0 || len(m2.Env) != 0 || len(m2.SecretNames) != 0 || m2.Name != "GitHub" {
+		t.Fatalf("updated = %+v, %v", m2, err)
+	}
+	if _, err := s.SaveMCPServer(ctx, MCPServer{ID: "mcp_missing", Name: "x", Command: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := s.DeleteMCPServer(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetMCPServer(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("after delete: %v", err)
+	}
+	if err := s.DeleteMCPServer(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete twice: %v", err)
+	}
+}

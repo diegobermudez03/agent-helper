@@ -21,6 +21,8 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
+	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
+	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -62,13 +64,22 @@ type Config struct {
 	// elegida y la base de las protecciones de rutas sensibles. Vacío =
 	// os.UserHomeDir().
 	Home string
-	Logf func(format string, args ...any)
+	// Keyring guarda los secretos de los servidores MCP. nil = en memoria
+	// (se pierden al cerrar el motor): el motor real pasa el del sistema.
+	Keyring keyring.Keyring
+	// MCPShell, si no está vacío, lanza los servidores MCP a través de esa
+	// shell con perfil (-l), para que encuentren npx, uvx, node… Vacío = se
+	// lanzan directamente (pruebas).
+	MCPShell string
+	Logf     func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
 type Service struct {
 	cfg    Config
 	runner *run.Runner
+	keys   keyring.Keyring
+	mcp    *mcp.Manager
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
@@ -96,10 +107,14 @@ func New(cfg Config) *Service {
 			cfg.Home = real
 		}
 	}
-	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, ctx: context.Background()}
+	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, ctx: context.Background(), keys: cfg.Keyring}
+	if s.keys == nil {
+		s.keys = keyring.NewMemory()
+	}
+	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  OpenEnvHome(cfg.DataDir, cfg.Home),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 	})
@@ -122,8 +137,12 @@ func (s *Service) Start(ctx context.Context) error {
 }
 
 // Wait espera a que terminen las goroutines de las ejecuciones (tras cancelar
-// el contexto de Start, quedan en running para reanudarse después).
-func (s *Service) Wait() { s.wg.Wait() }
+// el contexto de Start, quedan en running para reanudarse después) y cierra
+// los servidores MCP.
+func (s *Service) Wait() {
+	s.wg.Wait()
+	s.mcp.Close()
+}
 
 // modelFor usa el proveedor del chat de la ejecución.
 func (s *Service) modelFor(ctx context.Context, r store.Run) (model.Model, error) {
@@ -203,6 +222,10 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodRunsResume:         handle(s.resume),
 		api.MethodRunsReply:          handle(s.reply),
 		api.MethodRunsMessageTooLong: handle(s.messageTooLong),
+		api.MethodMCPList:            handle(s.mcpList),
+		api.MethodMCPSave:            handle(s.mcpSave),
+		api.MethodMCPRemove:          handle(s.mcpRemove),
+		api.MethodMCPTest:            handle(s.mcpTest),
 	}
 }
 
@@ -624,8 +647,9 @@ func actionOut(a store.Action) api.Action {
 	return out
 }
 
-// EffectView describe para la vista el plan de delete_path, move_path o
-// http_request; nil si la acción es de otra herramienta o no tiene plan.
+// EffectView describe para la vista el plan de delete_path, move_path,
+// http_request o mcp_call; nil si la acción es de otra herramienta o no tiene
+// plan.
 func EffectView(a store.Action) *api.Effect {
 	if a.Proposal == "" {
 		return nil
@@ -661,6 +685,8 @@ func EffectView(a store.Action) *api.Effect {
 			e.Headers = append(e.Headers, api.Header{Name: h.Name, Value: h.Value})
 		}
 		return e
+	case mcp.CallTool:
+		return mcpEffect(a.Proposal)
 	}
 	return nil
 }
@@ -752,6 +778,12 @@ func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) 
 // de run_command van a <dataDir>/outputs/<proyecto>, fuera del directorio.
 // Los comandos corren con la shell del usuario y su perfil (ADR-0021).
 func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.Env, error) {
+	return openEnv(dataDir, home, nil)
+}
+
+// openEnv es OpenEnvHome con las herramientas MCP del motor (mcp_list y
+// mcp_call) si m no es nil.
+func openEnv(dataDir, home string, m *mcp.Manager) func(context.Context, store.Run) (*run.Env, error) {
 	return func(_ context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -778,6 +810,9 @@ func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.En
 		}
 		if err == nil {
 			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine}).Register(reg)
+		}
+		if err == nil && m != nil {
+			err = m.Register(reg)
 		}
 		if err != nil {
 			ws.Close()

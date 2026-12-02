@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
@@ -32,6 +33,7 @@ type harness struct {
 	base    string
 	project string
 	home    string // carpeta personal falsa (Config.Home)
+	keys    *keyring.Memory
 	st      *store.Store
 	svc     *Service
 	cancel  context.CancelFunc
@@ -48,7 +50,7 @@ func newHarness(t *testing.T, delay time.Duration) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	h := &harness{t: t, base: base, project: filepath.Join(base, "proj"), home: filepath.Join(base, "home")}
+	h := &harness{t: t, base: base, project: filepath.Join(base, "proj"), home: filepath.Join(base, "home"), keys: keyring.NewMemory()}
 	for _, d := range []string{h.project, h.home, filepath.Join(base, "scripts")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -78,6 +80,7 @@ func (h *harness) start(delay time.Duration) {
 		Store:     st,
 		DataDir:   h.base,
 		Home:      h.home,
+		Keyring:   h.keys,
 		Providers: &Providers{OllamaURL: "http://127.0.0.1:1", ScriptsDir: filepath.Join(h.base, "scripts"), ScriptDelay: delay},
 		Logf:      t.Logf,
 	})

@@ -166,6 +166,10 @@ func resolved(p string) string {
 // posixShells admiten la sintaxis del envoltorio (trap … EXIT).
 var posixShells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
+// UserShell es la shell POSIX del usuario según el entorno ($SHELL si es una
+// shell POSIX ejecutable; si no, zsh, bash o sh).
+func UserShell(env []string) string { return pickShell(env) }
+
 func pickShell(env []string) string {
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "SHELL="); ok && filepath.IsAbs(v) && posixShells[filepath.Base(v)] && isExec(v) {

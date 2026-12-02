@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/service"
@@ -26,6 +28,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	ollamaURL := fs.String("ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 	scripts := fs.String("scripts", os.Getenv("AGENTD_SCRIPTS"), "development only: folder of scripted models (<name>.json → provider script:<name>); default $AGENTD_SCRIPTS")
 	scriptDelay := fs.Duration("script-delay", 0, "simulated latency per scripted reply")
+	keys := fs.String("keyring", envOr("AGENTD_KEYRING", "system"), "where MCP server secrets are kept: system (the OS keychain) or memory (development only: lost on exit); default $AGENTD_KEYRING or system")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -39,6 +42,16 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 			return a.fail(err)
 		}
 		*dir = d
+	}
+	var kr keyring.Keyring
+	switch *keys {
+	case "system":
+		kr = keyring.System{}
+	case "memory":
+		kr = keyring.NewMemory()
+	default:
+		fmt.Fprintf(a.stderr, "agentd serve: --keyring must be system or memory (got %q)\n", *keys)
+		return exitUsage
 	}
 	logger := log.New(a.stderr, "agentd: ", log.LstdFlags)
 	if *scripts != "" {
@@ -85,6 +98,8 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		Store:     st,
 		DataDir:   dataDir,
 		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay},
+		Keyring:   kr,
+		MCPShell:  command.UserShell(os.Environ()),
 		Logf:      logger.Printf,
 	})
 	for name, h := range svc.Methods() {
@@ -104,4 +119,11 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintln(a.stdout, "agentd stopped")
 	return exitOK
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }
