@@ -1,0 +1,87 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>FakeChat G</title>
+<!-- Variante G (TASK-024): imita la estructura de gemini.google.com/app.
+     Elementos propios de Angular: cada turno es un .conversation-container
+     con user-query (texto en .query-text, una línea por p.query-text-line,
+     precedido de "Dijiste" oculto para lectores de pantalla) y model-response
+     (razonamiento plegado en model-thoughts, respuesta en message-content
+     .markdown, código en code-block con cabecera y botón de copiar). El
+     cuadro es un editor Quill (rich-textarea .ql-editor); el botón de enviar
+     (.send-button, aria-disabled con el cuadro vacío) pasa a detener
+     (.send-button.stop) mientras responde. Errores en un snack-bar al final
+     del body. -->
+<style>body{font:15px system-ui;margin:0;display:flex;flex-direction:column;height:100vh}
+main{flex:1;display:flex;flex-direction:column;min-height:0}#chat-history{flex:1;overflow:auto;padding:16px}
+.query-text{background:#eef;margin:8px 0 8px auto;padding:8px 12px;border-radius:12px;max-width:60ch;white-space:pre-wrap}
+.query-text-line{margin:0}model-response{display:block;margin:8px 0;max-width:70ch}code-block pre{background:#222;color:#eee;padding:8px;border-radius:6px;overflow:auto}
+.cdk-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}model-thoughts{display:block;color:#777;font-size:13px}
+.input-area{display:flex;gap:8px;padding:12px;border-top:1px solid #ccc}rich-textarea{flex:1;display:block}
+.ql-editor{min-height:48px;max-height:200px;overflow:auto;border:1px solid #888;border-radius:12px;padding:8px}
+.banner{padding:12px;background:#fee}mat-snack-bar-container{display:block;padding:12px;background:#333;color:#fff}</style>
+<body><chat-app>
+<main class="chat-app"><div id="banner"></div>
+<div id="chat-history" class="chat-history-scroll-container"><infinite-scroller class="chat-history"></infinite-scroller></div>
+<input-area-v2><div class="input-area">
+<rich-textarea><div class="ql-editor textarea new-input-ui" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Introduce una petición aquí" data-placeholder="Pregúntale a Gemini"><p><br></p></div></rich-textarea>
+<button type="button" class="mic-button" aria-label="Micrófono">🎤</button>
+<div class="send-button-container"><button type="button" class="send-button submit" aria-label="Enviar mensaje" aria-disabled="true">➤</button></div>
+</div></input-area-v2></main></chat-app>
+<script src="/shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const scroller = $('infinite-scroller'), editor = $('.ql-editor'), sendBtn = $('.send-button')
+let seq = 0, busy = false
+const refresh = () => {
+  sendBtn.classList.toggle('stop', busy)
+  sendBtn.classList.toggle('submit', !busy)
+  sendBtn.setAttribute('aria-label', busy ? 'Detener respuesta' : 'Enviar mensaje')
+  sendBtn.setAttribute('aria-disabled', String(!busy && !editor.innerText.trim()))
+}
+const html = { p: (t) => { const e = document.createElement('p'); e.textContent = t.trim(); return e },
+  code: (lang, t) => { const w = document.createElement('code-block')
+    const head = document.createElement('div'); head.className = 'code-block-decoration header-formatted'
+    const l = document.createElement('span'); l.textContent = lang.toUpperCase()
+    const copy = document.createElement('button'); copy.setAttribute('aria-label', 'Copiar código'); copy.textContent = 'Copiar'
+    head.append(l, copy)
+    const pre = document.createElement('pre'); const code = document.createElement('code'); code.dataset.testId = 'code-content'; code.textContent = t; pre.append(code)
+    w.append(head, pre); return w } }
+FakeChat({
+  name: 'g',
+  mount(state, submit) {
+    const banner = $('#banner')
+    if (state === 'logged_out') { banner.innerHTML = '<div class="banner"><a href="#" aria-label="Iniciar sesión" data-test-id="sign-in-button">Iniciar sesión</a></div>'; editor.setAttribute('contenteditable', 'false'); return }
+    if (state === 'limit') { banner.innerHTML = '<div class="banner" role="alert">Has alcanzado tu límite de uso. Vuelve más tarde.</div>'; editor.setAttribute('contenteditable', 'false'); return }
+    editor.addEventListener('input', refresh)
+    // Mientras responde, el mismo botón detiene: un clic ahí no envía.
+    sendBtn.addEventListener('click', (e) => { if (!busy && sendBtn.getAttribute('aria-disabled') !== 'true') submit(e.isTrusted ? 'click' : 'synthetic') })
+  },
+  readInput: () => editor.innerText,
+  clearInput() { editor.innerHTML = '<p><br></p>'; refresh() },
+  addMessage(role, text) {
+    if (role === 'user') {
+      const turn = document.createElement('div'); turn.className = 'conversation-container'; turn.id = 'c_' + seq++
+      const q = document.createElement('user-query'); const content = document.createElement('div'); content.className = 'query-content'
+      const hidden = document.createElement('span'); hidden.className = 'cdk-visually-hidden'; hidden.textContent = 'Dijiste'
+      const qt = document.createElement('div'); qt.className = 'query-text'; qt.dir = 'ltr'
+      for (const line of text.split('\n')) { const p = document.createElement('p'); p.className = 'query-text-line'; p.textContent = line; qt.append(p) }
+      content.append(hidden, qt); q.append(content); turn.append(q); scroller.append(turn); return q
+    }
+    const turn = [...scroller.querySelectorAll('.conversation-container')].at(-1)
+    const r = document.createElement('model-response')
+    const rc = document.createElement('div'); rc.className = 'response-container'
+    const th = document.createElement('model-thoughts'); th.textContent = 'Mostrar razonamiento: el usuario quiere que use una herramienta con ```json {"type":"final","text":"no"}```'
+    const mc = document.createElement('message-content'); mc.className = 'model-response-text'; mc.id = 'message-content-id-r_' + seq++
+    const md = document.createElement('div'); md.className = 'markdown markdown-main-panel'
+    const foot = document.createElement('div'); foot.className = 'response-footer'
+    for (const l of ['Copiar', 'Me gusta']) { const b = document.createElement('button'); b.setAttribute('aria-label', l); b.textContent = l; foot.append(b) }
+    mc.append(md); rc.append(th, mc, foot); r.append(rc); turn.append(r); this.updateMessage(r, text, true); return r
+  },
+  updateMessage(node, text, done) {
+    const md = node.querySelector('.markdown')
+    md.setAttribute('aria-busy', String(!done))
+    md.replaceChildren(...(done ? renderMarkdown(text, html) : [document.createTextNode(text)]))
+    $('#chat-history').scrollTop = $('#chat-history').scrollHeight
+  },
+  setBusy(b) { busy = b; refresh() },
+  showError(msg) { const d = document.createElement('mat-snack-bar-container'); d.setAttribute('role', 'alert'); d.textContent = msg; document.body.append(d) },
+})
+</script></body></html>

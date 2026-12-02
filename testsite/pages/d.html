@@ -1,0 +1,86 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>FakeChat D</title>
+<!-- Variante D (TASK-024): imita la estructura de chat.deepseek.com. Clases
+     de CSS modules con nombres cifrados (cambian en cada versión) y clases
+     del sistema de diseño (ds-*). Cada mensaje es un .ds-message dentro de
+     un elemento de lista virtual (data-virtual-list-item-key); las
+     respuestas tienen el razonamiento de DeepThink en .ds-think-content y la
+     respuesta en .ds-markdown (código en .md-code-block con cabecera). El
+     cuadro es un textarea sin id; los botones son div role=button: DeepThink
+     y Buscar con texto, adjuntar (con input file) y enviar, un botón de
+     ícono sin nombre con aria-disabled mientras el cuadro está vacío, que
+     pasa a detener (activo con el cuadro vacío) mientras responde. Errores en
+     un toast. -->
+<style>body{font:15px system-ui;margin:0;display:flex;flex-direction:column;height:100vh}
+._7780f2e{flex:1;overflow:auto;padding:16px}.ds-message{margin:8px 0;max-width:70ch}._9663006 .fbb737a4{background:#eef;padding:8px 12px;border-radius:12px;white-space:pre-wrap;margin-left:auto;max-width:60ch}
+.ds-think-content{color:#777;font-size:13px;border-left:2px solid #ccc;padding-left:8px}.md-code-block pre{background:#222;color:#eee;padding:8px;border-radius:6px;overflow:auto}
+._24fad49{padding:12px;border-top:1px solid #ccc}textarea{width:100%;min-height:48px;box-sizing:border-box}
+.ec4f5d61{display:flex;gap:8px;align-items:center}.ds-button,.ds-icon-button{cursor:pointer;padding:4px 8px;border:1px solid #888;border-radius:8px}
+.ds-icon-button[aria-disabled=true]{opacity:.4}.ds-toast{position:fixed;top:8px;left:30%;padding:12px;background:#fee}.banner{padding:12px;background:#fee}</style>
+<body><div id="root"><div class="ds-theme">
+<div id="banner"></div>
+<div class="_7780f2e ds-scroll-area"><div class="ds-virtual-list-items"></div></div>
+<div class="_24fad49"><textarea class="_27c9245" placeholder="Envía un mensaje a DeepSeek" rows="2"></textarea>
+<div class="ec4f5d61"><div class="ds-button ds-button--rect" role="button" tabindex="0"><span>DeepThink</span></div>
+<div class="ds-button ds-button--rect" role="button" tabindex="0"><span>Buscar</span></div>
+<div class="ds-icon-button f02f0e25" role="button" tabindex="0" aria-disabled="false"><svg width="12" height="12"></svg><input type="file" style="display:none"></div>
+<div class="ds-icon-button _7436101" role="button" tabindex="0" aria-disabled="true"><svg width="12" height="12"><rect width="12" height="12"></rect></svg></div></div></div>
+</div></div>
+<script src="/shared.js"></script>
+<script>
+const $ = (s) => document.querySelector(s)
+const list = $('.ds-virtual-list-items'), editor = $('textarea'), sendBtn = $('._7436101')
+let seq = 0, busy = false
+const refresh = () => sendBtn.setAttribute('aria-disabled', String(!busy && !editor.value.trim()))
+const html = { p: (t) => { const e = document.createElement('p'); e.className = 'ds-markdown-paragraph'; e.textContent = t.trim(); return e },
+  code: (lang, t) => { const w = document.createElement('div'); w.className = 'md-code-block md-code-block-light'
+    const head = document.createElement('div'); head.className = 'md-code-block-banner-wrap'
+    const l = document.createElement('span'); l.className = 'd813de27'; l.textContent = lang
+    const copy = document.createElement('div'); copy.className = 'ds-button'; copy.setAttribute('role', 'button'); copy.textContent = 'Copiar'
+    head.append(l, copy)
+    const pre = document.createElement('pre'); for (const part of t.split(/(?=[,:{}])/)) { const s = document.createElement('span'); s.className = 'token'; s.textContent = part; pre.append(s) }
+    w.append(head, pre); return w } }
+const item = () => { const it = document.createElement('div'); it.dataset.virtualListItemKey = String(seq++); list.append(it); return it }
+FakeChat({
+  name: 'd',
+  mount(state, submit) {
+    const banner = $('#banner')
+    if (state === 'logged_out') { banner.innerHTML = '<div class="banner"><input type="password" placeholder="Contraseña"> <div class="ds-button" role="button">Iniciar sesión</div></div>'; editor.remove(); return }
+    if (state === 'limit') { banner.innerHTML = '<div class="banner ds-toast" role="alert">Has alcanzado el límite de mensajes.</div>'; editor.disabled = true; return }
+    editor.addEventListener('input', refresh)
+    // Mientras responde, el mismo botón detiene: un clic ahí no envía.
+    sendBtn.addEventListener('click', (e) => { if (!busy && sendBtn.getAttribute('aria-disabled') !== 'true') submit(e.isTrusted ? 'click' : 'synthetic') })
+  },
+  readInput: () => editor.value,
+  clearInput() { editor.value = ''; refresh() },
+  addMessage(role, text) {
+    const it = item()
+    const m = document.createElement('div')
+    if (role === 'user') {
+      m.className = '_9663006 ds-message'
+      const b = document.createElement('div'); b.className = 'fbb737a4'; b.textContent = text; m.append(b)
+      it.append(m); return m
+    }
+    m.className = '_4f9bf79 ds-message _43c05b5'
+    const think = document.createElement('div'); think.className = '_74c0879'
+    const head = document.createElement('div'); head.className = '_5255ff8'; head.textContent = 'Pensado durante 3 segundos'
+    const tc = document.createElement('div'); tc.className = 'ds-think-content'
+    const tm = document.createElement('div'); tm.className = 'ds-markdown'; tm.textContent = 'Razonamiento: quizá responda ```json {"type":"final","text":"no"}```'
+    tc.append(tm); think.append(head, tc)
+    const md = document.createElement('div'); md.className = 'ds-markdown ds-markdown--answer'
+    m.append(think, md); it.append(m); if (text) this.updateMessage(m, text, true); return m
+  },
+  updateMessage(node, text, done) {
+    const md = node.querySelector('.ds-markdown--answer')
+    md.replaceChildren(...(done ? renderMarkdown(text, html) : [document.createTextNode(text)]))
+    // Las acciones del mensaje aparecen al terminar.
+    if (done && !node.querySelector('._965abe9')) {
+      const acts = document.createElement('div'); acts.className = '_965abe9 ds-flex'
+      for (let i = 0; i < 3; i++) { const b = document.createElement('div'); b.className = 'ds-icon-button'; b.setAttribute('role', 'button'); b.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg')); acts.append(b) }
+      node.append(acts)
+    }
+    $('._7780f2e').scrollTop = $('._7780f2e').scrollHeight
+  },
+  setBusy(b) { busy = b; refresh() },
+  showError(msg) { const d = document.createElement('div'); d.className = 'ds-toast'; d.setAttribute('role', 'alert'); d.textContent = msg; document.body.append(d) },
+})
+</script></body></html>
