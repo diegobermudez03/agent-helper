@@ -5,6 +5,8 @@ export type {
     Action,
     Chat,
     Command,
+    Effect,
+    Header,
     Project,
     Proposal,
     Provider,

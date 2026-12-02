@@ -22,6 +22,7 @@ export interface Action {
     "truncated"?: boolean;
     "proposal"?: Proposal | null;
     "command"?: Command | null;
+    "effect"?: Effect | null;
 
     /**
      * AutoApproved: se ejecutó sin preguntar por el modo de permisos del
@@ -69,6 +70,58 @@ export interface Command {
     "exit_code"?: number | null;
     "timed_out"?: boolean;
     "end_dir"?: string;
+}
+
+/**
+ * Effect es otra acción con efectos que espera (o esperó) aprobación
+ * (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
+ */
+export interface Effect {
+    /**
+     * Kind: "delete", "move" o "http".
+     */
+    "kind": string;
+
+    /**
+     * Borrar y mover. Path es lo que se borra o el origen; To, el destino.
+     */
+    "path"?: string;
+    "to"?: string;
+
+    /**
+     * EntryKind: file, dir, symlink u other. Si es carpeta, Files y Dirs
+     * cuentan lo que hay dentro y Entries lista las primeras rutas (relativas
+     * a la carpeta; las carpetas terminan en "/"); More, las que faltan.
+     */
+    "entry_kind"?: string;
+    "files"?: number;
+    "dirs"?: number;
+    "bytes"?: number;
+    "entries"?: string[] | null;
+    "more"?: number;
+
+    /**
+     * destino de un symlink
+     */
+    "link"?: string;
+
+    /**
+     * HTTP.
+     */
+    "method"?: string;
+    "url"?: string;
+    "headers"?: Header[] | null;
+    "body"?: string;
+    "body_truncated"?: boolean;
+    "timeout_seconds"?: number;
+}
+
+/**
+ * Header es una cabecera de una petición HTTP.
+ */
+export interface Header {
+    "name": string;
+    "value": string;
 }
 
 /**

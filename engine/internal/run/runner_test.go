@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -169,6 +170,9 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 		return nil, err
 	}
 	if err := cmds.Register(reg); err != nil {
+		return nil, err
+	}
+	if err := httpreq.New(httpreq.Config{}).Register(reg); err != nil {
 		return nil, err
 	}
 	return &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}, nil

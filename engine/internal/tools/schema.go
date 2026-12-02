@@ -33,14 +33,27 @@ type Schema struct {
 	MinLength   *int               `json:"minLength,omitempty"`
 	MaxLength   *int               `json:"maxLength,omitempty"`
 	MaxItems    *int               `json:"maxItems,omitempty"`
+	// Values hace del objeto un mapa: claves libres (sin Properties) y cada
+	// valor con este esquema. MaxItems limita entonces el número de claves.
+	Values *Schema `json:"-"`
 }
 
-// MarshalJSON añade "additionalProperties": false a los objetos para que el
-// modelo vea la misma regla que aplica el motor.
+// MarshalJSON añade "additionalProperties": false a los objetos (o el esquema
+// de los valores de un mapa) para que el modelo vea la misma regla que aplica
+// el motor.
 func (s Schema) MarshalJSON() ([]byte, error) {
 	type plain Schema
 	if s.Type != "object" {
 		return json.Marshal(plain(s))
+	}
+	if s.Values != nil {
+		max := s.MaxItems
+		s.MaxItems = nil // en JSON Schema, maxItems es de arrays
+		return json.Marshal(struct {
+			plain
+			MaxProperties        *int    `json:"maxProperties,omitempty"`
+			AdditionalProperties *Schema `json:"additionalProperties"`
+		}{plain: plain(s), MaxProperties: max, AdditionalProperties: s.Values})
 	}
 	return json.Marshal(struct {
 		plain
@@ -63,6 +76,12 @@ func (s *Schema) check(path string) error {
 	}
 	switch s.Type {
 	case "object":
+		if s.Values != nil {
+			if len(s.Properties) > 0 || len(s.Required) > 0 {
+				return fmt.Errorf("%s: a map (values) cannot have properties", path)
+			}
+			return s.Values.check(path + "{}")
+		}
 		for _, r := range s.Required {
 			if _, ok := s.Properties[r]; !ok {
 				return fmt.Errorf("%s: required property %q is not defined", path, r)
@@ -118,6 +137,17 @@ func (s *Schema) validate(path string, v any) error {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
+		if s.Values != nil {
+			if s.MaxItems != nil && len(keys) > *s.MaxItems {
+				return &ArgsError{Path: path, Msg: fmt.Sprintf("at most %d entries allowed", *s.MaxItems)}
+			}
+			for _, k := range keys {
+				if err := s.Values.validate(path+"."+k, obj[k]); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		for _, k := range keys {
 			if _, ok := s.Properties[k]; !ok {
 				return &ArgsError{Path: path, Msg: fmt.Sprintf("unknown property %q (allowed: %s)", k, strings.Join(s.propertyNames(), ", "))}
@@ -244,6 +274,8 @@ func (s *Schema) Signature() string {
 		return strings.Join(quoted, "|")
 	case s.Type == "array":
 		return "[" + s.Items.Signature() + "]"
+	case s.Type == "object" && s.Values != nil:
+		return "{string: " + s.Values.Signature() + "}"
 	case s.Type == "object":
 		parts := make([]string, 0, len(s.Properties))
 		for _, name := range s.propertyNames() {

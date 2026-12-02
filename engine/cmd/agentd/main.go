@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -387,6 +388,8 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 		if cp, err := run.CommandPlanOf(act); err == nil {
 			fmt.Fprintf(a.stdout, "\nproposed command in %s:\n$ %s\n", cp.Dir, cp.Command)
 			what = "run this command"
+		} else if e := service.EffectView(act); e != nil {
+			what = describeEffect(a.stdout, e)
 		} else {
 			p, err := run.ProposalOf(act)
 			if err != nil {
@@ -595,4 +598,35 @@ func oneLine(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
+}
+
+// describeEffect imprime una acción de delete_path, move_path o http_request
+// por aprobar y devuelve la pregunta.
+func describeEffect(w io.Writer, e *api.Effect) string {
+	switch e.Kind {
+	case "delete":
+		fmt.Fprintf(w, "\nproposed deletion of %s %s", e.EntryKind, e.Path)
+		if e.EntryKind == "dir" {
+			fmt.Fprintf(w, " (%d files, %d folders, %d bytes)", e.Files, e.Dirs, e.Bytes)
+		}
+		fmt.Fprintln(w)
+		for _, entry := range e.Entries {
+			fmt.Fprintf(w, "  %s\n", entry)
+		}
+		if e.More > 0 {
+			fmt.Fprintf(w, "  … and %d more\n", e.More)
+		}
+		return "delete it permanently"
+	case "move":
+		fmt.Fprintf(w, "\nproposed move of %s %s to %s\n", e.EntryKind, e.Path, e.To)
+		return "move it"
+	}
+	fmt.Fprintf(w, "\nproposed HTTP request:\n%s %s\n", e.Method, e.URL)
+	for _, h := range e.Headers {
+		fmt.Fprintf(w, "%s: %s\n", h.Name, h.Value)
+	}
+	if e.Body != "" {
+		fmt.Fprintf(w, "\n%s\n", e.Body)
+	}
+	return "send it"
 }

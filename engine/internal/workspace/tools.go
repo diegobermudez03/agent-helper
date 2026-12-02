@@ -4,9 +4,9 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// Register añade list_dir, read_file, read_files, search_files y apply_patch
-// al registro. Las
-// descripciones están en inglés porque las leen los modelos.
+// Register añade list_dir, read_file, read_files, search_files, apply_patch,
+// delete_path y move_path al registro. Las descripciones están en inglés
+// porque las leen los modelos.
 func (w *Workspace) Register(reg *tools.Registry) error {
 	pathSchema := func(desc string) *tools.Schema {
 		return &tools.Schema{Type: "string", Description: desc, MaxLength: tools.Ptr(MaxPathChars)}
@@ -73,6 +73,28 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run:         tools.Typed(w.patchTool),
 			SideEffects: true,
 			Class:       tools.ClassFileChange,
+		},
+		{
+			Name: "delete_path",
+			Description: "Delete a file, a symbolic link (not its target) or a folder. The user sees what will be deleted before it happens; deletion is permanent. " +
+				"A folder with content needs recursive true. Secrets and git's own data (.git) cannot be deleted.",
+			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
+				"path":      pathSchema("File or folder to delete, relative to the project root."),
+				"recursive": {Type: "boolean", Description: "Delete a folder and everything inside it. Default false."},
+			}},
+			Effect: tools.TypedEffect(w.ProposeDelete, w.Delete, w.DeleteStatus),
+			Class:  tools.ClassFileChange,
+		},
+		{
+			Name: "move_path",
+			Description: "Move or rename a file, symbolic link or folder inside the project. \"to\" is the full new path, including the name; it must not exist (missing folders are created). " +
+				"The user sees the move before it happens. File contents and versions do not change.",
+			Params: &tools.Schema{Type: "object", Required: []string{"from", "to"}, Properties: map[string]*tools.Schema{
+				"from": pathSchema("Current path, relative to the project root."),
+				"to":   pathSchema("New path, relative to the project root."),
+			}},
+			Effect: tools.TypedEffect(w.ProposeMove, w.Move, w.MoveStatus),
+			Class:  tools.ClassFileChange,
 		},
 	}
 	for _, d := range defs {

@@ -20,11 +20,13 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -609,6 +611,8 @@ func actionOut(a store.Action) api.Action {
 				out.Command.EndDir = p.EndDir
 			}
 		}
+	} else if e := EffectView(a); e != nil {
+		out.Effect = e
 	} else if a.Proposal != "" {
 		if p, err := run.ProposalOf(a); err == nil {
 			out.Proposal = &api.Proposal{
@@ -619,6 +623,54 @@ func actionOut(a store.Action) api.Action {
 	}
 	return out
 }
+
+// EffectView describe para la vista el plan de delete_path, move_path o
+// http_request; nil si la acción es de otra herramienta o no tiene plan.
+func EffectView(a store.Action) *api.Effect {
+	if a.Proposal == "" {
+		return nil
+	}
+	tree := func(e *api.Effect, t workspace.Tree) {
+		e.EntryKind, e.Files, e.Dirs, e.Bytes, e.Entries, e.More, e.Link = t.Kind, t.Files, t.Dirs, t.Bytes, t.Entries, t.More, t.Link
+	}
+	switch a.Tool {
+	case DeleteTool:
+		var p workspace.DeletePlan
+		if json.Unmarshal([]byte(a.Proposal), &p) != nil {
+			return nil
+		}
+		e := &api.Effect{Kind: "delete", Path: p.Path}
+		tree(e, p.Tree)
+		return e
+	case MoveTool:
+		var p workspace.MovePlan
+		if json.Unmarshal([]byte(a.Proposal), &p) != nil {
+			return nil
+		}
+		e := &api.Effect{Kind: "move", Path: p.From, To: p.To}
+		tree(e, p.Tree)
+		return e
+	case httpreq.Tool:
+		var p httpreq.Plan
+		if json.Unmarshal([]byte(a.Proposal), &p) != nil {
+			return nil
+		}
+		e := &api.Effect{Kind: "http", Method: p.Method, URL: p.URL, TimeoutSeconds: p.TimeoutSeconds,
+			Body: clip(p.Body, maxViewBody, "\n[…]"), BodyTruncated: len(p.Body) > maxViewBody}
+		for _, h := range p.Headers {
+			e.Headers = append(e.Headers, api.Header{Name: h.Name, Value: h.Value})
+		}
+		return e
+	}
+	return nil
+}
+
+// Herramientas con efecto que describe effectOut.
+const (
+	DeleteTool  = "delete_path"
+	MoveTool    = "move_path"
+	maxViewBody = 8 << 10
+)
 
 func (s *Service) decide(ctx context.Context, p api.DecideParams) (api.Run, error) {
 	if err := s.runner.Decide(ctx, p.RunID, p.ActionID, p.Approve); err != nil {
@@ -687,7 +739,8 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 }
 
 // OpenEnv abre el directorio al que está fijada una ejecución, con las
-// herramientas de lectura, apply_patch y run_command, y las protecciones de la
+// herramientas de lectura, apply_patch, delete_path, move_path, run_command y
+// http_request, y las protecciones de la
 // carpeta personal de os.UserHomeDir(). Ver OpenEnvHome.
 func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) {
 	return OpenEnvHome(dataDir, "")
@@ -722,6 +775,9 @@ func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.En
 		cmds, err := command.New(command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true})
 		if err == nil {
 			err = cmds.Register(reg)
+		}
+		if err == nil {
+			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine}).Register(reg)
 		}
 		if err != nil {
 			ws.Close()

@@ -373,6 +373,41 @@ type Command struct {
 	EndDir   string `json:"end_dir,omitempty"`
 }
 
+// Effect es otra acción con efectos que espera (o esperó) aprobación
+// (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
+type Effect struct {
+	// Kind: "delete", "move" o "http".
+	Kind string `json:"kind"`
+
+	// Borrar y mover. Path es lo que se borra o el origen; To, el destino.
+	Path string `json:"path,omitempty"`
+	To   string `json:"to,omitempty"`
+	// EntryKind: file, dir, symlink u other. Si es carpeta, Files y Dirs
+	// cuentan lo que hay dentro y Entries lista las primeras rutas (relativas
+	// a la carpeta; las carpetas terminan en "/"); More, las que faltan.
+	EntryKind string   `json:"entry_kind,omitempty"`
+	Files     int      `json:"files,omitempty"`
+	Dirs      int      `json:"dirs,omitempty"`
+	Bytes     int64    `json:"bytes,omitempty"`
+	Entries   []string `json:"entries,omitempty"`
+	More      int      `json:"more,omitempty"`
+	Link      string   `json:"link,omitempty"` // destino de un symlink
+
+	// HTTP.
+	Method         string   `json:"method,omitempty"`
+	URL            string   `json:"url,omitempty"`
+	Headers        []Header `json:"headers,omitempty"`
+	Body           string   `json:"body,omitempty"`
+	BodyTruncated  bool     `json:"body_truncated,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+}
+
+// Header es una cabecera de una petición HTTP.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // Action es una llamada a herramienta. Args, Output y Error pueden venir
 // recortados para la vista.
 type Action struct {
@@ -389,6 +424,7 @@ type Action struct {
 	Truncated bool      `json:"truncated,omitempty"`
 	Proposal  *Proposal `json:"proposal,omitempty"`
 	Command   *Command  `json:"command,omitempty"`
+	Effect    *Effect   `json:"effect,omitempty"`
 	// AutoApproved: se ejecutó sin preguntar por el modo de permisos del
 	// proyecto.
 	AutoApproved bool `json:"auto_approved,omitempty"`

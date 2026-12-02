@@ -47,6 +47,7 @@ func TestToolClasses(t *testing.T) {
 	want := map[string]tools.Class{
 		"list_dir": tools.ClassRead, "read_file": tools.ClassRead, "search_files": tools.ClassRead,
 		"apply_patch": tools.ClassFileChange, "run_command": tools.ClassCommand, "read_command_output": tools.ClassRead,
+		"delete_path": tools.ClassFileChange, "move_path": tools.ClassFileChange, "http_request": tools.ClassNetwork,
 		"count_read": tools.ClassRead, "side_effect": tools.ClassCommand,
 	}
 	got := map[string]tools.Class{}

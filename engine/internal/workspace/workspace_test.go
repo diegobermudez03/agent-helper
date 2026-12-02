@@ -553,7 +553,7 @@ func TestRegisterAndExecute(t *testing.T) {
 	if err := w.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(reg.Names(), ","); got != "apply_patch,list_dir,read_file,read_files,search_files" {
+	if got := strings.Join(reg.Names(), ","); got != "apply_patch,delete_path,list_dir,move_path,read_file,read_files,search_files" {
 		t.Fatalf("nombres = %s", got)
 	}
 	out, err := reg.Execute(ctx, "read_file", json.RawMessage(`{"path":"main.go","start_line":3.0,"end_line":4}`))

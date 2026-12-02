@@ -22,9 +22,11 @@
 //   - Una acción encontrada en started se resuelve así: las herramientas de
 //     solo lectura se vuelven a ejecutar; apply_patch se reconcilia con el
 //     disco (contenido nuevo = aplicado, versión base = se aplica entonces,
-//     otra cosa = indeterminado); cualquier otra herramienta con efectos
-//     (run_command incluido) queda indeterminada hasta que el usuario
-//     confirme qué pasó: nunca se repite sola.
+//     otra cosa = indeterminado); las herramientas con tools.Effect
+//     (delete_path, move_path, http_request) preguntan a su Status lo mismo;
+//     cualquier otra herramienta con efectos (run_command incluido) queda
+//     indeterminada hasta que el usuario confirme qué pasó: nunca se repite
+//     sola.
 //   - Las aprobaciones se guardan: una propuesta aprobada o rechazada no se
 //     vuelve a preguntar.
 //   - Si el modo de permisos del proyecto aprueba una propuesta sola
@@ -51,9 +53,9 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
-// PatchTool y CommandTool son las herramientas que pasan por propuesta y,
-// según el modo de permisos del proyecto, por la aprobación del usuario
-// (ADR-0021, NeedsApproval).
+// PatchTool y CommandTool pasan por propuesta y, según el modo de permisos del
+// proyecto, por la aprobación del usuario (ADR-0021, NeedsApproval). Las
+// herramientas con tools.Definition.Effect siguen el mismo camino.
 const (
 	PatchTool   = "apply_patch"
 	CommandTool = command.Tool
@@ -429,7 +431,7 @@ func (r *Runner) actionsIn(ctx context.Context, runID string, s store.ActionStat
 
 // ProposalOf decodifica la propuesta guardada de una acción apply_patch.
 func ProposalOf(a store.Action) (*workspace.Proposal, error) {
-	if a.Proposal == "" {
+	if a.Tool != PatchTool || a.Proposal == "" {
 		return nil, fmt.Errorf("run: action %s has no proposal", a.ID)
 	}
 	var p workspace.Proposal
@@ -451,9 +453,12 @@ func CommandPlanOf(a store.Action) (*command.Plan, error) {
 	return &p, nil
 }
 
-// commandRejected es lo que recibe el modelo cuando el usuario no aprueba un
-// comando.
-const commandRejected = "The user rejected this command, so it did not run. Do not run it again unchanged: try another way or ask the user in your final reply."
+// commandRejected y actionRejected son lo que recibe el modelo cuando el
+// usuario no aprueba un comando u otra acción con efectos.
+const (
+	commandRejected = "The user rejected this command, so it did not run. Do not run it again unchanged: try another way or ask the user in your final reply."
+	actionRejected  = "The user rejected this action, so it did not happen. Do not repeat it unchanged: try another way or ask the user in your final reply."
+)
 
 // Decide registra la decisión del usuario sobre una propuesta (parche o
 // comando). La ejecución sigue en awaiting_approval hasta el siguiente Resume.
@@ -464,8 +469,12 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 	}
 	if approve {
 		a.State = store.ActionApproved
-	} else if a.Tool == CommandTool {
-		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied, Error: commandRejected}
+	} else if a.Tool != PatchTool {
+		msg := actionRejected
+		if a.Tool == CommandTool {
+			msg = commandRejected
+		}
+		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied, Error: msg}
 		a.State, a.Result = store.ActionDone, mustJSON(res)
 	} else {
 		p, err := ProposalOf(a)
@@ -871,6 +880,7 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) error {
 	isPatch := a.Tool == PatchTool && d.env.Patcher != nil
 	isCommand := a.Tool == CommandTool && d.env.Commander != nil
+	effect := d.effectOf(a.Tool)
 	switch a.State {
 	case store.ActionIndeterminate:
 		return d.stopAs(store.RunIndeterminate, fmt.Sprintf("%s: action %s (%s)", ReasonUnknown, a.ID, a.Tool))
@@ -883,11 +893,19 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 			return d.propose(ctx, a, all)
 		case isCommand:
 			return d.proposeCommand(ctx, a, all)
+		case effect != nil:
+			return d.proposeEffect(ctx, a, all, effect)
 		}
 		return d.runTool(ctx, a)
 	case store.ActionApproved:
-		if isCommand {
+		switch {
+		case isCommand:
 			return d.runCommand(ctx, a)
+		case effect != nil:
+			if err := d.setAction(a, store.ActionStarted); err != nil {
+				return err
+			}
+			return d.runEffect(ctx, a, effect)
 		}
 		p, err := ProposalOf(*a)
 		if err != nil {
@@ -901,6 +919,8 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 		switch {
 		case isPatch:
 			return d.reconcile(ctx, a)
+		case effect != nil:
+			return d.reconcileEffect(ctx, a, effect)
 		case d.sideEffects(a.Tool):
 			return d.indeterminate(a)
 		}
@@ -1007,6 +1027,79 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
 	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// effectOf es el Effect de una herramienta del registro, o nil.
+func (d *driver) effectOf(tool string) tools.Effect {
+	if def, ok := d.env.Tools.Get(tool); ok {
+		return def.Effect
+	}
+	return nil
+}
+
+// proposeEffect prepara el plan de una herramienta con Effect y lo deja
+// esperando aprobación (o lo ejecuta si el modo de permisos lo aprueba).
+func (d *driver) proposeEffect(ctx context.Context, a *store.Action, all []store.Action, e tools.Effect) error {
+	plan, err := e.Prepare(ctx, json.RawMessage(a.Args))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return d.done(a, errorResult(*a, err))
+	}
+	a.Proposal = mustJSON(plan)
+	return d.awaitOrApprove(ctx, a, all)
+}
+
+// runEffect ejecuta el plan aprobado de una herramienta con Effect; la acción
+// ya está en started (write-ahead). Si se interrumpe, Status decide.
+func (d *driver) runEffect(ctx context.Context, a *store.Action, e tools.Effect) error {
+	d.r.emit(Event{Kind: EventActionStarted, Run: d.run, Action: a})
+	if err := d.r.crashPoint("effect_started"); err != nil {
+		return err
+	}
+	out, err := e.Execute(ctx, json.RawMessage(a.Proposal))
+	if cerr := d.r.crashPoint("effect_executed"); cerr != nil {
+		return cerr
+	}
+	if err != nil && ctx.Err() != nil {
+		return d.settleEffect(ctx, a, e)
+	}
+	if err != nil {
+		return d.done(a, errorResult(*a, err))
+	}
+	return d.done(a, d.okResult(*a, out))
+}
+
+// effectConfirmed es el resultado de una acción interrumpida que sí ocurrió.
+const effectConfirmed = "Done. (The engine was interrupted while finishing this action and checked afterwards that it took effect; the full result was lost.)"
+
+// settleEffect resuelve una acción con Effect interrumpida o encontrada en
+// started: ocurrió (resultado ok), no ocurrió (queda started; si ctx sigue
+// vivo se ejecuta ya) o no se sabe (indeterminada).
+func (d *driver) settleEffect(ctx context.Context, a *store.Action, e tools.Effect) error {
+	state, err := e.Status(d.bg, json.RawMessage(a.Proposal))
+	switch {
+	case err != nil:
+		return d.indeterminate(a)
+	case state == tools.EffectApplied:
+		return d.done(a, protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: effectConfirmed})
+	case state == tools.EffectNotApplied:
+		if ctx.Err() != nil {
+			return ctx.Err() // queda started; al reanudar se reconcilia
+		}
+		return d.runEffect(ctx, a, e)
+	}
+	return d.indeterminate(a)
+}
+
+// reconcileEffect resuelve una acción con Effect encontrada en started tras
+// un corte.
+func (d *driver) reconcileEffect(ctx context.Context, a *store.Action, e tools.Effect) error {
+	if a.Proposal == "" {
+		return d.indeterminate(a)
+	}
+	return d.settleEffect(ctx, a, e)
 }
 
 // classOf es la clase de permiso de una herramienta; una desconocida cuenta

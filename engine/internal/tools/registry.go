@@ -29,6 +29,10 @@ type Definition struct {
 	// Class es la clase de permiso de la herramienta (ADR-0021). Vacía: lectura
 	// si no tiene efectos, comando si los tiene (lo más restrictivo).
 	Class Class `json:"-"`
+	// Effect, si no es nil, hace que la herramienta pase por propuesta: el
+	// bucle de ejecución prepara el plan, lo decide con el modo de permisos y
+	// lo ejecuta (ADR-0021). Implica SideEffects. Run no se usa en ese camino.
+	Effect Effect `json:"-"`
 }
 
 // Class clasifica una herramienta para los modos de permisos (ADR-0021).
@@ -94,6 +98,12 @@ func (r *Registry) Register(def Definition) error {
 	if err := def.Params.check("args"); err != nil {
 		return fmt.Errorf("tools: %s: %w", def.Name, err)
 	}
+	if def.Effect != nil {
+		def.SideEffects = true
+		if def.Run == nil {
+			def.Run = func(context.Context, json.RawMessage) (Output, error) { return Output{}, ErrNeedsApproval }
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.tools[def.Name]; ok {
@@ -109,6 +119,14 @@ func (r *Registry) Has(name string) bool {
 	defer r.mu.RUnlock()
 	_, ok := r.tools[name]
 	return ok
+}
+
+// Get devuelve la definición registrada con ese nombre.
+func (r *Registry) Get(name string) (Definition, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.tools[name]
+	return d, ok
 }
 
 // Names devuelve los nombres registrados en orden alfabético.
