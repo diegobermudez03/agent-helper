@@ -39,7 +39,7 @@ Siguiente (ADR-0016):
 - Panel lateral de Chrome como chat paralelo (TASK-020).
 - Modos de envío: aprobar y enviar (por defecto) y automático con aviso; intervalo mínimo entre mensajes (TASK-021, ADR-0020). **Hecha** el 2026-12-02 (probada en ChatGPT real).
 - Terminal completa como un agente de código: `run_command` y retiro de `run_tests` (TASK-026), modos de permisos (TASK-027), borrar/mover y HTTP (TASK-028). Nada específico de un lenguaje (ADR-0021).
-- Varias sesiones por chat lógico con traspaso (TASK-022).
+- Varias sesiones por chat lógico con traspaso (TASK-022, ADR-0023): el motor cuenta el tamaño de la conversación del proveedor y arma el traspaso; la extensión abre la conversación nueva. **Hecha** el 2026-12-02.
 - MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3; ADR-0022): servidores stdio globales, `mcp_list` y `mcp_call` con aprobación, secretos en el llavero. **Hecha** el 2026-12-02.
 - Adaptadores de Gemini y DeepSeek (TASK-024).
 - Medición del protocolo v2 en ChatGPT gratis y ajuste de topes por sitio; la hace Juan Diego, en cualquier momento (TASK-025).
