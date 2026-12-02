@@ -28,16 +28,17 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
 | TASK-017 | Validación con personas no técnicas | Pendiente (al final de F2) | 020, 021, 024 |
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
-| TASK-019 | Protocolo v2 para chats web | Pendiente | 018 |
+| TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Pendiente | 019 |
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Pendiente | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
 | TASK-023 | MCP en el motor | Pendiente | 019 |
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
+| TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 
 ## Tarea activa
 
-Ninguna. TASK-018 quedó hecha (ADR-0017): esquema 4, proyecto con carpeta cambiable (por defecto la personal) y memoria versionada, métodos `projects.create|get|update|set_memory`. Próxima: TASK-019 (protocolo v2). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
+Ninguna. TASK-019 quedó hecha (ADR-0018): protocolo 2 (`ipc.ProtocolVersion` 2, esquema 5). Marcas `[agent-helper:2 run=… step=…]`, instrucciones una vez por conversación, memoria en el bloque final (o `memory_proposal` si el usuario la editó), `read_files` / `list_dir {depth, glob}` / `search_files {context}`, 16 llamadas por mensaje, 100 pasos por ciclo, tope por sitio con `read_output` y `runs.message_too_long` (detección en la extensión). La medición en ChatGPT real pasó a TASK-025. Próxima: TASK-020 (panel lateral). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
 
 ## Bloqueos
 
@@ -53,6 +54,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-019 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-020, TASK-021; TASK-023 puede ir en paralelo tras TASK-019.
+Ejecutar TASK-020 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-021, TASK-022; TASK-023 puede ir en paralelo.
 
-Opcional para Juan Diego: una sesión piloto contigo mismo con el kit actual (`scripts/build-tester-kit.sh`) para medir cuántos mensajes gasta una tarea en ChatGPT gratis; sirve como línea base para TASK-019.
+Para Juan Diego, cuando quiera (no bloquea): TASK-025, medir v1 contra v2 en ChatGPT gratis con la tarea de referencia de la ficha. Antes de cualquier prueba manual con la extensión: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`) y volver a ejecutar `scripts/register-host.sh`, porque el protocolo subió a 2.

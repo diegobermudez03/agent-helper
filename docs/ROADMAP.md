@@ -33,14 +33,15 @@ Hecho (base reutilizable):
 - Sitio de pruebas con variantes (TASK-014) y adaptador de ChatGPT con aprobaciones y diagnóstico (TASK-015, ADR-0014), probado en ChatGPT real.
 - Historial del proyecto, diálogo de carpetas desde el host y resumen para otro chat (TASK-016, ADR-0015).
 - Proyecto separado del directorio, con memoria versionada; directorio por defecto en la carpeta personal, con sus zonas sensibles excluidas (TASK-018, ADR-0017). **Hecha** el 2026-12-01.
+- Protocolo v2: ciclo con marcas, final con memoria, herramientas que hacen más por llamada, tope de tamaño por sitio con `read_output` y rechazo por largo (TASK-019, ADR-0018). **Hecha** el 2026-12-01.
 
 Siguiente (ADR-0016):
-- Protocolo v2: ciclo con marcas, final con memoria, herramientas que hacen más por llamada, tope de tamaño por sitio (TASK-019).
 - Panel lateral de Chrome como chat paralelo (TASK-020).
 - Modos de envío: aprobar y enviar (por defecto) y automático con aviso; intervalo mínimo entre mensajes (TASK-021).
 - Varias sesiones por chat lógico con traspaso (TASK-022).
 - MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3).
 - Adaptadores de Gemini y DeepSeek (TASK-024).
+- Medición del protocolo v2 en ChatGPT gratis y ajuste de topes por sitio; la hace Juan Diego, en cualquier momento (TASK-025).
 - Al final: validación con 3–5 personas no técnicas sobre esta experiencia (TASK-017).
 
 Hito: una persona no técnica completa una tarea real desde el panel con su cuenta gratuita de ChatGPT o Gemini, aprobando en el panel, y la continúa en otro proveedor con el mismo proyecto.
