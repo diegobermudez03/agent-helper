@@ -68,7 +68,7 @@ function actionLine(a) {
   let result
   if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
   else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
-  else if (a.tool === 'apply_patch') result = { ok: 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
+  else if (a.tool === 'apply_patch') result = { ok: a.auto_approved ? 'aplicado sin preguntar' : 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
   else if (a.tool === 'run_command') result = commandResult(a)
   else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
   const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
@@ -79,9 +79,9 @@ function commandResult(a) {
   if (a.status === 'denied') return 'rechazado'
   if (a.status !== 'ok') return 'falló'
   const c = a.command
+  const ran = a.auto_approved ? 'ejecutado sin preguntar' : 'ejecutado'
   if (c?.timed_out) return 'se pasó del tiempo y se detuvo'
-  if (c?.exit_code === 0) return 'ejecutado'
-  return c?.exit_code != null ? `ejecutado, terminó con código ${c.exit_code}` : 'ejecutado'
+  return c?.exit_code != null && c.exit_code !== 0 ? `${ran}, terminó con código ${c.exit_code}` : ran
 }
 
 // ---- Conexión con la pestaña ------------------------------------------------
@@ -307,6 +307,33 @@ function approvalCard(run, a) {
   return card
 }
 
+// Una acción que quedó a medias (el motor se cortó mientras corría): el
+// usuario dice si llegó a hacerse. El motor no la repite sola.
+function resolveCard(run, a) {
+  const c = a.command
+  const p = a.proposal
+  const status = h('p', { class: 'muted small', name: 'status' })
+  const answer = (yes) => async () => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true
+    status.textContent = 'Guardando…'
+    const err = await cmd('resolve', { runId: run.id, actionId: a.id, applied: yes })
+    if (err) {
+      status.textContent = err
+      for (const b of card.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  const card = h('div', { class: 'card', name: 'resolve', 'data-action-id': a.id },
+    h('h2', {}, c ? '¿Se ejecutó el comando?' : '¿Se aplicó el cambio?'),
+    h('p', { class: 'muted small' }, 'Agent Helper se cerró mientras hacía esta acción y no sabe si terminó. No la repite solo.'),
+    c ? kids(h('p', { class: 'muted small' }, 'En la carpeta:'), h('pre', { class: 'wrap', name: 'folder' }, c.dir), h('pre', { class: 'wrap', name: 'command' }, c.command))
+      : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? 'Crear ' : 'Cambiar ') + p.path : `${a.tool} ${a.target}`),
+    h('p', { class: 'small' }, c ? 'Revisa tu carpeta: ¿el comando llegó a hacer lo que debía?' : 'Revisa el archivo: ¿quedó el cambio?'),
+    h('div', { class: 'row grow' }, btn('resolved-yes', 'Sí, se hizo', answer(true), 'primary'), btn('resolved-no', 'No se hizo', answer(false))),
+    h('p', { class: 'muted small' }, 'Si no estás seguro, elige "No se hizo": el agente revisará el estado antes de seguir.'),
+    status)
+  return card
+}
+
 function memoryCard(run) {
   const status = h('p', { class: 'muted small' })
   const act = (name) => async () => {
@@ -362,6 +389,7 @@ function renderChat() {
   box.replaceChildren(...v.runs.map((r) => {
     const isActive = v.active?.runId === r.id
     const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command))
+    const unknown = r.actions.filter((a) => a.state === 'indeterminate')
     let end = null
     if (r.final_text) end = h('div', { class: 'bubble final', name: 'final' }, r.final_text)
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
@@ -370,6 +398,7 @@ function renderChat() {
       h('div', { class: 'bubble user', name: 'goal' }, r.goal),
       stepsBlock(r, isActive),
       isActive && waiting.map((a) => approvalCard(r, a)),
+      isActive && unknown.map((a) => resolveCard(r, a)),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
       r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del proyecto actualizada.'),
@@ -434,7 +463,7 @@ setInterval(() => {
 const MODE_TEXT = {
   manual: ['Manual', 'tú pulsas enviar en el chat en cada mensaje.'],
   approve: ['Aprobar y enviar', 'revisas cada mensaje aquí y, al aprobarlo, la extensión lo envía.'],
-  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos y los comandos siguen pidiendo tu aprobación.'],
+  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos y los comandos se aprueban según el modo de permisos.'],
 }
 const riskText = (label) =>
   `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
@@ -503,6 +532,77 @@ function renderSend() {
   $('#send-settings-body').replaceChildren(...kids(...radios, confirm,
     h('p', { class: 'muted small' }, 'Antes de cada envío de la extensión hay una espera, para que veas lo que pasa y puedas detenerlo, y para no gastar de golpe los mensajes de tu plan.'),
     intervalRow, sendSettingsError && h('p', { class: 'err small', name: 'send-settings-error' }, sendSettingsError)))
+}
+
+// ---- Modo de permisos (TASK-027, ADR-0021) ------------------------------------
+// Es del proyecto y lo aplica el motor; el envío (arriba) es del sitio.
+
+const PERM_TEXT = {
+  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos y cada comando.'],
+  accept_edits: ['Aceptar cambios de archivos', 'los cambios de archivos se aplican sin preguntar; los comandos siguen pidiendo tu aprobación.'],
+  no_ask: ['Sin preguntar', 'los cambios de archivos y los comandos se ejecutan sin preguntarte.'],
+}
+const PERM_RISK = 'El agente cambia archivos y ejecuta comandos en tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
+let confirmingNoAsk = false
+let permError = ''
+let permProject = ''
+let lastPermKey = ''
+
+function renderPermissions() {
+  const p = view.project
+  if ((p?.id ?? '') !== permProject) {
+    permProject = p?.id ?? ''
+    confirmingNoAsk = false
+    permError = ''
+  }
+  const mode = p?.permission_mode ?? 'ask'
+  const key = JSON.stringify([p?.id, mode, confirmingNoAsk, permError])
+  if (key === lastPermKey) return
+  lastPermKey = key
+  $('#perm-settings').classList.toggle('hidden', !p)
+  const notice = $('#perm-notice')
+  if (!p) return notice.replaceChildren()
+  const again = () => {
+    lastPermKey = ''
+    render()
+  }
+  const setErr = (e) => {
+    permError = e
+    again()
+  }
+  // El aviso se ve siempre mientras "Sin preguntar" está activo.
+  notice.replaceChildren(...kids(mode === 'no_ask' && h('div', { class: 'warn', name: 'no-ask-warning' },
+    h('p', {}, h('b', {}, 'Sin preguntar activo. '), 'El agente cambia archivos y ejecuta comandos en tu equipo sin pedirte permiso.'))))
+  $('#perm-settings summary').textContent = `Permisos: ${PERM_TEXT[mode]?.[0] ?? mode}`
+  const shown = confirmingNoAsk ? 'no_ask' : mode
+  const radios = Object.entries(PERM_TEXT).map(([m, [title, desc]]) => {
+    const input = h('input', { type: 'radio', name: 'permission-mode', value: m, checked: shown === m })
+    input.addEventListener('change', (e) => {
+      if (!e.isTrusted) return
+      permError = ''
+      confirmingNoAsk = m === 'no_ask'
+      if (confirmingNoAsk) return again()
+      runCmd('setPermissionMode', { mode: m }, setErr)
+    })
+    return h('label', { class: 'check', 'data-perm': m }, input, h('span', {}, h('b', {}, title), ': ', desc))
+  })
+  const confirm = confirmingNoAsk && h('div', { class: 'card', name: 'no-ask-confirm' },
+    h('h2', {}, 'Activar "Sin preguntar"'),
+    h('p', { class: 'small' }, PERM_RISK),
+    h('div', { class: 'row grow' },
+      btn('confirm-no-ask', 'Entiendo el riesgo, activarlo', async () => {
+        if (await runCmd('setPermissionMode', { mode: 'no_ask', acknowledged: true }, setErr)) {
+          confirmingNoAsk = false
+          again()
+        }
+      }, 'primary'),
+      btn('cancel-no-ask', 'Cancelar', () => {
+        confirmingNoAsk = false
+        again()
+      })))
+  $('#perm-settings-body').replaceChildren(...kids(...radios, confirm,
+    h('p', { class: 'muted small' }, 'Leer archivos nunca pide permiso. El modo vale para todos los chats del proyecto, desde la próxima acción; lo que ya espera tu aprobación sigue esperando.'),
+    permError && h('p', { class: 'err small', name: 'perm-error' }, permError)))
 }
 
 const message = $('[name=message]')
@@ -708,6 +808,7 @@ function render() {
   renderChat()
   renderStatus()
   renderSend()
+  renderPermissions()
   renderComposer()
   if (history.projectId !== v.projectId) refreshHistory()
   else renderHistory()

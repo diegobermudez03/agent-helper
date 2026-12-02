@@ -1,0 +1,4 @@
+[
+  "Ejecuto un comando largo.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"echo empieza > inicio.txt && sleep 20 && touch tarde.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Entendido: el comando no terminó.\"}\n```"
+]

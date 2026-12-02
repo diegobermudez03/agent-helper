@@ -28,8 +28,8 @@ type Service = { [K in keyof typeof Real]: (...args: Parameters<(typeof Real)[K]
 export const EngineService: Service = {
   Status: async () => ({ engine: '0.1.0-dev', protocol: 1, pid: 4242, socket: '/Users/x/Library/Application Support/agent-helper/agentd.sock', launched: false }),
   Projects: async () => [
-    { id: 'prj_1', name: 'billing-service', workdir: '/Users/x/code/billing-service', workdir_is_home: false, root: '/Users/x/code/billing-service', memory_rev: 0, created_at: now },
-    { id: 'prj_2', name: 'notas-clase', workdir: '/Users/x', workdir_is_home: true, root: '/Users/x', memory_rev: 2, created_at: now },
+    { id: 'prj_1', name: 'billing-service', workdir: '/Users/x/code/billing-service', workdir_is_home: false, root: '/Users/x/code/billing-service', memory_rev: 0, permission_mode: 'ask', created_at: now },
+    { id: 'prj_2', name: 'notas-clase', workdir: '/Users/x', workdir_is_home: true, root: '/Users/x', memory_rev: 2, permission_mode: 'ask', created_at: now },
   ],
   Providers: async () => ({ providers: [{ id: 'ollama:qwen3.8:27b', label: 'Ollama · qwen3.8:27b', kind: 'ollama', available: true }] }),
   Chats: async () => [
@@ -41,7 +41,7 @@ export const EngineService: Service = {
     ? { run: runDone, actions: actions.slice(0, 2).map(a => ({ ...a })), contract_errors: 0 }
     : { run: runWait, actions, contract_errors: 1 },
   PickFolder: async () => '',
-  AddProject: async (root: string) => ({ id: 'prj_3', name: root.split('/').pop() ?? root, workdir: root, workdir_is_home: false, root, memory_rev: 0, created_at: now }),
+  AddProject: async (root: string) => ({ id: 'prj_3', name: root.split('/').pop() ?? root, workdir: root, workdir_is_home: false, root, memory_rev: 0, permission_mode: 'ask', created_at: now }),
   CreateChat: async (projectID: string, title: string, provider: string) => ({ id: 'chat_3', project_id: projectID, title, provider, created_at: now }),
   StartRun: async (chatID: string, goal: string) => ({ ...runWait, id: 'run_3', chat_id: chatID, goal, state: 'created' }),
   Decide: async () => runWait,

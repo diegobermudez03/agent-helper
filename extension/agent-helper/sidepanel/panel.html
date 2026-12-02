@@ -19,6 +19,7 @@
 </header>
 <div id="offline" class="notice hidden"></div>
 <div id="send-notice"></div>
+<div id="perm-notice"></div>
 <section id="project"></section>
 <main id="view-chat">
   <div id="chat" aria-live="polite"></div>
@@ -33,13 +34,17 @@
   </div>
   <p class="muted small" id="send-hint"></p>
   <p class="err small hidden" id="send-error"></p>
+  <details id="perm-settings" class="hidden">
+    <summary>Permisos</summary>
+    <div id="perm-settings-body"></div>
+  </details>
   <details id="send-settings" class="hidden">
     <summary>Envío</summary>
     <div id="send-settings-body"></div>
   </details>
   <details id="help">
     <summary>Ayuda</summary>
-    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. Los cambios a tus archivos siempre los apruebas aquí.</p>
+    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos del proyecto decide qué apruebas aquí: por defecto, cada cambio de archivos y cada comando.</p>
     <div id="diagnosis-box"></div>
   </details>
 </footer>

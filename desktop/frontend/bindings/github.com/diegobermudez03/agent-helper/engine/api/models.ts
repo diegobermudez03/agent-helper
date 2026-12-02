@@ -22,6 +22,12 @@ export interface Action {
     "truncated"?: boolean;
     "proposal"?: Proposal | null;
     "command"?: Command | null;
+
+    /**
+     * AutoApproved: se ejecutó sin preguntar por el modo de permisos del
+     * proyecto.
+     */
+    "auto_approved"?: boolean;
 }
 
 /**
@@ -91,6 +97,11 @@ export interface Project {
     "root": string;
     "memory_rev": number;
     "memory_updated_at"?: number;
+
+    /**
+     * PermissionMode es ask, accept_edits o no_ask (ver Permission*).
+     */
+    "permission_mode": string;
     "created_at": number;
 }
 

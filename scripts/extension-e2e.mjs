@@ -1,11 +1,12 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020, TASK-021, TASK-026) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021, TASK-026, TASK-027) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
 //   E2E_SHOTS=<carpeta> node scripts/extension-e2e.mjs   # además guarda capturas del panel
 //   E2E_ONLY=modes node scripts/extension-e2e.mjs         # solo los modos de envío (~1 min)
 //   E2E_ONLY=commands node scripts/extension-e2e.mjs      # solo los comandos de terminal
+//   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -32,6 +33,11 @@
 //    regresiva, detener y seguir, el intervalo tras aprobar un cambio) y un
 //    sitio que rechaza el clic de la extensión (cae a manual).
 // 8. Comandos de terminal (TASK-026): aprobar o rechazar en el panel.
+// 9. Modos de permisos (TASK-027): con envío automático, en Preguntar el
+//    cambio y el comando piden aprobación; en Aceptar cambios solo el
+//    comando; en Sin preguntar (aviso y confirmación) la tarea termina sin
+//    ningún clic. Un kill -9 del motor con un comando en marcha deja la
+//    tarjeta "¿Se ejecutó?" en el panel.
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -662,6 +668,128 @@ try {
     check(await q.until(`!${Q('[name=send-rejected]')} && ${summary}.startsWith('Envío: Automático')`), 'manual: "Volver a probar" restablece el modo elegido')
     await q.click(Q('[name=cancel]'))
     check(await q.until(`${ds('phase')} === 'idle'`), 'manual: cancelar la tarea')
+    await q.close()
+    await p.close()
+  }
+
+  // Modos de permisos (TASK-027, ADR-0021), con envío automático: lo único
+  // que cambia entre modos es qué se aprueba en el panel.
+  if (!only || only === 'permissions') {
+    const dir = folder('proj-perm')
+    const logLen = async () => (await logOf()).length
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=5&accept_synthetic=1&script=permissions&conv=perm1', 'permisos')
+    const q = await openPanel(p.tabId, 'permisos', { newWindow: true })
+    await newProject(q, 'Permisos', dir, 'permisos')
+    const send = `${Q('#send-settings summary')}.textContent`
+    const perm = `${Q('#perm-settings summary')}.textContent`
+    if (!(await q.ev(`${send}.startsWith('Envío: Automático')`))) {
+      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=auto] input'))
+      check(await q.until(`!!${Q('[name=confirm-auto]')}`), 'permisos: el modo automático pide confirmar el aviso')
+      await q.click(Q('[name=confirm-auto]'))
+      // Elegir el modo redibuja los ajustes: esperar antes de escribir el intervalo.
+      check(await q.until(`${send}.startsWith('Envío: Automático')`), 'permisos: envío automático activo')
+    }
+    if (!(await q.ev(`${send}.includes('· 3 s')`))) {
+      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      await q.ev(setField('interval', '3'))
+      await q.click(Q('[name=set-interval]'))
+    }
+    check(await q.until(`${send} === 'Envío: Automático · 3 s entre mensajes'`), `permisos: envío automático, 3 s entre mensajes (${await q.ev(send)})`)
+    check(await q.until(`${perm} === 'Permisos: Preguntar' && !${Q('[name=no-ask-warning]')}`), 'permisos: un proyecto nuevo empieza en Preguntar, sin aviso')
+
+    // Preguntar: el cambio y el comando esperan su aprobación.
+    const ra = await panelSends(q, 'Crea hola.txt y cópialo', 'preguntar')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind !== 'command' && !!${Q('[name=approval] [name=diff]')}`, 20000),
+      'preguntar: el cambio de archivo pide aprobación')
+    await sleep(1000)
+    check(!existsSync(join(dir, 'hola.txt')) && (await logLen()) === 1, 'preguntar: nada se escribe ni se envía antes de aprobar')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'preguntar: el comando pide aprobación')
+    check(existsSync(join(dir, 'hola.txt')) && !existsSync(join(dir, 'copia.txt')), 'preguntar: el cambio se aplicó y el comando aún no corre')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${cycle(ra)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), 'preguntar: la tarea termina tras dos aprobaciones')
+    check(readFileSync(join(dir, 'copia.txt'), 'utf8') === 'hola\n', 'preguntar: el comando copió el archivo')
+    const stepsA = await q.ev(`${cycle(ra)}.querySelector('details[name=steps]').textContent`)
+    check(stepsA.includes('apply_patch hola.txt (+1 −0): aprobado y aplicado') && stepsA.includes('cp hola.txt copia.txt && echo copiado: ejecutado') && !stepsA.includes('sin preguntar'),
+      'preguntar: los pasos dicen aprobado y ejecutado')
+
+    // Aceptar cambios de archivos: el cambio se aplica solo; el comando no.
+    for (const f of ['hola.txt', 'copia.txt']) rmSync(join(dir, f))
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=5&accept_synthetic=1&script=permissions&conv=perm2')
+    check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'aceptar cambios: conversación nueva')
+    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
+    await q.click(Q('[data-perm=accept_edits] input'))
+    check(await q.until(`${perm} === 'Permisos: Aceptar cambios de archivos' && !${Q('[name=no-ask-warning]')}`), 'aceptar cambios: elegido sin confirmación ni aviso')
+    const rb = await panelSends(q, 'Crea hola.txt y cópialo', 'aceptar cambios')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`, 20000), 'aceptar cambios: solo el comando pide aprobación')
+    check(existsSync(join(dir, 'hola.txt')) && (await q.ev(`document.querySelectorAll('[name=approval]').length`)) === 1, 'aceptar cambios: el archivo ya se escribió sin preguntar')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${cycle(rb)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), 'aceptar cambios: la tarea termina')
+    check((await q.ev(`${cycle(rb)}.querySelector('details[name=steps]').textContent`)).includes('apply_patch hola.txt (+1 −0): aplicado sin preguntar'),
+      'aceptar cambios: los pasos marcan el cambio como aplicado sin preguntar')
+
+    // Sin preguntar: confirmar el aviso (un clic de script no lo activa) y la
+    // tarea termina sin ningún clic.
+    for (const f of ['hola.txt', 'copia.txt']) rmSync(join(dir, f))
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=5&accept_synthetic=1&script=permissions&conv=perm3')
+    check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'sin preguntar: conversación nueva')
+    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
+    await q.click(Q('[data-perm=no_ask] input'))
+    check(await q.until(`!!${Q('[name=no-ask-confirm]')}`) && (await q.ev(`${perm} === 'Permisos: Aceptar cambios de archivos' && !${Q('[name=no-ask-warning]')}`)),
+      'sin preguntar: elegirlo pide confirmar el aviso y aún no lo activa')
+    await q.ev(`${Q('[name=confirm-no-ask]')}.click()`)
+    await sleep(600)
+    check(await q.ev(`${perm} === 'Permisos: Aceptar cambios de archivos'`), 'sin preguntar: un clic de script no lo activa')
+    const viaSW = await swEval(`self.agentHelper.rpc('projects.list', {}).then((r) => r.projects.find((x) => x.name === 'Permisos').permission_mode)`)
+    check(viaSW === 'accept_edits', `sin preguntar: el motor sigue en el modo anterior (${viaSW})`)
+    await q.click(Q('[name=confirm-no-ask]'))
+    check(await q.until(`${perm} === 'Permisos: Sin preguntar' && ${Q('[name=no-ask-warning]')}?.textContent.includes('sin pedirte permiso')`),
+      'sin preguntar: activo, con aviso permanente de riesgo')
+    await q.shot('13-sin-preguntar')
+    const rc = await panelSends(q, 'Crea hola.txt y cópialo', 'sin preguntar')
+    let sawApproval = false
+    for (let t = 0; t < 30000; t += 100) {
+      const [phase, state] = await q.ev(`[${ds('phase')}, ${cycle(rc)}?.dataset.state]`)
+      if (phase === 'approval') sawApproval = true
+      if (state === 'completed') break
+      await sleep(100)
+    }
+    check((await q.ev(`${cycle(rc)}?.dataset.state`)) === 'completed' && !sawApproval, 'sin preguntar: con envío automático la tarea termina sin ningún clic ni aprobación')
+    const logC = await logOf()
+    check(logC.length === 2 && logC.every((e) => e.via === 'synthetic') && readFileSync(join(dir, 'copia.txt'), 'utf8') === 'hola\n',
+      `sin preguntar: dos envíos de la extensión, archivo escrito y copiado (${logC.map((e) => e.via).join(',')})`)
+    const actsC = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rc)} }).then((d) => d.actions.map((a) => [a.tool, a.status, !!a.auto_approved]))`)
+    check(J(actsC) === J([['apply_patch', 'ok', true], ['run_command', 'ok', true]]), `sin preguntar: el motor registra ambas acciones como aprobadas por el modo (${J(actsC)})`)
+    const stepsC = await q.ev(`${cycle(rc)}.querySelector('details[name=steps]').textContent`)
+    check(stepsC.includes('aplicado sin preguntar') && stepsC.includes('ejecutado sin preguntar'), 'sin preguntar: los pasos lo dicen')
+    await q.shot('14-sin-preguntar-terminada')
+
+    // Muerte brusca del motor con un comando en marcha: al volver, el panel
+    // pregunta si se ejecutó; la respuesta llega a la IA y la tarea sigue.
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=5&accept_synthetic=1&script=crash&conv=perm4')
+    check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'corte: conversación nueva')
+    const rd = await panelSends(q, 'Ejecuta algo largo', 'corte')
+    let started = false
+    for (let t = 0; t < 20000 && !started; t += 200) { started = existsSync(join(dir, 'inicio.txt')); if (!started) await sleep(200) }
+    check(started, 'corte: el comando largo está corriendo')
+    try { execFileSync('pkill', ['-KILL', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
+    check(await q.until(`${ds('phase')} === 'indeterminate' && !!${Q('[name=resolve] [name=resolved-no]')}`, 30000), 'corte: tras el kill -9, el panel pregunta si el comando se ejecutó')
+    const card = await q.ev(`(() => { const c = ${Q('[name=resolve]')}; return { h: c.querySelector('h2').textContent, cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent } })()`)
+    check(card.h === '¿Se ejecutó el comando?' && card.cmd.startsWith('echo empieza') && card.folder.endsWith(dir), `corte: la tarjeta muestra el comando y su carpeta (${card.folder})`)
+    check(await p.until(`${attr('phase')} === 'indeterminate'`), 'corte: el indicador de la página avisa que hay que revisar en el panel')
+    await q.shot('15-se-ejecuto')
+    await q.ev(`${Q('[name=resolve] [name=resolved-no]')}.click()`)
+    await sleep(800)
+    check((await q.ev(ds('phase'))) === 'indeterminate', 'corte: un clic de script no responde la pregunta')
+    await q.click(Q('[name=resolve] [name=resolved-no]'))
+    check(await q.until(`${cycle(rd)}?.dataset.state === 'completed'`, 20000), 'corte: con la respuesta, la tarea sigue y termina')
+    const lastMsg = (await logOf()).at(-1)?.text ?? ''
+    check(lastMsg.includes('did NOT take effect'), 'corte: la IA recibe que el comando no se ejecutó')
     await q.close()
     await p.close()
   }

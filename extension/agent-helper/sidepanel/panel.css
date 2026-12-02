@@ -14,7 +14,7 @@ nav{display:flex;gap:4px;margin-top:6px}
 .tab.on{color:var(--fg);border-color:var(--accent)}
 section#project{padding:8px 12px;border-bottom:1px solid var(--line);display:grid;gap:6px}
 main{flex:1;overflow:auto;padding:10px 12px;min-height:0}
-footer{border-top:1px solid var(--line);padding:8px 12px 10px;display:grid;gap:6px}
+footer{border-top:1px solid var(--line);padding:8px 12px 10px;display:grid;gap:6px;max-height:40vh;overflow:auto}
 .hidden{display:none!important}
 .muted{color:var(--muted)}.small{font-size:12px}.err{color:var(--bad)}
 p{margin:0}
@@ -83,3 +83,7 @@ li.run ul li{font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all}
 #send-settings-body{display:grid;gap:6px;margin-top:6px}
 #send-settings-body input[type=number]{width:72px}
 .pending pre{white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;background:var(--code);padding:6px 8px;border-radius:6px;margin:4px 0 0;font:11px/1.4 ui-monospace,Menlo,monospace}
+
+/* Permisos (TASK-027) */
+#perm-notice:empty{display:none}
+#perm-settings-body{display:grid;gap:6px;margin-top:6px}

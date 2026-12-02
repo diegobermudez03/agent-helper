@@ -174,6 +174,18 @@
     return null
   }
 
+  // Modo de permisos del proyecto (TASK-027, ADR-0021). Lo decide y lo guarda
+  // el motor; "Sin preguntar" exige que el usuario confirme el aviso.
+  const PERMISSION_MODES = new Set(['ask', 'accept_edits', 'no_ask'])
+  async function setPermissionMode(mode, acknowledged) {
+    if (!projectId()) return 'Elige un proyecto primero.'
+    if (!PERMISSION_MODES.has(mode)) return 'Modo de permisos desconocido.'
+    if (mode === 'no_ask' && !acknowledged) return 'Confirma el aviso para activar "Sin preguntar".'
+    await rpc('projects.update', { project_id: projectId(), permission_mode: mode })
+    projectsAt = projectAt = 0
+    return null
+  }
+
   // Diálogo de carpetas del sistema, abierto por el host (host.pick_folder).
   // Fuera del candado: el usuario puede tardar minutos en elegir.
   async function pickFolder() {
@@ -556,7 +568,7 @@
         break
       case 'indeterminate':
         phase = 'indeterminate'
-        message = 'Una acción quedó a medias y hay que revisarla en la consola de Agent Helper.'
+        message = 'Una acción quedó a medias: revisa en el panel si llegó a hacerse.'
         break
       default:
         phase = 'unknown'
@@ -595,7 +607,7 @@
     return runs.map((r) => {
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
-        error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null,
+        error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, auto_approved: !!a.auto_approved,
       }))
       const proposal = r.memory_proposal ?? ''
       return {
@@ -621,7 +633,10 @@
       projects: projects.map((p) => ({ id: p.id, name: p.name, workdir: p.workdir, workdir_is_home: p.workdir_is_home })),
       projectId: projectId(),
       project: project && project.id === projectId()
-        ? { id: project.id, name: project.name, workdir: project.workdir, workdir_is_home: project.workdir_is_home, memory: project.memory, memory_rev: project.memory_rev }
+        ? {
+          id: project.id, name: project.name, workdir: project.workdir, workdir_is_home: project.workdir_is_home, memory: project.memory, memory_rev: project.memory_rev,
+          permission_mode: project.permission_mode || 'ask',
+        }
         : null,
       locked: !!tab?.runId,
       picking,
@@ -664,10 +679,11 @@
     let msg, tone
     if (active) {
       if (active.phase === 'approval') msg = 'revisa el cambio en el panel lateral.'
+      else if (active.phase === 'indeterminate') msg = 'revisa en el panel lateral una acción que quedó a medias.'
       else if (active.phase === 'approve_send') msg = 'aprueba el envío del mensaje en el panel lateral.'
       else if (active.phase === 'countdown') msg = `envío al chat en ${Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000))} s (puedes detenerlo en el panel).`
       else msg = active.message
-      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped'].includes(active.phase) ? 'act' : ''
+      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate'].includes(active.phase) ? 'act' : ''
     } else if (page.state === 'ui_unrecognized') {
       msg = 'no reconozco esta página.'
       tone = 'bad'
@@ -763,6 +779,12 @@
         if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
         await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve })
         return null
+      case 'resolve':
+        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera esa respuesta.'
+        await rpc('runs.resolve', { run_id: m.runId, action_id: m.actionId, applied: !!m.applied })
+        return null
+      case 'setPermissionMode':
+        return setPermissionMode(String(m.mode ?? ''), !!m.acknowledged)
       case 'acceptMemory': {
         const proposal = details.get(m.runId)?.run.memory_proposal
         if (!proposal) return 'No hay una memoria propuesta en esa tarea.'
