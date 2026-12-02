@@ -108,3 +108,90 @@ func TestFirstMessageTooLargeForSite(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TASK-022 por el socket: cuando la conversación del proveedor pasa de su
+// tope, el ciclo siguiente empieza en una nueva (new_conversation) con las
+// instrucciones, la memoria y las tareas anteriores; al responder, el chat
+// queda en la conversación 2 y los ciclos siguientes vuelven a ser cortos.
+// runs.new_conversation rehace el texto pendiente como traspaso.
+func TestConversationHandoffOverSocket(t *testing.T) {
+	h := newHarness(t, 0)
+	h.svc.cfg.Providers.ConversationOverride = 9000
+	p, c := h.chat("assisted:chatgpt")
+	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var det api.ProjectDetail
+	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
+
+	r := h.startRun(c.ID, "revisa main.go")
+	d := h.waitState(r.ID, api.RunAwaitingReply)
+	if d.Run.NewConversation {
+		t.Fatal("el primer ciclo no es un traspaso")
+	}
+	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"paths":["big.txt"]}}]}`+"\n```", api.RunAwaitingReply)
+	if d.Run.NewConversation {
+		t.Fatalf("traspaso antes de tiempo (primer mensaje de %d bytes)", len(d.Run.PendingPrompt))
+	}
+	h.reply(d, `{"type":"final","text":"main.go está bien."}`, api.RunCompleted)
+	var chats api.ChatsResult
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 9000 {
+		t.Fatalf("chats = %+v", chats.Chats)
+	}
+
+	r2 := h.startRun(c.ID, "ahora el README")
+	d2 := h.waitState(r2.ID, api.RunAwaitingReply)
+	if !d2.Run.NewConversation || d2.Run.HandoffReason != "budget" || d2.Run.ShortIntro ||
+		!strings.HasPrefix(d2.Run.PendingPrompt, protocol.Marker(r2.ID, 1)) || !strings.Contains(d2.Run.PendingPrompt, "Tools (args") ||
+		!strings.Contains(d2.Run.PendingPrompt, "Usa pnpm.") || !strings.Contains(d2.Run.PendingPrompt, "1. Task: revisa main.go") {
+		t.Fatalf("traspaso al empezar (%+v):\n%s", d2.Run, d2.Run.PendingPrompt)
+	}
+	d2 = h.reply(d2, `{"type":"final","text":"ok"}`, api.RunCompleted)
+	if len(d2.Handoffs) != 1 || d2.Handoffs[0].Step != 0 || d2.Handoffs[0].Conversation != 2 || d2.Handoffs[0].Reason != "budget" || d2.Run.NewConversation {
+		t.Fatalf("traspasos = %+v, run = %+v", d2.Handoffs, d2.Run)
+	}
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 9000 {
+		t.Fatalf("chat tras el traspaso = %+v", chats.Chats[0])
+	}
+
+	// El ciclo siguiente sigue en la conversación 2 con un recordatorio; el
+	// chat avisa que está llena y la extensión pide otra.
+	r3 := h.startRun(c.ID, "y el Makefile")
+	d3 := h.waitState(r3.ID, api.RunAwaitingReply)
+	if d3.Run.NewConversation || !d3.Run.ShortIntro {
+		t.Fatalf("tercer ciclo: %+v", d3.Run)
+	}
+	for _, bad := range []api.NewConversationParams{
+		{RunID: r3.ID, Step: 0, Reason: "budget"},
+		{RunID: r3.ID, Step: 0, Reason: ""},
+	} {
+		if err := h.call(api.MethodRunsNewConversation, bad, nil); code(err) != api.CodeInvalid {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	if err := h.call(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r3.ID, Step: 1, Reason: "provider"}, nil); code(err) != api.CodeWrongState {
+		t.Fatalf("otro paso: %v", err)
+	}
+	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r3.ID, Step: 0, Reason: "provider"}, nil)
+	var d4 api.RunDetail
+	for range 200 {
+		d4 = h.waitState(r3.ID, api.RunAwaitingReply)
+		if d4.Run.PendingPrompt != d3.Run.PendingPrompt {
+			break
+		}
+	}
+	if !d4.Run.NewConversation || d4.Run.HandoffReason != "provider" || !strings.Contains(d4.Run.PendingPrompt, "Tools (args") ||
+		!strings.Contains(d4.Run.PendingPrompt, "Usa pnpm.") || !strings.Contains(d4.Run.PendingPrompt, "y el Makefile") {
+		t.Fatalf("traspaso pedido (%+v):\n%s", d4.Run, d4.Run.PendingPrompt)
+	}
+	if err := h.call(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r3.ID, Step: 0, Reason: "user"}, nil); code(err) != api.CodeWrongState {
+		t.Fatalf("dos veces: %v", err)
+	}
+	d4 = h.reply(d4, `{"type":"final","text":"ok"}`, api.RunCompleted)
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if chats.Chats[0].Conversation != 3 {
+		t.Fatalf("chat = %+v", chats.Chats[0])
+	}
+}

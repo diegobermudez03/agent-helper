@@ -339,3 +339,76 @@ func TestMigrationFromV6AddsMCPServers(t *testing.T) {
 		t.Fatalf("delete twice: %v", err)
 	}
 }
+
+// TASK-022: una base del esquema 7 con datos pasa al 8. El chat queda en su
+// primera conversación, sin tamaño, y la ejecución sin traspaso. SetReply
+// suma cada intercambio a la conversación y, si el texto era un traspaso,
+// pasa el chat a la siguiente y lo registra.
+func TestMigrationFromV7AddsConversations(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 7, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_reply', 1, 'send this', '/w/billing', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c, err := s.GetChat(ctx, "chat_a")
+	if err != nil || c.Conversation != 1 || c.ConversationBytes != 0 {
+		t.Fatalf("chat = %+v, %v", c, err)
+	}
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.HandoffStep != -1 || r.HandoffReason != "" || r.ConversationBudget != 0 || r.NewConversation() {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	// Intercambio normal: "send this" (9) + respuesta (5).
+	if err := s.SetReply(ctx, "run_a", 1, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = s.GetChat(ctx, "chat_a"); c.Conversation != 1 || c.ConversationBytes != 14 {
+		t.Fatalf("after reply: %+v", c)
+	}
+	// El texto del paso 2 es un traspaso: al responder, el chat pasa a la
+	// conversación 2 y su tamaño empieza en ese intercambio.
+	r, _ = s.GetRun(ctx, "run_a")
+	r.Reply, r.StepCount, r.PendingPrompt, r.HandoffStep, r.HandoffReason = "", 2, "handoff text", 2, "budget"
+	if err := s.SaveRun(ctx, &r, RunAwaitingReply); err != nil {
+		t.Fatal(err)
+	}
+	if !r.NewConversation() {
+		t.Fatal("NewConversation should be true")
+	}
+	if err := s.SetReply(ctx, "run_a", 2, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = s.GetChat(ctx, "chat_a"); c.Conversation != 2 || c.ConversationBytes != len("handoff text")+2 {
+		t.Fatalf("after handoff: %+v", c)
+	}
+	hs, err := s.Handoffs(ctx, "run_a")
+	if err != nil || len(hs) != 1 || hs[0].Step != 2 || hs[0].Conversation != 2 || hs[0].Reason != "budget" || hs[0].PrevBytes != 14 {
+		t.Fatalf("handoffs = %+v, %v", hs, err)
+	}
+	// Una respuesta rechazada no cuenta.
+	if err := s.SetReply(ctx, "run_a", 2, "again"); !errors.Is(err, ErrReplyRejected) {
+		t.Fatalf("second reply: %v", err)
+	}
+	if c, _ = s.GetChat(ctx, "chat_a"); c.ConversationBytes != len("handoff text")+2 {
+		t.Fatalf("rejected reply counted: %+v", c)
+	}
+	// Una ejecución nueva con traspaso desde el primer mensaje.
+	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET state = 'cancelled' WHERE id = 'run_a'`); err != nil {
+		t.Fatal(err)
+	}
+	nr, err := s.CreateRun(ctx, NewRun{ProjectID: "prj_a", ChatID: "chat_a", Goal: "x", Limits: "{}", Workdir: "/w/billing",
+		ConversationBudget: 64000, HandoffReason: "budget"})
+	if err != nil || nr.HandoffStep != 0 || !nr.NewConversation() {
+		t.Fatalf("new run = %+v, %v", nr, err)
+	}
+	if got, _ := s.GetRun(ctx, nr.ID); got.ConversationBudget != 64000 || got.HandoffStep != 0 || got.HandoffReason != "budget" {
+		t.Fatalf("stored = %+v", got)
+	}
+}

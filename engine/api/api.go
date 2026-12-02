@@ -14,6 +14,13 @@
 // Run.StepCount; el motor la valida con el mismo contrato que cualquier
 // modelo y, si no cumple, el siguiente PendingPrompt trae la corrección.
 //
+// Varias conversaciones por chat (ADR-0023): un chat del motor puede ocupar
+// varias conversaciones del proveedor seguidas. Si Run.NewConversation, el
+// PendingPrompt es un traspaso y la extensión debe abrir una conversación
+// nueva en el sitio antes de escribirlo. El motor lo decide por el tamaño de
+// la conversación (Chat.ConversationBytes frente al tope del sitio) o lo pide
+// la extensión con runs.new_conversation.
+//
 // Protocolo v2 (ADR-0018, ipc.ProtocolVersion 2): cada PendingPrompt empieza
 // con la marca "[agent-helper:2 run=<id> step=<n>]"; el bloque final de la IA
 // puede traer la memoria del proyecto, que el motor guarda al cerrar el
@@ -60,6 +67,10 @@ const (
 	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
 	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
 	MethodRunsMessageTooLong = "runs.message_too_long"
+	// MethodRunsNewConversation: el texto pendiente debe ir a una
+	// conversación nueva del chat (el chat avisó que la actual llegó a su
+	// límite, o el usuario lo pidió). El motor arma un traspaso (ADR-0023).
+	MethodRunsNewConversation = "runs.new_conversation"
 
 	// Servidores MCP (TASK-023, ADR-0022). Son del motor, no de un proyecto.
 	// MethodMCPList devuelve los servidores configurados con su estado.
@@ -214,6 +225,11 @@ type Chat struct {
 	// ActiveRunID es la ejecución sin terminar del chat, si hay.
 	ActiveRunID    string `json:"active_run_id,omitempty"`
 	ActiveRunState string `json:"active_run_state,omitempty"`
+	// Conversation es el número de la conversación del proveedor en que
+	// sigue el chat (1 = la primera); ConversationBytes, el texto enviado y
+	// recibido en ella (ADR-0023).
+	Conversation      int `json:"conversation"`
+	ConversationBytes int `json:"conversation_bytes"`
 }
 
 // ProjectParams identifica un proyecto (projects.summary).
@@ -320,6 +336,12 @@ type Run struct {
 	// el usuario la editó durante el ciclo. Para aceptarla:
 	// projects.set_memory con la revisión actual.
 	MemoryProposal string `json:"memory_proposal,omitempty"`
+	// NewConversation: PendingPrompt (o el texto que se está armando) va a
+	// una conversación nueva del sitio, con un traspaso. HandoffReason:
+	// budget (la conversación creció demasiado), provider (el chat avisó
+	// que llegó a su límite) o user (lo pidió el usuario).
+	NewConversation bool   `json:"new_conversation,omitempty"`
+	HandoffReason   string `json:"handoff_reason,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
@@ -351,6 +373,25 @@ type StartRunParams struct {
 type MessageTooLongParams struct {
 	RunID string `json:"run_id"`
 	Step  int    `json:"step"`
+}
+
+// NewConversationParams son los parámetros de runs.new_conversation. Step es
+// el Run.StepCount leído con PendingPrompt; Reason es provider o user.
+type NewConversationParams struct {
+	RunID  string `json:"run_id"`
+	Step   int    `json:"step"`
+	Reason string `json:"reason"`
+}
+
+// Handoff es un traspaso a una conversación nueva que llegó a hacerse.
+type Handoff struct {
+	// Step es el Run.StepCount del texto del traspaso (0 = primer mensaje
+	// del ciclo); el traspaso ocurre antes del paso Step + 1.
+	Step         int    `json:"step"`
+	Conversation int    `json:"conversation"`
+	Reason       string `json:"reason"`
+	PrevBytes    int    `json:"prev_bytes"`
+	At           int64  `json:"at"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).
@@ -461,6 +502,8 @@ type RunDetail struct {
 	// ContractErrors cuenta las respuestas del modelo que no cumplieron el
 	// contrato y se corrigieron.
 	ContractErrors int `json:"contract_errors"`
+	// Handoffs son los cambios de conversación del proveedor en el ciclo.
+	Handoffs []Handoff `json:"handoffs,omitempty"`
 }
 
 // DecideParams son los parámetros de runs.decide.

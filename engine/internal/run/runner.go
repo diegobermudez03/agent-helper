@@ -130,6 +130,10 @@ type Config struct {
 	// Home es el directorio de las ejecuciones de un proyecto sin carpeta
 	// elegida. Vacío = os.UserHomeDir().
 	Home string
+	// HandoffContext arma el contexto del proyecto (memoria y tareas
+	// anteriores) que lleva el traspaso a una conversación nueva del chat
+	// web (ADR-0023). nil = el contexto con que empezó la ejecución.
+	HandoffContext func(ctx context.Context, r store.Run) (string, error)
 	// OnEvent recibe el progreso. Puede ser nil. Se llama de forma síncrona.
 	OnEvent func(Event)
 	Now     func() time.Time
@@ -210,6 +214,27 @@ type StartRequest struct {
 	// MemoryBaseRev es la revisión de la memoria del proyecto entregada con
 	// el ciclo (en Context). nil = la revisión actual.
 	MemoryBaseRev *int64
+	// ConversationBudget es el tamaño de la conversación del proveedor con
+	// el que el motor pasa a una nueva con un traspaso (0 = nunca).
+	ConversationBudget int
+	// HandoffReason no vacío: el primer mensaje abre una conversación nueva
+	// del proveedor (ver HandoffBudget y compañía).
+	HandoffReason string
+}
+
+// Motivos de un traspaso a una conversación nueva (ADR-0023).
+const (
+	// HandoffBudget: la conversación llegó al tamaño que admite el proveedor.
+	HandoffBudget = "budget"
+	// HandoffProvider: el chat avisó que la conversación llegó a su límite.
+	HandoffProvider = "provider"
+	// HandoffUser: el usuario pidió seguir en una conversación nueva.
+	HandoffUser = "user"
+)
+
+// ValidHandoffReason indica si r es un motivo conocido.
+func ValidHandoffReason(r string) bool {
+	return r == HandoffBudget || r == HandoffProvider || r == HandoffUser
 }
 
 // MinMessageBytes es el tope más bajo al que se puede reducir el tamaño de
@@ -237,12 +262,16 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 			return store.Run{}, err
 		}
 	}
+	if req.HandoffReason != "" && !ValidHandoffReason(req.HandoffReason) {
+		return store.Run{}, fmt.Errorf("run: unknown handoff reason %q", req.HandoffReason)
+	}
 	if req.MaxMessageBytes != 0 && req.MaxMessageBytes < MinMessageBytes {
 		return store.Run{}, fmt.Errorf("run: max message size %d is below %d", req.MaxMessageBytes, MinMessageBytes)
 	}
 	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
 		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
-		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev})
+		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
+		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -403,6 +432,40 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 	}
 	r.emit(Event{Kind: EventState, Run: run})
 	return next, nil
+}
+
+// NewConversation pasa el texto pendiente del paso step a una conversación
+// nueva del chat web, con un traspaso (ADR-0023): la extensión lo pide cuando
+// el chat avisa que la conversación llegó a su límite o cuando el usuario
+// quiere seguir en otra. Deja la ejecución en running para que el siguiente
+// Resume arme el texto del traspaso. Falla con ErrWrongState si la ejecución
+// no espera la respuesta de ese paso, si ya la recibió o si ese texto ya iba
+// a una conversación nueva.
+func (r *Runner) NewConversation(ctx context.Context, runID string, step int, reason string) error {
+	if !ValidHandoffReason(reason) {
+		return fmt.Errorf("run: unknown handoff reason %q", reason)
+	}
+	run, err := r.cfg.Store.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if run.State != store.RunAwaitingReply || run.StepCount != step || run.Reply != "" {
+		return fmt.Errorf("%w: run %s is not waiting for the reply to step %d", ErrWrongState, runID, step)
+	}
+	if run.NewConversation() {
+		return fmt.Errorf("%w: the pending text already opens a new conversation", ErrWrongState)
+	}
+	expect := run.State
+	run.HandoffStep, run.HandoffReason, run.PendingPrompt = step, reason, ""
+	run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (%s)", step+1, reason)
+	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
+		if _, changed := store.AsStateChanged(err); changed {
+			return fmt.Errorf("%w: %v", ErrWrongState, err)
+		}
+		return err
+	}
+	r.emit(Event{Kind: EventState, Run: run})
+	return nil
 }
 
 // Awaiting devuelve las acciones que esperan aprobación.
@@ -710,6 +773,9 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	if d.run.StepCount >= d.limits.MaxSteps {
 		return d.fail(ReasonLimitSteps, fmt.Sprintf("reached %d model steps", d.limits.MaxSteps))
 	}
+	if err := d.checkConversation(); err != nil {
+		return err
+	}
 	req, size, err := d.request(acts)
 	if err != nil {
 		return err
@@ -849,14 +915,27 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	}
 	defs := d.env.Tools.Definitions()
 	web := WebSystemPrompt(defs)
-	if d.run.Intro == store.IntroShort {
+	if d.run.Intro == store.IntroShort && !d.run.NewConversation() {
 		web = WebCycleReminder()
 	}
 	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, Tools: defs,
 		RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
+	if d.run.NewConversation() && d.run.StepCount > 0 {
+		if req.Handoff, err = d.handoffText(acts); err != nil {
+			return model.Request{}, 0, err
+		}
+	}
 	first := d.run.Goal
-	if d.run.Context != "" {
-		first += "\n\n" + d.run.Context
+	context := d.run.Context
+	if d.run.NewConversation() && d.run.StepCount == 0 && d.run.Intro == store.IntroShort && d.r.cfg.HandoffContext != nil {
+		// El ciclo iba a seguir en la conversación de antes, que ya tenía el
+		// contexto; la nueva no lo tiene.
+		if context, err = d.r.cfg.HandoffContext(d.bg, d.run); err != nil {
+			return model.Request{}, 0, err
+		}
+	}
+	if context != "" {
+		first += "\n\n" + context
 	}
 	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: first})
 	for _, st := range steps {

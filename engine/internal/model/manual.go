@@ -54,7 +54,8 @@ const replyAsk = "Reply with exactly one JSON object inside a ```json code block
 // usuario. Los siguientes solo lo nuevo (resultados de herramientas o
 // corrección), porque el chat web ya guarda la conversación: hay que seguir
 // en el mismo chat. Si hay MaxMessageBytes, los resultados se recortan para
-// caber (ver fitResults).
+// caber (ver fitResults). Con Handoff, el mensaje va a una conversación
+// nueva: lleva las instrucciones y el traspaso antes de lo nuevo.
 func ManualPrompt(req Request) string {
 	last := -1
 	for i, m := range req.Messages {
@@ -82,7 +83,14 @@ func ManualPrompt(req Request) string {
 		b.WriteString(replyAsk)
 		return b.String()
 	}
-	b.WriteString("Engine message (same conversation). ")
+	if req.Handoff != "" {
+		b.WriteString(req.WebSystem)
+		b.WriteString("\n")
+		b.WriteString(req.Handoff)
+		b.WriteString("\n")
+	} else {
+		b.WriteString("Engine message (same conversation). ")
+	}
 	// Lo que no son resultados se escribe tal cual; los resultados se
 	// ajustan al espacio que queda.
 	var fixed int
@@ -97,7 +105,7 @@ func ManualPrompt(req Request) string {
 			b.WriteString("Results of your tool calls, as JSON:\n")
 			content := m.Content
 			if req.MaxMessageBytes > 0 && m.Results != nil {
-				budget := req.MaxMessageBytes - b.Len() - fixed - len(replyAsk) - 2
+				budget := req.MaxMessageBytes - b.Len() - fixed - len(replyAsk) - len(handoffAsk) - 2
 				content = fitResults(m.Results, budget)
 			}
 			b.WriteString(content)
@@ -108,9 +116,15 @@ func ManualPrompt(req Request) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
+	if req.Handoff != "" {
+		b.WriteString(handoffAsk)
+	}
 	b.WriteString(replyAsk)
 	return b.String()
 }
+
+// handoffAsk cierra un traspaso: seguir el ciclo, no empezarlo de nuevo.
+const handoffAsk = "Continue the task from where it stands; do not redo finished work. "
 
 // fitResults serializa los resultados en budget bytes como máximo. Si no
 // caben, recorta las salidas más largas por igual (las cortas quedan

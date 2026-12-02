@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
@@ -28,6 +29,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	ollamaURL := fs.String("ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 	scripts := fs.String("scripts", os.Getenv("AGENTD_SCRIPTS"), "development only: folder of scripted models (<name>.json → provider script:<name>); default $AGENTD_SCRIPTS")
 	scriptDelay := fs.Duration("script-delay", 0, "simulated latency per scripted reply")
+	convBytes := fs.Int("conversation-bytes", envInt("AGENTD_CONVERSATION_BYTES"), "development only: size of a web chat conversation (bytes sent and received) at which the engine continues in a new one; default $AGENTD_CONVERSATION_BYTES or each site's own")
 	keys := fs.String("keyring", envOr("AGENTD_KEYRING", "system"), "where MCP server secrets are kept: system (the OS keychain) or memory (development only: lost on exit); default $AGENTD_KEYRING or system")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -97,7 +99,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	svc = service.New(service.Config{
 		Store:     st,
 		DataDir:   dataDir,
-		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay},
+		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay, ConversationOverride: *convBytes},
 		Keyring:   kr,
 		MCPShell:  command.UserShell(os.Environ()),
 		Logf:      logger.Printf,
@@ -119,6 +121,11 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintln(a.stdout, "agentd stopped")
 	return exitOK
+}
+
+func envInt(name string) int {
+	n, _ := strconv.Atoi(os.Getenv(name))
+	return max(n, 0)
 }
 
 func envOr(name, def string) string {

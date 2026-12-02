@@ -51,6 +51,12 @@ type Request struct {
 	// tope). Los resultados que no caben se recortan con un aviso para
 	// leer el resto con read_output.
 	MaxMessageBytes int
+	// Handoff no vacío: el mensaje abre una conversación nueva del chat web a
+	// mitad del ciclo (ADR-0023). Es el traspaso que arma el motor (mensaje
+	// del usuario, contexto del proyecto y lo hecho en el ciclo); el mensaje
+	// lleva además las instrucciones completas (WebSystem) y lo nuevo desde
+	// la última respuesta del modelo.
+	Handoff string
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

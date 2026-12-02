@@ -30,6 +30,9 @@ type Providers struct {
 	ScriptDelay time.Duration
 	// HTTP consulta la lista de modelos de Ollama; nil usa uno con timeout corto.
 	HTTP *http.Client
+	// ConversationOverride fija el tamaño de conversación de todos los chats
+	// web (solo desarrollo y pruebas; 0 = el de cada sitio).
+	ConversationOverride int
 }
 
 const (
@@ -47,13 +50,20 @@ const (
 // conservadores que bajan solos si el sitio rechaza un mensaje por largo
 // (runs.message_too_long). Gemini gratis tiene ~32k tokens de contexto, así
 // que sus mensajes van más cortos.
+//
+// conversation es el tamaño de una conversación (texto enviado y recibido)
+// con el que el motor sigue en una nueva con un traspaso (ADR-0023), antes de
+// que el sitio olvide el principio (las instrucciones) o la rechace. Tampoco
+// se publica: ChatGPT gratis, contexto pequeño y sin cifra oficial; Gemini
+// gratis, ~32k tokens; DeepSeek, contexto largo. Se miden en TASK-025.
 var assistedSites = []struct {
-	name, label string
-	maxMessage  int
+	name, label  string
+	maxMessage   int
+	conversation int
 }{
-	{"chatgpt", "ChatGPT", 24000},
-	{"gemini", "Gemini", 16000},
-	{"deepseek", "DeepSeek", 24000},
+	{"chatgpt", "ChatGPT", 24000, 64000},
+	{"gemini", "Gemini", 16000, 64000},
+	{"deepseek", "DeepSeek", 24000, 160000},
 }
 
 // MaxMessageBytes es el tope de cada mensaje para el proveedor (0 = sin
@@ -66,6 +76,26 @@ func (p *Providers) MaxMessageBytes(spec string) int {
 	for _, s := range assistedSites {
 		if s.name == name {
 			return s.maxMessage
+		}
+	}
+	return 0
+}
+
+// ConversationBytes es el tamaño de conversación del proveedor con el que el
+// motor pasa a una nueva (0 = nunca: modelos locales y simulados reciben el
+// historial completo en cada llamada). ConversationOverride lo reemplaza para
+// los chats web.
+func (p *Providers) ConversationBytes(spec string) int {
+	kind, name, _ := strings.Cut(spec, ":")
+	if kind != kindAssisted {
+		return 0
+	}
+	for _, s := range assistedSites {
+		if s.name == name {
+			if p.ConversationOverride > 0 {
+				return p.ConversationOverride
+			}
+			return s.conversation
 		}
 	}
 	return 0

@@ -117,6 +117,17 @@ func New(cfg Config) *Service {
 		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
+		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
+			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
+			if err != nil {
+				return "", err
+			}
+			text, useful, err := s.contextText(ctx, pr, true, true, r.ID)
+			if !useful {
+				text = ""
+			}
+			return text, err
+		},
 	})
 	return s
 }
@@ -202,30 +213,31 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList:      handle(s.providers),
-		api.MethodProjectsList:       handle(s.projects),
-		api.MethodProjectsAdd:        handle(s.addProject),
-		api.MethodProjectsCreate:     handle(s.createProject),
-		api.MethodProjectsGet:        handle(s.getProject),
-		api.MethodProjectsUpdate:     handle(s.updateProject),
-		api.MethodProjectsSetMemory:  handle(s.setMemory),
-		api.MethodProjectsSummary:    handle(s.summary),
-		api.MethodProjectsHistory:    handle(s.history),
-		api.MethodChatsList:          handle(s.chats),
-		api.MethodChatsCreate:        handle(s.createChat),
-		api.MethodRunsList:           handle(s.runs),
-		api.MethodRunsStart:          handle(s.startRun),
-		api.MethodRunsGet:            handle(s.getRun),
-		api.MethodRunsDecide:         handle(s.decide),
-		api.MethodRunsResolve:        handle(s.resolve),
-		api.MethodRunsCancel:         handle(s.cancel),
-		api.MethodRunsResume:         handle(s.resume),
-		api.MethodRunsReply:          handle(s.reply),
-		api.MethodRunsMessageTooLong: handle(s.messageTooLong),
-		api.MethodMCPList:            handle(s.mcpList),
-		api.MethodMCPSave:            handle(s.mcpSave),
-		api.MethodMCPRemove:          handle(s.mcpRemove),
-		api.MethodMCPTest:            handle(s.mcpTest),
+		api.MethodProvidersList:       handle(s.providers),
+		api.MethodProjectsList:        handle(s.projects),
+		api.MethodProjectsAdd:         handle(s.addProject),
+		api.MethodProjectsCreate:      handle(s.createProject),
+		api.MethodProjectsGet:         handle(s.getProject),
+		api.MethodProjectsUpdate:      handle(s.updateProject),
+		api.MethodProjectsSetMemory:   handle(s.setMemory),
+		api.MethodProjectsSummary:     handle(s.summary),
+		api.MethodProjectsHistory:     handle(s.history),
+		api.MethodChatsList:           handle(s.chats),
+		api.MethodChatsCreate:         handle(s.createChat),
+		api.MethodRunsList:            handle(s.runs),
+		api.MethodRunsStart:           handle(s.startRun),
+		api.MethodRunsGet:             handle(s.getRun),
+		api.MethodRunsDecide:          handle(s.decide),
+		api.MethodRunsResolve:         handle(s.resolve),
+		api.MethodRunsCancel:          handle(s.cancel),
+		api.MethodRunsResume:          handle(s.resume),
+		api.MethodRunsReply:           handle(s.reply),
+		api.MethodRunsMessageTooLong:  handle(s.messageTooLong),
+		api.MethodRunsNewConversation: handle(s.newConversation),
+		api.MethodMCPList:             handle(s.mcpList),
+		api.MethodMCPSave:             handle(s.mcpSave),
+		api.MethodMCPRemove:           handle(s.mcpRemove),
+		api.MethodMCPTest:             handle(s.mcpTest),
 	}
 }
 
@@ -468,7 +480,8 @@ func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult
 }
 
 func chatOut(c store.Chat) api.Chat {
-	return api.Chat{ID: c.ID, ProjectID: c.ProjectID, Title: c.Title, Provider: c.Transport, CreatedAt: c.CreatedAt.UnixMilli()}
+	return api.Chat{ID: c.ID, ProjectID: c.ProjectID, Title: c.Title, Provider: c.Transport, CreatedAt: c.CreatedAt.UnixMilli(),
+		Conversation: c.Conversation, ConversationBytes: c.ConversationBytes}
 }
 
 func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.Chat, error) {
@@ -500,6 +513,9 @@ func (s *Service) runOut(r store.Run) api.Run {
 		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
 		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
 		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal,
+	}
+	if r.NewConversation() {
+		out.NewConversation, out.HandoffReason = true, r.HandoffReason
 	}
 	if r.State == store.RunAwaitingReply {
 		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
@@ -552,16 +568,23 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	// instrucciones y la memoria. Si no, un recordatorio, y la memoria solo
 	// si cambió desde la que vio el chat (la que entregó o guardó el último
 	// ciclo).
+	// Si la conversación del proveedor ya llegó a su tope, el ciclo empieza
+	// en una nueva (ADR-0023), con todo lo que lleva un primer ciclo.
+	budget := s.cfg.Providers.ConversationBytes(c.Transport)
+	handoff := ""
+	if budget > 0 && len(prev) > 0 && c.ConversationBytes >= budget {
+		handoff = run.HandoffBudget
+	}
 	intro, seen := store.IntroFull, int64(-1)
-	if len(prev) > 0 && !p.FreshConversation {
+	if len(prev) > 0 && !p.FreshConversation && handoff == "" {
 		last := prev[len(prev)-1]
 		intro, seen = store.IntroShort, last.MemoryBaseRev
 		if last.MemorySavedRev > 0 {
 			seen = last.MemorySavedRev
 		}
 	}
-	withHistory := p.WithSummary && intro == store.IntroFull
-	context, useful, err := s.contextText(ctx, pr, pr.MemoryRev != seen, withHistory)
+	withHistory := (p.WithSummary && intro == store.IntroFull) || handoff != ""
+	context, useful, err := s.contextText(ctx, pr, pr.MemoryRev != seen, withHistory, "")
 	if err != nil {
 		return api.Run{}, err
 	}
@@ -573,12 +596,22 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 		limits.MaxSteps = p.MaxSteps
 	}
 	maxMsg := s.cfg.Providers.MaxMessageBytes(c.Transport)
+	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {
+		// El resumen de las tareas anteriores no cabe con el mensaje: el
+		// traspaso lleva solo la memoria.
+		if context, useful, err = s.contextText(ctx, pr, true, false, ""); err != nil {
+			return api.Run{}, err
+		}
+		if !useful {
+			context = ""
+		}
+	}
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
 		return api.Run{}, invalid("the message and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or the project memory", size, maxMsg)
 	}
 	base := pr.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
-		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base})
+		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff})
 	if err != nil {
 		if strings.Contains(err.Error(), "out of range") {
 			return api.Run{}, invalid("%v", err)
@@ -602,7 +635,15 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	if err != nil {
 		return api.RunDetail{}, err
 	}
+	hs, err := s.cfg.Store.Handoffs(ctx, r.ID)
+	if err != nil {
+		return api.RunDetail{}, err
+	}
 	out := api.RunDetail{Run: s.runOut(r), Actions: make([]api.Action, 0, len(acts))}
+	for _, h := range hs {
+		out.Handoffs = append(out.Handoffs, api.Handoff{Step: h.Step, Conversation: h.Conversation, Reason: h.Reason,
+			PrevBytes: h.PrevBytes, At: h.At.UnixMilli()})
+	}
 	for _, st := range steps {
 		if st.Kind == store.StepContractError {
 			out.ContractErrors++
@@ -750,6 +791,17 @@ func (s *Service) messageTooLong(ctx context.Context, p api.MessageTooLongParams
 		return api.Run{}, err
 	}
 	s.cfg.Logf("run %s: the chat rejected a long message; messages now up to %d bytes", p.RunID, n)
+	return s.continueRun(ctx, p.RunID)
+}
+
+func (s *Service) newConversation(ctx context.Context, p api.NewConversationParams) (api.Run, error) {
+	if p.Reason != run.HandoffProvider && p.Reason != run.HandoffUser {
+		return api.Run{}, invalid("reason must be %q or %q", run.HandoffProvider, run.HandoffUser)
+	}
+	if err := s.runner.NewConversation(ctx, p.RunID, p.Step, p.Reason); err != nil {
+		return api.Run{}, err
+	}
+	s.cfg.Logf("run %s: the next message goes to a new conversation (%s)", p.RunID, p.Reason)
 	return s.continueRun(ctx, p.RunID)
 }
 

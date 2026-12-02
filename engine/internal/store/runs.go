@@ -85,13 +85,18 @@ func (m PermissionMode) Valid() bool {
 	return m == PermissionAsk || m == PermissionAcceptEdits || m == PermissionNoAsk
 }
 
-// Chat es una conversación dentro de un proyecto.
+// Chat es una conversación dentro de un proyecto (el chat lógico que ve el
+// usuario). En un chat web puede ocupar varias conversaciones del proveedor
+// seguidas (ADR-0023): Conversation es el número de la actual y
+// ConversationBytes el texto enviado y recibido en ella.
 type Chat struct {
-	ID        string
-	ProjectID string
-	Title     string
-	Transport string
-	CreatedAt time.Time
+	ID                string
+	ProjectID         string
+	Title             string
+	Transport         string
+	Conversation      int
+	ConversationBytes int
+	CreatedAt         time.Time
 }
 
 // Run es una ejecución. ProjectID, ChatID, Goal, Limits, Context y Workdir no
@@ -131,10 +136,21 @@ type Run struct {
 	MemoryBaseRev  int64
 	MemorySavedRev int64
 	MemoryProposal string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	FinishedAt     time.Time // cero si no terminó
+	// ConversationBudget es el tope de Chat.ConversationBytes con el que el
+	// motor abre otra conversación del proveedor (0 = sin tope).
+	ConversationBudget int
+	// HandoffStep es el StepCount cuyo texto pendiente va a una conversación
+	// nueva con el traspaso (-1 = ninguno); HandoffReason dice por qué.
+	HandoffStep   int
+	HandoffReason string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	FinishedAt    time.Time // cero si no terminó
 }
+
+// NewConversation indica si el texto pendiente del paso actual va a una
+// conversación nueva del proveedor.
+func (r Run) NewConversation() bool { return r.HandoffStep >= 0 && r.HandoffStep == r.StepCount }
 
 // RunEvent es una transición registrada.
 type RunEvent struct {
@@ -277,7 +293,7 @@ func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (
 
 // CreateChat crea una conversación en el proyecto.
 func (s *Store) CreateChat(ctx context.Context, projectID, title, transport string) (Chat, error) {
-	c := Chat{ID: NewID("chat"), ProjectID: projectID, Title: title, Transport: transport, CreatedAt: time.UnixMilli(s.ms())}
+	c := Chat{ID: NewID("chat"), ProjectID: projectID, Title: title, Transport: transport, Conversation: 1, CreatedAt: time.UnixMilli(s.ms())}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chats (id, project_id, title, transport, created_at) VALUES (?, ?, ?, ?, ?)`,
 		c.ID, c.ProjectID, c.Title, c.Transport, c.CreatedAt.UnixMilli())
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
@@ -290,8 +306,8 @@ func (s *Store) CreateChat(ctx context.Context, projectID, title, transport stri
 func (s *Store) GetChat(ctx context.Context, id string) (Chat, error) {
 	var c Chat
 	var created int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, project_id, title, transport, created_at FROM chats WHERE id = ?`, id).
-		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &created)
+	err := s.db.QueryRowContext(ctx, `SELECT id, project_id, title, transport, conversation, conversation_bytes, created_at FROM chats WHERE id = ?`, id).
+		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &c.Conversation, &c.ConversationBytes, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Chat{}, fmt.Errorf("chat %s: %w", id, ErrNotFound)
 	}
@@ -314,6 +330,11 @@ type NewRun struct {
 	// MemoryBaseRev es la revisión de la memoria que se entregó con el
 	// ciclo. nil = la revisión actual del proyecto.
 	MemoryBaseRev *int64
+	// ConversationBudget: ver Run.ConversationBudget.
+	ConversationBudget int
+	// HandoffReason no vacío: el primer mensaje del ciclo abre una
+	// conversación nueva del proveedor (HandoffStep = 0).
+	HandoffReason string
 }
 
 // Valores de Run.Intro.
@@ -330,7 +351,11 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	r := Run{
 		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
 		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
+		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason,
 		CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
+	}
+	if n.HandoffReason != "" {
+		r.HandoffStep = 0
 	}
 	if n.Workdir == "" {
 		return Run{}, errors.New("store: run needs a workdir")
@@ -338,8 +363,8 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	if r.Intro == "" {
 		r.Intro = IntroFull
 	}
-	if r.MaxMessageBytes < 0 {
-		return Run{}, errors.New("store: negative max_message_bytes")
+	if r.MaxMessageBytes < 0 || r.ConversationBudget < 0 {
+		return Run{}, errors.New("store: negative message or conversation limit")
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
 		var ok int
@@ -356,9 +381,9 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 			return err
 		}
 		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, intro,
-			max_message_bytes, memory_base_rev, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
-			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, now, now)
+			max_message_bytes, memory_base_rev, conversation_budget, handoff_step, handoff_reason, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
+			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -387,7 +412,8 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 }
 
 const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
-	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, created_at, updated_at, finished_at`
+	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
+	created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
@@ -395,7 +421,8 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var finished sql.NullInt64
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
-		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal, &created, &updated, &finished)
+		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
+		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -461,9 +488,9 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 	}
 	res, err := tx.q.ExecContext(ctx, `UPDATE runs SET state = ?, reason = ?, step_count = ?, retries = ?, active_ms = ?,
 		final_text = ?, pending_prompt = ?, reply = ?, max_message_bytes = ?, memory_saved_rev = ?, memory_proposal = ?,
-		updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		handoff_step = ?, handoff_reason = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
 		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply,
-		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, now, finished, r.ID, expect)
+		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, r.HandoffStep, r.HandoffReason, now, finished, r.ID, expect)
 	if err != nil {
 		return err
 	}
@@ -489,6 +516,12 @@ var ErrReplyRejected = errors.New("reply rejected")
 // awaiting_reply, en el paso step y sin otra respuesta entregada. Así una
 // respuesta repetida (por un reintento del cliente) no se toma como la del
 // paso siguiente.
+//
+// En la misma transacción suma el texto pendiente y la respuesta al tamaño
+// de la conversación del proveedor del chat. Si el texto era un traspaso
+// (Run.NewConversation), la conversación nueva ya existe: el chat pasa a
+// ella, su tamaño empieza en este intercambio y el traspaso queda
+// registrado.
 func (s *Store) SetReply(ctx context.Context, runID string, step int, reply string) error {
 	return s.Update(ctx, func(tx *Tx) error {
 		res, err := tx.q.ExecContext(ctx, `UPDATE runs SET reply = ?, updated_at = ?
@@ -498,7 +531,7 @@ func (s *Store) SetReply(ctx context.Context, runID string, step int, reply stri
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
-			return nil
+			return tx.countExchange(ctx, runID, len(reply))
 		}
 		cur, err := tx.GetRun(ctx, runID)
 		switch {
@@ -511,6 +544,61 @@ func (s *Store) SetReply(ctx context.Context, runID string, step int, reply stri
 		}
 		return fmt.Errorf("%w: run %s already has a reply for step %d", ErrReplyRejected, runID, step)
 	})
+}
+
+// countExchange suma el texto pendiente de la ejecución y su respuesta
+// (replyBytes) a la conversación actual del chat, o abre la siguiente si el
+// texto era un traspaso.
+func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) error {
+	r, err := tx.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	n := len(r.PendingPrompt) + replyBytes
+	if !r.NewConversation() {
+		_, err = tx.q.ExecContext(ctx, `UPDATE chats SET conversation_bytes = conversation_bytes + ? WHERE id = ?`, n, r.ChatID)
+		return err
+	}
+	var conv, prev int
+	if err := tx.q.QueryRowContext(ctx, `SELECT conversation, conversation_bytes FROM chats WHERE id = ?`, r.ChatID).Scan(&conv, &prev); err != nil {
+		return err
+	}
+	if _, err := tx.q.ExecContext(ctx, `UPDATE chats SET conversation = ?, conversation_bytes = ? WHERE id = ?`, conv+1, n, r.ChatID); err != nil {
+		return err
+	}
+	_, err = tx.q.ExecContext(ctx, `INSERT INTO handoffs (chat_id, run_id, step, conversation, reason, prev_bytes, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, r.ChatID, r.ID, r.StepCount, conv+1, r.HandoffReason, prev, tx.s.ms())
+	return err
+}
+
+// Handoff es un traspaso a una conversación nueva del proveedor que llegó a
+// hacerse (el chat respondió al texto del traspaso).
+type Handoff struct {
+	Step         int // StepCount del texto del traspaso (0 = primer mensaje del ciclo)
+	Conversation int // número de la conversación nueva
+	Reason       string
+	PrevBytes    int // tamaño de la conversación anterior
+	At           time.Time
+}
+
+// Handoffs devuelve los traspasos de una ejecución en orden.
+func (s *Store) Handoffs(ctx context.Context, runID string) ([]Handoff, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT step, conversation, reason, prev_bytes, created_at FROM handoffs WHERE run_id = ? ORDER BY id`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Handoff
+	for rows.Next() {
+		var h Handoff
+		var at int64
+		if err := rows.Scan(&h.Step, &h.Conversation, &h.Reason, &h.PrevBytes, &at); err != nil {
+			return nil, err
+		}
+		h.At = time.UnixMilli(at)
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 func (tx *Tx) addEvent(ctx context.Context, runID string, from, to RunState, reason string) error {
@@ -567,7 +655,7 @@ type ChatSummary struct {
 // ListChats devuelve los chats de un proyecto por fecha de creación, cada uno
 // con su ejecución sin terminar (si hay).
 func (s *Store) ListChats(ctx context.Context, projectID string) ([]ChatSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.project_id, c.title, c.transport, c.created_at,
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.project_id, c.title, c.transport, c.conversation, c.conversation_bytes, c.created_at,
 			coalesce(r.id, ''), coalesce(r.state, '')
 		FROM chats c
 		LEFT JOIN runs r ON r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')
@@ -580,7 +668,7 @@ func (s *Store) ListChats(ctx context.Context, projectID string) ([]ChatSummary,
 	for rows.Next() {
 		var c ChatSummary
 		var created int64
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &created, &c.ActiveRunID, &c.ActiveRunState); err != nil {
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &c.Conversation, &c.ConversationBytes, &created, &c.ActiveRunID, &c.ActiveRunState); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.UnixMilli(created)

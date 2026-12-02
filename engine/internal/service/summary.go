@@ -37,18 +37,24 @@ func (s *Service) summaryText(ctx context.Context, projectID string) (string, bo
 	if err != nil {
 		return "", false, err
 	}
-	return s.contextText(ctx, pr, true, true)
+	return s.contextText(ctx, pr, true, true, "")
 }
 
 // contextText arma el contexto que acompaña al mensaje del usuario: la
 // memoria del proyecto (withMemory) y las tareas anteriores (withHistory).
-// Dice si trae algo útil.
-func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory, withHistory bool) (string, bool, error) {
+// Dice si trae algo útil. exclude deja fuera una ejecución (la que pide el
+// contexto para un traspaso).
+func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory, withHistory bool, exclude string) (string, bool, error) {
 	var runs []store.Run
 	if withHistory {
-		var err error
-		if runs, err = s.cfg.Store.ProjectRuns(ctx, pr.ID); err != nil {
+		all, err := s.cfg.Store.ProjectRuns(ctx, pr.ID)
+		if err != nil {
 			return "", false, err
+		}
+		for _, r := range all {
+			if r.ID != exclude {
+				runs = append(runs, r)
+			}
 		}
 	}
 	withMemory = withMemory && pr.Memory != ""
