@@ -41,7 +41,7 @@ Siguiente (ADR-0016):
 - Terminal completa como un agente de código: `run_command` y retiro de `run_tests` (TASK-026), modos de permisos (TASK-027), borrar/mover y HTTP (TASK-028). Nada específico de un lenguaje (ADR-0021).
 - Varias sesiones por chat lógico con traspaso (TASK-022, ADR-0023): el motor cuenta el tamaño de la conversación del proveedor y arma el traspaso; la extensión abre la conversación nueva. **Hecha** el 2026-12-02.
 - MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3; ADR-0022): servidores stdio globales, `mcp_list` y `mcp_call` con aprobación, secretos en el llavero. **Hecha** el 2026-12-02.
-- Adaptadores de Gemini y DeepSeek (TASK-024, ADR-0024): variantes en el sitio de pruebas y aviso de DeepSeek, en verde el 2026-12-02; falta la prueba manual de Juan Diego en los sitios reales.
+- Adaptadores de Gemini y DeepSeek (TASK-024, ADR-0024). **Hecha** el 2026-12-02 (Gemini probado en el sitio real). La prueba de DeepSeek real queda para el final de todo (TASK-030).
 - Medición del protocolo v2 en ChatGPT gratis y ajuste de topes por sitio; la hace Juan Diego, en cualquier momento (TASK-025).
 - Al final: validación con 3–5 personas no técnicas sobre esta experiencia (TASK-017).
 
@@ -50,7 +50,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 ## F3. Beta privada (semanas 6–8)
 
 - Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
-- Herramientas de archivos frecuentes: XLSX, DOCX, PDF.
+- Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029); escribirlos después.
 - MCP por HTTP con OAuth + PKCE y un conector autenticado (Google Drive/Docs); el cliente stdio llega en F2 (TASK-023).
 - Exportación e importación de proyectos.
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
@@ -63,6 +63,8 @@ Hito: primera demostración completa del profesor (PDF → guía → otro chat �
 - Backend de cuentas: Firebase Auth, Cloud Run, Firestore; prueba de 14 días, licencias Ed25519, activación y recuperación.
 - Paddle: checkout, webhooks idempotentes, reembolsos, cambio de pasarela.
 - Términos, privacidad, release reproducible (versión, checksums, changelog, rollback).
+
+- Al final de todo, antes de publicar: prueba manual de DeepSeek real (TASK-030, decisión de Juan Diego).
 
 Condicionado a: aprobación de Paddle y de las integraciones anunciadas; precio decidido.
 

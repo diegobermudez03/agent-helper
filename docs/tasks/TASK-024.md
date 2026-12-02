@@ -1,6 +1,6 @@
 # TASK-024: Adaptadores de Gemini y DeepSeek
 
-- Estado: Bloqueada (prueba manual de Juan Diego en los sitios reales)
+- Estado: Hecha
 - Fase: F2
 - Depende de: TASK-021
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -12,7 +12,7 @@ Adaptadores de la extensión para Gemini y DeepSeek con los tres modos de envío
 ## Criterios de aceptación
 
 - [x] Variantes de Gemini y DeepSeek en el sitio de pruebas y E2E verde.
-- [ ] Prueba manual en cada sitio documentada por Juan Diego (DeepSeek desde un equipo personal: el portátil de trabajo bloquea sus dominios).
+- [x] Prueba manual en Gemini, documentada por Juan Diego. La de DeepSeek pasa a TASK-030 (al final de todo, decisión de Juan Diego del 2026-12-02).
 - [x] Aviso al elegir DeepSeek: datos procesados en China y ley china (ADR-0010).
 
 ## Evidencia
@@ -25,7 +25,7 @@ Adaptadores de la extensión para Gemini y DeepSeek con los tres modos de envío
 - `E2E_ONLY=sites node scripts/extension-e2e.mjs` → `extension e2e: passed` (dos pasadas seguidas, ~2 min cada una): estados sin sesión y límite, aviso de DeepSeek (un clic de script no lo acepta), tarea completa en "aprobar y enviar" con tres envíos aprobados, proveedor `assisted:gemini` / `assisted:deepseek` en el motor, automático con cinco mensajes en tres conversaciones (dos avisos de conversación llena) y modo y aviso guardados por sitio.
 - Sin regresiones: `node scripts/extension-e2e.mjs` → `extension e2e: passed` (524 comprobaciones, ChatGPT incluido); `node scripts/testsite-e2e.mjs` → `testsite e2e: passed` (26); `scripts/build-tester-kit.sh && node scripts/kit-e2e.mjs` → `kit e2e: passed` (21; el kit no lleva los matches de 127.0.0.1).
 
-Pendiente (Juan Diego): prueba manual en gemini.google.com y chat.deepseek.com, descrita en `docs/STATUS.md` ("Próxima acción").
+2026-12-02, prueba manual de Juan Diego en gemini.google.com real: "Gemini funciona" (tarea completa desde el panel con la extensión 0.9.0). DeepSeek: sin probar en el sitio real; queda en TASK-030.
 
 ## Notas
 

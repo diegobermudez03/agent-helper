@@ -4,7 +4,7 @@ Actualizado: 2026-12-02
 
 ## Hito actual
 
-F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está hecha (TASK-012 a TASK-016). Con la experiencia que describió Juan Diego se replanteó lo que sigue: panel lateral de Chrome como chat, modos de envío (aprobar y enviar por defecto, automático opcional con aviso), proyecto separado del directorio con memoria, protocolo v2 y MCP. La validación con personas pasa al final.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto empieza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), primer paso del hito de F3.
 
 ## Tareas
 
@@ -33,19 +33,21 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Hecha | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Hecha | 021 |
 | TASK-023 | MCP en el motor | Hecha | 019 |
-| TASK-024 | Adaptadores de Gemini y DeepSeek | Bloqueada (prueba manual de Juan Diego) | 021 |
+| TASK-024 | Adaptadores de Gemini y DeepSeek | Hecha | 021 |
 | TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
+| TASK-029 | Leer PDF, Word y Excel (F3) | Pendiente | — |
+| TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
 
 ## Tarea activa
 
-TASK-024, a la espera de la prueba manual. Lo automatizable está hecho (ADR-0024, extensión 0.9.0): adaptadores `gemini-web` y `deepseek-web`, variantes `/g/` y `/d/` del sitio de pruebas, razonamiento visible descartado al leer la respuesta, conversación nueva en cada sitio y aviso obligatorio de DeepSeek (datos en China, ley china) antes de la primera tarea. E2E completa, sitio de pruebas y kit en verde. Los selectores de los sitios reales no están confirmados.
+Ninguna. TASK-024 quedó hecha (ADR-0024, extensión 0.9.0): Juan Diego probó Gemini real y funciona. La prueba de DeepSeek real pasó a TASK-030, al final de todo. Próxima: TASK-029.
 
 ## Bloqueos
 
-- TASK-024: prueba manual en gemini.google.com y chat.deepseek.com (Juan Diego; DeepSeek desde un equipo personal).
+Ninguno.
 
 ## Entorno verificado
 
@@ -57,10 +59,6 @@ TASK-024, a la espera de la prueba manual. Lo automatizable está hecho (ADR-002
 
 ## Próxima acción
 
-Juan Diego: probar TASK-024 en los sitios reales.
+Ejecutar TASK-029 (leer PDF, Word y Excel) en una sesión nueva.
 
-1. Gemini (en este equipo): en `chrome://extensions` recarga Agent Helper (versión 0.9.0; el motor no cambió, no hace falta reiniciarlo). Abre gemini.google.com/app, pulsa el ícono de Agent Helper, elige un proyecto con una carpeta de prueba y escribe en el panel "crea hola.txt con un saludo". Aprueba cada envío con "Enviar al chat" y el cambio del archivo. Debe terminar con hola.txt creado y la respuesta final en el panel. Prueba también "Seguir en una conversación nueva" en un paso que espere aprobación.
-2. DeepSeek (equipo personal, el de trabajo bloquea el dominio): instala el kit (`scripts/build-tester-kit.sh` → `dist/agent-helper-kit-*.zip`, con `kit/instalar.sh`), abre chat.deepseek.com, acepta el aviso del panel y repite la misma tarea, una vez con DeepThink activado.
-3. Si algo falla en un sitio (no reconoce la página, no envía, no lee la respuesta o lee el razonamiento): panel → Ayuda → "Copiar diagnóstico de la página" y pégamelo (no lleva el texto de la conversación). Con eso ajusto el adaptador.
-
-Siguen pendientes de antes, cuando quiera: la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano y TASK-025. Después de todo eso queda TASK-017 (validación con personas).
+Para Juan Diego, cuando quiera (no bloquea): la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
