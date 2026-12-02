@@ -36,12 +36,12 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
 | TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
-| TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Pendiente | 026 |
+| TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Pendiente | 027 |
 
 ## Tarea activa
 
-Ninguna. TASK-026 quedó hecha (extensión 0.4.0): la IA ejecuta cualquier comando de terminal con `run_command` (shell del usuario con perfil, `cd` que persiste, timeout y cancelación que matan el árbol, secretos fuera del entorno, salida completa con `read_command_output`). Cada comando se aprueba en el panel, que muestra el texto exacto y la carpeta. `run_tests` ya no existe. Próxima: TASK-027 (modos de permisos).
+Ninguna. TASK-027 quedó hecha (extensión 0.5.0): cada proyecto tiene un modo de permisos que decide el motor (Preguntar por defecto, Aceptar cambios de archivos, Sin preguntar con aviso y confirmación). Con envío automático y "Sin preguntar", una tarea con un cambio y un comando termina sin ningún clic. El panel también resuelve acciones que quedaron a medias ("¿Se ejecutó?"). Próxima: TASK-028 (borrar, mover y HTTP), que debe pasar sus propuestas por la misma decisión.
 
 ## Bloqueos
 
@@ -57,6 +57,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-027 (Opus, esfuerzo medio) en una sesión nueva: modos de permisos, para que comandos y cambios puedan correr sin un clic. Después TASK-028; TASK-022 y TASK-023 siguen pendientes.
+Ejecutar TASK-028 (Opus, esfuerzo medio) en una sesión nueva: `delete_path`, `move_path` y `http_request` con propuesta y modo de permisos. Después TASK-022 y TASK-023.
 
-Para Juan Diego, cuando quiera (no bloquea): probar un comando en ChatGPT real (por ejemplo, "crea hello.py y ejecútalo"). Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Como cambiaron las instrucciones del protocolo, hay que empezar una conversación nueva en ChatGPT (una abierta no conoce `run_command`). Siguen pendientes: revisar el automático con la pestaña en segundo plano y TASK-025.
+Para Juan Diego, cuando quiera (no bloquea): probar en ChatGPT real "crea hello.py y ejecútalo" primero en Preguntar y luego con envío automático + "Sin preguntar" (en "Permisos", abajo en el panel). Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Empezar una conversación nueva en ChatGPT si la abierta es anterior a TASK-026. Siguen pendientes: revisar el automático con la pestaña en segundo plano y TASK-025.

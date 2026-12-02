@@ -23,4 +23,6 @@ Completar las operaciones propias del producto (ADR-0021): borrar y mover/renomb
 
 ## Notas
 
+- De TASK-027: solo `apply_patch` y `run_command` pasan por propuesta (`propose`/`proposeCommand` → `awaitOrApprove` en `internal/run/runner.go`). Una herramienta del registro con efectos y sin camino propio corre **sin aprobación** en cualquier modo. Las tres nuevas necesitan su propuesta (efecto o destino guardado en `actions.proposal`) y pasar por `awaitOrApprove`, que ya decide con su `Class` (`tools.ClassFileChange`, `tools.ClassNetwork`). El panel muestra hoy tarjetas de aprobación solo para `proposal` (parche) y `command`.
+
 
