@@ -10,6 +10,7 @@
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación
+//   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -1006,6 +1007,107 @@ try {
     check(chats.chats.length === 1 && chats.chats[0].conversation === 4, `traspaso: un chat lógico en su cuarta conversación del sitio (${J(chats.chats.map((c) => c.conversation))})`)
     await q.close()
     await p.close()
+  }
+  // Gemini y DeepSeek (TASK-024): variantes G y D del sitio de pruebas, que
+  // imitan la estructura de cada sitio. Estados de la página, aviso de
+  // DeepSeek, una tarea completa en "aprobar y enviar" (el modo por defecto,
+  // que se guarda por sitio) y otra en automático que pasa por dos
+  // conversaciones llenas. Las respuestas traen un razonamiento con un bloque
+  // ```json que la extensión no debe leer, y el botón de enviar pasa a
+  // "detener" mientras el chat responde.
+  if (!only || only === 'sites') {
+    const SITES = {
+      g: { variant: 'gemini-web', label: 'Gemini', site: 'gemini', input: 'rich-textarea .ql-editor', send: '.send-button' },
+      d: { variant: 'deepseek-web', label: 'DeepSeek', site: 'deepseek', input: 'textarea', send: '._7436101' },
+    }
+    const logLen = async () => (await logOf()).length
+    const waitLog = async (n, ms = 15000) => {
+      for (let t = 0; t < ms; t += 200) { if ((await logLen()) >= n) return true; await sleep(200) }
+      return false
+    }
+    for (const [name, s] of Object.entries(SITES)) {
+      for (const [state, want] of [['logged_out', 'logged_out'], ['limit', 'limit']]) {
+        const x = await openChat(`/${name}/?state=${state}`, `${s.label} ${state}`, want)
+        check((await x.ev(attr('variant'))) === s.variant, `${s.label} ${state}: variante ${s.variant}`)
+        await x.close()
+      }
+      const dir = folder('proj-site-' + name)
+      await fetch(site + '/api/reset', { method: 'POST' })
+      const p = await openChat(`/${name}/?chunk=5&accept_synthetic=1&conv=${name}s1`, s.label)
+      check((await p.ev(attr('variant'))) === s.variant, `${s.label}: variante ${s.variant}`)
+      const q = await openPanel(p.tabId, s.label, { newWindow: true })
+      check(await q.until(`${Q('#page-badge')}.textContent === ${J(s.label + ' listo')}`), `${s.label}: el panel dice que el chat está listo`)
+      await newProject(q, 'Proyecto ' + s.label, dir, s.label)
+      const summary = `${Q('#send-settings summary')}.textContent`
+      check(await q.until(`${summary} === 'Envío: Aprobar y enviar · 5 s entre mensajes'`), `${s.label}: modo por defecto aprobar y enviar (propio del sitio)`)
+
+      if (name === 'd') {
+        check(await q.until(`!!${Q('[name=site-notice]')} && ${Q('[name=send]')}.disabled && ${Q('#send-hint')}.textContent.includes('aviso sobre DeepSeek')`),
+          'DeepSeek: el panel muestra el aviso y no deja empezar sin aceptarlo')
+        const text = await q.ev(`${Q('[name=site-notice]')}.textContent`)
+        check(text.includes('China') && text.includes('ley de la República Popular China'), 'DeepSeek: el aviso dice que los datos se procesan en China, bajo ley china')
+        await q.shot('11-aviso-deepseek')
+        await q.ev(`${Q('[name=ack-notice]')}.click()`)
+        await sleep(800)
+        check(await q.ev(`!!${Q('[name=site-notice]')}`), 'DeepSeek: un clic de script no acepta el aviso')
+        await q.click(Q('[name=ack-notice]'))
+        check(await q.until(`!${Q('[name=site-notice]')} && !!${Q('#send-hint')} && !${Q('#send-hint')}.textContent.includes('aviso')`), 'DeepSeek: aceptado, el aviso desaparece')
+      } else check(!(await q.ev(`!!${Q('[name=site-notice]')}`)), `${s.label}: sin aviso de jurisdicción`)
+
+      // Aprobar y enviar, tarea completa.
+      const r1 = await panelSends(q, 'Crea notes.txt con un saludo', s.label)
+      check(await waitLog(1) && (await logOf())[0].via === 'synthetic', `${s.label} paso 1: la extensión envía el primer mensaje`)
+      check(await q.until(`${ds('phase')} === 'approve_send' && !!${Q('[name=approve-send]')}`, 20000), `${s.label} paso 2: el panel pide aprobar el envío`)
+      check((await q.ev(`${Q('[name=pending-text]')}.textContent`)).includes('Proyecto de prueba'), `${s.label} paso 2: el mensaje trae el resultado de read_file (la respuesta se leyó sin el razonamiento)`)
+      await q.click(Q('[name=approve-send]'))
+      check(await waitLog(2), `${s.label} paso 2: al aprobar, la extensión lo envía`)
+      check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${s.label}: el cambio a archivos pide aprobación`)
+      await q.click(Q('[name=approval] [name=approve]'))
+      check(await q.until(`${ds('phase')} === 'approve_send'`), `${s.label} paso 3: vuelve a pedir aprobar el envío`)
+      await q.click(Q('[name=approve-send]'))
+      check(await q.until(`${cycle(r1)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), `${s.label}: la tarea termina`)
+      check((await q.ev(`${cycle(r1)}.querySelector('[name=final]')?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${s.label}: respuesta final, no la del razonamiento`)
+      const l1 = await logOf()
+      check(l1.length === 3 && l1.every((e) => e.via === 'synthetic') && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n',
+        `${s.label}: tres envíos de la extensión, cada uno aprobado, y notes.txt escrito (${l1.map((e) => e.via).join(',')})`)
+      const c1 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r1)} }).then((d) => self.agentHelper.rpc('chats.list', { project_id: d.run.project_id }))`)
+      check(c1.chats[0]?.provider === 'assisted:' + s.site, `${s.label}: el chat del motor usa el proveedor assisted:${s.site} (${c1.chats[0]?.provider})`)
+      if (name === 'g') await q.shot('12-gemini')
+
+      // Automático con dos conversaciones llenas: el aviso de límite se
+      // reconoce en el sitio y la extensión abre otra conversación sola.
+      await fetch(site + '/api/reset', { method: 'POST' })
+      await p.goto(`/${name}/?chunk=5&accept_synthetic=1&script=handoff&shared_count=1&convmax=2&conv=${name}s2`)
+      check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), `${s.label} automático: conversación nueva del sitio`)
+      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=auto] input'))
+      check(await q.until(`!!${Q('[name=auto-confirm]')}`) && (await q.ev(`${Q('[name=auto-confirm]')}.textContent.includes(${J('términos de uso de ' + s.label)})`)),
+        `${s.label} automático: pide confirmar el aviso de riesgo con el nombre del sitio`)
+      await q.click(Q('[name=confirm-auto]'))
+      // Activarlo redibuja los ajustes: esperar antes de escribir el intervalo.
+      await q.until(`${summary}.startsWith('Envío: Automático')`)
+      await q.ev(setField('interval', '3'))
+      await q.click(Q('[name=set-interval]'))
+      check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), `${s.label} automático: activo, 3 s entre mensajes`)
+      const r2 = await panelSends(q, 'Revisa el proyecto entero', `${s.label} automático`)
+      for (let t = 0; t < 90000; t += 200) {
+        const st = await q.ev(`${cycle(r2)}?.dataset.state`).catch(() => '')
+        if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+        await sleep(200)
+      }
+      check((await q.ev(`${cycle(r2)}?.dataset.state`)) === 'completed', `${s.label} automático: el ciclo de cinco mensajes termina sin intervención`)
+      const l2 = await logOf()
+      check(l2.length === 7 && l2.every((e) => e.via === 'synthetic') && l2.filter((e) => e.text.includes('continues a task that started in another conversation')).length === 2,
+        `${s.label} automático: siete envíos (cinco respuestas y dos rechazos), dos traspasos (${l2.length})`)
+      const d2 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r2)} })`)
+      check(J((d2.handoffs ?? []).map((x) => x.reason)) === J(['provider', 'provider']), `${s.label} automático: el motor registra dos traspasos por conversación llena`)
+      await q.close()
+      await p.close()
+    }
+    // Cada sitio guarda su propio modo de envío.
+    const prefs = await swEval(`chrome.storage.local.get('sendPrefs').then((r) => r.sendPrefs)`)
+    check(prefs.gemini?.mode === 'auto' && prefs.deepseek?.mode === 'auto' && !!prefs.deepseek?.noticeAckAt && !prefs.gemini?.noticeAckAt,
+      `sitios: modo y aviso guardados por sitio (${J(Object.keys(prefs))})`)
   }
 } catch (err) {
   console.error(err)
