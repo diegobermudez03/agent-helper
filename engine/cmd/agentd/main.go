@@ -565,6 +565,8 @@ func (a *app) printEvent(e run.Event) {
 		fmt.Fprintln(w, line)
 	case run.EventContractError:
 		fmt.Fprintf(w, "  ! invalid model reply: %s\n", oneLine(e.Text, 160))
+	case run.EventAutoApproved:
+		fmt.Fprintf(w, "  approved by the project's permission mode (%s)\n", e.Text)
 	case run.EventActionStarted:
 		fmt.Fprintf(w, "  > %s %s\n", e.Action.Tool, oneLine(e.Action.Args, 120))
 	case run.EventActionDone:

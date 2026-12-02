@@ -494,6 +494,7 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 				"timeout_seconds": {Type: "integer", Description: "Kill the command after this many seconds. Default 120.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxTimeout / time.Second))},
 			}},
 			SideEffects: true,
+			Class:       tools.ClassCommand,
 			Run:         run,
 		},
 		{

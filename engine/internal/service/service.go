@@ -275,7 +275,8 @@ func (s *Service) projects(ctx context.Context, _ struct{}) (api.ProjectsResult,
 }
 
 func (s *Service) projectOut(p store.Project) api.Project {
-	out := api.Project{ID: p.ID, Name: p.Name, Workdir: p.Workdir, MemoryRev: p.MemoryRev, CreatedAt: p.CreatedAt.UnixMilli()}
+	out := api.Project{ID: p.ID, Name: p.Name, Workdir: p.Workdir, MemoryRev: p.MemoryRev, PermissionMode: string(p.PermissionMode),
+		CreatedAt: p.CreatedAt.UnixMilli()}
 	if p.Workdir == "" {
 		out.Workdir, out.WorkdirIsHome = s.cfg.Home, true
 	}
@@ -384,6 +385,13 @@ func (s *Service) updateProject(ctx context.Context, p api.UpdateProjectParams) 
 			return api.ProjectDetail{}, err
 		}
 	}
+	mode := store.PermissionMode("")
+	if p.PermissionMode != nil {
+		if mode = store.PermissionMode(*p.PermissionMode); !mode.Valid() {
+			return api.ProjectDetail{}, invalid("permission_mode must be %s, %s or %s (got %q)",
+				api.PermissionAsk, api.PermissionAcceptEdits, api.PermissionNoAsk, *p.PermissionMode)
+		}
+	}
 	if p.Name != nil {
 		if err := s.cfg.Store.RenameProject(ctx, p.ProjectID, name); err != nil {
 			return api.ProjectDetail{}, err
@@ -393,6 +401,12 @@ func (s *Service) updateProject(ctx context.Context, p api.UpdateProjectParams) 
 		if err := s.cfg.Store.SetProjectWorkdir(ctx, p.ProjectID, dir); err != nil {
 			return api.ProjectDetail{}, err
 		}
+	}
+	if mode != "" {
+		if err := s.cfg.Store.SetPermissionMode(ctx, p.ProjectID, mode); err != nil {
+			return api.ProjectDetail{}, err
+		}
+		s.cfg.Logf("project %s: permission mode %s", p.ProjectID, mode)
 	}
 	return s.getProject(ctx, api.ProjectParams{ProjectID: p.ProjectID})
 }
@@ -576,7 +590,8 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 }
 
 func actionOut(a store.Action) api.Action {
-	out := api.Action{ID: a.ID, Step: a.Step, Idx: a.Idx, Tool: a.Tool, Args: clip(a.Args, maxViewArgs, "…"), State: string(a.State)}
+	out := api.Action{ID: a.ID, Step: a.Step, Idx: a.Idx, Tool: a.Tool, Args: clip(a.Args, maxViewArgs, "…"), State: string(a.State),
+		AutoApproved: a.AutoApproved}
 	if a.Result != "" {
 		var res protocol.ToolResult
 		if json.Unmarshal([]byte(a.Result), &res) == nil {

@@ -34,8 +34,9 @@ const (
 	MethodProjectsCreate = "projects.create"
 	// MethodProjectsGet devuelve un proyecto con su memoria.
 	MethodProjectsGet = "projects.get"
-	// MethodProjectsUpdate cambia el nombre o la carpeta de un proyecto. La
-	// carpeta nueva vale para las ejecuciones que empiecen después.
+	// MethodProjectsUpdate cambia el nombre, la carpeta o el modo de permisos
+	// de un proyecto. La carpeta nueva vale para las ejecuciones que empiecen
+	// después; el modo, desde la siguiente acción que se proponga.
 	MethodProjectsUpdate = "projects.update"
 	// MethodProjectsSetMemory reemplaza la memoria del proyecto si no cambió
 	// desde la revisión que leyó el cliente.
@@ -85,6 +86,19 @@ const (
 	RunFailed           = "failed"
 )
 
+// Modos de permisos de un proyecto (ADR-0021): qué acciones se ejecutan sin
+// la aprobación del usuario. La lectura nunca pide aprobación.
+const (
+	// PermissionAsk (por defecto): cambios de archivos, comandos, red y MCP
+	// se aprueban uno a uno.
+	PermissionAsk = "ask"
+	// PermissionAcceptEdits: los cambios de archivos se aplican solos; los
+	// comandos, la red y MCP se aprueban.
+	PermissionAcceptEdits = "accept_edits"
+	// PermissionNoAsk: todo se ejecuta sin preguntar.
+	PermissionNoAsk = "no_ask"
+)
+
 // Estados de una acción.
 const (
 	ActionPending          = "pending"
@@ -127,7 +141,9 @@ type Project struct {
 	Root            string `json:"root"`
 	MemoryRev       int64  `json:"memory_rev"`
 	MemoryUpdatedAt int64  `json:"memory_updated_at,omitempty"`
-	CreatedAt       int64  `json:"created_at"`
+	// PermissionMode es ask, accept_edits o no_ask (ver Permission*).
+	PermissionMode string `json:"permission_mode"`
+	CreatedAt      int64  `json:"created_at"`
 }
 
 // ProjectsResult responde a projects.list.
@@ -158,10 +174,13 @@ type ProjectDetail struct {
 
 // UpdateProjectParams son los parámetros de projects.update. Los campos
 // ausentes no cambian. Workdir "" vuelve a la carpeta personal.
+// PermissionMode es ask, accept_edits o no_ask; las acciones que ya esperan
+// aprobación siguen esperando.
 type UpdateProjectParams struct {
-	ProjectID string  `json:"project_id"`
-	Name      *string `json:"name,omitempty"`
-	Workdir   *string `json:"workdir,omitempty"`
+	ProjectID      string  `json:"project_id"`
+	Name           *string `json:"name,omitempty"`
+	Workdir        *string `json:"workdir,omitempty"`
+	PermissionMode *string `json:"permission_mode,omitempty"`
 }
 
 // SetMemoryParams son los parámetros de projects.set_memory. BaseRev es la
@@ -370,6 +389,9 @@ type Action struct {
 	Truncated bool      `json:"truncated,omitempty"`
 	Proposal  *Proposal `json:"proposal,omitempty"`
 	Command   *Command  `json:"command,omitempty"`
+	// AutoApproved: se ejecutó sin preguntar por el modo de permisos del
+	// proyecto.
+	AutoApproved bool `json:"auto_approved,omitempty"`
 }
 
 // RunDetail responde a runs.get.

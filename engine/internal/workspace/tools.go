@@ -72,6 +72,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			}},
 			Run:         tools.Typed(w.patchTool),
 			SideEffects: true,
+			Class:       tools.ClassFileChange,
 		},
 	}
 	for _, d := range defs {

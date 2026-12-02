@@ -27,6 +27,9 @@
 //     confirme qué pasó: nunca se repite sola.
 //   - Las aprobaciones se guardan: una propuesta aprobada o rechazada no se
 //     vuelve a preguntar.
+//   - Si el modo de permisos del proyecto aprueba una propuesta sola
+//     (ADR-0021), queda guardada como approved, con su plan y AutoApproved,
+//     antes de ejecutarse: igual que una aprobación del usuario.
 package run
 
 import (
@@ -48,8 +51,9 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
-// PatchTool y CommandTool son las herramientas que pasan por propuesta y
-// aprobación (hasta TASK-027 es la regla fija; ADR-0021).
+// PatchTool y CommandTool son las herramientas que pasan por propuesta y,
+// según el modo de permisos del proyecto, por la aprobación del usuario
+// (ADR-0021, NeedsApproval).
 const (
 	PatchTool   = "apply_patch"
 	CommandTool = command.Tool
@@ -139,7 +143,22 @@ const (
 	EventActionStarted  EventKind = "action_started"
 	EventActionDone     EventKind = "action_done"
 	EventApprovalNeeded EventKind = "approval_needed"
+	// EventAutoApproved: el modo de permisos del proyecto aprobó la acción.
+	EventAutoApproved EventKind = "auto_approved"
 )
+
+// NeedsApproval dice si una acción de la clase c espera la aprobación del
+// usuario en el modo m (tabla de ADR-0021). La lectura nunca la necesita; un
+// modo desconocido se trata como Preguntar.
+func NeedsApproval(m store.PermissionMode, c tools.Class) bool {
+	switch c {
+	case tools.ClassRead:
+		return false
+	case tools.ClassFileChange:
+		return m != store.PermissionAcceptEdits && m != store.PermissionNoAsk
+	}
+	return m != store.PermissionNoAsk // comando, red, MCP y clases desconocidas
+}
 
 // Event es una notificación de progreso.
 type Event struct {
@@ -863,7 +882,7 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 		case isPatch:
 			return d.propose(ctx, a, all)
 		case isCommand:
-			return d.proposeCommand(a, all)
+			return d.proposeCommand(ctx, a, all)
 		}
 		return d.runTool(ctx, a)
 	case store.ActionApproved:
@@ -926,7 +945,8 @@ func (d *driver) runTool(ctx context.Context, a *store.Action) error {
 	return d.done(a, d.okResult(*a, out))
 }
 
-// propose valida el parche y deja la acción esperando aprobación.
+// propose valida el parche y lo deja esperando aprobación (o lo aplica si el
+// modo de permisos lo aprueba).
 func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Action) error {
 	if writes := countWrites(all); writes >= d.limits.MaxWrites {
 		return d.done(a, protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied,
@@ -944,17 +964,13 @@ func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Actio
 		return d.done(a, errorResult(*a, err))
 	}
 	a.Proposal = mustJSON(p)
-	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
-		a.Proposal = ""
-		return err
-	}
-	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
-	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+	return d.awaitOrApprove(ctx, a, all)
 }
 
 // proposeCommand valida el comando, fija su carpeta (donde terminó el
-// comando anterior) y lo deja esperando aprobación.
-func (d *driver) proposeCommand(a *store.Action, all []store.Action) error {
+// comando anterior) y lo deja esperando aprobación (o lo ejecuta si el modo
+// de permisos lo aprueba).
+func (d *driver) proposeCommand(ctx context.Context, a *store.Action, all []store.Action) error {
 	var args command.Args
 	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
 		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
@@ -964,12 +980,44 @@ func (d *driver) proposeCommand(a *store.Action, all []store.Action) error {
 		return d.done(a, errorResult(*a, err))
 	}
 	a.Proposal = mustJSON(p)
+	return d.awaitOrApprove(ctx, a, all)
+}
+
+// awaitOrApprove decide una propuesta ya preparada en a.Proposal con el modo
+// de permisos actual del proyecto: si lo pide, la deja esperando al usuario;
+// si no, la guarda aprobada (write-ahead del plan) y la ejecuta.
+func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []store.Action) error {
+	project, err := d.st.GetProject(d.bg, d.run.ProjectID)
+	if err != nil {
+		a.Proposal = ""
+		return err
+	}
+	if !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
+		a.AutoApproved = true
+		if err := d.setAction(a, store.ActionApproved); err != nil {
+			a.Proposal, a.AutoApproved = "", false
+			return err
+		}
+		d.r.emit(Event{Kind: EventAutoApproved, Run: d.run, Action: a, Text: string(project.PermissionMode)})
+		return d.exec(ctx, a, all)
+	}
 	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
 		a.Proposal = ""
 		return err
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
 	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// classOf es la clase de permiso de una herramienta; una desconocida cuenta
+// como comando (lo más restrictivo).
+func (d *driver) classOf(tool string) tools.Class {
+	for _, def := range d.env.Tools.Definitions() {
+		if def.Name == tool {
+			return def.PermissionClass()
+		}
+	}
+	return tools.ClassCommand
 }
 
 // currentDir es la carpeta donde terminó el último comando ejecutado de la

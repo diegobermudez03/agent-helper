@@ -48,17 +48,20 @@ const (
 
 // Action es una llamada a herramienta. El motor asigna el id.
 type Action struct {
-	ID        string
-	RunID     string
-	Step      int
-	Idx       int
-	Tool      string
-	Args      string
-	State     ActionState
-	Proposal  string // JSON, vacío si no aplica
-	Result    string // JSON de protocol.ToolResult, vacío hasta done
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID       string
+	RunID    string
+	Step     int
+	Idx      int
+	Tool     string
+	Args     string
+	State    ActionState
+	Proposal string // JSON, vacío si no aplica
+	Result   string // JSON de protocol.ToolResult, vacío hasta done
+	// AutoApproved: el motor la aprobó por el modo de permisos del proyecto
+	// (ADR-0021), sin pasar por awaiting_approval.
+	AutoApproved bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // AppendStep registra una respuesta del modelo con sus acciones (en estado
@@ -102,12 +105,12 @@ func (s *Store) Steps(ctx context.Context, runID string) ([]Step, error) {
 	return out, rows.Err()
 }
 
-const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), created_at, updated_at`
+const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), auto_approved, created_at, updated_at`
 
 func scanAction(row interface{ Scan(...any) error }) (Action, error) {
 	var a Action
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &created, &updated)
+	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &a.AutoApproved, &created, &updated)
 	a.CreatedAt, a.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	return a, err
 }
@@ -144,7 +147,7 @@ func (tx *Tx) GetAction(ctx context.Context, id string) (Action, error) {
 	return a, err
 }
 
-// SaveAction guarda estado, propuesta y resultado de a si el estado guardado
+// SaveAction guarda estado, propuesta, resultado y AutoApproved de a si el estado guardado
 // sigue siendo expect.
 func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	return s.direct().SaveAction(ctx, a, expect)
@@ -153,8 +156,8 @@ func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) e
 // SaveAction es la versión transaccional de Store.SaveAction.
 func (tx *Tx) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	now := tx.s.ms()
-	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), updated_at = ?
-		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, now, a.ID, expect)
+	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), auto_approved = ?, updated_at = ?
+		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, a.AutoApproved, now, a.ID, expect)
 	if err != nil {
 		return err
 	}

@@ -61,7 +61,28 @@ type Project struct {
 	Memory          string
 	MemoryRev       int64
 	MemoryUpdatedAt time.Time // cero si nunca se escribió
-	CreatedAt       time.Time
+	// PermissionMode decide qué acciones de sus ejecuciones se aprueban solas
+	// (ADR-0021). Se lee en cada propuesta: cambiarlo vale para las acciones
+	// que vengan, también en una ejecución en curso.
+	PermissionMode PermissionMode
+	CreatedAt      time.Time
+}
+
+// PermissionMode es el modo de permisos de un proyecto (ADR-0021).
+type PermissionMode string
+
+const (
+	// PermissionAsk: cambios de archivos, comandos, red y MCP se aprueban.
+	PermissionAsk PermissionMode = "ask"
+	// PermissionAcceptEdits: los cambios de archivos se aplican solos.
+	PermissionAcceptEdits PermissionMode = "accept_edits"
+	// PermissionNoAsk: todo se ejecuta sin preguntar.
+	PermissionNoAsk PermissionMode = "no_ask"
+)
+
+// Valid indica si m es un modo conocido.
+func (m PermissionMode) Valid() bool {
+	return m == PermissionAsk || m == PermissionAcceptEdits || m == PermissionNoAsk
 }
 
 // Chat es una conversación dentro de un proyecto.
@@ -128,7 +149,7 @@ func (s *Store) CreateProject(ctx context.Context, name, workdir string) (Projec
 	if name == "" {
 		return Project{}, errors.New("store: project needs a name")
 	}
-	p := Project{ID: NewID("prj"), Name: name, Workdir: workdir, CreatedAt: time.UnixMilli(s.ms())}
+	p := Project{ID: NewID("prj"), Name: name, Workdir: workdir, PermissionMode: PermissionAsk, CreatedAt: time.UnixMilli(s.ms())}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, created_at) VALUES (?, ?, ?, ?)`,
 		p.ID, p.Name, p.Workdir, p.CreatedAt.UnixMilli())
 	return p, err
@@ -157,13 +178,13 @@ func (s *Store) GetProject(ctx context.Context, id string) (Project, error) {
 	return p, err
 }
 
-const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, created_at`
+const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at`
 
 func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	var created int64
 	var memAt sql.NullInt64
-	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &created); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &p.PermissionMode, &created); err != nil {
 		return Project{}, err
 	}
 	p.CreatedAt = time.UnixMilli(created)
@@ -194,6 +215,16 @@ func (s *Store) RenameProject(ctx context.Context, id, name string) error {
 // el suyo.
 func (s *Store) SetProjectWorkdir(ctx context.Context, id, workdir string) error {
 	return s.updateProject(ctx, id, `workdir = ?`, workdir)
+}
+
+// SetPermissionMode cambia el modo de permisos del proyecto. Vale desde la
+// siguiente acción que proponga cualquiera de sus ejecuciones; las que ya
+// esperan aprobación siguen esperando.
+func (s *Store) SetPermissionMode(ctx context.Context, id string, mode PermissionMode) error {
+	if !mode.Valid() {
+		return fmt.Errorf("store: unknown permission mode %q", mode)
+	}
+	return s.updateProject(ctx, id, `permission_mode = ?`, string(mode))
 }
 
 func (s *Store) updateProject(ctx context.Context, id, set string, val any) error {

@@ -26,6 +26,31 @@ type Definition struct {
 	// proceso se corta mientras una corre, el bucle no la repite: la acción
 	// queda indeterminada hasta que alguien confirme su resultado.
 	SideEffects bool `json:"-"`
+	// Class es la clase de permiso de la herramienta (ADR-0021). Vacía: lectura
+	// si no tiene efectos, comando si los tiene (lo más restrictivo).
+	Class Class `json:"-"`
+}
+
+// Class clasifica una herramienta para los modos de permisos (ADR-0021).
+type Class string
+
+const (
+	ClassRead       Class = "read"        // listar, leer, buscar, leer salidas
+	ClassFileChange Class = "file_change" // crear, cambiar, borrar o mover archivos
+	ClassCommand    Class = "command"     // comandos de terminal
+	ClassNetwork    Class = "network"     // peticiones HTTP
+	ClassMCP        Class = "mcp"         // herramientas de un servidor MCP
+)
+
+// PermissionClass es la clase efectiva de la definición.
+func (d Definition) PermissionClass() Class {
+	switch {
+	case d.Class != "":
+		return d.Class
+	case d.SideEffects:
+		return ClassCommand
+	}
+	return ClassRead
 }
 
 // Output es el resultado de una herramienta. Truncated indica que el motor

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -233,5 +234,63 @@ func TestMigrationFromV4AddsCycleFields(t *testing.T) {
 	got, _ := s.GetRun(ctx, nr.ID)
 	if got.MemoryBaseRev != 3 || got.Intro != IntroShort || got.MaxMessageBytes != 20000 {
 		t.Fatalf("stored run = %+v", got)
+	}
+}
+
+// TASK-027: una base del esquema 5 con datos pasa al 6. Los proyectos quedan
+// en Preguntar, las acciones sin marca de aprobación automática (la que
+// espera, sigue esperando) y el CHECK rechaza modos desconocidos.
+func TestMigrationFromV5AddsPermissionMode(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 5, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', 'm', 2, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, workdir, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_approval', 1, '/w/billing', 1, 1)`,
+		`INSERT INTO steps (run_id, n, kind, raw, created_at) VALUES ('run_a', 1, 'turn', '{}', 1)`,
+		`INSERT INTO actions (id, run_id, step, idx, tool, args, state, proposal, created_at, updated_at)
+			VALUES ('act_a', 'run_a', 1, 0, 'run_command', '{}', 'awaiting_approval', '{"command":"ls"}', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, err := s.GetProject(ctx, "prj_a")
+	if err != nil || p.PermissionMode != PermissionAsk || p.Memory != "m" || p.MemoryRev != 2 || p.Workdir != "/w/billing" {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	a, err := s.GetAction(ctx, "act_a")
+	if err != nil || a.AutoApproved || a.State != ActionAwaitingApproval || a.Proposal != `{"command":"ls"}` {
+		t.Fatalf("action = %+v, %v", a, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE projects SET permission_mode = 'yolo'`); err == nil {
+		t.Fatal("unknown permission mode accepted")
+	}
+	if err := s.SetPermissionMode(ctx, "prj_a", "yolo"); err == nil {
+		t.Fatal("SetPermissionMode accepted an unknown mode")
+	}
+	if err := s.SetPermissionMode(ctx, "prj_a", PermissionNoAsk); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPermissionMode(ctx, "prj_missing", PermissionNoAsk); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing project: %v", err)
+	}
+	a.State, a.AutoApproved = ActionApproved, true
+	if err := s.SaveAction(ctx, &a, ActionAwaitingApproval); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.GetProject(ctx, "prj_a")
+	a, _ = s.GetAction(ctx, "act_a")
+	if p.PermissionMode != PermissionNoAsk || !a.AutoApproved || a.State != ActionApproved {
+		t.Fatalf("after update: %+v %+v", p, a)
+	}
+	// Un proyecto nuevo empieza en Preguntar.
+	np, err := s.CreateProject(ctx, "new", "")
+	if err != nil || np.PermissionMode != PermissionAsk {
+		t.Fatalf("%+v %v", np, err)
+	}
+	if got, _ := s.GetProject(ctx, np.ID); got.PermissionMode != PermissionAsk {
+		t.Fatalf("stored %+v", got)
 	}
 }
