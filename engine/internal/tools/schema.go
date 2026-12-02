@@ -36,6 +36,10 @@ type Schema struct {
 	// Values hace del objeto un mapa: claves libres (sin Properties) y cada
 	// valor con este esquema. MaxItems limita entonces el número de claves.
 	Values *Schema `json:"-"`
+	// Free hace del objeto un valor JSON libre: cualquier clave, cualquier
+	// valor (p. ej. los argumentos de una herramienta MCP, que valida su
+	// propio esquema).
+	Free bool `json:"-"`
 }
 
 // MarshalJSON añade "additionalProperties": false a los objetos (o el esquema
@@ -45,6 +49,12 @@ func (s Schema) MarshalJSON() ([]byte, error) {
 	type plain Schema
 	if s.Type != "object" {
 		return json.Marshal(plain(s))
+	}
+	if s.Free {
+		return json.Marshal(struct {
+			plain
+			AdditionalProperties bool `json:"additionalProperties"`
+		}{plain: plain(s), AdditionalProperties: true})
 	}
 	if s.Values != nil {
 		max := s.MaxItems
@@ -76,6 +86,12 @@ func (s *Schema) check(path string) error {
 	}
 	switch s.Type {
 	case "object":
+		if s.Free {
+			if len(s.Properties) > 0 || len(s.Required) > 0 || s.Values != nil {
+				return fmt.Errorf("%s: a free object cannot have properties or values", path)
+			}
+			return nil
+		}
 		if s.Values != nil {
 			if len(s.Properties) > 0 || len(s.Required) > 0 {
 				return fmt.Errorf("%s: a map (values) cannot have properties", path)
@@ -137,6 +153,9 @@ func (s *Schema) validate(path string, v any) error {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
+		if s.Free {
+			return nil
+		}
 		if s.Values != nil {
 			if s.MaxItems != nil && len(keys) > *s.MaxItems {
 				return &ArgsError{Path: path, Msg: fmt.Sprintf("at most %d entries allowed", *s.MaxItems)}
@@ -274,6 +293,8 @@ func (s *Schema) Signature() string {
 		return strings.Join(quoted, "|")
 	case s.Type == "array":
 		return "[" + s.Items.Signature() + "]"
+	case s.Type == "object" && s.Free:
+		return "{…}"
 	case s.Type == "object" && s.Values != nil:
 		return "{string: " + s.Values.Signature() + "}"
 	case s.Type == "object":
