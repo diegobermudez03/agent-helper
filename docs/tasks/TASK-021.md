@@ -1,6 +1,6 @@
 # TASK-021: Modos de envío (aprobar y enviar, automático)
 
-- Estado: Pendiente
+- Estado: En curso (falta la prueba manual en ChatGPT, la hace Juan Diego)
 - Fase: F2
 - Depende de: TASK-020
 - Modelo sugerido: Opus, esfuerzo medio
@@ -18,9 +18,22 @@ Implementar los modos (a), (b) y (c) de ADR-0016 por sitio, con intervalo mínim
 
 ## Criterios de aceptación
 
-- [ ] E2E en el sitio de pruebas de los tres modos; detener a mitad deja la ejecución reanudable.
+- [x] E2E en el sitio de pruebas de los tres modos; detener a mitad deja la ejecución reanudable.
 - [ ] Prueba manual en ChatGPT gratis de (b) y (c), documentada.
 
 ## Evidencia
 
+Decisiones en [ADR-0020](../adr/0020-modos-de-envio.md): la extensión envía con `button.click()` en el botón de enviar del sitio (`sendButton()` en cada variante del adaptador), modo e intervalo por sitio en `chrome.storage.local`, el intervalo empieza cuando el mensaje queda escrito (tras el procesamiento), Detener retiene el envío sin tocar la ejecución, y si el sitio no acepta el clic pasa a modo manual con aviso, sin reintentar.
+
+- `node scripts/extension-e2e.mjs` → `extension e2e: passed` (288 comprobaciones, ~6 min, 2026-12-01). Las secciones de TASK-015 a TASK-020 corren ahora en modo manual (a), elegido desde el panel. La sección nueva de modos (también `E2E_ONLY=modes`, ~1 min):
+  - (b) por defecto, 5 s; intervalo de 2 s rechazado, 3 s guardado; el primer mensaje lo envía la extensión al pulsar Enviar en el panel; los siguientes muestran el texto en el panel y no se envían sin "Enviar al chat" (un `.click()` de script no aprueba); el cambio a archivos sigue pidiendo aprobación; tres envíos de la extensión y la tarea termina;
+  - (c) pide confirmar el aviso (un clic de script no lo activa), el aviso de riesgo queda visible; cuenta regresiva con Detener; detenido, pasa el intervalo sin enviar y la ejecución sigue en `awaiting_reply`; Seguir vuelve a contar y envía; no envía mientras espera la aprobación de un cambio; el envío tras aprobar llega 3,6 s después (intervalo sumado al procesamiento);
+  - sitio que no acepta el clic (sin `?accept_synthetic=1`): un solo intento, el texto sigue en el cuadro, el panel avisa y pasa a manual; el usuario envía y la extensión ya no pulsa; "Volver a probar" restablece el modo.
+- `E2E_SHOTS=<carpeta>` añade capturas 7 a 10 (aprobar envío, automático, cuenta regresiva, rechazado), revisadas.
+- `node scripts/testsite-e2e.mjs` → passed. `node scripts/kit-e2e.mjs` → passed (LEEME explica los modos).
+- Corregido de paso: la adopción de una ejecución sin terminar por su marca comparaba `step` con `step_count`; la marca lleva `step_count + 1`.
+
 ## Notas
+
+- Prueba manual pendiente (Juan Diego), en ChatGPT gratis con la extensión 0.3.0: (b) aprobar dos o tres pasos de una tarea real y (c) activar el automático y dejar que termine una tarea con un cambio aprobado. Anotar si ChatGPT acepta el clic de la extensión (si no, el panel muestra "ChatGPT no aceptó el envío…" y queda en manual) y si el automático sigue avanzando con la pestaña del chat en segundo plano (en Chrome headless, una pestaña oculta sin actividad deja de ejecutar los temporizadores del script de contenido).
+- Fuera de alcance: delegar la aprobación de cambios en modo automático (ADR-0016).

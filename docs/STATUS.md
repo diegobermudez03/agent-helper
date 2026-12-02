@@ -30,7 +30,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
-| TASK-021 | Modos de envío (aprobar y enviar, automático) | Pendiente | 020 |
+| TASK-021 | Modos de envío (aprobar y enviar, automático) | En curso (falta prueba manual de Juan Diego) | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
 | TASK-023 | MCP en el motor | Pendiente | 019 |
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
@@ -38,7 +38,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-Ninguna. TASK-020 quedó hecha (ADR-0019): el panel lateral de Chrome (`extension/agent-helper/sidepanel/`) es el chat; el controlador sigue en el script de contenido y le manda una vista por un puerto. Proyecto por nombre con carpeta personal por defecto y carpeta elegible, memoria visible y propuesta aceptable, pasos plegables, aprobaciones en el panel, reconstrucción del chat por las marcas del protocolo. En la página queda solo un indicador. Extensión 0.2.0. Próxima: TASK-021 (modos de envío) sobre la misma vista.
+TASK-021 (ADR-0020), implementada y probada en el sitio de pruebas: modos manual, aprobar y enviar (por defecto) y automático por sitio, con intervalo (5 s por defecto), cuenta regresiva, Detener/Seguir, aviso permanente de riesgo y caída a manual si el sitio no acepta el clic de la extensión. Extensión 0.3.0. Solo falta la prueba manual en ChatGPT gratis (ver la ficha).
 
 ## Bloqueos
 
@@ -54,6 +54,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-021 (Opus, esfuerzo medio) en una sesión nueva. Después TASK-022; TASK-023 puede ir en paralelo.
+Para Juan Diego: la prueba manual de TASK-021 en ChatGPT gratis (pasos en la ficha). Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Aprovechar para revisar el panel abierto con el ícono (headless no muestra paneles laterales) y, cuando quiera, TASK-025.
 
-Para Juan Diego, cuando quiera (no bloquea): abrir el panel con el ícono de la extensión en Chrome real y revisar que se vea bien (headless no muestra paneles laterales); y TASK-025, medir v1 contra v2 en ChatGPT gratis. Antes de cualquier prueba manual con la extensión: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`.
+Sin esperar esa prueba: TASK-022 (varias sesiones por chat lógico) o TASK-023 (MCP en el motor) en una sesión nueva.
