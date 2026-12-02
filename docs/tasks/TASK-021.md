@@ -1,6 +1,6 @@
 # TASK-021: Modos de envío (aprobar y enviar, automático)
 
-- Estado: En curso (falta la prueba manual en ChatGPT, la hace Juan Diego)
+- Estado: Hecha (2026-12-02)
 - Fase: F2
 - Depende de: TASK-020
 - Modelo sugerido: Opus, esfuerzo medio
@@ -19,7 +19,7 @@ Implementar los modos (a), (b) y (c) de ADR-0016 por sitio, con intervalo mínim
 ## Criterios de aceptación
 
 - [x] E2E en el sitio de pruebas de los tres modos; detener a mitad deja la ejecución reanudable.
-- [ ] Prueba manual en ChatGPT gratis de (b) y (c), documentada.
+- [x] Prueba manual en ChatGPT gratis de (b) y (c), documentada.
 
 ## Evidencia
 
@@ -36,5 +36,6 @@ Decisiones en [ADR-0020](../adr/0020-modos-de-envio.md): la extensión envía co
 ## Notas
 
 - Prueba manual pendiente (Juan Diego), en ChatGPT gratis con la extensión 0.3.0: (b) aprobar dos o tres pasos de una tarea real y (c) activar el automático y dejar que termine una tarea con un cambio aprobado. Anotar si ChatGPT acepta el clic de la extensión (si no, el panel muestra "ChatGPT no aceptó el envío…" y queda en manual) y si el automático sigue avanzando con la pestaña del chat en segundo plano (en Chrome headless, una pestaña oculta sin actividad deja de ejecutar los temporizadores del script de contenido).
-- Prueba manual 1 (Juan Diego, 2026-12-01, extensión 0.3.0, ChatGPT con la interfaz en español): las tareas terminaron, pero la extensión nunca pulsó enviar. El panel mostró "ChatGPT no muestra un botón de enviar que la extensión pueda usar": ninguno de los selectores conocidos (`data-testid=send-button`, `#composer-submit-button`, `aria-label="Send prompt"`) apareció, y el sitio quedó en manual incluso al elegir Automático. Cambios en 0.3.1: si faltan esos selectores, se busca el botón de enviar junto al cuadro (inglés o español, por `data-testid`, id o `aria-label`; nunca voz, adjuntar ni detener; o el `type=submit` del formulario); elegir un modo vuelve a probar el envío; el panel dice "Manual por ahora (elegiste …)"; el diagnóstico de la página trae `composer_buttons` y `send_button`. Probado con `?plain_send=1` en la variante C del sitio de pruebas (botón sin `data-testid` y con etiqueta en español). Pendiente: repetir la prueba manual con 0.3.1.
+- Prueba manual 1 (Juan Diego, 2026-12-01, extensión 0.3.0, ChatGPT con la interfaz en español): las tareas terminaron, pero la extensión nunca pulsó enviar. El panel mostró "ChatGPT no muestra un botón de enviar que la extensión pueda usar": ninguno de los selectores conocidos (`data-testid=send-button`, `#composer-submit-button`, `aria-label="Send prompt"`) apareció, y el sitio quedó en manual incluso al elegir Automático. Cambios en 0.3.1: si faltan esos selectores, se busca el botón de enviar junto al cuadro (inglés o español, por `data-testid`, id o `aria-label`; nunca voz, adjuntar ni detener; o el `type=submit` del formulario); elegir un modo vuelve a probar el envío; el panel dice "Manual por ahora (elegiste …)"; el diagnóstico de la página trae `composer_buttons` y `send_button`. Probado con `?plain_send=1` en la variante C del sitio de pruebas (botón sin `data-testid` y con etiqueta en español). 
+- Prueba manual 2 (Juan Diego, 2026-12-02, extensión 0.3.1): en ChatGPT el envío automático funciona; la extensión encuentra el botón de enviar y lo pulsa. "Aprobar y enviar" usa el mismo clic tras la aprobación. No se confirmó qué regla encontró el botón (selector conocido o búsqueda junto al cuadro) ni cómo se comporta el automático con la pestaña del chat en segundo plano: si falla, el diagnóstico del panel trae `composer_buttons` y `send_button`.
 - Fuera de alcance: delegar la aprobación de cambios en modo automático (ADR-0016).

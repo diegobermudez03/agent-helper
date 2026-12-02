@@ -30,7 +30,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
-| TASK-021 | Modos de envío (aprobar y enviar, automático) | En curso (falta prueba manual de Juan Diego) | 020 |
+| TASK-021 | Modos de envío (aprobar y enviar, automático) | Hecha | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
 | TASK-023 | MCP en el motor | Pendiente | 019 |
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
@@ -41,7 +41,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-TASK-021 (ADR-0020), implementada y probada en el sitio de pruebas: modos manual, aprobar y enviar (por defecto) y automático por sitio, con intervalo (5 s por defecto), cuenta regresiva, Detener/Seguir, aviso permanente de riesgo y caída a manual si el sitio no acepta el clic de la extensión. Extensión 0.3.1. La primera prueba manual en ChatGPT mostró que la extensión no encontraba el botón de enviar; 0.3.1 lo busca junto al cuadro y el diagnóstico lista esos botones. Falta repetir la prueba manual (ver la ficha).
+Ninguna. TASK-021 quedó hecha (ADR-0020, extensión 0.3.1): modos manual, aprobar y enviar (por defecto) y automático, con intervalo, cuenta regresiva, Detener/Seguir y caída a manual; el envío automático funciona en ChatGPT real (prueba de Juan Diego del 2026-12-02). Próxima: TASK-026 (comandos de terminal, ADR-0021).
 
 ## Bloqueos
 
@@ -57,6 +57,6 @@ Ninguno.
 
 ## Próxima acción
 
-Para Juan Diego: repetir la prueba manual de TASK-021 en ChatGPT gratis con la extensión 0.3.1 (pasos en la ficha); si vuelve a salir el aviso del botón, copiar el diagnóstico (Ayuda en el panel) con un mensaje escrito en el cuadro del chat. Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Aprovechar para revisar el panel abierto con el ícono (headless no muestra paneles laterales) y, cuando quiera, TASK-025.
+Ejecutar TASK-026 (Opus, esfuerzo medio) en una sesión nueva: sin ella la IA no puede ejecutar nada salvo `go test`. Después TASK-027 y TASK-028; TASK-022 y TASK-023 siguen pendientes.
 
-Sin esperar esa prueba: TASK-026 (comandos de terminal, ADR-0021) en una sesión nueva; es la prioridad, porque sin ella la IA no puede ejecutar nada salvo `go test`. Después TASK-027 y TASK-028; TASK-022 y TASK-023 siguen pendientes.
+Para Juan Diego, cuando quiera (no bloquea): revisar si el automático sigue avanzando con la pestaña del chat en segundo plano, y TASK-025. Antes de cualquier prueba manual con la extensión: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`.
