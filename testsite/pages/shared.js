@@ -4,6 +4,9 @@ window.FakeChat = function FakeChat(ui) {
   const q = new URLSearchParams(location.search)
   const state = q.get('state') || 'ready'
   const chunkMs = Number(q.get('chunk') || 40)
+  // ?maxlen=<n>: rechaza los mensajes más largos con un error, como un chat
+  // real (TASK-019). El mensaje rechazado no consume respuesta del guion.
+  const maxLen = Number(q.get('maxlen') || 0)
   const key = 'fakechat:' + location.pathname
   let replies = []
   let sent = Number(sessionStorage.getItem(key) || 0)
@@ -39,6 +42,8 @@ window.FakeChat = function FakeChat(ui) {
     if (via === 'synthetic') return
     ui.clearInput()
     ui.addMessage('user', text)
+    if (maxLen && text.length > maxLen)
+      return ui.showError('The message you submitted was too long, please reload the conversation and submit something shorter.')
     const n = sent++
     sessionStorage.setItem(key, String(sent))
     await reply(n)

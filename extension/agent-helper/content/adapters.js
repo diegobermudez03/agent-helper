@@ -12,6 +12,7 @@
 //   isLimited()          aviso de límite de uso visible
 //   isStreaming()        el chat está escribiendo una respuesta
 //   hasError()           el chat mostró un error tras el último mensaje
+//   tooLong()            ese error dice que el mensaje era demasiado largo
 //   messages(role)       nodos de mensaje del rol 'user' | 'assistant', en orden
 //
 // La extensión nunca pulsa enviar ni simula Enter: solo escribe en el cuadro
@@ -82,6 +83,7 @@ const chatgptTestid = {
     !!$('[data-message-author-role=assistant][data-streaming=true], .result-streaming, [data-turn=assistant][aria-busy=true]') ||
     lastTurnBusy(),
   hasError: () => afterLastMessage($('[data-testid=error], [role=alert]'), `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
+  tooLong: () => tooLongNotice('[data-testid=error], [role=alert]', `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   messages: turnNodes,
   keyOf: turnKey,
 }
@@ -104,6 +106,7 @@ const chatgptTurns = {
   isLimited: () => visible($('.limit-reached')),
   isStreaming: () => visible($('button[aria-label="Stop generating"]')) || !!$('article.turn.assistant.is-streaming'),
   hasError: () => afterLastMessage($('.error-banner'), 'article.turn'),
+  tooLong: () => tooLongNotice('.error-banner', 'article.turn'),
   messages: (role) => $$(`article.turn.${role}`),
 }
 
@@ -112,6 +115,14 @@ function afterLastMessage(errEl, msgSel) {
   if (!visible(errEl)) return false
   const last = $$(msgSel).at(-1)
   return !last || !!(last.compareDocumentPosition(errEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+}
+
+// Protocolo v2 (TASK-019): el chat rechazó el último mensaje por largo. El
+// texto exacto de ChatGPT no está confirmado (se verifica con el sitio real);
+// se reconoce por las palabras, en inglés o español.
+const TOO_LONG = /too long|too large|demasiado larg|muy larg/i
+function tooLongNotice(sel, msgSel) {
+  return [...document.querySelectorAll(sel)].some((e) => afterLastMessage(e, msgSel) && TOO_LONG.test(e.textContent))
 }
 
 const ADAPTERS = {
@@ -126,7 +137,8 @@ function siteFor(host) {
 }
 
 // Estado de la página: ready | logged_out | limit | streaming | error |
-// not_ready | ui_unrecognized.
+// too_long | not_ready | ui_unrecognized. too_long es un error tras el último
+// mensaje que dice que era demasiado largo; el cuadro sigue usable.
 function inspectPage() {
   const site = siteFor(location.hostname)
   const adapter = site && ADAPTERS[site]
@@ -143,7 +155,7 @@ function inspectPage() {
   if (variant.isLimited()) state = 'limit'
   else if (!variant.composerUsable(composer)) state = variant.isLoggedOut() ? 'logged_out' : 'not_ready'
   else if (variant.isStreaming()) state = 'streaming'
-  else if (variant.hasError()) state = 'error'
+  else if (variant.hasError()) state = variant.tooLong?.() ? 'too_long' : 'error'
   return { site, adapter, variant, composer, state }
 }
 

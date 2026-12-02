@@ -8,7 +8,7 @@
 //   detalle queda en la consola del service worker.
 
 const HOST = 'io.github.diegobermudez03.agent_helper'
-const PROTOCOL = 1
+const PROTOCOL = 2
 
 function selfTest() {
   return new Promise((resolve) => {

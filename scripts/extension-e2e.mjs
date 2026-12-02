@@ -229,6 +229,32 @@ try {
     await p.close()
   }
 
+  // Mensaje demasiado largo (TASK-019): el sitio rechaza mensajes de más de
+  // 9000 caracteres; el resultado de read_file (~14 KB) no cabe. La extensión
+  // lo detecta, el motor rehace el mensaje recortado y se envía otra vez.
+  {
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const v = V.a
+    const dir = project('proj-long')
+    writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n' + 'Una línea larga de relleno para que el resultado no quepa en un mensaje.\n'.repeat(190))
+    const p = await open('/a/?chunk=5&maxlen=9000')
+    check(await p.until(`${attr('page')} === 'ready' && !!${inPanel('[name=pick]')}`), 'largo: página lista')
+    await p.ev(setField('goal', 'Crea notes.txt con un saludo'))
+    await pickFolder(p, dir, 'largo')
+    await p.click(inPanel('[name=start]'))
+    await userSends(p, v, 'largo paso 1', 0)
+    const long = await userSends(p, v, 'largo paso 2', 1)
+    check(long.length > 9000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
+    check(await p.until(`${attr('page')} === 'too_long' || ${attr('phase')} === 'prompt_inserted'`), 'largo: la extensión ve el rechazo por largo')
+    const short = await userSends(p, v, 'largo paso 2 rehecho', 2)
+    check(short.length <= 9000 && short.includes('[cut to fit the chat') && short.includes('read_output'), `largo: el mensaje rehecho (${short.length}) cabe y dice cómo leer el resto`)
+    check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), 'largo: la tarea sigue tras el rechazo (tarjeta de aprobación)')
+    await p.click(inCard('[name=approve]'))
+    await userSends(p, v, 'largo paso 3', 3)
+    check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), 'largo: la tarea termina')
+    await p.close()
+  }
+
   // Interfaz desconocida.
   await fetch(site + '/api/reset', { method: 'POST' })
   const px = await open('/x/')

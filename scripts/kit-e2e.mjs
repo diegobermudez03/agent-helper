@@ -107,7 +107,7 @@ try {
       port.disconnect(); resolve({ replies })
     })
     port.onDisconnect.addListener(() => resolve({ replies, closed: chrome.runtime.lastError?.message ?? 'closed' }))
-    port.postMessage({ id: 1, method: 'hello', params: { protocol: 1, client: 'kit-e2e' } })
+    port.postMessage({ id: 1, method: 'hello', params: { protocol: 2, client: 'kit-e2e' } })
   })`
   const r = await cdp('Runtime.evaluate', { expression: probe, awaitPromise: true, returnByValue: true }, sessionId)
   const res = r.result.value

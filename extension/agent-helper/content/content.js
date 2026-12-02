@@ -181,6 +181,8 @@
     streaming: 'Espera a que el chat termine de responder.',
     error: 'El chat mostró un error. Reinténtalo en el chat.',
     not_ready: 'Abre una conversación del chat para continuar.',
+    too_long: 'El chat rechazó el último mensaje por largo.',
+    too_long_stuck: 'El chat rechaza el mensaje por largo y no se puede partir más. Cancela la tarea y pídela en partes más pequeñas.',
   }
 
   async function refreshProjects() {
@@ -258,7 +260,9 @@
       return ['waiting_page', PAGE_WAIT[page.state]]
     const v = page.variant
     if (tab.insertedStep !== step) {
-      if (page.state !== 'ready') return ['waiting_page', PAGE_WAIT[page.state]]
+      // too_long: el aviso del mensaje rechazado sigue en la página, pero el
+      // cuadro sirve para el mensaje rehecho.
+      if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT[page.state]]
       if (composerText(page.composer).trim() && !insertRequested)
         return ['composer_busy', 'El cuadro del chat tiene texto. Pulsa "Insertar el mensaje" para reemplazarlo.', { canInsert: true }]
       if (!insert(page, run)) return ['insert_failed', 'No se escribió el mensaje.', { canInsert: true }]
@@ -283,6 +287,7 @@
     const all = v.messages('assistant')
     const replies = all.filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
+      if (page.state === 'too_long') return messageTooLong(v, run)
       if (page.state === 'error') return ['chat_error', PAGE_WAIT.error]
       return ['waiting_reply', 'Esperando la respuesta del chat…']
     }
@@ -306,6 +311,28 @@
     tab = { ...tab, deliveredStep: step, anchorKey: keyAt(v, all, all.indexOf(replies.at(-1))) }
     await saveTab()
     return ['delivered', 'Leyendo la respuesta del chat…']
+  }
+
+  // El chat rechazó el mensaje por largo (protocolo v2): el motor baja el
+  // tope de mensaje y vuelve a armar el texto, con los resultados recortados
+  // (la IA lee el resto con read_output). Luego se escribe de nuevo.
+  async function messageTooLong(v, run) {
+    const step = run.step_count
+    if (tab.tooLongStuck === step) return ['chat_error', PAGE_WAIT.too_long_stuck]
+    try {
+      await rpc('runs.message_too_long', { run_id: run.id, step })
+    } catch (err) {
+      if (err.code !== 'wrong_state') {
+        runError = 'No pude pedir un mensaje más corto: ' + err.message
+        return ['reply_failed', 'El chat rechazó el mensaje por largo.']
+      }
+      tab = { ...tab, tooLongStuck: step }
+      await saveTab()
+      return ['chat_error', PAGE_WAIT.too_long_stuck]
+    }
+    tab = { ...tab, insertedStep: null, baseUserKey: lastUserKey(v) }
+    await saveTab()
+    return ['too_long', 'El chat rechazó el mensaje por largo. Preparo uno más corto…']
   }
 
   function approvals(page, run, actions) {

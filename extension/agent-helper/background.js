@@ -13,7 +13,7 @@
 //   {type: 'tab:set', value}          → reemplaza ese estado (null lo borra)
 
 const HOST = 'io.github.diegobermudez03.agent_helper'
-const PROTOCOL = 1
+const PROTOCOL = 2
 const TIMEOUT_MS = 70_000
 // host.pick_folder espera a que el usuario elija en el diálogo del sistema
 // (el host lo cierra a los 10 min).
@@ -25,7 +25,7 @@ const ALLOWED = new Set([
   'providers.list', 'projects.list', 'projects.add', 'projects.summary', 'projects.history',
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
-  'runs.cancel', 'runs.resume', 'runs.reply',
+  'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long',
 ])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
