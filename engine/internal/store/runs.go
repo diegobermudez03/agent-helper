@@ -48,12 +48,20 @@ func CanTransition(from, to RunState) bool {
 	return slices.Contains(runTransitions[from], to)
 }
 
-// Project es una carpeta de trabajo autorizada.
+// Project es un proyecto: nombre, memoria e historial (sus chats y
+// ejecuciones). Workdir es el directorio de trabajo con el que empiezan sus
+// ejecuciones; vacío significa la carpeta personal del usuario. Cambiarlo no
+// cambia el proyecto (ADR-0016).
 type Project struct {
-	ID        string
-	Name      string
-	RootPath  string
-	CreatedAt time.Time
+	ID      string
+	Name    string
+	Workdir string
+	// Memory es texto libre que mantiene la IA y que el usuario puede
+	// editar. MemoryRev sube en cada cambio (0 = nunca se escribió).
+	Memory          string
+	MemoryRev       int64
+	MemoryUpdatedAt time.Time // cero si nunca se escribió
+	CreatedAt       time.Time
 }
 
 // Chat es una conversación dentro de un proyecto.
@@ -65,8 +73,8 @@ type Chat struct {
 	CreatedAt time.Time
 }
 
-// Run es una ejecución. ProjectID, ChatID, Goal, Limits y Context no cambian
-// después de crearla (la base lo impone con un trigger).
+// Run es una ejecución. ProjectID, ChatID, Goal, Limits, Context y Workdir no
+// cambian después de crearla (la base lo impone con un trigger).
 type Run struct {
 	ID        string
 	ProjectID string
@@ -75,7 +83,10 @@ type Run struct {
 	Limits    string // JSON, lo interpreta el paquete run
 	// Context es el resumen del trabajo anterior en el proyecto que acompaña
 	// al objetivo en el primer mensaje (vacío si no se pidió).
-	Context   string
+	Context string
+	// Workdir es la ruta absoluta del directorio de trabajo, fijada al crear
+	// la ejecución a partir del proyecto.
+	Workdir   string
 	State     RunState
 	Reason    string
 	StepCount int
@@ -101,39 +112,116 @@ type RunEvent struct {
 	Reason string
 }
 
-// EnsureProject devuelve el proyecto con esa raíz, creándolo si no existe.
-func (s *Store) EnsureProject(ctx context.Context, name, root string) (Project, error) {
-	if name == "" || root == "" {
-		return Project{}, errors.New("store: project needs a name and a root")
+// CreateProject crea un proyecto. workdir vacío = carpeta personal.
+func (s *Store) CreateProject(ctx context.Context, name, workdir string) (Project, error) {
+	if name == "" {
+		return Project{}, errors.New("store: project needs a name")
 	}
-	p, err := s.projectBy(ctx, "root_path", root)
+	p := Project{ID: NewID("prj"), Name: name, Workdir: workdir, CreatedAt: time.UnixMilli(s.ms())}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, created_at) VALUES (?, ?, ?, ?)`,
+		p.ID, p.Name, p.Workdir, p.CreatedAt.UnixMilli())
+	return p, err
+}
+
+// EnsureProject devuelve el proyecto más antiguo cuyo directorio es workdir,
+// creándolo con ese nombre si no hay ninguno. Lo usan los clientes que aún
+// identifican el proyecto por su carpeta (projects.add, agentd run).
+func (s *Store) EnsureProject(ctx context.Context, name, workdir string) (Project, error) {
+	if workdir == "" {
+		return Project{}, errors.New("store: EnsureProject needs a folder")
+	}
+	p, err := s.projectWhere(ctx, `workdir = ? ORDER BY created_at, rowid LIMIT 1`, workdir)
 	if err == nil || !errors.Is(err, ErrNotFound) {
 		return p, err
 	}
-	p = Project{ID: NewID("prj"), Name: name, RootPath: root, CreatedAt: time.UnixMilli(s.ms())}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO projects (id, name, root_path, created_at) VALUES (?, ?, ?, ?)`,
-		p.ID, p.Name, p.RootPath, p.CreatedAt.UnixMilli())
-	if isUniqueViolation(err) {
-		return s.projectBy(ctx, "root_path", root)
-	}
-	return p, err
+	return s.CreateProject(ctx, name, workdir)
 }
 
 // GetProject busca un proyecto por id.
 func (s *Store) GetProject(ctx context.Context, id string) (Project, error) {
-	return s.projectBy(ctx, "id", id)
+	p, err := s.projectWhere(ctx, `id = ?`, id)
+	if errors.Is(err, ErrNotFound) {
+		return Project{}, fmt.Errorf("project %s: %w", id, ErrNotFound)
+	}
+	return p, err
 }
 
-func (s *Store) projectBy(ctx context.Context, col, val string) (Project, error) {
+const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, created_at`
+
+func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	var created int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, root_path, created_at FROM projects WHERE `+col+` = ?`, val).
-		Scan(&p.ID, &p.Name, &p.RootPath, &created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Project{}, fmt.Errorf("project %s: %w", val, ErrNotFound)
+	var memAt sql.NullInt64
+	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &created); err != nil {
+		return Project{}, err
 	}
 	p.CreatedAt = time.UnixMilli(created)
+	if memAt.Valid {
+		p.MemoryUpdatedAt = time.UnixMilli(memAt.Int64)
+	}
+	return p, nil
+}
+
+func (s *Store) projectWhere(ctx context.Context, where string, args ...any) (Project, error) {
+	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects WHERE `+where, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, ErrNotFound
+	}
 	return p, err
+}
+
+// RenameProject cambia el nombre de un proyecto.
+func (s *Store) RenameProject(ctx context.Context, id, name string) error {
+	if name == "" {
+		return errors.New("store: project needs a name")
+	}
+	return s.updateProject(ctx, id, `name = ?`, name)
+}
+
+// SetProjectWorkdir cambia el directorio de las ejecuciones nuevas del
+// proyecto (vacío = carpeta personal). Las ejecuciones ya creadas conservan
+// el suyo.
+func (s *Store) SetProjectWorkdir(ctx context.Context, id, workdir string) error {
+	return s.updateProject(ctx, id, `workdir = ?`, workdir)
+}
+
+func (s *Store) updateProject(ctx context.Context, id, set string, val any) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET `+set+` WHERE id = ?`, val, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("project %s: %w", id, ErrNotFound)
+	}
+	return nil
+}
+
+// ErrMemoryChanged: la memoria cambió desde la revisión que leyó el llamador.
+var ErrMemoryChanged = errors.New("project memory changed since it was read")
+
+// SetMemory reemplaza la memoria del proyecto si su revisión sigue siendo
+// baseRev (compare-and-swap), y devuelve la revisión nueva. Si no, falla con
+// ErrMemoryChanged y no escribe: quien edita a mano no pisa lo que la IA
+// guardó entretanto, ni al revés.
+func (s *Store) SetMemory(ctx context.Context, id, memory string, baseRev int64) (int64, error) {
+	var rev int64
+	err := s.Update(ctx, func(tx *Tx) error {
+		err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, id).Scan(&rev)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("project %s: %w", id, ErrNotFound)
+		}
+		if err != nil {
+			return err
+		}
+		if rev != baseRev {
+			return fmt.Errorf("%w (revision %d, expected %d)", ErrMemoryChanged, rev, baseRev)
+		}
+		rev++
+		_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ? WHERE id = ?`,
+			memory, rev, s.ms(), id)
+		return err
+	})
+	return rev, err
 }
 
 // CreateChat crea una conversación en el proyecto.
@@ -167,6 +255,8 @@ type NewRun struct {
 	Goal      string
 	Limits    string
 	Context   string
+	// Workdir es la ruta absoluta (ya resuelta) donde trabaja la ejecución.
+	Workdir string
 }
 
 // CreateRun crea una ejecución en estado created. Falla con ErrChatBusy si la
@@ -176,7 +266,10 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	now := s.ms()
 	r := Run{
 		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
-		State: RunCreated, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
+		Workdir: n.Workdir, State: RunCreated, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
+	}
+	if n.Workdir == "" {
+		return Run{}, errors.New("store: run needs a workdir")
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
 		var ok int
@@ -187,8 +280,8 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, state, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.State, now, now)
+		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -216,13 +309,13 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 	return id, err
 }
 
-const runCols = `id, project_id, chat_id, goal, limits, context, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
+const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
 	var finished sql.NullInt64
-	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.State, &r.Reason, &r.StepCount,
+	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
@@ -367,19 +460,17 @@ func (s *Store) Events(ctx context.Context, runID string) ([]RunEvent, error) {
 
 // ListProjects devuelve los proyectos por fecha de creación.
 func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, root_path, created_at FROM projects ORDER BY created_at, rowid`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectCols+` FROM projects ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Project
 	for rows.Next() {
-		var p Project
-		var created int64
-		if err := rows.Scan(&p.ID, &p.Name, &p.RootPath, &created); err != nil {
+		p, err := scanProject(rows)
+		if err != nil {
 			return nil, err
 		}
-		p.CreatedAt = time.UnixMilli(created)
 		out = append(out, p)
 	}
 	return out, rows.Err()

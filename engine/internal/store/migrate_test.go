@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -44,11 +45,12 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 3 {
+	if v, _ := s.SchemaVersion(ctx); v != len(mustMigrations(t)) {
 		t.Fatalf("version %d", v)
 	}
 	r, err := s.GetRun(ctx, "run_1")
-	if err != nil || r.State != RunAwaitingApproval || r.StepCount != 1 || r.PendingPrompt != "" || r.Reply != "" || r.Context != "" {
+	if err != nil || r.State != RunAwaitingApproval || r.StepCount != 1 || r.PendingPrompt != "" || r.Reply != "" || r.Context != "" ||
+		r.Workdir != "/tmp/demo" {
 		t.Fatalf("run = %+v, %v", r, err)
 	}
 	if st, _ := s.Steps(ctx, "run_1"); len(st) != 1 {
@@ -66,7 +68,7 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 	}
 	// El esquema nuevo conserva las reglas: una activa por chat, fijación y
 	// el estado nuevo.
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: "prj_1", ChatID: "chat_1", Goal: "x", Limits: "{}"}); err == nil {
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: "prj_1", ChatID: "chat_1", Goal: "x", Limits: "{}", Workdir: "/x"}); err == nil {
 		t.Fatal("second active run in the chat was accepted")
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET goal = 'other' WHERE id = 'run_1'`); err == nil {
@@ -74,6 +76,9 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET context = 'other' WHERE id = 'run_1'`); err == nil {
 		t.Fatal("pinned context changed")
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET workdir = '/other' WHERE id = 'run_1'`); err == nil {
+		t.Fatal("pinned workdir changed")
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET state = 'awaiting_reply' WHERE id = 'run_1'`); err != nil {
 		t.Fatalf("awaiting_reply rejected: %v", err)
@@ -85,5 +90,103 @@ func TestMigrationFromV1KeepsData(t *testing.T) {
 	}
 	if a, _ := s.Actions(ctx, "run_1"); len(a) != 0 {
 		t.Fatalf("cascade lost: %+v", a)
+	}
+}
+
+func mustMigrations(t *testing.T) []migration {
+	t.Helper()
+	ms, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
+// rawAtVersion crea una base con las primeras n migraciones aplicadas a mano
+// (como la dejaría un motor anterior) y ejecuta seed sobre ella.
+func rawAtVersion(t *testing.T, n int, seed []string) string {
+	t.Helper()
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", "file:"+file+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	for _, m := range mustMigrations(t)[:n] {
+		if _, err := raw.ExecContext(ctx, m.sql); err != nil {
+			t.Fatalf("%s: %v", m.name, err)
+		}
+	}
+	for _, q := range append([]string{fmt.Sprintf("PRAGMA user_version = %d", n)}, seed...) {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	return file
+}
+
+// TASK-018: una base del esquema 3 (proyecto = carpeta) pasa al 4 sin perder
+// proyectos, chats, ejecuciones ni acciones. La carpeta queda como workdir
+// del proyecto y fijada en cada ejecución; borrar un proyecto sigue borrando
+// en cascada sus chats.
+func TestMigrationFromV3SeparatesProjectAndFolder(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 3, []string{
+		`INSERT INTO projects VALUES ('prj_a', 'billing', '/w/billing', 1)`,
+		`INSERT INTO projects VALUES ('prj_b', 'notes', '/w/notes', 2)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1)`,
+		`INSERT INTO chats VALUES ('chat_b', 'prj_b', 'b', 'script:x', 2)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, final_text, context, created_at, updated_at, finished_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'completed', 2, 'done', 'earlier', 1, 2, 2)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, created_at, updated_at)
+			VALUES ('run_b', 'prj_b', 'chat_b', 'write', '{}', 'awaiting_reply', 1, 'send this', 3, 3)`,
+		`INSERT INTO steps (run_id, n, kind, raw, created_at) VALUES ('run_a', 1, 'turn', '{}', 1)`,
+		`INSERT INTO actions (id, run_id, step, idx, tool, args, state, result, created_at, updated_at)
+			VALUES ('act_a', 'run_a', 1, 0, 'read_file', '{}', 'done', '{}', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ps, err := s.ListProjects(ctx)
+	if err != nil || len(ps) != 2 {
+		t.Fatalf("projects = %+v, %v", ps, err)
+	}
+	if ps[0].ID != "prj_a" || ps[0].Name != "billing" || ps[0].Workdir != "/w/billing" || ps[0].Memory != "" || ps[0].MemoryRev != 0 ||
+		ps[1].Workdir != "/w/notes" {
+		t.Fatalf("projects = %+v", ps)
+	}
+	ra, err := s.GetRun(ctx, "run_a")
+	if err != nil || ra.Workdir != "/w/billing" || ra.Context != "earlier" || ra.FinalText != "done" || ra.State != RunCompleted {
+		t.Fatalf("run_a = %+v, %v", ra, err)
+	}
+	rb, err := s.GetRun(ctx, "run_b")
+	if err != nil || rb.Workdir != "/w/notes" || rb.PendingPrompt != "send this" || rb.State != RunAwaitingReply {
+		t.Fatalf("run_b = %+v, %v", rb, err)
+	}
+	if runs, _ := s.ProjectRuns(ctx, "prj_a"); len(runs) != 1 {
+		t.Fatalf("project runs = %+v", runs)
+	}
+	if a, _ := s.Actions(ctx, "run_a"); len(a) != 1 {
+		t.Fatalf("actions = %+v", a)
+	}
+	// La carpeta ya no identifica al proyecto: dos proyectos pueden
+	// compartirla, y cambiarla no toca las ejecuciones existentes.
+	if _, err := s.CreateProject(ctx, "otro", "/w/billing"); err != nil {
+		t.Fatalf("second project on the same folder: %v", err)
+	}
+	if err := s.SetProjectWorkdir(ctx, "prj_a", ""); err != nil {
+		t.Fatal(err)
+	}
+	if ra, _ := s.GetRun(ctx, "run_a"); ra.Workdir != "/w/billing" {
+		t.Fatalf("run workdir followed the project: %q", ra.Workdir)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = 'prj_b'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetChat(ctx, "chat_b"); err == nil {
+		t.Fatal("deleting a project no longer cascades to its chats")
 	}
 }

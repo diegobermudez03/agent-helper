@@ -61,15 +61,15 @@ func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, e
 			fmt.Fprintf(&out, "[truncated: showing %d of %d entries; list a subdirectory or use search_files]\n", MaxListEntries, len(entries))
 			return tools.Output{Text: out.String(), Truncated: true}, nil
 		}
-		out.WriteString(w.describeEntry(t.rel, e))
+		out.WriteString(w.describeEntry(t.root, t.rel, e))
 		out.WriteByte('\n')
 	}
 	return tools.Output{Text: out.String()}, nil
 }
 
-func (w *Workspace) describeEntry(dir string, e fs.DirEntry) string {
+func (w *Workspace) describeEntry(r *root, dir string, e fs.DirEntry) string {
 	name := e.Name()
-	if w.secrets.Match(path.Join(dir, name)) {
+	if w.secret(r, path.Join(dir, name)) {
 		return name + "  [excluded: secret]"
 	}
 	switch {

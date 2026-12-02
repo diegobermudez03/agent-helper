@@ -30,22 +30,25 @@ func (s *Service) summary(ctx context.Context, p api.ProjectParams) (api.Summary
 	return api.SummaryResult{Text: text}, err
 }
 
-// summaryText arma el resumen y dice cuántas ejecuciones tiene el proyecto.
-func (s *Service) summaryText(ctx context.Context, projectID string) (string, int, error) {
+// summaryText arma el resumen y dice si trae algo útil: la memoria del
+// proyecto o ejecuciones anteriores.
+func (s *Service) summaryText(ctx context.Context, projectID string) (string, bool, error) {
 	pr, err := s.cfg.Store.GetProject(ctx, projectID)
 	if err != nil {
-		return "", 0, err
+		return "", false, err
 	}
 	runs, err := s.cfg.Store.ProjectRuns(ctx, pr.ID)
 	if err != nil {
-		return "", 0, err
+		return "", false, err
 	}
-	total := len(runs)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Context from earlier work on project %q with the local engine (possibly with another assistant).\n", pr.Name)
+	if pr.Memory != "" {
+		fmt.Fprintf(&b, "Project memory:\n%s\n", pr.Memory)
+	}
 	if len(runs) == 0 {
 		b.WriteString("No earlier tasks.\n")
-		return b.String(), 0, nil
+		return b.String(), pr.Memory != "", nil
 	}
 	if len(runs) > summaryRuns {
 		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first:\n", len(runs), summaryRuns)
@@ -56,7 +59,7 @@ func (s *Service) summaryText(ctx context.Context, projectID string) (string, in
 	for i, r := range runs {
 		files, err := s.changedFiles(ctx, r.ID)
 		if err != nil {
-			return "", 0, err
+			return "", false, err
 		}
 		fmt.Fprintf(&b, "%d. Task: %s\n   Outcome: %s", i+1, oneLine(r.Goal, summaryGoalBytes), r.State)
 		if r.FinalText != "" {
@@ -73,7 +76,7 @@ func (s *Service) summaryText(ctx context.Context, projectID string) (string, in
 		}
 	}
 	b.WriteString("Files may have changed since; read them again before editing.\n")
-	return b.String(), total, nil
+	return b.String(), true, nil
 }
 
 // changedFiles son las rutas que la ejecución cambió con apply_patch.

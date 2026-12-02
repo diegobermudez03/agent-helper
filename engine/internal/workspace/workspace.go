@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Límites por llamada, verificados en el motor. Son constantes a propósito:
@@ -46,6 +47,8 @@ const (
 	MaxSearchFiles       = 5000    // archivos examinados por llamada
 	MaxSearchFileBytes   = 1 << 20 // archivos más grandes se omiten en búsquedas
 	MaxSearchOutputBytes = 64 << 10
+	MaxSearchDirs        = 5000             // carpetas recorridas por llamada
+	MaxSearchDuration    = 10 * time.Second // tiempo máximo de una búsqueda
 	MaxQueryChars        = 512
 
 	sniffBytes = 8 << 10 // bytes iniciales donde se busca un NUL (binario)
@@ -120,12 +123,17 @@ type Options struct {
 	// ApprovePatch decide cada apply_patch. Si es nil, apply_patch nunca
 	// escribe: sin aprobación no hay escritura.
 	ApprovePatch ApproveFunc
+	// Home es la carpeta personal del usuario. Una raíz que sea esa carpeta
+	// suma HomeSecretPatterns a sus secretos. Vacío = os.UserHomeDir();
+	// "-" desactiva la regla (pruebas).
+	Home string
 }
 
 type root struct {
-	name string
-	abs  string // ruta absoluta de la raíz, para fijar el cwd de un proceso
-	r    *os.Root
+	name  string
+	abs   string // ruta absoluta de la raíz, para fijar el cwd de un proceso
+	r     *os.Root
+	extra *Denylist // secretos propios de esta raíz (carpeta personal), o nil
 }
 
 // Workspace agrupa las raíces autorizadas. Es seguro para uso concurrente.
@@ -134,6 +142,8 @@ type Workspace struct {
 	secrets  *Denylist
 	skipDirs []string
 	approve  ApproveFunc
+	// searchTime es MaxSearchDuration; las pruebas lo acortan.
+	searchTime time.Duration
 }
 
 var rootNamePattern = func(s string) bool {
@@ -161,7 +171,21 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 	if skip == nil {
 		skip = DefaultSkipDirs
 	}
-	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch}
+	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch, searchTime: MaxSearchDuration}
+	home := opts.Home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "-" {
+		home = ""
+	}
+	var homeRules *Denylist
+	if home != "" {
+		home = realPath(home)
+		if homeRules, err = NewDenylist(HomeSecretPatterns); err != nil {
+			return nil, err
+		}
+	}
 	for _, s := range specs {
 		if !rootNamePattern(s.Name) {
 			w.Close()
@@ -183,7 +207,11 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 			w.Close()
 			return nil, fmt.Errorf("workspace: open root %q: %w", s.Name, err)
 		}
-		w.roots = append(w.roots, &root{name: s.Name, abs: abs, r: r})
+		rt := &root{name: s.Name, abs: abs, r: r}
+		if homeRules != nil && realPath(abs) == home {
+			rt.extra = homeRules
+		}
+		w.roots = append(w.roots, rt)
 	}
 	return w, nil
 }
@@ -198,6 +226,12 @@ func (w *Workspace) Close() error {
 }
 
 func (w *Workspace) multi() bool { return len(w.roots) > 1 }
+
+// secret indica si rel (relativa a la raíz r) está excluida por la lista de
+// secretos general o por la propia de la raíz.
+func (w *Workspace) secret(r *root, rel string) bool {
+	return w.secrets.Match(rel) || (r.extra != nil && r.extra.Match(rel))
+}
 
 // target es una ruta ya resuelta dentro de una raíz.
 type target struct {
@@ -294,7 +328,7 @@ func (w *Workspace) resolve(r *root, rel string) (target, error) {
 		shownRel = ""
 	}
 	shown := w.display(r, shownRel)
-	if rel != "." && w.secrets.Match(rel) {
+	if rel != "." && w.secret(r, rel) {
 		return target{}, errf(KindSecret, shown, "excluded by the secrets list; ask the user to share the needed value instead")
 	}
 	pending := splitPath(rel)
@@ -337,7 +371,7 @@ func (w *Workspace) resolve(r *root, rel string) (target, error) {
 		pending = append(splitPath(link), pending...)
 	}
 	real := path.Join(resolved...)
-	if real != "" && w.secrets.Match(real) {
+	if real != "" && w.secret(r, real) {
 		return target{}, errf(KindSecret, shown, "links to a file excluded by the secrets list")
 	}
 	info, err := r.r.Lstat(osPath(real))

@@ -19,7 +19,20 @@ package api
 const (
 	MethodProvidersList = "providers.list"
 	MethodProjectsList  = "projects.list"
-	MethodProjectsAdd   = "projects.add"
+	// MethodProjectsAdd crea o reutiliza un proyecto a partir de una carpeta
+	// (compatibilidad con los clientes de ADR-0015, donde proyecto = carpeta).
+	MethodProjectsAdd = "projects.add"
+	// MethodProjectsCreate crea un proyecto con nombre; la carpeta es opcional
+	// (por defecto, la personal del usuario). ADR-0016.
+	MethodProjectsCreate = "projects.create"
+	// MethodProjectsGet devuelve un proyecto con su memoria.
+	MethodProjectsGet = "projects.get"
+	// MethodProjectsUpdate cambia el nombre o la carpeta de un proyecto. La
+	// carpeta nueva vale para las ejecuciones que empiecen después.
+	MethodProjectsUpdate = "projects.update"
+	// MethodProjectsSetMemory reemplaza la memoria del proyecto si no cambió
+	// desde la revisión que leyó el cliente.
+	MethodProjectsSetMemory = "projects.set_memory"
 	// MethodProjectsSummary devuelve un resumen del trabajo hecho en el
 	// proyecto, para pegarlo al empezar en otro chat o con otro proveedor.
 	MethodProjectsSummary = "projects.summary"
@@ -44,6 +57,9 @@ const (
 	CodeInvalid    = "invalid"     // parámetros inválidos
 	CodeChatBusy   = "chat_busy"   // el chat ya tiene una ejecución sin terminar
 	CodeWrongState = "wrong_state" // la operación no corresponde al estado actual
+	// CodeConflict: el dato cambió desde que el cliente lo leyó (p. ej. la
+	// memoria del proyecto). Hay que volver a leerlo.
+	CodeConflict = "conflict"
 )
 
 // Estados de una ejecución (los mismos del motor).
@@ -86,12 +102,22 @@ type ProvidersResult struct {
 	Notice string `json:"notice,omitempty"`
 }
 
-// Project es una carpeta de trabajo autorizada.
+// Project es un proyecto: nombre, memoria, historial y la carpeta donde
+// trabajan sus ejecuciones nuevas (ADR-0016). El proyecto no es la carpeta:
+// cambiarla no cambia el proyecto ni su memoria.
 type Project struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Root      string `json:"root"`
-	CreatedAt int64  `json:"created_at"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Workdir es la ruta absoluta de la carpeta de trabajo efectiva: la
+	// elegida o, si no se eligió ninguna, la personal del usuario.
+	Workdir string `json:"workdir"`
+	// WorkdirIsHome indica que no se eligió carpeta y se usa la personal.
+	WorkdirIsHome bool `json:"workdir_is_home"`
+	// Root es igual a Workdir. Se mantiene para los clientes de ADR-0015.
+	Root            string `json:"root"`
+	MemoryRev       int64  `json:"memory_rev"`
+	MemoryUpdatedAt int64  `json:"memory_updated_at,omitempty"`
+	CreatedAt       int64  `json:"created_at"`
 }
 
 // ProjectsResult responde a projects.list.
@@ -100,9 +126,41 @@ type ProjectsResult struct {
 }
 
 // AddProjectParams son los parámetros de projects.add. Root debe ser una ruta
-// absoluta a una carpeta; si ya es un proyecto, se devuelve ese.
+// absoluta a una carpeta; si ya hay un proyecto con esa carpeta, se devuelve
+// ese (el más antiguo).
 type AddProjectParams struct {
 	Root string `json:"root"`
+}
+
+// CreateProjectParams son los parámetros de projects.create. Workdir vacío =
+// carpeta personal.
+type CreateProjectParams struct {
+	Name    string `json:"name"`
+	Workdir string `json:"workdir,omitempty"`
+}
+
+// ProjectDetail responde a projects.get, projects.create, projects.update y
+// projects.set_memory: el proyecto con el texto de su memoria.
+type ProjectDetail struct {
+	Project
+	Memory string `json:"memory"`
+}
+
+// UpdateProjectParams son los parámetros de projects.update. Los campos
+// ausentes no cambian. Workdir "" vuelve a la carpeta personal.
+type UpdateProjectParams struct {
+	ProjectID string  `json:"project_id"`
+	Name      *string `json:"name,omitempty"`
+	Workdir   *string `json:"workdir,omitempty"`
+}
+
+// SetMemoryParams son los parámetros de projects.set_memory. BaseRev es la
+// MemoryRev que leyó el cliente; si la memoria cambió desde entonces, el
+// motor responde conflict y no escribe.
+type SetMemoryParams struct {
+	ProjectID string `json:"project_id"`
+	Memory    string `json:"memory"`
+	BaseRev   int64  `json:"base_rev"`
 }
 
 // Chat es una conversación de un proyecto con un proveedor fijo.
@@ -180,10 +238,12 @@ type RunsParams struct {
 
 // Run resume una ejecución.
 type Run struct {
-	ID         string `json:"id"`
-	ProjectID  string `json:"project_id"`
-	ChatID     string `json:"chat_id"`
-	Goal       string `json:"goal"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	ChatID    string `json:"chat_id"`
+	Goal      string `json:"goal"`
+	// Workdir es la carpeta donde trabaja la ejecución, fijada al crearla.
+	Workdir    string `json:"workdir,omitempty"`
 	State      string `json:"state"`
 	Reason     string `json:"reason,omitempty"`
 	FinalText  string `json:"final_text,omitempty"`

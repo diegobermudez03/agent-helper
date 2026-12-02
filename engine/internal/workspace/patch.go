@@ -335,7 +335,7 @@ func (w *Workspace) resolveForWrite(r *root, rel string) (target, bool, error) {
 			return target{}, false, ioErr(w.display(r, next), err)
 		}
 		real := path.Join(append([]string{pt.rel}, parts[i:]...)...)
-		if w.secrets.Match(real) {
+		if w.secret(r, real) {
 			return target{}, false, errf(KindSecret, w.display(r, real), "excluded by the secrets list")
 		}
 		return target{root: r, rel: real}, false, nil

@@ -41,12 +41,31 @@ export interface Chat {
 }
 
 /**
- * Project es una carpeta de trabajo autorizada.
+ * Project es un proyecto: nombre, memoria, historial y la carpeta donde
+ * trabajan sus ejecuciones nuevas (ADR-0016). El proyecto no es la carpeta:
+ * cambiarla no cambia el proyecto ni su memoria.
  */
 export interface Project {
     "id": string;
     "name": string;
+
+    /**
+     * Workdir es la ruta absoluta de la carpeta de trabajo efectiva: la
+     * elegida o, si no se eligió ninguna, la personal del usuario.
+     */
+    "workdir": string;
+
+    /**
+     * WorkdirIsHome indica que no se eligió carpeta y se usa la personal.
+     */
+    "workdir_is_home": boolean;
+
+    /**
+     * Root es igual a Workdir. Se mantiene para los clientes de ADR-0015.
+     */
     "root": string;
+    "memory_rev": number;
+    "memory_updated_at"?: number;
     "created_at": number;
 }
 
@@ -102,6 +121,11 @@ export interface Run {
     "project_id": string;
     "chat_id": string;
     "goal": string;
+
+    /**
+     * Workdir es la carpeta donde trabaja la ejecución, fijada al crearla.
+     */
+    "workdir"?: string;
     "state": string;
     "reason"?: string;
     "final_text"?: string;

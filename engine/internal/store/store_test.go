@@ -38,7 +38,7 @@ func TestMigrations(t *testing.T) {
 	ctx := context.Background()
 	s, file := openTest(t)
 	v, err := s.SchemaVersion(ctx)
-	if err != nil || v != 3 {
+	if err != nil || v != len(mustMigrations(t)) {
 		t.Fatalf("version = %d, %v", v, err)
 	}
 	info, err := os.Stat(file)
@@ -53,7 +53,7 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s2.GetProject(ctx, p.ID); err != nil || got.RootPath != "/tmp/demo" {
+	if got, err := s2.GetProject(ctx, p.ID); err != nil || got.Workdir != "/tmp/demo" {
 		t.Fatalf("reopen: %+v %v", got, err)
 	}
 	// Una base de una versión futura se rechaza.
@@ -83,11 +83,11 @@ func TestOneActiveRunPerChat(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
 	p, c := seed(t, s)
-	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "b", Limits: "{}"})
+	_, err = s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "b", Limits: "{}", Workdir: "/tmp/demo"})
 	if !errors.Is(err, ErrChatBusy) || !strings.Contains(err.Error(), r1.ID) {
 		t.Fatalf("second run: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestOneActiveRunPerChat(t *testing.T) {
 	}
 	// Otro chat del mismo proyecto sí puede tener la suya.
 	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "c", Limits: "{}"}); err != nil {
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "c", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
 		t.Fatal(err)
 	}
 	// Al terminar la primera, el chat queda libre.
@@ -104,7 +104,7 @@ func TestOneActiveRunPerChat(t *testing.T) {
 	if err := s.SaveRun(ctx, &r1, RunCreated); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "d", Limits: "{}"}); err != nil {
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "d", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
 		t.Fatalf("after finishing: %v", err)
 	}
 	runs, _ := s.ListRuns(ctx, c.ID)
@@ -118,7 +118,7 @@ func TestRunIsPinned(t *testing.T) {
 	s, _ := openTest(t)
 	p, c := seed(t, s)
 	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Context: "antes"})
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo", Context: "antes"})
 	if got, err := s.GetRun(ctx, r.ID); err != nil || got.Context != "antes" {
 		t.Fatalf("context = %q, %v", got.Context, err)
 	}
@@ -134,7 +134,7 @@ func TestRunIsPinned(t *testing.T) {
 	}
 	// El chat debe pertenecer al proyecto.
 	other, _ := s.EnsureProject(ctx, "otro", "/tmp/otro")
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: other.ID, ChatID: c2.ID, Goal: "x", Limits: "{}"}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: other.ID, ChatID: c2.ID, Goal: "x", Limits: "{}", Workdir: "/tmp/demo"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-project chat: %v", err)
 	}
 }
@@ -143,7 +143,7 @@ func TestSaveRunTransitions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
 	p, c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 
 	// Transición no permitida.
 	r.State = RunCompleted
@@ -189,7 +189,7 @@ func TestStepsAndActions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
 	p, c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}"})
+	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 	r.State = RunRunning
 	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
 		t.Fatal(err)
@@ -275,11 +275,11 @@ func TestListProjectsChatsAndRunsInState(t *testing.T) {
 	if err != nil || len(ps) != 2 || ps[0].ID != p.ID || ps[1].ID != p2.ID {
 		t.Fatalf("projects = %+v, %v", ps, err)
 	}
-	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c1.ID, Goal: "g", Limits: "{}"})
+	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c1.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "g", Limits: "{}"})
+	done, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,5 +303,47 @@ func TestListProjectsChatsAndRunsInState(t *testing.T) {
 	got, err := s.RunsInState(ctx, RunCreated, RunRunning)
 	if err != nil || len(got) != 1 || got[0].ID != r1.ID {
 		t.Fatalf("runs in state = %+v, %v", got, err)
+	}
+}
+
+// TASK-018: la memoria se reemplaza solo desde la revisión leída.
+func TestProjectMemoryCompareAndSwap(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	p, err := s.CreateProject(ctx, "notas", "")
+	if err != nil || p.Workdir != "" || p.MemoryRev != 0 {
+		t.Fatalf("create = %+v, %v", p, err)
+	}
+	rev, err := s.SetMemory(ctx, p.ID, "uses pnpm", 0)
+	if err != nil || rev != 1 {
+		t.Fatalf("first write = %d, %v", rev, err)
+	}
+	// Un segundo escritor que leyó la revisión 0 no pisa la 1.
+	if _, err := s.SetMemory(ctx, p.ID, "stale", 0); !errors.Is(err, ErrMemoryChanged) {
+		t.Fatalf("stale write = %v", err)
+	}
+	if rev, err = s.SetMemory(ctx, p.ID, "uses pnpm; tests in go", 1); err != nil || rev != 2 {
+		t.Fatalf("second write = %d, %v", rev, err)
+	}
+	if _, err := s.SetMemory(ctx, "prj_missing", "x", 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing project = %v", err)
+	}
+	// Cambiar nombre o carpeta no toca la memoria.
+	if err := s.RenameProject(ctx, p.ID, "notas 2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetProjectWorkdir(ctx, p.ID, "/w/notes"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, p.ID)
+	if err != nil || got.Name != "notas 2" || got.Workdir != "/w/notes" || got.Memory != "uses pnpm; tests in go" ||
+		got.MemoryRev != 2 || got.MemoryUpdatedAt.IsZero() {
+		t.Fatalf("project = %+v, %v", got, err)
+	}
+	if err := s.RenameProject(ctx, "prj_missing", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rename missing = %v", err)
+	}
+	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: "c", Goal: "g", Limits: "{}"}); err == nil {
+		t.Fatal("run without workdir accepted")
 	}
 }

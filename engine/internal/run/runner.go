@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -100,9 +101,12 @@ type Config struct {
 	// ModelFor elige el modelo de cada ejecución (por ejemplo, el proveedor
 	// de su chat). Se consulta en cada Resume.
 	ModelFor func(ctx context.Context, r store.Run) (model.Model, error)
-	// OpenEnv abre las herramientas del proyecto al que está fijada la
-	// ejecución (su raíz sale de la base, no del llamador).
-	OpenEnv func(ctx context.Context, p store.Project) (*Env, error)
+	// OpenEnv abre las herramientas en el directorio al que está fijada la
+	// ejecución (run.Workdir, que sale de la base, no del llamador).
+	OpenEnv func(ctx context.Context, run store.Run) (*Env, error)
+	// Home es el directorio de las ejecuciones de un proyecto sin carpeta
+	// elegida. Vacío = os.UserHomeDir().
+	Home string
 	// OnEvent recibe el progreso. Puede ser nil. Se llama de forma síncrona.
 	OnEvent func(Event)
 	Now     func() time.Time
@@ -157,6 +161,9 @@ type StartRequest struct {
 	// del trabajo anterior en el proyecto). Opcional.
 	Context string
 	Limits  Limits // los campos en cero toman DefaultLimits
+	// Workdir fija el directorio de trabajo. Vacío = el del proyecto, o la
+	// carpeta personal si el proyecto no tiene uno.
+	Workdir string
 }
 
 // Create registra una ejecución nueva sin avanzarla. Falla con
@@ -170,11 +177,37 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 		return store.Run{}, err
 	}
 	raw, _ := json.Marshal(l)
-	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal, Limits: string(raw), Context: strings.TrimSpace(req.Context)})
+	workdir := req.Workdir
+	if workdir == "" {
+		p, err := r.cfg.Store.GetProject(ctx, req.ProjectID)
+		if err != nil {
+			return store.Run{}, err
+		}
+		if workdir, err = r.workdir(p); err != nil {
+			return store.Run{}, err
+		}
+	}
+	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
+		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
 	return run, err
+}
+
+// workdir es el directorio del proyecto, o la carpeta personal si no tiene.
+func (r *Runner) workdir(p store.Project) (string, error) {
+	if p.Workdir != "" {
+		return p.Workdir, nil
+	}
+	if r.cfg.Home != "" {
+		return r.cfg.Home, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("run: project %s has no folder and the home folder is unknown: %w", p.Name, err)
+	}
+	return home, nil
 }
 
 // Start crea la ejecución y la avanza (ver Resume).
@@ -205,13 +238,9 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 	if err != nil {
 		return run, err
 	}
-	project, err := r.cfg.Store.GetProject(ctx, run.ProjectID)
+	env, err := r.cfg.OpenEnv(ctx, run)
 	if err != nil {
-		return run, err
-	}
-	env, err := r.cfg.OpenEnv(ctx, project)
-	if err != nil {
-		return run, fmt.Errorf("run: open project %s: %w", project.Name, err)
+		return run, fmt.Errorf("run: open working folder of %s: %w", run.ID, err)
 	}
 	if env.Close != nil {
 		defer env.Close()

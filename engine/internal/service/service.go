@@ -36,6 +36,9 @@ const (
 	maxViewDiff   = 256 << 10
 	maxGoalBytes  = 64 << 10
 	maxTitleBytes = 200
+	// maxMemoryBytes es el tope de la memoria de un proyecto: viaja en el
+	// primer mensaje de cada chat nuevo (~4k tokens).
+	maxMemoryBytes = 16 << 10
 	// maxReplyBytes es el tope de una respuesta del chat (el contrato limita
 	// el turno a 256 KiB; algo de margen para el texto alrededor del JSON).
 	maxReplyBytes = 512 << 10
@@ -50,7 +53,11 @@ type Config struct {
 	Providers *Providers
 	// Limits son los límites de las ejecuciones nuevas (cero = por defecto).
 	Limits run.Limits
-	Logf   func(format string, args ...any)
+	// Home es la carpeta personal: el directorio de los proyectos sin carpeta
+	// elegida y la base de las protecciones de rutas sensibles. Vacío =
+	// os.UserHomeDir().
+	Home string
+	Logf func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -76,11 +83,20 @@ func New(cfg Config) *Service {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
+	if cfg.Home == "" {
+		cfg.Home, _ = os.UserHomeDir()
+	}
+	if cfg.Home != "" {
+		if real, err := filepath.EvalSymlinks(cfg.Home); err == nil {
+			cfg.Home = real
+		}
+	}
 	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, ctx: context.Background()}
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  OpenEnv(cfg.DataDir),
+		OpenEnv:  OpenEnvHome(cfg.DataDir, cfg.Home),
 		ModelFor: s.modelFor,
+		Home:     cfg.Home,
 	})
 	return s
 }
@@ -162,21 +178,25 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList:   handle(s.providers),
-		api.MethodProjectsList:    handle(s.projects),
-		api.MethodProjectsAdd:     handle(s.addProject),
-		api.MethodProjectsSummary: handle(s.summary),
-		api.MethodProjectsHistory: handle(s.history),
-		api.MethodChatsList:       handle(s.chats),
-		api.MethodChatsCreate:     handle(s.createChat),
-		api.MethodRunsList:        handle(s.runs),
-		api.MethodRunsStart:       handle(s.startRun),
-		api.MethodRunsGet:         handle(s.getRun),
-		api.MethodRunsDecide:      handle(s.decide),
-		api.MethodRunsResolve:     handle(s.resolve),
-		api.MethodRunsCancel:      handle(s.cancel),
-		api.MethodRunsResume:      handle(s.resume),
-		api.MethodRunsReply:       handle(s.reply),
+		api.MethodProvidersList:     handle(s.providers),
+		api.MethodProjectsList:      handle(s.projects),
+		api.MethodProjectsAdd:       handle(s.addProject),
+		api.MethodProjectsCreate:    handle(s.createProject),
+		api.MethodProjectsGet:       handle(s.getProject),
+		api.MethodProjectsUpdate:    handle(s.updateProject),
+		api.MethodProjectsSetMemory: handle(s.setMemory),
+		api.MethodProjectsSummary:   handle(s.summary),
+		api.MethodProjectsHistory:   handle(s.history),
+		api.MethodChatsList:         handle(s.chats),
+		api.MethodChatsCreate:       handle(s.createChat),
+		api.MethodRunsList:          handle(s.runs),
+		api.MethodRunsStart:         handle(s.startRun),
+		api.MethodRunsGet:           handle(s.getRun),
+		api.MethodRunsDecide:        handle(s.decide),
+		api.MethodRunsResolve:       handle(s.resolve),
+		api.MethodRunsCancel:        handle(s.cancel),
+		api.MethodRunsResume:        handle(s.resume),
+		api.MethodRunsReply:         handle(s.reply),
 	}
 }
 
@@ -217,6 +237,8 @@ func toIPC(err error) error {
 		code = api.CodeNotFound
 	case errors.Is(err, store.ErrChatBusy):
 		code = api.CodeChatBusy
+	case errors.Is(err, store.ErrMemoryChanged):
+		code = api.CodeConflict
 	case errors.Is(err, run.ErrWrongState), errors.Is(err, run.ErrFinished):
 		code = api.CodeWrongState
 	default:
@@ -243,35 +265,146 @@ func (s *Service) projects(ctx context.Context, _ struct{}) (api.ProjectsResult,
 	}
 	out := api.ProjectsResult{Projects: make([]api.Project, 0, len(ps))}
 	for _, p := range ps {
-		out.Projects = append(out.Projects, projectOut(p))
+		out.Projects = append(out.Projects, s.projectOut(p))
 	}
 	return out, nil
 }
 
-func projectOut(p store.Project) api.Project {
-	return api.Project{ID: p.ID, Name: p.Name, Root: p.RootPath, CreatedAt: p.CreatedAt.UnixMilli()}
+func (s *Service) projectOut(p store.Project) api.Project {
+	out := api.Project{ID: p.ID, Name: p.Name, Workdir: p.Workdir, MemoryRev: p.MemoryRev, CreatedAt: p.CreatedAt.UnixMilli()}
+	if p.Workdir == "" {
+		out.Workdir, out.WorkdirIsHome = s.cfg.Home, true
+	}
+	out.Root = out.Workdir
+	if !p.MemoryUpdatedAt.IsZero() {
+		out.MemoryUpdatedAt = p.MemoryUpdatedAt.UnixMilli()
+	}
+	return out
+}
+
+func (s *Service) projectDetail(p store.Project) api.ProjectDetail {
+	return api.ProjectDetail{Project: s.projectOut(p), Memory: p.Memory}
+}
+
+// checkWorkdir valida una carpeta elegida por el usuario y la devuelve
+// resuelta (sin symlinks). Si es la carpeta personal, devuelve "" (el
+// proyecto sigue a la personal).
+func (s *Service) checkWorkdir(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		return "", invalid("the folder must be an absolute path (got %q)", dir)
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(dir))
+	if err != nil {
+		return "", invalid("folder: %v", err)
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return "", invalid("%s is not a folder", real)
+	}
+	if err := workspace.CheckRoot(real, s.cfg.Home); err != nil {
+		return "", invalid("%v", err)
+	}
+	if real == s.cfg.Home {
+		return "", nil
+	}
+	return real, nil
+}
+
+func cleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", invalid("the project name is empty")
+	}
+	if len(name) > maxTitleBytes {
+		name = clip(name, maxTitleBytes, "…")
+	}
+	return name, nil
 }
 
 func (s *Service) addProject(ctx context.Context, p api.AddProjectParams) (api.Project, error) {
-	if !filepath.IsAbs(p.Root) {
-		return api.Project{}, invalid("project root must be an absolute path (got %q)", p.Root)
-	}
-	root, err := filepath.EvalSymlinks(filepath.Clean(p.Root))
-	if err != nil {
-		return api.Project{}, invalid("project root: %v", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil || !info.IsDir() {
-		return api.Project{}, invalid("project root %s is not a folder", root)
-	}
-	if root == string(filepath.Separator) {
-		return api.Project{}, invalid("the whole disk cannot be a project")
-	}
-	pr, err := s.cfg.Store.EnsureProject(ctx, filepath.Base(root), root)
+	dir, err := s.checkWorkdir(p.Root)
 	if err != nil {
 		return api.Project{}, err
 	}
-	return projectOut(pr), nil
+	name := filepath.Base(dir)
+	if dir == "" {
+		dir = s.cfg.Home // la personal como carpeta explícita, como antes
+		name = filepath.Base(dir)
+	}
+	pr, err := s.cfg.Store.EnsureProject(ctx, name, dir)
+	if err != nil {
+		return api.Project{}, err
+	}
+	return s.projectOut(pr), nil
+}
+
+func (s *Service) createProject(ctx context.Context, p api.CreateProjectParams) (api.ProjectDetail, error) {
+	name, err := cleanName(p.Name)
+	if err != nil {
+		return api.ProjectDetail{}, err
+	}
+	dir := ""
+	if p.Workdir != "" {
+		if dir, err = s.checkWorkdir(p.Workdir); err != nil {
+			return api.ProjectDetail{}, err
+		}
+	}
+	pr, err := s.cfg.Store.CreateProject(ctx, name, dir)
+	if err != nil {
+		return api.ProjectDetail{}, err
+	}
+	return s.projectDetail(pr), nil
+}
+
+func (s *Service) getProject(ctx context.Context, p api.ProjectParams) (api.ProjectDetail, error) {
+	pr, err := s.cfg.Store.GetProject(ctx, p.ProjectID)
+	if err != nil {
+		return api.ProjectDetail{}, err
+	}
+	return s.projectDetail(pr), nil
+}
+
+func (s *Service) updateProject(ctx context.Context, p api.UpdateProjectParams) (api.ProjectDetail, error) {
+	if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
+		return api.ProjectDetail{}, err
+	}
+	var name, dir string
+	var err error
+	if p.Name != nil {
+		if name, err = cleanName(*p.Name); err != nil {
+			return api.ProjectDetail{}, err
+		}
+	}
+	if p.Workdir != nil && *p.Workdir != "" {
+		if dir, err = s.checkWorkdir(*p.Workdir); err != nil {
+			return api.ProjectDetail{}, err
+		}
+	}
+	if p.Name != nil {
+		if err := s.cfg.Store.RenameProject(ctx, p.ProjectID, name); err != nil {
+			return api.ProjectDetail{}, err
+		}
+	}
+	if p.Workdir != nil {
+		if err := s.cfg.Store.SetProjectWorkdir(ctx, p.ProjectID, dir); err != nil {
+			return api.ProjectDetail{}, err
+		}
+	}
+	return s.getProject(ctx, api.ProjectParams{ProjectID: p.ProjectID})
+}
+
+func (s *Service) setMemory(ctx context.Context, p api.SetMemoryParams) (api.ProjectDetail, error) {
+	mem := strings.TrimSpace(p.Memory)
+	if len(mem) > maxMemoryBytes {
+		return api.ProjectDetail{}, invalid("the memory is %d bytes; the limit is %d", len(mem), maxMemoryBytes)
+	}
+	if !utf8.ValidString(mem) {
+		return api.ProjectDetail{}, invalid("the memory is not valid UTF-8")
+	}
+	if _, err := s.cfg.Store.SetMemory(ctx, p.ProjectID, mem, p.BaseRev); err != nil {
+		return api.ProjectDetail{}, err
+	}
+	return s.getProject(ctx, api.ProjectParams{ProjectID: p.ProjectID})
 }
 
 func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult, error) {
@@ -318,7 +451,7 @@ func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.C
 func (s *Service) runOut(r store.Run) api.Run {
 	driving, derr := s.driver(r.ID)
 	out := api.Run{
-		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Goal: r.Goal, State: string(r.State), Reason: r.Reason,
+		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Goal: r.Goal, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
@@ -364,11 +497,11 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	}
 	var summary string
 	if p.WithSummary {
-		text, n, err := s.summaryText(ctx, c.ProjectID)
+		text, useful, err := s.summaryText(ctx, c.ProjectID)
 		if err != nil {
 			return api.Run{}, err
 		}
-		if n > 0 {
+		if useful {
 			summary = text
 		}
 	}
@@ -484,12 +617,30 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 	return s.continueRun(ctx, p.RunID)
 }
 
-// OpenEnv abre la raíz del proyecto al que está fijada una ejecución, con las
-// herramientas de lectura, apply_patch y run_tests. Las salidas de run_tests
-// van a <dataDir>/outputs/<proyecto>, fuera de la raíz del proyecto.
-func OpenEnv(dataDir string) func(context.Context, store.Project) (*run.Env, error) {
-	return func(_ context.Context, p store.Project) (*run.Env, error) {
-		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.RootPath}}, workspace.Options{})
+// OpenEnv abre el directorio al que está fijada una ejecución, con las
+// herramientas de lectura, apply_patch y run_tests, y las protecciones de la
+// carpeta personal de os.UserHomeDir(). Ver OpenEnvHome.
+func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) {
+	return OpenEnvHome(dataDir, "")
+}
+
+// OpenEnvHome es OpenEnv con la carpeta personal home (vacío =
+// os.UserHomeDir()). Si el directorio de la ejecución es la carpeta personal,
+// se excluyen sus zonas sensibles (workspace.HomeSecretPatterns). Las salidas
+// de run_tests van a <dataDir>/outputs/<proyecto>, fuera del directorio.
+func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.Env, error) {
+	return func(_ context.Context, r store.Run) (*run.Env, error) {
+		if r.Workdir == "" {
+			return nil, errors.New("the run has no working folder")
+		}
+		h := home
+		if h == "" {
+			h, _ = os.UserHomeDir()
+		}
+		if err := workspace.CheckRoot(r.Workdir, h); err != nil {
+			return nil, err
+		}
+		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}}, workspace.Options{Home: home})
 		if err != nil {
 			return nil, err
 		}
@@ -498,7 +649,7 @@ func OpenEnv(dataDir string) func(context.Context, store.Project) (*run.Env, err
 			ws.Close()
 			return nil, err
 		}
-		tester, err := testrun.New(testrun.Config{Workspace: ws, OutputDir: filepath.Join(dataDir, "outputs", p.ID)})
+		tester, err := testrun.New(testrun.Config{Workspace: ws, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID)})
 		if err == nil {
 			err = tester.Register(reg)
 		}

@@ -131,9 +131,9 @@ func (h *harness) restart() {
 	h.open()
 }
 
-func (h *harness) openEnv(_ context.Context, p store.Project) (*Env, error) {
-	h.opened = append(h.opened, p.RootPath)
-	ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.RootPath}}, workspace.Options{})
+func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
+	h.opened = append(h.opened, p.Workdir)
+	ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: p.Workdir}}, workspace.Options{})
 	if err != nil {
 		return nil, err
 	}

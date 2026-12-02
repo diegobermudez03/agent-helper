@@ -467,7 +467,7 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 		fmt.Fprintf(w, "reason:  %s\n", rn.Reason)
 	}
 	fmt.Fprintf(w, "project: %s (%s)\nchat:    %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
-		p.Name, p.RootPath, rn.ChatID, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
+		p.Name, rn.Workdir, rn.ChatID, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
 	acts, err := st.Actions(ctx, rn.ID)
 	if err != nil {
 		return a.fail(err)

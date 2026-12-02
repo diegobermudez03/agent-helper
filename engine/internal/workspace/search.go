@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
@@ -28,7 +29,8 @@ type SearchArgs struct {
 
 // SearchFiles busca texto línea a línea bajo una ruta. No sigue symlinks,
 // omite binarios, secretos, archivos grandes y DefaultSkipDirs. Se detiene al
-// llegar a max_results, MaxSearchFiles o MaxSearchOutputBytes.
+// llegar a max_results, MaxSearchFiles, MaxSearchDirs, MaxSearchDuration o
+// MaxSearchOutputBytes.
 func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output, error) {
 	if a.Query == "" {
 		return tools.Output{}, errf(KindInvalid, "", "query must not be empty")
@@ -59,7 +61,7 @@ func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output
 	}
 	limit = min(limit, MaxSearchResults)
 
-	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit}
+	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit, deadline: time.Now().Add(w.searchTime)}
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
 		return tools.Output{}, err
@@ -100,7 +102,11 @@ type searcher struct {
 	re    *regexp.Regexp
 	glob  string
 	limit int
+	// deadline acota el tiempo de la búsqueda: desde la carpeta personal, un
+	// árbol enorme no debe bloquear el turno.
+	deadline time.Time
 
+	dirs         int
 	out          strings.Builder
 	matches      int
 	filesMatched int
@@ -114,6 +120,15 @@ func (s *searcher) walk(r *root, dir string) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
+	if s.dirs == MaxSearchDirs {
+		s.stopReason = fmt.Sprintf("visiting %d folders", MaxSearchDirs)
+		return errStop
+	}
+	if time.Now().After(s.deadline) {
+		s.stopReason = fmt.Sprintf("searching for %s", s.w.searchTime)
+		return errStop
+	}
+	s.dirs++
 	d, err := r.r.Open(osPath(dir))
 	if err != nil {
 		return nil // carpeta ilegible: se omite sin abortar la búsqueda
@@ -126,7 +141,7 @@ func (s *searcher) walk(r *root, dir string) error {
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	for _, e := range entries {
 		rel := path.Join(dir, e.Name())
-		if s.w.secrets.Match(rel) || e.Type()&fs.ModeSymlink != 0 {
+		if s.w.secret(r, rel) || e.Type()&fs.ModeSymlink != 0 {
 			continue
 		}
 		if e.IsDir() {

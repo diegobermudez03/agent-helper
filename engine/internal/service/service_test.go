@@ -31,6 +31,7 @@ type harness struct {
 	t       *testing.T
 	base    string
 	project string
+	home    string // carpeta personal falsa (Config.Home)
 	st      *store.Store
 	svc     *Service
 	cancel  context.CancelFunc
@@ -47,8 +48,8 @@ func newHarness(t *testing.T, delay time.Duration) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	h := &harness{t: t, base: base, project: filepath.Join(base, "proj")}
-	for _, d := range []string{h.project, filepath.Join(base, "scripts")} {
+	h := &harness{t: t, base: base, project: filepath.Join(base, "proj"), home: filepath.Join(base, "home")}
+	for _, d := range []string{h.project, h.home, filepath.Join(base, "scripts")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -76,6 +77,7 @@ func (h *harness) start(delay time.Duration) {
 	svc := New(Config{
 		Store:     st,
 		DataDir:   h.base,
+		Home:      h.home,
 		Providers: &Providers{OllamaURL: "http://127.0.0.1:1", ScriptsDir: filepath.Join(h.base, "scripts"), ScriptDelay: delay},
 		Logf:      t.Logf,
 	})
