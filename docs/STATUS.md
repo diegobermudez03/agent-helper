@@ -37,11 +37,11 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
-| TASK-028 | Borrar y mover archivos, y peticiones HTTP | Pendiente | 027 |
+| TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 
 ## Tarea activa
 
-Ninguna. TASK-027 quedó hecha (extensión 0.5.0): cada proyecto tiene un modo de permisos que decide el motor (Preguntar por defecto, Aceptar cambios de archivos, Sin preguntar con aviso y confirmación). Con envío automático y "Sin preguntar", una tarea con un cambio y un comando termina sin ningún clic. El panel también resuelve acciones que quedaron a medias ("¿Se ejecutó?"). Próxima: TASK-028 (borrar, mover y HTTP), que debe pasar sus propuestas por la misma decisión.
+Ninguna. TASK-028 quedó hecha (extensión 0.6.0): `delete_path`, `move_path` y `http_request` pasan por propuesta y por el modo de permisos con un mecanismo común (`tools.Effect`), que MCP (TASK-023) puede reutilizar. El panel muestra qué se borra (para siempre), adónde se mueve o qué petición sale antes de aprobar. Próxima: TASK-022 (varias sesiones por chat lógico) o TASK-023 (MCP).
 
 ## Bloqueos
 
@@ -57,6 +57,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-028 (Opus, esfuerzo medio) en una sesión nueva: `delete_path`, `move_path` y `http_request` con propuesta y modo de permisos. Después TASK-022 y TASK-023.
+Ejecutar TASK-023 (MCP en el motor, Opus, esfuerzo medio) en una sesión nueva: sus herramientas pueden usar `tools.Effect` y la clase `mcp` para pasar por propuesta. Después TASK-022.
 
-Para Juan Diego, cuando quiera (no bloquea): probar en ChatGPT real "crea hello.py y ejecútalo" primero en Preguntar y luego con envío automático + "Sin preguntar" (en "Permisos", abajo en el panel). Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Empezar una conversación nueva en ChatGPT si la abierta es anterior a TASK-026. Siguen pendientes: revisar el automático con la pestaña en segundo plano y TASK-025.
+Para Juan Diego, cuando quiera (no bloquea): probar en ChatGPT real "crea hello.py y ejecútalo" primero en Preguntar y luego con envío automático + "Sin preguntar" (en "Permisos", abajo en el panel), y "borra hello.py" para ver la tarjeta de borrado. Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Empezar una conversación nueva en ChatGPT (las herramientas cambiaron). Siguen pendientes: revisar el automático con la pestaña en segundo plano y TASK-025.

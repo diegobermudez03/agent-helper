@@ -23,3 +23,5 @@ El motor ejecuta servidores MCP (stdio primero), el usuario los configura desde 
 ## Evidencia
 
 ## Notas
+
+- De TASK-028: una herramienta MCP puede registrarse con `tools.Definition.Effect` (`Prepare` guarda la llamada exacta como plan, `Execute` la hace, `Status` devuelve `EffectUnknown` salvo que el servidor diga que es de solo lectura) y `Class: tools.ClassMCP`: el runner ya la pasa por propuesta y modo de permisos. Para la tarjeta del panel, añadir un `kind` a `api.Effect` (`service.EffectView`) y su vista en `sidepanel/panel.js`.
