@@ -33,7 +33,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Hecha | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Hecha | 021 |
 | TASK-023 | MCP en el motor | Hecha | 019 |
-| TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
+| TASK-024 | Adaptadores de Gemini y DeepSeek | Bloqueada (prueba manual de Juan Diego) | 021 |
 | TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
@@ -41,11 +41,11 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-Ninguna. TASK-022 quedó hecha (ADR-0023, esquema 8, extensión 0.8.0): un chat del motor ocupa varias conversaciones del proveedor seguidas. El motor cuenta el tamaño de la conversación actual y, al pasar del tope del sitio (o si el chat avisa que se llenó, o si el usuario pulsa "Seguir en una conversación nueva"), el siguiente texto es un traspaso (instrucciones, mensaje del usuario, memoria, tareas anteriores, lo hecho en el ciclo y los resultados nuevos) que la extensión escribe en una conversación nueva que abre ella misma. El panel sigue mostrando un solo chat. Próxima: TASK-024 (adaptadores de Gemini y DeepSeek).
+TASK-024, a la espera de la prueba manual. Lo automatizable está hecho (ADR-0024, extensión 0.9.0): adaptadores `gemini-web` y `deepseek-web`, variantes `/g/` y `/d/` del sitio de pruebas, razonamiento visible descartado al leer la respuesta, conversación nueva en cada sitio y aviso obligatorio de DeepSeek (datos en China, ley china) antes de la primera tarea. E2E completa, sitio de pruebas y kit en verde. Los selectores de los sitios reales no están confirmados.
 
 ## Bloqueos
 
-Ninguno.
+- TASK-024: prueba manual en gemini.google.com y chat.deepseek.com (Juan Diego; DeepSeek desde un equipo personal).
 
 ## Entorno verificado
 
@@ -57,6 +57,10 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-024 (adaptadores de Gemini y DeepSeek) en una sesión nueva. Necesitan también `conversationFull()` y la dirección de una conversación nueva (ADR-0023).
+Juan Diego: probar TASK-024 en los sitios reales.
 
-Para Juan Diego, cuando quiera (no bloquea): cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh`, recargar la extensión en `chrome://extensions` y empezar una conversación nueva en ChatGPT (las instrucciones cambiaron). En una tarea de varios pasos, prueba "Seguir en una conversación nueva" cuando el panel pida aprobar un paso: ChatGPT debe abrir un chat nuevo con el traspaso y terminar la tarea (TASK-022). Luego, en el panel → "Conectores" → "Añadir un conector" → "Pegar la configuración JSON" con `{"mcpServers": {"everything": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything"]}}}` → Añadir (la prueba debe listar sus herramientas), y en el chat: "usa el conector everything para sumar 2 y 3" (la tarjeta pide aprobar). Es la prueba con un servidor real que no se pudo hacer desde la sesión. Siguen pendientes: probar en ChatGPT real "crea hello.py y ejecútalo" con los modos de permisos, revisar el automático con la pestaña en segundo plano y TASK-025.
+1. Gemini (en este equipo): en `chrome://extensions` recarga Agent Helper (versión 0.9.0; el motor no cambió, no hace falta reiniciarlo). Abre gemini.google.com/app, pulsa el ícono de Agent Helper, elige un proyecto con una carpeta de prueba y escribe en el panel "crea hola.txt con un saludo". Aprueba cada envío con "Enviar al chat" y el cambio del archivo. Debe terminar con hola.txt creado y la respuesta final en el panel. Prueba también "Seguir en una conversación nueva" en un paso que espere aprobación.
+2. DeepSeek (equipo personal, el de trabajo bloquea el dominio): instala el kit (`scripts/build-tester-kit.sh` → `dist/agent-helper-kit-*.zip`, con `kit/instalar.sh`), abre chat.deepseek.com, acepta el aviso del panel y repite la misma tarea, una vez con DeepThink activado.
+3. Si algo falla en un sitio (no reconoce la página, no envía, no lee la respuesta o lee el razonamiento): panel → Ayuda → "Copiar diagnóstico de la página" y pégamelo (no lleva el texto de la conversación). Con eso ajusto el adaptador.
+
+Siguen pendientes de antes, cuando quiera: la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano y TASK-025. Después de todo eso queda TASK-017 (validación con personas).
