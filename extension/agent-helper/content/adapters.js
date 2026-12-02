@@ -14,9 +14,13 @@
 //   hasError()           el chat mostró un error tras el último mensaje
 //   tooLong()            ese error dice que el mensaje era demasiado largo
 //   messages(role)       nodos de mensaje del rol 'user' | 'assistant', en orden
+//   sendButton()         el botón de enviar visible, o null
 //
-// La extensión nunca pulsa enviar ni simula Enter: solo escribe en el cuadro
-// (ADR-0011). Tampoco lee tokens ni llama al backend del sitio.
+// Envío (TASK-021, ADR-0016, ADR-0020): en los modos "aprobar y enviar" y
+// "automático" la extensión pulsa el botón de enviar con un clic normal de
+// DOM (button.click()). Sin camuflaje: nada de tecleo simulado, aleatoriedad,
+// Enter simulado ni chrome.debugger. Si el sitio no acepta ese clic, el sitio
+// pasa a modo manual. Nunca lee tokens ni llama al backend del sitio.
 
 const $ = (sel, root = document) => root.querySelector(sel)
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
@@ -86,6 +90,13 @@ const chatgptTestid = {
   tooLong: () => tooLongNotice('[data-testid=error], [role=alert]', `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   messages: turnNodes,
   keyOf: turnKey,
+  // chatgpt.com (2026-11): data-testid=send-button (aria-label "Send prompt")
+  // en el formulario del cuadro, oculto mientras está vacío.
+  sendButton: () => {
+    const form = chatgptTestid.composer()?.closest('form')
+    const sel = '[data-testid=send-button], #composer-submit-button, button[aria-label="Send prompt"]'
+    return [...(form ? $$(sel, form) : []), ...$$(sel)].find(visible) ?? null
+  },
 }
 // El último turno de chatgpt.com dice si terminó (data-talvt-turn-state).
 function lastTurnBusy() {
@@ -108,6 +119,7 @@ const chatgptTurns = {
   hasError: () => afterLastMessage($('.error-banner'), 'article.turn'),
   tooLong: () => tooLongNotice('.error-banner', 'article.turn'),
   messages: (role) => $$(`article.turn.${role}`),
+  sendButton: () => [$('button[aria-label="Send message"]')].find(visible) ?? null,
 }
 
 // Un aviso de error cuenta solo si va después del último mensaje.
@@ -318,4 +330,18 @@ function pageSignature() {
   }, null, 1)
 }
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, ADAPTERS }
+// Pulsa enviar con un clic de DOM. Devuelve 'clicked', 'no_button' (no hay
+// botón visible) o 'disabled'. Que el sitio lo acepte se comprueba después:
+// el mensaje aparece en la conversación y el cuadro se vacía.
+function clickSend(variant) {
+  const b = variant.sendButton?.()
+  if (!b) return 'no_button'
+  if (b.disabled || b.getAttribute('aria-disabled') === 'true') return 'disabled'
+  b.click()
+  return 'clicked'
+}
+
+// Sitios donde se puede activar el modo automático (ADR-0016). Claude nunca.
+const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
+
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, clickSend, ADAPTERS, AUTO_SITES }

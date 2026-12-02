@@ -29,6 +29,9 @@ function h(tag, attrs = {}, ...kids) {
   return el
 }
 
+// Hijos de un elemento sin los vacíos de las condiciones (`cond && el`).
+const kids = (...list) => list.flat().filter((k) => k != null && k !== false && k !== '')
+
 // Un manejador que solo corre con gestos del usuario.
 const trusted = (fn) => (e) => {
   if (!e.isTrusted) return
@@ -358,9 +361,12 @@ function renderChat() {
 // ---- Estado y compositor ------------------------------------------------------
 
 let lastStatusKey = ''
+let pendingOpen = false // el usuario abrió el texto del mensaje
+const secondsLeft = (at) => String(Math.max(1, Math.ceil((at - Date.now()) / 1000)))
+
 function renderStatus() {
   const a = view.active
-  const key = JSON.stringify(a && [a.runId, a.phase, a.error, a.canInsert, a.canResume, a.canCancel])
+  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length])
   if (key === lastStatusKey) return
   lastStatusKey = key
   const box = $('#status')
@@ -368,13 +374,113 @@ function renderStatus() {
   const report = (e) => {
     if (e) box.querySelector('[name=cmd-error]').textContent = e
   }
-  box.replaceChildren(
+  // Un botón que se desactiva mientras su orden está en curso.
+  const once = (name, text, c, args, cls) => btn(name, text, async (e) => {
+    e.target.disabled = true
+    const err = await cmd(c, args)
+    report(err)
+    if (err) e.target.disabled = false
+  }, cls)
+  let pending = null
+  if (a.pending) {
+    pending = h('details', { class: 'pending', name: 'pending', open: pendingOpen },
+      h('summary', {}, `Mensaje del paso ${a.step + 1} para el chat (${a.pendingChars.toLocaleString()} caracteres)`),
+      h('pre', { name: 'pending-text' }, a.pending + (a.pendingChars > a.pending.length ? '\n…' : '')))
+    pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
+  }
+  box.replaceChildren(...kids(
     a.error && h('p', { class: 'err small', name: 'run-error' }, a.error),
     h('p', { class: 'err small', name: 'cmd-error' }),
+    pending,
+    a.phase === 'countdown' && h('p', { class: 'small', name: 'countdown-row' }, 'Se envía al chat en ', h('b', { name: 'countdown' }, secondsLeft(a.sendAt)), ' s.'),
+    a.phase === 'send_stopped' && h('p', { class: 'small', name: 'stopped' }, 'Envío detenido. La tarea sigue esperando: pulsa "Seguir" o envía tú el mensaje en el chat.'),
     h('div', { class: 'row' },
+      a.canApproveSend && once('approve-send', 'Enviar al chat', 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
+      a.canStop && once('stop-send', 'Detener', 'stopSend', {}),
+      a.canContinue && once('continue-send', 'Seguir', 'continueSend', {}, 'primary'),
       a.canInsert && btn('insert', 'Insertar el mensaje', async () => report(await cmd('insert')), 'primary'),
       a.canResume && btn('resume', 'Reintentar', async () => report(await cmd('resume')), 'primary'),
-      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel')))))
+      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel'))))))
+}
+
+// La cuenta regresiva corre en el panel: la vista solo trae la hora de envío.
+setInterval(() => {
+  const el = $('[name=countdown]')
+  if (el && view?.active?.sendAt) el.textContent = secondsLeft(view.active.sendAt)
+}, 250)
+
+// ---- Modo de envío (TASK-021, ADR-0016) -------------------------------------------
+
+const MODE_TEXT = {
+  manual: ['Manual', 'tú pulsas enviar en el chat en cada mensaje.'],
+  approve: ['Aprobar y enviar', 'revisas cada mensaje aquí y, al aprobarlo, la extensión lo envía.'],
+  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos siguen pidiendo tu aprobación.'],
+}
+const riskText = (label) =>
+  `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
+let confirmingAuto = false
+let sendSettingsError = ''
+let lastSendKey = ''
+
+function renderSend() {
+  const s = view.send
+  const key = JSON.stringify([s, confirmingAuto, sendSettingsError])
+  if (key === lastSendKey) return
+  lastSendKey = key
+  const notice = $('#send-notice')
+  $('#send-settings').classList.toggle('hidden', !s)
+  if (!s) return notice.replaceChildren()
+  const again = () => {
+    lastSendKey = ''
+    render()
+  }
+  const setErr = (e) => {
+    sendSettingsError = e
+    again()
+  }
+  // Avisos fuera de los ajustes: se ven siempre.
+  notice.replaceChildren(...kids(
+    s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
+      h('p', {}, h('b', {}, 'Modo automático activo. '), riskText(s.label))),
+    s.rejected && h('div', { class: 'warn', name: 'send-rejected' },
+      h('p', {}, `${s.rejected} Por ahora envías tú cada mensaje en el chat (modo manual).`),
+      btn('retry-send', 'Volver a probar el envío por la extensión', () => runCmd('retrySend', {}, setErr), 'link'))))
+  $('#send-settings summary').textContent = `Envío: ${MODE_TEXT[s.effective][0]}` + (s.effective === 'manual' ? '' : ` · ${s.interval} s entre mensajes`)
+  const shown = confirmingAuto ? 'auto' : s.mode
+  const radios = Object.entries(MODE_TEXT).map(([mode, [title, desc]]) => {
+    const off = mode === 'auto' && !s.autoAllowed
+    const input = h('input', { type: 'radio', name: 'send-mode', value: mode, checked: shown === mode, disabled: off })
+    input.addEventListener('change', (e) => {
+      if (!e.isTrusted) return
+      sendSettingsError = ''
+      confirmingAuto = mode === 'auto'
+      if (confirmingAuto) return again()
+      runCmd('setSendMode', { mode }, setErr)
+    })
+    return h('label', { class: 'check', 'data-mode': mode }, input,
+      h('span', {}, h('b', {}, title), ': ', desc, off ? ' No está disponible en este chat.' : ''))
+  })
+  const confirm = confirmingAuto && h('div', { class: 'card', name: 'auto-confirm' },
+    h('h2', {}, 'Activar el modo automático'),
+    h('p', { class: 'small' }, riskText(s.label)),
+    h('div', { class: 'row grow' },
+      btn('confirm-auto', 'Entiendo el riesgo, activarlo', async () => {
+        if (await runCmd('setSendMode', { mode: 'auto', acknowledged: true }, setErr)) {
+          confirmingAuto = false
+          again()
+        }
+      }, 'primary'),
+      btn('cancel-auto', 'Cancelar', () => {
+        confirmingAuto = false
+        again()
+      })))
+  const interval = h('input', { type: 'number', name: 'interval', min: 3, max: 600, step: 1, value: s.interval })
+  const intervalRow = h('div', { class: 'row' },
+    h('span', { class: 'small' }, 'Esperar'), interval, h('span', { class: 'small' }, 's entre mensajes'),
+    btn('set-interval', 'Guardar', () => runCmd('setInterval', { seconds: Number(interval.value) }, setErr), 'link'))
+  $('#send-settings-body').replaceChildren(...kids(...radios, confirm,
+    h('p', { class: 'muted small' }, 'Antes de cada envío de la extensión hay una espera, para que veas lo que pasa y puedas detenerlo, y para no gastar de golpe los mensajes de tu plan.'),
+    intervalRow, sendSettingsError && h('p', { class: 'err small', name: 'send-settings-error' }, sendSettingsError)))
 }
 
 const message = $('[name=message]')
@@ -578,6 +684,7 @@ function render() {
   renderProject()
   renderChat()
   renderStatus()
+  renderSend()
   renderComposer()
   if (history.projectId !== v.projectId) refreshHistory()
   else renderHistory()

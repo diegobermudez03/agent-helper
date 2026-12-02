@@ -20,13 +20,29 @@
 // 4. Publica una vista (proyecto, chat con sus ciclos y pasos, fase actual)
 //    a los paneles conectados y al indicador de la página.
 //
-// Nunca pulsa enviar ni simula Enter. El estado de la pestaña vive en el
-// service worker (sobrevive a recargas): chatId, projectId, conv
-// (conversación del sitio), runId (ejecución sin terminar), insertedStep
-// (paso cuyo texto ya se escribió), baseUserKey (último mensaje del usuario al
-// escribirlo), deliveredStep, tooLongStuck y dismissed (propuestas de memoria
-// descartadas). Los mensajes se identifican por su id (adapter keyOf) y, si la
-// variante no tiene, por su posición.
+// Modos de envío por sitio (TASK-021, ADR-0016, ADR-0020), guardados en
+// chrome.storage.local (sendPrefs[site] = {mode, interval, rejected}):
+//   manual   el usuario pulsa enviar en el chat (fase prompt_inserted).
+//   approve  por defecto: el panel muestra el mensaje y "Enviar al chat"
+//            (approve_send); al aprobar, la extensión pulsa enviar.
+//   auto     la extensión pulsa enviar sola (solo AUTO_SITES), con aviso.
+// Entre que el mensaje queda listo y el envío pasan al menos `interval`
+// segundos (cuenta regresiva, fase countdown), salvo el primer mensaje del
+// ciclo, que el usuario acaba de escribir en el panel. "Detener" retiene el
+// envío (send_stopped) sin tocar la ejecución, que sigue en awaiting_reply.
+// Si tras el clic el mensaje no aparece en el chat y sigue en el cuadro, el
+// sitio rechazó el envío de la extensión: queda en modo manual (rejected)
+// hasta que el usuario pida volver a probar. Sin camuflaje: un clic de DOM y
+// nada más.
+//
+// El estado de la pestaña vive en el service worker (sobrevive a recargas):
+// chatId, projectId, conv (conversación del sitio), runId (ejecución sin
+// terminar), insertedStep (paso cuyo texto ya se escribió), readyAt (cuándo),
+// baseUserKey (último mensaje del usuario al escribirlo), approvedStep (paso
+// aprobado para enviar), hold (envío detenido), clicked ({step, at}: la
+// extensión pulsó enviar), deliveredStep, tooLongStuck y dismissed
+// (propuestas de memoria descartadas). Los mensajes se identifican por su id
+// (adapter keyOf) y, si la variante no tiene, por su posición.
 //
 // Panel ↔ página: el panel abre un puerto 'ah-panel' (chrome.tabs.connect) y
 // recibe {type: 'view', view}; manda {type: 'cmd', id, name, ...} y recibe
@@ -38,6 +54,42 @@
   const CHAT_RUNS = 20 // ciclos del chat que se muestran en el panel
   const FINISHED = new Set(['completed', 'cancelled', 'failed'])
   const send = (msg) => chrome.runtime.sendMessage(msg)
+
+  // ---- Modos de envío ---------------------------------------------------------
+
+  const MODES = ['manual', 'approve', 'auto']
+  const INTERVAL = { def: 5, min: 3, max: 600 } // segundos entre mensajes
+  const SEND_CONFIRM_MS = 4000 // tras el clic, cuánto esperar a que el chat lo muestre
+  const BUTTON_WAIT_MS = 5000 // cuánto esperar a que aparezca el botón de enviar
+  const SHOW_PENDING = new Set(['approve_send', 'countdown', 'send_stopped'])
+  const PREVIEW_CHARS = 20000 // texto del mensaje que se muestra en el panel
+  let sendPrefs = {}
+  let started = false // el estado de la pestaña ya se leyó
+
+  // Preferencias efectivas de un sitio. `effective` es el modo que se aplica:
+  // manual si el sitio rechazó el envío de la extensión.
+  function prefsFor(site) {
+    const p = (site && sendPrefs[site]) || {}
+    let mode = MODES.includes(p.mode) ? p.mode : 'approve'
+    if (mode === 'auto' && !AUTO_SITES.has(site)) mode = 'approve'
+    const n = Math.round(Number(p.interval))
+    const interval = Number.isFinite(n) && p.interval != null ? Math.min(INTERVAL.max, Math.max(INTERVAL.min, n)) : INTERVAL.def
+    const rejected = mode !== 'manual' && p.rejected ? p.rejected : null
+    return { mode, interval, rejected, effective: rejected ? 'manual' : mode }
+  }
+
+  async function updatePrefs(site, patch) {
+    const all = (await chrome.storage.local.get('sendPrefs')).sendPrefs ?? {}
+    all[site] = { ...all[site], ...patch }
+    await chrome.storage.local.set({ sendPrefs: all })
+    sendPrefs = all
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.sendPrefs) return
+    sendPrefs = changes.sendPrefs.newValue ?? {}
+    if (started) tick()
+  })
 
   async function rpc(method, params) {
     const r = await send({ type: 'rpc', method, params })
@@ -219,7 +271,8 @@
           tab.runId = r.id
           // El último mensaje del usuario es el texto de este paso: ya se envió.
           const users = v.messages('user')
-          if (r.state === 'awaiting_reply' && last.run === r.id && last.step === r.step_count && last.index === users.length - 1) {
+          // La marca lleva step_count + 1.
+          if (r.state === 'awaiting_reply' && last.run === r.id && last.step === r.step_count + 1 && last.index === users.length - 1) {
             tab.insertedStep = r.step_count
             tab.baseUserKey = users.length > 1 ? keyAt(v, users, users.length - 2) : null
           }
@@ -295,7 +348,10 @@
       chatId = await newChat()
       run = await rpc('runs.start', { chat_id: chatId, goal: text, with_summary: !!withSummary, fresh_conversation: fresh })
     }
-    tab = { chatId, projectId: pid, conv: conversationKey(), runId: run.id, dismissed: tab.chatId === chatId ? tab.dismissed : undefined }
+    // El primer mensaje (step_count 0; la marca lleva step_count + 1) lleva
+    // lo que el usuario acaba de escribir en el panel: pulsar Enviar ahí ya es
+    // aprobarlo.
+    tab = { chatId, projectId: pid, conv: conversationKey(), runId: run.id, approvedStep: 0, dismissed: tab.chatId === chatId ? tab.dismissed : undefined }
     runError = ''
     lastReply = null
     chat.at = 0
@@ -328,21 +384,27 @@
       if (composerText(page.composer).trim() && !insertRequested)
         return ['composer_busy', 'El cuadro del chat tiene texto. Pulsa "Insertar el mensaje" para reemplazarlo.', { canInsert: true }]
       if (!insert(page, run)) return ['insert_failed', 'No se escribió el mensaje.', { canInsert: true }]
-      tab = { ...tab, insertedStep: step, baseUserKey: lastUserKey(v) }
+      tab = { ...tab, insertedStep: step, readyAt: Date.now(), baseUserKey: lastUserKey(v), clicked: null }
       lastReply = null
       await saveTab()
-      return ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
+      return beforeSend(page, run)
     }
     const users = v.messages('user')
     const sentKey = lastUserKey(v)
     if (!sentKey || sentKey === tab.baseUserKey) {
-      // Aún no lo envía. Si borró el texto (o recargó la página), ofrecer
-      // escribirlo otra vez.
-      if (insertRequested && page.state === 'ready' && insert(page, run))
-        return ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
-      if (!composerText(page.composer).trim())
+      // Aún no se envió. Si el usuario borró el texto (o recargó la página),
+      // ofrecer escribirlo otra vez.
+      if (insertRequested && page.state === 'ready' && insert(page, run)) {
+        tab = { ...tab, clicked: null }
+        await saveTab()
+        return beforeSend(page, run)
+      }
+      if (!composerText(page.composer).trim()) {
+        // La extensión acaba de pulsar enviar: el chat puede tardar en mostrarlo.
+        if (tab.clicked?.step === step && Date.now() - tab.clicked.at < 3 * SEND_CONFIRM_MS) return ['sending', 'Enviando el mensaje al chat…']
         return ['reinsert', 'El mensaje ya no está en el cuadro del chat.', { canInsert: true }]
-      return ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
+      }
+      return beforeSend(page, run)
     }
     // Respuestas: mensajes del asistente después del que envió el usuario.
     const lastUser = users.at(-1)
@@ -374,6 +436,49 @@
     return ['delivered', 'Leyendo la respuesta del chat…']
   }
 
+  // El mensaje del paso está en el cuadro y no se ha enviado: según el modo
+  // del sitio, espera al usuario, pide aprobarlo, cuenta o pulsa enviar.
+  async function beforeSend(page, run) {
+    const step = run.step_count
+    const p = prefsFor(page.site)
+    const manual = ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
+    if (tab.clicked?.step === step) {
+      if (Date.now() - tab.clicked.at < SEND_CONFIRM_MS) return ['sending', 'Enviando el mensaje al chat…']
+      // Pasó el plazo, el texto sigue en el cuadro y el chat no muestra el
+      // mensaje: el sitio no acepta el envío de la extensión. No se insiste
+      // (podría duplicar el mensaje): el sitio pasa a modo manual.
+      if (p.effective !== 'manual') await rejectSite(page, 'no aceptó el envío hecho por la extensión')
+      return manual
+    }
+    if (p.effective === 'manual') return manual
+    if (tab.hold) return ['send_stopped', 'Envío detenido. Pulsa "Seguir" o envía tú el mensaje en el chat.', { canContinue: true }]
+    if (p.mode === 'approve' && tab.approvedStep !== step)
+      return ['approve_send', 'Revisa el mensaje y pulsa "Enviar al chat" en el panel.', { canApproveSend: true }]
+    // El intervalo empieza cuando el mensaje queda listo (se suma al
+    // procesamiento). El primer mensaje del ciclo lo escribió el usuario.
+    const sendAt = (tab.readyAt ?? 0) + (step === 0 ? 0 : p.interval * 1000)
+    if (Date.now() < sendAt) return ['countdown', 'El mensaje se enviará al chat en unos segundos.', { sendAt, canStop: true }]
+    if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT[page.state] ?? 'El chat no está listo.']
+    const button = page.variant.sendButton?.()
+    if (!button || button.disabled) {
+      if (Date.now() - sendAt > BUTTON_WAIT_MS) {
+        await rejectSite(page, 'no muestra un botón de enviar que la extensión pueda usar')
+        return manual
+      }
+      return ['sending', 'Enviando el mensaje al chat…']
+    }
+    // Se guarda antes de pulsar: si la página se recarga a mitad, no se
+    // vuelve a pulsar sin comprobar.
+    tab = { ...tab, clicked: { step, at: Date.now() } }
+    await saveTab()
+    clickSend(page.variant)
+    return ['sending', 'Enviando el mensaje al chat…']
+  }
+
+  async function rejectSite(page, why) {
+    await updatePrefs(page.site, { rejected: { at: Date.now(), reason: `${page.adapter.label} ${why}.` } })
+  }
+
   // El chat rechazó el mensaje por largo (protocolo v2): el motor baja el
   // tope de mensaje y vuelve a armar el texto, con los resultados recortados
   // (la IA lee el resto con read_output). Luego se escribe de nuevo.
@@ -391,7 +496,8 @@
       await saveTab()
       return ['chat_error', PAGE_WAIT.too_long_stuck]
     }
-    tab = { ...tab, insertedStep: null, baseUserKey: lastUserKey(v) }
+    // El mensaje rehecho es otro texto: en "aprobar y enviar" se aprueba otra vez.
+    tab = { ...tab, insertedStep: null, baseUserKey: lastUserKey(v), approvedStep: null, clicked: null }
     await saveTab()
     return ['too_long', 'El chat rechazó el mensaje por largo. Preparo uno más corto…']
   }
@@ -453,7 +559,14 @@
         phase = 'unknown'
         message = run.state
     }
-    active = { runId: run.id, state: run.state, phase, message, error: runError, canInsert: !!opts.canInsert, canResume: !!opts.canResume, canCancel: true }
+    active = {
+      runId: run.id, state: run.state, step: run.step_count, phase, message, error: runError,
+      canInsert: !!opts.canInsert, canResume: !!opts.canResume, canCancel: true,
+      canApproveSend: !!opts.canApproveSend, canStop: !!opts.canStop, canContinue: !!opts.canContinue, sendAt: opts.sendAt ?? 0,
+      // El mensaje que se va a enviar, para revisarlo en el panel.
+      pending: SHOW_PENDING.has(phase) ? clip(run.pending_prompt ?? '', PREVIEW_CHARS) : '',
+      pendingChars: SHOW_PENDING.has(phase) ? (run.pending_prompt ?? '').length : 0,
+    }
   }
 
   // ---- Vista para el panel -------------------------------------------------
@@ -516,7 +629,17 @@
       sendBlocked,
       // Contarle a un chat nuevo lo hecho antes en el proyecto.
       offerSummary: firstInChat && others > 0 ? others : 0,
+      send: sendView(page),
       error: engineError,
+    }
+  }
+
+  function sendView(page) {
+    if (!page.site) return null
+    const p = prefsFor(page.site)
+    return {
+      site: page.site, label: page.adapter?.label ?? page.site, mode: p.mode, effective: p.effective, interval: p.interval,
+      autoAllowed: AUTO_SITES.has(page.site), rejected: p.rejected?.reason ?? '',
     }
   }
 
@@ -536,8 +659,11 @@
     // Indicador en la página: lo que pasa ahora, en una línea.
     let msg, tone
     if (active) {
-      msg = active.phase === 'approval' ? 'revisa el cambio en el panel lateral.' : active.message
-      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval'].includes(active.phase) ? 'act' : ''
+      if (active.phase === 'approval') msg = 'revisa el cambio en el panel lateral.'
+      else if (active.phase === 'approve_send') msg = 'aprueba el envío del mensaje en el panel lateral.'
+      else if (active.phase === 'countdown') msg = `envío al chat en ${Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000))} s (puedes detenerlo en el panel).`
+      else msg = active.message
+      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped'].includes(active.phase) ? 'act' : ''
     } else if (page.state === 'ui_unrecognized') {
       msg = 'no reconozco esta página.'
       tone = 'bad'
@@ -568,6 +694,55 @@
       case 'insert':
         insertRequested = true
         return null
+      case 'approveSend': {
+        // Solo el mensaje que el panel mostró: el del paso que sigue escrito.
+        if (!tab?.runId || m.runId !== tab.runId || Number(m.step) !== tab.insertedStep || tab.deliveredStep === tab.insertedStep)
+          return 'Ese mensaje ya no espera aprobación.'
+        tab = { ...tab, approvedStep: tab.insertedStep, hold: false }
+        await saveTab()
+        return null
+      }
+      case 'stopSend':
+        // En "aprobar y enviar" vuelve a pedir la aprobación; en automático
+        // retiene el envío hasta "Seguir". La ejecución no cambia.
+        if (!tab?.runId) return null
+        tab = prefsFor(inspectPage().site).mode === 'approve' ? { ...tab, approvedStep: null } : { ...tab, hold: true }
+        await saveTab()
+        return null
+      case 'continueSend':
+        if (!tab?.runId) return null
+        tab = { ...tab, hold: false, readyAt: Date.now() }
+        await saveTab()
+        return null
+      case 'setSendMode': {
+        const site = inspectPage().site
+        if (!site) return 'Esta página no es de un chat conocido.'
+        const mode = String(m.mode ?? '')
+        if (!MODES.includes(mode)) return 'Modo desconocido.'
+        if (mode === 'auto' && !AUTO_SITES.has(site)) return 'El modo automático no está disponible en este chat.'
+        if (mode === 'auto' && m.acknowledged !== true) return 'Confirma el aviso para activar el modo automático.'
+        await updatePrefs(site, { mode, ...(mode === 'auto' ? { autoAcknowledgedAt: Date.now() } : {}) })
+        return null
+      }
+      case 'setInterval': {
+        const site = inspectPage().site
+        const n = Number(m.seconds)
+        if (!site) return 'Esta página no es de un chat conocido.'
+        if (!Number.isInteger(n) || n < INTERVAL.min || n > INTERVAL.max) return `El intervalo va de ${INTERVAL.min} a ${INTERVAL.max} segundos.`
+        await updatePrefs(site, { interval: n })
+        return null
+      }
+      case 'retrySend': {
+        // Volver a probar el envío por la extensión en un sitio que lo rechazó.
+        const site = inspectPage().site
+        if (!site) return null
+        await updatePrefs(site, { rejected: null })
+        if (tab?.runId) {
+          tab = { ...tab, clicked: null, readyAt: Date.now() }
+          await saveTab()
+        }
+        return null
+      }
       case 'cancel':
         if (tab?.runId) await rpc('runs.cancel', { run_id: tab.runId })
         return null
@@ -648,9 +823,11 @@
     })
   }
 
-  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' })]).then(([hello, r]) => {
+  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get('sendPrefs')]).then(([hello, r, prefs]) => {
     tabId = hello?.tabId ?? null
     tab = r?.value ?? null
+    sendPrefs = prefs.sendPrefs ?? {}
+    started = true
     tick()
   })
 })()

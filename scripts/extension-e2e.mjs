@@ -1,9 +1,10 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
 //   E2E_SHOTS=<carpeta> node scripts/extension-e2e.mjs   # además guarda capturas del panel
+//   E2E_ONLY=modes node scripts/extension-e2e.mjs         # solo los modos de envío (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -25,7 +26,10 @@
 //    el siguiente mensaje sigue en el mismo chat.
 // 6. Mensaje demasiado largo, memoria del proyecto (guardada y propuesta),
 //    interfaz desconocida, sin sesión, límite, y el mismo proyecto desde dos
-//    chats (historial y resumen).
+//    chats (historial y resumen). Hasta aquí, en modo de envío manual.
+// 7. Modos de envío (TASK-021): aprobar y enviar, automático (aviso, cuenta
+//    regresiva, detener y seguir, el intervalo tras aprobar un cambio) y un
+//    sitio que rechaza el clic de la extensión (cae a manual).
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -64,6 +68,8 @@ chrome.stdio[4].on('data', (d) => {
   buf += d
   for (let i; (i = buf.indexOf('\0')) >= 0; buf = buf.slice(i + 1)) {
     const msg = JSON.parse(buf.slice(0, i))
+    if (process.env.E2E_CONSOLE && msg.method === 'Runtime.consoleAPICalled')
+      console.log('console:', msg.params.args.map((a) => a.value ?? a.description).join(' '))
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
   }
 })
@@ -74,8 +80,12 @@ const cdp = (method, params = {}, sessionId) => new Promise((ok, fail) => {
 })
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 let failed = false
-const check = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed = true }
+const check = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed = true; return cond }
 const J = JSON.stringify
+// E2E_ONLY=modes corre solo la sección de modos de envío (TASK-021).
+// E2E_CONSOLE=1 imprime la consola de las pestañas del chat (scripts de
+// contenido incluidos).
+const only = process.env.E2E_ONLY ?? ''
 
 // En la página del chat: el indicador (shadow DOM abierto).
 const IND = `document.getElementById('agent-helper-root')`
@@ -84,12 +94,13 @@ const attr = (name) => `${IND}?.dataset.${name}`
 const Q = (sel) => `document.querySelector(${J(sel)})`
 const ds = (name) => `document.body.dataset.${name}`
 
-async function open(url, { width } = {}) {
-  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
+async function open(url, { width, newWindow } = {}) {
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', newWindow: !!newWindow })
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
   await cdp('Page.enable', {}, sessionId)
   if (width) await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId)
   const page = {
+    session: sessionId,
     ev: async (expression) => {
       const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed')
@@ -126,12 +137,13 @@ async function open(url, { width } = {}) {
 // Pestaña del chat: espera a que la extensión la reconozca y devuelve su id.
 async function openChat(path, label, want = 'ready') {
   const p = await open(path)
+  if (process.env.E2E_CONSOLE) await cdp('Runtime.enable', {}, p.session)
   check(await p.until(`${attr('page')} === ${J(want)} && !!${attr('tabId')}`), `${label}: la extensión reconoce la página (${want})`)
   p.tabId = Number(await p.ev(attr('tabId')))
   return p
 }
-async function openPanel(tabId, label) {
-  const q = await open(panelURL(tabId), { width: 400 })
+async function openPanel(tabId, label, opts = {}) {
+  const q = await open(panelURL(tabId), { width: 400, ...opts })
   check(await q.until(`${ds('connected')} === 'yes' && !!${ds('page')}`), `${label}: el panel se conecta con su pestaña`)
   return q
 }
@@ -223,6 +235,7 @@ try {
   check(await q0.until(`${ds('connected')} === 'no-tab' && document.body.innerText.includes('Abre una conversación')`), 'panel genérico: pide abrir una conversación')
   await q0.close()
 
+  if (!only) {
   for (const [name, v] of Object.entries(V)) {
     await fetch(site + '/api/reset', { method: 'POST' })
     const dir = folder('proj-' + name)
@@ -237,6 +250,13 @@ try {
     if (name === 'a') {
       check(await q.until(`!!${Q('[name=project-name]')} && ${Q('[name=send]')}.disabled`), 'a: sin proyectos, el panel pide crear uno y no deja enviar')
       await q.shot('0-sin-proyecto')
+      // Modos de envío (TASK-021): por defecto "aprobar y enviar". Estas
+      // secciones prueban el modo manual (a), elegido desde el panel; vale
+      // para todo el sitio (las variantes y las secciones siguientes).
+      check(await q.until(`${Q('#send-settings summary')}?.textContent === 'Envío: Aprobar y enviar · 5 s entre mensajes'`), 'a: el modo de envío por defecto es aprobar y enviar, con 5 s entre mensajes')
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${Q('#send-settings summary')}.textContent === 'Envío: Manual'`), 'a: modo manual elegido en el panel')
     }
     await newProject(q, 'Proyecto ' + name, dir, name)
     if (name === 'a') {
@@ -481,6 +501,121 @@ try {
   check(await u1.until(`${Q('[name=summary]')}?.value.includes('Agrega otra vez notes.txt')`), 'chat 1: "Copiar resumen" da el resumen con las dos tareas')
   await u1.shot('6-historial')
   for (const t of [u1, u2, t1, t2]) await t.close()
+  } // !only
+
+  // Modos de envío (TASK-021, ADR-0020). Con ?accept_synthetic=1 el sitio
+  // acepta el clic de la extensión en enviar (lo registra como synthetic).
+  // Los flujos de antes (manual) dejaron el sitio en modo manual; con
+  // E2E_ONLY=modes empieza en el modo por defecto.
+  if (!only || only === 'modes') {
+    const dir = folder('proj-modes')
+    const logLen = async () => (await logOf()).length
+    const waitLog = async (n, ms = 15000) => {
+      for (let t = 0; t < ms; t += 200) { if ((await logLen()) >= n) return true; await sleep(200) }
+      return false
+    }
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=5&accept_synthetic=1&conv=modes1', 'modos')
+    // Como en Chrome real (panel al costado), chat y panel quedan visibles a
+    // la vez: el panel va en otra ventana. Aquí casi todo se hace en el panel,
+    // y Chrome deja de ejecutar los temporizadores de una pestaña oculta sin
+    // actividad.
+    const q = await openPanel(p.tabId, 'modos', { newWindow: true })
+    await newProject(q, 'Modos', dir, 'modos')
+    const summary = `${Q('#send-settings summary')}.textContent`
+
+    // (b) Aprobar y enviar, con 3 s entre mensajes.
+    await q.click(Q('#send-settings summary'))
+    await q.click(Q('[data-mode=approve] input'))
+    await q.ev(setField('interval', '2'))
+    await q.click(Q('[name=set-interval]'))
+    check(await q.until(`!!${Q('[name=send-settings-error]')}`), 'b: un intervalo menor que el mínimo (3 s) se rechaza')
+    await q.ev(setField('interval', '3'))
+    await q.click(Q('[name=set-interval]'))
+    check(await q.until(`${summary} === 'Envío: Aprobar y enviar · 3 s entre mensajes' && !${Q('[name=auto-warning]')}`), 'b: aprobar y enviar, 3 s entre mensajes, sin aviso de riesgo')
+    const rb = await panelSends(q, 'Crea notes.txt con un saludo', 'modo b')
+    check(await waitLog(1) && (await logOf())[0].via === 'synthetic', 'b paso 1: la extensión envía el primer mensaje (Enviar en el panel ya lo aprueba)')
+    check(await q.until(`${ds('phase')} === 'approve_send' && !!${Q('[name=approve-send]')}`), 'b paso 2: el panel pide aprobar el envío')
+    check((await q.ev(`${Q('[name=pending] summary')}.textContent`)).startsWith('Mensaje del paso 2') &&
+      (await q.ev(`${Q('[name=pending-text]')}.textContent`)).includes('Proyecto de prueba'), 'b paso 2: el panel muestra el mensaje que se enviará')
+    check(await p.until(`${attr('phase')} === 'approve_send'`), 'b paso 2: el indicador de la página avisa que hay que aprobar en el panel')
+    await q.shot('7-aprobar-envio')
+    await q.ev(`${Q('[name=approve-send]')}.click()`)
+    await sleep(1500)
+    check((await logLen()) === 1 && (await q.ev(ds('phase'))) === 'approve_send', 'b: sin aprobar no se envía, y un clic de script no aprueba')
+    await q.click(Q('[name=approve-send]'))
+    check(await waitLog(2), 'b paso 2: al aprobar, la extensión lo envía')
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'b: el cambio a archivos sigue pidiendo aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${ds('phase')} === 'approve_send'`), 'b paso 3: vuelve a pedir aprobar el envío')
+    await q.click(Q('[name=approve-send]'))
+    check(await q.until(`${cycle(rb)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`), 'b: la tarea termina')
+    const logB = await logOf()
+    check(logB.length === 3 && logB.every((e) => e.via === 'synthetic') && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n',
+      `b: tres envíos de la extensión, cada uno aprobado, y notes.txt escrito (${logB.map((e) => e.via).join(',')})`)
+
+    // (c) Automático: pide confirmar el aviso y lo deja visible.
+    rmSync(join(dir, 'notes.txt'))
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=5&accept_synthetic=1&conv=modes2')
+    check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'c: la conversación nueva del sitio es un chat nuevo')
+    await q.click(Q('[data-mode=auto] input'))
+    check(await q.until(`!!${Q('[name=auto-confirm]')}`) && (await q.ev(`${summary}.startsWith('Envío: Aprobar') && !${Q('[name=auto-warning]')}`)),
+      'c: elegir automático pide confirmar el aviso y aún no lo activa')
+    await q.ev(`${Q('[name=confirm-auto]')}.click()`)
+    await sleep(600)
+    check(await q.ev(`${summary}.startsWith('Envío: Aprobar')`), 'c: un clic de script no activa el modo automático')
+    await q.click(Q('[name=confirm-auto]'))
+    check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes' && ${Q('[name=auto-warning]')}?.textContent.includes('poner en riesgo tu cuenta')`),
+      'c: modo automático activo, con aviso permanente de riesgo')
+    await q.shot('8-automatico')
+    const rc = await panelSends(q, 'Crea notes.txt con un saludo', 'modo c')
+    check(await waitLog(1), 'c paso 1: la extensión envía sola')
+    check(await q.until(`${ds('phase')} === 'countdown' && !!${Q('[name=countdown]')} && !!${Q('[name=stop-send]')}`), 'c paso 2: cuenta regresiva con botón de detener')
+    await q.shot('9-cuenta-regresiva')
+    await q.click(Q('[name=stop-send]'))
+    check(await q.until(`${ds('phase')} === 'send_stopped' && !!${Q('[name=continue-send]')}`), 'c: detener a mitad retiene el envío')
+    await sleep(4500)
+    const held = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rc)} }).then((d) => d.run.state)`)
+    check((await logLen()) === 1 && held === 'awaiting_reply' && (await q.ev(ds('phase'))) === 'send_stopped',
+      `c: detenido, pasa el intervalo sin enviar y la ejecución sigue esperando (${held})`)
+    await q.click(Q('[name=continue-send]'))
+    check(await q.until(`${ds('phase')} === 'countdown'`), 'c: "Seguir" vuelve a contar antes de enviar')
+    check(await waitLog(2), 'c paso 2: se envía al terminar la cuenta')
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'c: el cambio a archivos sigue pidiendo aprobación')
+    await sleep(1500)
+    check((await logLen()) === 2, 'c: nada se envía mientras espera la aprobación del cambio')
+    const approvedAt = Date.now()
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await waitLog(3), 'c paso 3: se envía solo tras aprobar el cambio')
+    const gap = (await logOf())[2].at - approvedAt
+    check(gap >= 3000, `c: el intervalo se suma al procesamiento (${gap} ms desde la aprobación)`)
+    check(await q.until(`${cycle(rc)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`), 'c: la tarea termina')
+    check((await logOf()).every((e) => e.via === 'synthetic') && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', 'c: tres envíos de la extensión y notes.txt escrito')
+
+    // Un sitio que no acepta el clic de la extensión cae a modo manual.
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=5&conv=modes3')
+    check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'manual: conversación nueva')
+    await panelSends(q, 'Crea notes.txt con un saludo', 'caída a manual')
+    check(await q.until(`!!${Q('[name=send-rejected]')} && ${summary} === 'Envío: Manual' && ${ds('phase')} === 'prompt_inserted'`, 15000),
+      'manual: el sitio rechazó el envío de la extensión; el panel avisa y pasa a manual')
+    await q.shot('10-rechazado')
+    const rejected = await logOf()
+    check(rejected.length === 1 && rejected[0].via === 'synthetic' && (await p.ev(composer(V.a))).startsWith('[agent-helper:2'),
+      'manual: un solo intento, sin insistir, y el mensaje sigue en el cuadro')
+    await p.click(`document.querySelector(${J(V.a.send)})`)
+    check(await p.until(`${attr('phase')} === 'prompt_inserted'`) && (await waitLog(2)), 'manual: el usuario lo envía y el paso 2 espera su clic')
+    await sleep(4500)
+    const after = await logOf()
+    check(after.length === 2 && after[1].via === 'click', 'manual: la extensión ya no pulsa enviar en ese sitio')
+    await q.click(Q('[name=retry-send]'))
+    check(await q.until(`!${Q('[name=send-rejected]')} && ${summary}.startsWith('Envío: Automático')`), 'manual: "Volver a probar" restablece el modo elegido')
+    await q.click(Q('[name=cancel]'))
+    check(await q.until(`${ds('phase')} === 'idle'`), 'manual: cancelar la tarea')
+    await q.close()
+    await p.close()
+  }
 } catch (err) {
   console.error(err)
   failed = true
