@@ -58,3 +58,12 @@ Cada acción tiene una clase: **lectura** (listar, leer, buscar, `read_output`),
 - Tareas: TASK-026 (`run_command` y retiro de `run_tests`), TASK-027 (modos de permisos en motor y panel), TASK-028 (`delete_path`, `move_path`, `http_request`). TASK-023 (MCP) clasifica sus herramientas con estas clases. TASK-017 valida sobre esta experiencia.
 - Cambian las instrucciones del protocolo v2 (herramientas nuevas, `run_tests` fuera): según ADR-0018, el cambio llega a un chat abierto solo con un ciclo `fresh_conversation`.
 - `PROJECT.md` y el Word decían "empezar con pruebas conocidas (`go test`)": manda la decisión de Juan Diego.
+
+## Notas de implementación (TASK-026, 2026-12-02)
+
+- El ejecutor vive en `engine/internal/command` (sale de `internal/testrun`). La shell es `$SHELL` si es POSIX (`sh`, `bash`, `zsh`, `dash`, `ksh`); si no (p. ej. `fish`), `/bin/zsh`. Corre con **`-l -c`**: el motor lo lanza Chrome con un entorno mínimo y sin perfil no encontraría Homebrew ni lo que el usuario tiene en su PATH de terminal. El perfil interactivo (`.zshrc`) no se lee.
+- La carpeta final de cada comando la escribe un `trap … EXIT` en un archivo temporal de la carpeta de salidas (`AGENT_HELPER_CWD_FILE`); se guarda en el plan de la acción (`end_dir`) y el siguiente `run_command` de la ejecución empieza ahí. Si el comando termina con `exec` o lo matan, la carpeta no cambia.
+- Stdin es `/dev/null`; `PAGER` y `GIT_PAGER` valen `cat`.
+- La salida completa se lee con **`read_command_output {output_id, start_line, end_line}`**, no con `read_output`: son líneas de un archivo guardado, no bytes de un resultado ya recortado. El resultado muestra las primeras 40 y las últimas 150 líneas, con la indicación exacta para leer las omitidas. `read_output` sigue para los recortes por sitio.
+- Cancelar (o detener el motor con normalidad) mata el comando y deja el resultado con la salida parcial (`STOPPED`): no queda indeterminado. Solo una muerte brusca del motor deja la acción en `started` y, al reanudar, indeterminada. En ese caso el comando huérfano sigue vivo hasta que termine solo (macOS no tiene `PR_SET_PDEATHSIG`); su propio timeout no aplica.
+- La aprobación guarda el plan (texto exacto, carpeta absoluta, timeout) en `actions.proposal`; la API lo expone como `Action.command` y el panel lo muestra con un aviso.

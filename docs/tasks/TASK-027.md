@@ -25,3 +25,5 @@ El usuario elige por proyecto qué acciones se aprueban: Preguntar (por defecto)
 ## Notas
 
 - No confundir con el modo de envío (ADR-0020), que vive en la extensión y es por sitio.
+- De TASK-026: el panel aún no resuelve acciones indeterminadas (`runs.resolve`); con `run_command` ya pueden aparecer tras una muerte brusca del motor. Añadir la tarjeta "¿Se ejecutó?" en el panel (hoy remite a la consola de desarrollo).
+- El plan de un comando está en `actions.proposal` (`run.CommandPlanOf`); la decisión automática debe dejar el mismo plan guardado antes de ejecutar (write-ahead), igual que la aprobación manual.
