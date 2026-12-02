@@ -28,6 +28,9 @@ form{display:flex;gap:8px;padding:12px;border-top:1px solid #ccc}.ProseMirror{fl
 const $ = (s) => document.querySelector(s)
 const thread = $('#thread'), editor = $('form[data-composer-placement=thread] .ProseMirror')
 const sendBtn = $('[data-testid=send-button]'), voiceBtn = $('[data-composer-voice-start]'), stopBtn = $('button[aria-label=Stop]')
+// ?plain_send=1: el botón de enviar sin data-testid y con la etiqueta en
+// español, como en la prueba en chatgpt.com del 2026-12-01 (TASK-021).
+if (new URLSearchParams(location.search).get('plain_send') === '1') { sendBtn.removeAttribute('data-testid'); sendBtn.setAttribute('aria-label', 'Enviar indicación') }
 // Ids estables por posición: al recargar, los mismos turnos tienen los mismos ids.
 let seq = 0
 const id = () => 'k' + seq++

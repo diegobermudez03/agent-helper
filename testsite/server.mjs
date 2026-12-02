@@ -15,6 +15,8 @@
 // gesto: los clics de script (synthetic) se registran pero el sitio los ignora,
 // salvo con ?accept_synthetic=1 en la página (un chat que acepta el envío de
 // la extensión, TASK-021).
+// En /c/, ?plain_send=1 quita el data-testid del botón de enviar y le pone la
+// etiqueta en español (la extensión debe encontrarlo junto al cuadro).
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
