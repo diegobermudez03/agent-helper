@@ -90,13 +90,41 @@ const chatgptTestid = {
   tooLong: () => tooLongNotice('[data-testid=error], [role=alert]', `[data-message-author-role], [data-turn], ${NEW_USER}, ${NEW_ASSISTANT}`),
   messages: turnNodes,
   keyOf: turnKey,
-  // chatgpt.com (2026-11): data-testid=send-button (aria-label "Send prompt")
-  // en el formulario del cuadro, oculto mientras está vacío.
+  // chatgpt.com: data-testid=send-button / #composer-submit-button, oculto
+  // mientras el cuadro está vacío. En la prueba real del 2026-12-01 esos
+  // selectores no aparecieron (posible etiqueta en español u otro atributo):
+  // si faltan, se busca el botón de enviar junto al cuadro (sendNear).
   sendButton: () => {
-    const form = chatgptTestid.composer()?.closest('form')
     const sel = '[data-testid=send-button], #composer-submit-button, button[aria-label="Send prompt"]'
-    return [...(form ? $$(sel, form) : []), ...$$(sel)].find(visible) ?? null
+    const composer = chatgptTestid.composer()
+    const form = composer?.closest('form')
+    return [...(form ? $$(sel, form) : []), ...$$(sel)].find(visible) ?? sendNear(composer)
   },
+}
+
+// El botón de enviar más cercano al cuadro: se sube por sus contenedores
+// (hasta el formulario o 6 niveles) y se toma el primer botón visible que se
+// llame "enviar" (inglés o español, por data-testid, id o aria-label) o, en
+// el formulario, el de tipo submit. Nunca uno de voz, dictado o detener.
+const SEND_WORD = /\bsend\b|submit|enviar|envía|envia/i
+const NOT_SEND = /voice|voz|dictat|dictad|stop|detener|attach|adjunt|upload|subir|model|modelo|tool|herramient|plus|más/i
+function buttonWords(b) {
+  return [b.dataset.testid, b.id, b.getAttribute('aria-label'), b.getAttribute('title')].filter(Boolean).join(' ')
+}
+function sendCandidates(composer) {
+  const out = []
+  let scope = composer?.parentElement
+  for (let i = 0; scope && i < 6; i++, scope = scope.parentElement) {
+    for (const b of $$('button', scope)) if (!out.includes(b) && visible(b)) out.push(b)
+    if (scope.tagName === 'FORM' || scope.tagName === 'MAIN') break
+  }
+  return out
+}
+function sendNear(composer) {
+  if (!composer) return null
+  const cands = sendCandidates(composer)
+  return cands.find((b) => SEND_WORD.test(buttonWords(b)) && !NOT_SEND.test(buttonWords(b))) ??
+    cands.find((b) => b.getAttribute('type') === 'submit' && b.form && !NOT_SEND.test(buttonWords(b))) ?? null
 }
 // El último turno de chatgpt.com dice si terminó (data-talvt-turn-state).
 function lastTurnBusy() {
@@ -323,6 +351,13 @@ function pageSignature() {
       try { r = v.recognize() } catch (e) { r = 'error: ' + e.message }
       return { name: v.name, recognize: r }
     }),
+    // Botones junto al cuadro y cuál tomaría la extensión para enviar
+    // (TASK-021): con texto en el cuadro, el de enviar debería aparecer.
+    composer_buttons: page.composer ? sendCandidates(page.composer).map((b) => sigOf(b, true)) : [],
+    send_button: (() => {
+      const b = page.variant?.sendButton?.()
+      return b ? sigOf(b, true) : null
+    })(),
     user_messages: page.variant ? page.variant.messages('user').length : null,
     assistant_messages: page.variant ? page.variant.messages('assistant').length : null,
     paths,

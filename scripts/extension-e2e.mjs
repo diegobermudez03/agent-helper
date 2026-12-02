@@ -527,6 +527,8 @@ try {
     // (b) Aprobar y enviar, con 3 s entre mensajes.
     await q.click(Q('#send-settings summary'))
     await q.click(Q('[data-mode=approve] input'))
+    // Elegir el modo redibuja los ajustes: esperar antes de escribir el intervalo.
+    check(await q.until(`${Q('#send-settings summary')}.textContent.startsWith('Envío: Aprobar y enviar')`), 'b: modo aprobar y enviar elegido')
     await q.ev(setField('interval', '2'))
     await q.click(Q('[name=set-interval]'))
     check(await q.until(`!!${Q('[name=send-settings-error]')}`), 'b: un intervalo menor que el mínimo (3 s) se rechaza')
@@ -554,10 +556,11 @@ try {
     check(logB.length === 3 && logB.every((e) => e.via === 'synthetic') && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n',
       `b: tres envíos de la extensión, cada uno aprobado, y notes.txt escrito (${logB.map((e) => e.via).join(',')})`)
 
-    // (c) Automático: pide confirmar el aviso y lo deja visible.
+    // (c) Automático: pide confirmar el aviso y lo deja visible. En la
+    // variante C con el botón de enviar sin data-testid y en español.
     rmSync(join(dir, 'notes.txt'))
     await fetch(site + '/api/reset', { method: 'POST' })
-    await p.goto('/a/?chunk=5&accept_synthetic=1&conv=modes2')
+    await p.goto('/c/?chunk=5&accept_synthetic=1&plain_send=1&conv=modes2')
     check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'c: la conversación nueva del sitio es un chat nuevo')
     await q.click(Q('[data-mode=auto] input'))
     check(await q.until(`!!${Q('[name=auto-confirm]')}`) && (await q.ev(`${summary}.startsWith('Envío: Aprobar') && !${Q('[name=auto-warning]')}`)),
@@ -598,7 +601,7 @@ try {
     await p.goto('/a/?chunk=5&conv=modes3')
     check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'manual: conversación nueva')
     await panelSends(q, 'Crea notes.txt con un saludo', 'caída a manual')
-    check(await q.until(`!!${Q('[name=send-rejected]')} && ${summary} === 'Envío: Manual' && ${ds('phase')} === 'prompt_inserted'`, 15000),
+    check(await q.until(`!!${Q('[name=send-rejected]')} && ${summary} === 'Envío: Manual por ahora (elegiste Automático)' && ${ds('phase')} === 'prompt_inserted'`, 15000),
       'manual: el sitio rechazó el envío de la extensión; el panel avisa y pasa a manual')
     await q.shot('10-rechazado')
     const rejected = await logOf()

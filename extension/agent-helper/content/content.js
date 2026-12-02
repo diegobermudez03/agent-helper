@@ -721,7 +721,13 @@
         if (!MODES.includes(mode)) return 'Modo desconocido.'
         if (mode === 'auto' && !AUTO_SITES.has(site)) return 'El modo automático no está disponible en este chat.'
         if (mode === 'auto' && m.acknowledged !== true) return 'Confirma el aviso para activar el modo automático.'
-        await updatePrefs(site, { mode, ...(mode === 'auto' ? { autoAcknowledgedAt: Date.now() } : {}) })
+        // Elegir un modo es pedir que se use: también vuelve a probar el envío
+        // en un sitio que lo había rechazado.
+        await updatePrefs(site, { mode, rejected: null, ...(mode === 'auto' ? { autoAcknowledgedAt: Date.now() } : {}) })
+        if (tab?.runId) {
+          tab = { ...tab, clicked: null, readyAt: Date.now() }
+          await saveTab()
+        }
         return null
       }
       case 'setInterval': {

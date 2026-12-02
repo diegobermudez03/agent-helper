@@ -443,9 +443,11 @@ function renderSend() {
     s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
       h('p', {}, h('b', {}, 'Modo automático activo. '), riskText(s.label))),
     s.rejected && h('div', { class: 'warn', name: 'send-rejected' },
-      h('p', {}, `${s.rejected} Por ahora envías tú cada mensaje en el chat (modo manual).`),
+      h('p', {}, `${s.rejected} Por ahora envías tú cada mensaje en el chat; el modo ${MODE_TEXT[s.mode][0]} vuelve al pulsar "Volver a probar" o al elegirlo otra vez.`),
       btn('retry-send', 'Volver a probar el envío por la extensión', () => runCmd('retrySend', {}, setErr), 'link'))))
-  $('#send-settings summary').textContent = `Envío: ${MODE_TEXT[s.effective][0]}` + (s.effective === 'manual' ? '' : ` · ${s.interval} s entre mensajes`)
+  $('#send-settings summary').textContent = s.rejected
+    ? `Envío: Manual por ahora (elegiste ${MODE_TEXT[s.mode][0]})`
+    : `Envío: ${MODE_TEXT[s.effective][0]}` + (s.effective === 'manual' ? '' : ` · ${s.interval} s entre mensajes`)
   const shown = confirmingAuto ? 'auto' : s.mode
   const radios = Object.entries(MODE_TEXT).map(([mode, [title, desc]]) => {
     const off = mode === 'auto' && !s.autoAllowed
