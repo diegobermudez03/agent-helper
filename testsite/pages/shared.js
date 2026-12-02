@@ -10,7 +10,11 @@ window.FakeChat = function FakeChat(ui) {
   // ?conv=<id>: la conversación se guarda en localStorage y vuelve a
   // aparecer al recargar o al abrirla en otra pestaña, como en un chat real
   // (TASK-020). Sin conv, solo se guarda cuántas respuestas se usaron.
-  const conv = q.get('conv')
+  let conv = q.get('conv')
+  // ?conv_on_reply=1: una conversación nueva (sin conv) recibe su id en la
+  // dirección al terminar la primera respuesta, como Gemini (/app →
+  // /app/<id>) o ChatGPT (/ → /c/<id>).
+  const convOnReply = q.get('conv_on_reply') === '1'
   // ?accept_synthetic=1: un clic de script en enviar sí envía, como en un
   // chat que acepta el envío hecho por la extensión (TASK-021). Sin él, el
   // sitio lo rechaza, como uno que exige gestos reales.
@@ -23,8 +27,8 @@ window.FakeChat = function FakeChat(ui) {
   // otra de la misma página (un ciclo que pasa a otra conversación sigue el
   // mismo guion).
   const sharedCount = q.get('shared_count') === '1'
-  const key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
-  const store = conv ? localStorage : sessionStorage
+  let key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
+  let store = conv ? localStorage : sessionStorage
   const countKey = sharedCount ? 'fakechat:' + location.pathname + ':shared' : key
   const countStore = sharedCount ? localStorage : store
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
@@ -50,6 +54,13 @@ window.FakeChat = function FakeChat(ui) {
     }
     ui.updateMessage(node, text, true)
     saved.push({ role: 'assistant', text })
+    if (convOnReply && !conv) {
+      conv = 'u' + Date.now().toString(36)
+      key = 'fakechat:' + location.pathname + ':' + conv
+      store = localStorage
+      q.set('conv', conv)
+      history.replaceState(null, '', location.pathname + '?' + q)
+    }
     save()
     busy = false
     ui.setBusy(false)

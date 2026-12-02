@@ -17,6 +17,11 @@ type PDFOptions struct {
 	// Widths añade los anchos de los caracteres a la fuente, como los PDF de
 	// los procesadores de texto.
 	Widths bool
+	// CustomCodes escribe cada carácter con un código propio del documento
+	// (1, 2, 3…), con /Encoding /Differences y una tabla ToUnicode, como
+	// las fuentes Type 3 de los PDF que imprime Firefox. Sin leer la
+	// ToUnicode, el texto sale con las letras cambiadas.
+	CustomCodes bool
 }
 
 // PDF genera un PDF con una página por elemento de pages; cada página tiene
@@ -24,6 +29,7 @@ type PDFOptions struct {
 // líneas no tiene texto (como una página escaneada).
 func PDF(pages [][]string, opt PDFOptions) []byte {
 	var objs []string
+	toUnicode := ""
 	// 1 catálogo, 2 páginas, 3 fuente, luego por página: página y contenido.
 	kids := make([]string, len(pages))
 	for i := range pages {
@@ -37,6 +43,26 @@ func PDF(pages [][]string, opt PDFOptions) []byte {
 		}
 		w[0] = "278" // espacio
 		font += " /FirstChar 32 /LastChar 255 /Widths [" + strings.Join(w, " ") + "]"
+	}
+	var codes map[rune]byte
+	if opt.CustomCodes {
+		codes = map[rune]byte{}
+		var diffs, cmap strings.Builder
+		for _, lines := range pages {
+			for _, l := range lines {
+				for _, r := range l {
+					if _, ok := codes[r]; !ok && len(codes) < 254 {
+						c := byte(len(codes) + 1)
+						codes[r] = c
+						fmt.Fprintf(&diffs, " /g%d", c)
+						fmt.Fprintf(&cmap, "<%02X> <%04X>\n", c, r)
+					}
+				}
+			}
+		}
+		font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /Differences [1" + diffs.String() + "] >> /ToUnicode TOUNICODE"
+		toUnicode = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T1 def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n" +
+			fmt.Sprintf("%d beginbfchar\n%sendbfchar\nendcmap CMapName currentdict /CMap defineresource pop end end\n", len(codes), cmap.String())
 	}
 	font += " >>"
 	objs = append(objs,
@@ -52,12 +78,12 @@ func PDF(pages [][]string, opt PDFOptions) []byte {
 				if j > 0 {
 					content.WriteString("0 -16 Td\n")
 				}
-				fmt.Fprintf(&content, "(%s) Tj\n", pdfString(l))
+				fmt.Fprintf(&content, "(%s) Tj\n", encode(l, codes))
 			}
 			content.WriteString("ET\n")
 		} else {
 			for j, l := range lines {
-				fmt.Fprintf(&content, "BT /F1 12 Tf 72 %d Td (%s) Tj ET\n", 720-16*j, pdfString(l))
+				fmt.Fprintf(&content, "BT /F1 12 Tf 72 %d Td (%s) Tj ET\n", 720-16*j, encode(l, codes))
 			}
 		}
 		c := content.String()
@@ -66,7 +92,24 @@ func PDF(pages [][]string, opt PDFOptions) []byte {
 			fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(c), c),
 		)
 	}
+	if toUnicode != "" {
+		n := len(objs) + 1
+		objs[2] = strings.Replace(objs[2], "TOUNICODE", fmt.Sprintf("%d 0 R", n), 1)
+		objs = append(objs, fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(toUnicode), toUnicode))
+	}
 	return assemblePDF(objs)
+}
+
+// encode escribe l como literal de PDF, con los códigos propios si los hay.
+func encode(l string, codes map[rune]byte) string {
+	if codes == nil {
+		return pdfString(l)
+	}
+	var b strings.Builder
+	for _, r := range l {
+		fmt.Fprintf(&b, "\\%03o", codes[r])
+	}
+	return b.String()
 }
 
 // CyclicPDF es un PDF malicioso: su árbol de páginas se contiene a sí mismo,

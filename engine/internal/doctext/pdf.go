@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/ledongthuc/pdf"
+	"github.com/diegobermudez03/agent-helper/engine/internal/pdf"
 )
 
 // extractPDF saca el texto de cada página, rehaciendo las líneas a partir de

@@ -36,4 +36,11 @@ Que la IA pueda leer el contenido de los documentos más comunes de una persona 
 - Desde `desktop/`: `go test -race .` en verde (la API no cambió). `CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./cmd/agentd` compila (el kit sigue siendo universal sin cgo).
 - `kit/LEEME.txt` dice qué documentos lee y cuáles no.
 
+Prueba manual de Juan Diego (2026-12-02, Gemini real, tres PDF de su carpeta de Descargas):
+
+- Primer intento con el motor viejo: el motor se lanzó 23 s antes de que `register-host.sh` copiara el binario nuevo (la base del motor mostraba el error viejo "binary file"). Tras `pkill -TERM -f "agentd serve"`, el motor nuevo leyó el PDF.
+- El texto salió ilegible (fuentes Type 3 de un PDF impreso por Firefox) y la IA usó `pdftotext` por terminal. Corregido en la copia del lector (`engine/internal/pdf`, ADR-0025 "Prueba manual"): con los tres PDF el texto sale legible, en 0,1–1,2 s.
+- El panel se vaciaba al terminar cada ciclo en Gemini. Corregido en la extensión 0.9.1 (ADR-0024 "Prueba manual de Gemini"); `E2E_ONLY=convurl` lo reproducía y ahora pasa.
+- Tras los arreglos: `cd engine && go test -race -count=1 ./...` en verde; `node scripts/extension-e2e.mjs` completo, 563 comprobaciones en verde (una corrida anterior tuvo un fallo intermitente en "largo: la tarea sigue tras el rechazo", que no se repitió).
+
 ## Notas

@@ -12,6 +12,7 @@
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
 //   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
+//   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -672,6 +673,36 @@ try {
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('read_file guia.pdf: hecho'), `documentos: los pasos muestran la lectura del PDF (${steps})`)
     await q.shot('18-documentos')
+    await q.close()
+    await p.close()
+  }
+
+  // Una conversación nueva recibe su id en la dirección tras la primera
+  // respuesta (Gemini: /app → /app/<id>; ChatGPT: / → /c/<id>). Al terminar el
+  // ciclo, el panel sigue en el mismo chat y muestra la respuesta final.
+  if (!only || only === 'convurl') {
+    const dir = folder('proj-convurl')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/g/?chunk=5&accept_synthetic=1&conv_on_reply=1&hidden_in_query=1', 'url nueva')
+    const q = await openPanel(p.tabId, 'url nueva', { newWindow: true })
+    await newProject(q, 'Url nueva', dir, 'url nueva')
+    const r1 = await panelSends(q, 'Crea notes.txt con un saludo', 'url nueva')
+    check(await q.until(`${ds('phase')} === 'approve_send'`, 20000), 'url nueva paso 2: el panel pide aprobar el envío')
+    check((await p.ev('location.search')).includes('conv=u'), 'url nueva: la dirección cambió tras la primera respuesta')
+    await q.click(Q('[name=approve-send]'))
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'url nueva: el cambio pide aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${ds('phase')} === 'approve_send'`), 'url nueva paso 3: vuelve a pedir aprobar el envío')
+    await q.click(Q('[name=approve-send]'))
+    check(await q.until(`${cycle(r1)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), 'url nueva: la tarea termina')
+    await sleep(3000)
+    check((await q.ev(`${cycle(r1)}?.querySelector('[name=final]')?.textContent`)) === 'Listo: creé notes.txt con el saludo.' && !(await q.ev(`!!${Q('[name=empty]')}`)),
+      'url nueva: tras terminar, el panel sigue mostrando el ciclo y su respuesta final')
+    const r2 = await panelSends(q, 'Otra cosa', 'url nueva 2')
+    const d1 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r1)} })`)
+    const d2 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r2)} })`)
+    check(d1.run.chat_id === d2.run.chat_id, `url nueva: el mensaje siguiente sigue en el mismo chat (${d1.run.chat_id} / ${d2.run.chat_id})`)
+    await swEval(`self.agentHelper.rpc('runs.cancel', { run_id: ${J(r2)} })`).catch(() => {})
     await q.close()
     await p.close()
   }

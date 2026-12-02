@@ -45,7 +45,7 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 
 ## Tarea activa
 
-Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. Próxima: TASK-031.
+Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. La prueba manual en Gemini dejó dos arreglos: el lector de PDF (copiado a `engine/internal/pdf`) ahora lee las fuentes Type 3 de los PDF impresos por navegadores, y la extensión 0.9.1 ya no vacía el panel al terminar un ciclo en Gemini. Próxima: TASK-031.
 
 ## Bloqueos
 
@@ -63,4 +63,4 @@ Ninguno.
 
 Ejecutar TASK-031 (crear documentos Word y Excel) en una sesión nueva.
 
-Para Juan Diego, cuando quiera (no bloquea): pedirle a la IA que lea un PDF, un Word y un Excel reales suyos desde el panel (después de cerrar el motor viejo con `pkill -TERM -f "agentd serve"` y volver a ejecutar `scripts/register-host.sh`, y en un chat nuevo para que lleguen las instrucciones nuevas), y contar si el texto sale desordenado; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): volver a probar la tesis en Gemini con los dos arreglos (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.9.1 en `chrome://extensions`; chat nuevo), y un Word y un Excel reales; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

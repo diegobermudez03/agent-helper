@@ -63,7 +63,10 @@ FakeChat({
       const hidden = document.createElement('span'); hidden.className = 'cdk-visually-hidden'; hidden.textContent = 'Dijiste'
       const qt = document.createElement('div'); qt.className = 'query-text'; qt.dir = 'ltr'
       for (const line of text.split('\n')) { const p = document.createElement('p'); p.className = 'query-text-line'; p.textContent = line; qt.append(p) }
-      content.append(hidden, qt); q.append(content); turn.append(q); scroller.append(turn); return q
+      // ?hidden_in_query=1: el "Dijiste" oculto va dentro de .query-text,
+      // pegado a la primera línea (otra forma que usa Gemini).
+      if (new URLSearchParams(location.search).get('hidden_in_query') === '1') { qt.prepend(hidden); content.append(qt) } else content.append(hidden, qt)
+      q.append(content); turn.append(q); scroller.append(turn); return q
     }
     const turn = [...scroller.querySelectorAll('.conversation-container')].at(-1)
     const r = document.createElement('model-response')

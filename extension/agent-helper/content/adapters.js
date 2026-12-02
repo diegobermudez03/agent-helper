@@ -334,11 +334,13 @@ const V2_MARK = /^\[agent-helper:2 run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\
 
 // Mensajes del usuario con marca, en orden: {run, step, index} (index en
 // messages('user')). Con ellos el panel reconoce una conversación compatible
-// y reconstruye el chat (TASK-020).
+// y reconstruye el chat (TASK-020). Se lee el texto visible (messageText):
+// Gemini pega su "Dijiste" oculto delante de la primera línea y con
+// textContent la marca dejaba de estar al principio.
 function pageMarkers(variant) {
   const out = []
   variant.messages('user').forEach((m, index) => {
-    const g = V2_MARK.exec(m.textContent)
+    const g = V2_MARK.exec(messageText(m))
     if (g) out.push({ run: g[1], step: Number(g[2]), index })
   })
   return out
@@ -411,7 +413,7 @@ function messageText(node) {
   const copy = node.cloneNode(true)
   // Fuera: botones, lo oculto, y el razonamiento que algunos sitios muestran
   // junto a la respuesta (DeepThink de DeepSeek, model-thoughts de Gemini).
-  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], .cdk-visually-hidden, .ds-think-content, model-thoughts')) el.remove()
+  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], .cdk-visually-hidden, .sr-only, .ds-think-content, model-thoughts')) el.remove()
   // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
   for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]'))
     el.replaceWith(document.createTextNode('\n```json\n' + el.dataset.chatgptCopyCode.replace(/\n$/, '') + '\n```\n'))

@@ -40,7 +40,7 @@ func contains(t *testing.T, text string, want ...string) {
 }
 
 func TestPDF(t *testing.T) {
-	for _, opt := range []dt.PDFOptions{{}, {OneBlock: true}, {Widths: true}, {OneBlock: true, Widths: true}} {
+	for _, opt := range []dt.PDFOptions{{}, {OneBlock: true}, {Widths: true}, {OneBlock: true, Widths: true}, {CustomCodes: true}, {CustomCodes: true, OneBlock: true}} {
 		data := dt.PDF([][]string{
 			{"Guía de estudio", "Capítulo uno: la célula (resumen)"},
 			{},
