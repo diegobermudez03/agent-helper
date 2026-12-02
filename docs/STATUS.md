@@ -27,7 +27,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
 | TASK-017 | Validación con personas no técnicas | Pendiente (al final de F2) | 020, 021, 024 |
-| TASK-018 | Proyecto separado del directorio, con memoria | Pendiente | — |
+| TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Pendiente | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Pendiente | 019 |
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Pendiente | 020 |
@@ -37,7 +37,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-Ninguna. Próxima: TASK-018 (proyecto separado del directorio, con memoria). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
+Ninguna. TASK-018 quedó hecha (ADR-0017): esquema 4, proyecto con carpeta cambiable (por defecto la personal) y memoria versionada, métodos `projects.create|get|update|set_memory`. Próxima: TASK-019 (protocolo v2). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
 
 ## Bloqueos
 
@@ -53,6 +53,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-018 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-019, TASK-020, TASK-021; TASK-023 puede ir en paralelo tras TASK-019.
+Ejecutar TASK-019 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-020, TASK-021; TASK-023 puede ir en paralelo tras TASK-019.
 
 Opcional para Juan Diego: una sesión piloto contigo mismo con el kit actual (`scripts/build-tester-kit.sh`) para medir cuántos mensajes gasta una tarea en ChatGPT gratis; sirve como línea base para TASK-019.

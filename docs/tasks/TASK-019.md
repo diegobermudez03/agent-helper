@@ -26,3 +26,5 @@ Protocolo de ciclo de iteración pensado para los límites de los planes gratuit
 ## Evidencia
 
 ## Notas
+
+- Base de TASK-018 (ADR-0017): la memoria se guarda con `store.SetMemory(ctx, projectID, texto, baseRev)`, que devuelve `ErrMemoryChanged` si el usuario la editó entretanto. Decide qué hacer en ese caso (p. ej. reintentar sobre la revisión nueva o dejarla para el usuario). La memoria ya viaja en `projects.summary`; el prompt v2 debería entregarla al empezar cada chat. Este cambio sí sube `ipc.ProtocolVersion`.

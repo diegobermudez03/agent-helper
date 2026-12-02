@@ -32,9 +32,9 @@ Hecho (base reutilizable):
 - Sesión asistida en el motor: `awaiting_reply`, `runs.reply`, resumen de proyecto (TASK-013, ADR-0012).
 - Sitio de pruebas con variantes (TASK-014) y adaptador de ChatGPT con aprobaciones y diagnóstico (TASK-015, ADR-0014), probado en ChatGPT real.
 - Historial del proyecto, diálogo de carpetas desde el host y resumen para otro chat (TASK-016, ADR-0015).
+- Proyecto separado del directorio, con memoria versionada; directorio por defecto en la carpeta personal, con sus zonas sensibles excluidas (TASK-018, ADR-0017). **Hecha** el 2026-12-01.
 
 Siguiente (ADR-0016):
-- Proyecto separado del directorio, con memoria; directorio por defecto en la carpeta personal (TASK-018).
 - Protocolo v2: ciclo con marcas, final con memoria, herramientas que hacen más por llamada, tope de tamaño por sitio (TASK-019).
 - Panel lateral de Chrome como chat paralelo (TASK-020).
 - Modos de envío: aprobar y enviar (por defecto) y automático con aviso; intervalo mínimo entre mensajes (TASK-021).
