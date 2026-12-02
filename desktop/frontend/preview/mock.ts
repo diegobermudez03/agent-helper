@@ -33,8 +33,8 @@ export const EngineService: Service = {
   ],
   Providers: async () => ({ providers: [{ id: 'ollama:qwen3.8:27b', label: 'Ollama · qwen3.8:27b', kind: 'ollama', available: true }] }),
   Chats: async () => [
-    { id: 'chat_1', project_id: 'prj_1', title: 'Arreglar balance', provider: 'ollama:qwen3.8:27b', created_at: now, active_run_id: 'run_2', active_run_state: 'awaiting_approval' },
-    { id: 'chat_2', project_id: 'prj_1', title: 'Documentar API', provider: 'ollama:qwen3.8:27b', created_at: now, active_run_id: 'run_9', active_run_state: 'running' },
+    { id: 'chat_1', project_id: 'prj_1', title: 'Arreglar balance', provider: 'ollama:qwen3.8:27b', created_at: now, active_run_id: 'run_2', active_run_state: 'awaiting_approval', conversation: 1, conversation_bytes: 0 },
+    { id: 'chat_2', project_id: 'prj_1', title: 'Documentar API', provider: 'ollama:qwen3.8:27b', created_at: now, active_run_id: 'run_9', active_run_state: 'running', conversation: 1, conversation_bytes: 0 },
   ],
   Runs: async () => [runDone, runWait],
   GetRun: async (id: string) => id === 'run_1'
@@ -42,7 +42,7 @@ export const EngineService: Service = {
     : { run: runWait, actions, contract_errors: 1 },
   PickFolder: async () => '',
   AddProject: async (root: string) => ({ id: 'prj_3', name: root.split('/').pop() ?? root, workdir: root, workdir_is_home: false, root, memory_rev: 0, permission_mode: 'ask', created_at: now }),
-  CreateChat: async (projectID: string, title: string, provider: string) => ({ id: 'chat_3', project_id: projectID, title, provider, created_at: now }),
+  CreateChat: async (projectID: string, title: string, provider: string) => ({ id: 'chat_3', project_id: projectID, title, provider, created_at: now, conversation: 1, conversation_bytes: 0 }),
   StartRun: async (chatID: string, goal: string) => ({ ...runWait, id: 'run_3', chat_id: chatID, goal, state: 'created' }),
   Decide: async () => runWait,
   Resolve: async () => runWait,

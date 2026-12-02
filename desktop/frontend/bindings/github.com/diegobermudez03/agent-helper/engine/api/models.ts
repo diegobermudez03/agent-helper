@@ -46,6 +46,14 @@ export interface Chat {
      */
     "active_run_id"?: string;
     "active_run_state"?: string;
+
+    /**
+     * Conversation es el número de la conversación del proveedor en que
+     * sigue el chat (1 = la primera); ConversationBytes, el texto enviado y
+     * recibido en ella (ADR-0023).
+     */
+    "conversation": number;
+    "conversation_bytes": number;
 }
 
 /**
@@ -128,6 +136,21 @@ export interface Effect {
     "arguments_truncated"?: boolean;
     "read_only"?: boolean;
     "destructive"?: boolean;
+}
+
+/**
+ * Handoff es un traspaso a una conversación nueva que llegó a hacerse.
+ */
+export interface Handoff {
+    /**
+     * Step es el Run.StepCount del texto del traspaso (0 = primer mensaje
+     * del ciclo); el traspaso ocurre antes del paso Step + 1.
+     */
+    "step": number;
+    "conversation": number;
+    "reason": string;
+    "prev_bytes": number;
+    "at": number;
 }
 
 /**
@@ -291,6 +314,15 @@ export interface Run {
      * projects.set_memory con la revisión actual.
      */
     "memory_proposal"?: string;
+
+    /**
+     * NewConversation: PendingPrompt (o el texto que se está armando) va a
+     * una conversación nueva del sitio, con un traspaso. HandoffReason:
+     * budget (la conversación creció demasiado), provider (el chat avisó
+     * que llegó a su límite) o user (lo pidió el usuario).
+     */
+    "new_conversation"?: boolean;
+    "handoff_reason"?: string;
 }
 
 /**
@@ -305,4 +337,9 @@ export interface RunDetail {
      * contrato y se corrigieron.
      */
     "contract_errors": number;
+
+    /**
+     * Handoffs son los cambios de conversación del proveedor en el ciclo.
+     */
+    "handoffs"?: Handoff[] | null;
 }
