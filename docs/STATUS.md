@@ -4,7 +4,7 @@ Actualizado: 2026-12-01
 
 ## Hito actual
 
-F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11-29 (TASK-008 a TASK-010). D3 decidida: el usuario trabaja en su chat gratuito, la extensión prepara cada mensaje y él pulsa enviar; el escritorio es solo el motor. La app Wails queda como consola de desarrollo.
+F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está hecha (TASK-012 a TASK-016). Con la experiencia que describió Juan Diego se replanteó lo que sigue: panel lateral de Chrome como chat, modos de envío (aprobar y enviar por defecto, automático opcional con aviso), proyecto separado del directorio con memoria, protocolo v2 y MCP. La validación con personas pasa al final.
 
 ## Tareas
 
@@ -26,13 +26,18 @@ F2. Modo asistido en el chat del proveedor (ADR-0011). F1 se cumplió el 2026-11
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
-| TASK-017 | Validación con personas no técnicas | En curso | 015 |
+| TASK-017 | Validación con personas no técnicas | Pendiente (al final de F2) | 020, 021, 024 |
+| TASK-018 | Proyecto separado del directorio, con memoria | Pendiente | — |
+| TASK-019 | Protocolo v2 para chats web | Pendiente | 018 |
+| TASK-020 | Panel lateral de Chrome como chat paralelo | Pendiente | 019 |
+| TASK-021 | Modos de envío (aprobar y enviar, automático) | Pendiente | 020 |
+| TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
+| TASK-023 | MCP en el motor | Pendiente | 019 |
+| TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
 
 ## Tarea activa
 
-TASK-017 (validación con personas no técnicas). La parte de Claude está hecha (2026-12-01): guion en [validacion/guion-sesiones.md](validacion/guion-sesiones.md), plantilla de notas y kit de instalación sin Go (`scripts/build-tester-kit.sh`, probado con `node scripts/kit-e2e.mjs`). Faltan la sesión piloto y 3–5 sesiones de Juan Diego.
-
-TASK-016 quedó Hecha el 2026-12-01 (ADR-0015): diálogo de carpetas desde el host, historial del proyecto entre chats, resumen para seguir en otro chat. Juan Diego probó el diálogo real de macOS en su Chrome.
+Ninguna. Próxima: TASK-018 (proyecto separado del directorio, con memoria). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
 
 ## Bloqueos
 
@@ -48,11 +53,6 @@ Ninguno.
 
 ## Próxima acción
 
-Juan Diego, TASK-017:
-1. `scripts/build-tester-kit.sh` y sesión piloto contigo mismo con el kit (sección "Antes de la primera sesión" del guion). Si ChatGPT ya no se reconoce, pasa el diagnóstico a Claude antes de seguir.
-2. 3–5 sesiones con el guion; notas anonimizadas en `docs/validacion/sesiones/P<n>.md`.
-3. Con 3 sesiones o más: sesión de Claude para resumir y registrar la decisión en un ADR (seguir, ajustar el flujo o reconsiderar el envío automático).
+Ejecutar TASK-018 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-019, TASK-020, TASK-021; TASK-023 puede ir en paralelo tras TASK-019.
 
-Mientras tanto, Claude puede avanzar en trabajo que no depende del resultado (p. ej. herramientas de texto adicionales), pero no conviene invertir en Gemini/DeepSeek ni en rediseñar el panel antes de validar.
-
-Términos de DeepSeek revisados (ADR-0010): sin cláusula contra extensiones; buen candidato tras ChatGPT. Opcional para Juan Diego: confirmar en el enlace oficial desde un equipo personal que la copia de archivo coincide (el portátil bloquea los dominios de DeepSeek).
+Opcional para Juan Diego: una sesión piloto contigo mismo con el kit actual (`scripts/build-tester-kit.sh`) para medir cuántos mensajes gasta una tarea en ChatGPT gratis; sirve como línea base para TASK-019.

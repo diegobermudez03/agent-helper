@@ -23,25 +23,33 @@ Hito: desde un CLI de desarrollo, el motor recibe una tarea, lee archivos, propo
 
 Hito: demostración de desarrollo completa (corregir archivo, aprobar diff, validar prueba) y cambio entre dos chats sin mover la ejecución. **Cumplido el 2026-11-29** con la consola de desarrollo y el modelo simulado (TASK-009) y el adaptador manual (TASK-010). Con ADR-0011 la app de escritorio queda como consola de desarrollo, no como interfaz del producto.
 
-## F2. Modo asistido en el chat del proveedor (semanas 4–6)
+## F2. Chat paralelo sobre el chat del proveedor (semanas 4–8)
 
-Centro del producto (ADR-0011): el usuario trabaja en su chat gratuito (ChatGPT primero) y la extensión prepara cada mensaje; el usuario pulsa enviar.
+Centro del producto (ADR-0011, ADR-0016): el usuario conversa en el panel lateral de Chrome; la extensión lleva cada mensaje al chat gratuito del proveedor (ChatGPT primero) y el motor ejecuta las herramientas en su equipo.
 
-- Motor como servicio de fondo y puente de Native Messaging con la extensión (TASK-012, hecha; ADR-0013).
-- Sesión asistida en el motor: estado `awaiting_reply` con el texto a insertar, `runs.reply`, resumen de proyecto; la extensión consulta, sin notificaciones empujadas (TASK-013, hecha; ADR-0012).
-- Sitio de pruebas controlado que imita un chat, con variantes (TASK-014); el E2E con la extensión cargada se hace en TASK-015.
-- Extensión MV3: adaptador asistido para ChatGPT (insertar prompt y resultados, leer la respuesta visible, tarjetas de aprobación, `ui_unrecognized`) (TASK-015).
-- Panel lateral: proyecto, carpetas autorizadas (diálogo del sistema vía host), historial y resumen para continuar en otro chat (TASK-016, hecha el 2026-12-01; ADR-0015). El panel sigue dentro de la página; `chrome.sidePanel` se reconsidera tras TASK-017.
-- Validación con 3–5 personas no técnicas en una tarea real (TASK-017, Juan Diego). Guion y kit de instalación sin Go listos el 2026-12-01; faltan las sesiones.
-- Después de validar: adaptadores de Gemini y DeepSeek.
+Hecho (base reutilizable):
+- Motor de fondo y puente de Native Messaging (TASK-012, ADR-0013).
+- Sesión asistida en el motor: `awaiting_reply`, `runs.reply`, resumen de proyecto (TASK-013, ADR-0012).
+- Sitio de pruebas con variantes (TASK-014) y adaptador de ChatGPT con aprobaciones y diagnóstico (TASK-015, ADR-0014), probado en ChatGPT real.
+- Historial del proyecto, diálogo de carpetas desde el host y resumen para otro chat (TASK-016, ADR-0015).
 
-Hito: una persona no técnica completa una tarea real (editar un archivo de su carpeta con aprobación) desde su cuenta gratuita de ChatGPT, con un clic de enviar por paso.
+Siguiente (ADR-0016):
+- Proyecto separado del directorio, con memoria; directorio por defecto en la carpeta personal (TASK-018).
+- Protocolo v2: ciclo con marcas, final con memoria, herramientas que hacen más por llamada, tope de tamaño por sitio (TASK-019).
+- Panel lateral de Chrome como chat paralelo (TASK-020).
+- Modos de envío: aprobar y enviar (por defecto) y automático con aviso; intervalo mínimo entre mensajes (TASK-021).
+- Varias sesiones por chat lógico con traspaso (TASK-022).
+- MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3).
+- Adaptadores de Gemini y DeepSeek (TASK-024).
+- Al final: validación con 3–5 personas no técnicas sobre esta experiencia (TASK-017).
+
+Hito: una persona no técnica completa una tarea real desde el panel con su cuenta gratuita de ChatGPT o Gemini, aprobando en el panel, y la continúa en otro proveedor con el mismo proyecto.
 
 ## F3. Beta privada (semanas 6–8)
 
 - Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
 - Herramientas de archivos frecuentes: XLSX, DOCX, PDF.
-- Cliente MCP (stdio y HTTP con OAuth + PKCE) y un conector autenticado (Google Drive/Docs).
+- MCP por HTTP con OAuth + PKCE y un conector autenticado (Google Drive/Docs); el cliente stdio llega en F2 (TASK-023).
 - Exportación e importación de proyectos.
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
 
