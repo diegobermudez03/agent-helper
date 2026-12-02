@@ -1,6 +1,6 @@
 //go:build unix
 
-package testrun
+package command
 
 import (
 	"os/exec"
@@ -8,17 +8,16 @@ import (
 )
 
 // newProcessGroup pone el proceso en un grupo propio para poder señalar a
-// todo el árbol (go test lanza compiladores y binarios de prueba).
+// todo el árbol (un comando lanza otros).
 func newProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// interruptGroup pide al grupo que termine (go limpia sus temporales con
-// SIGINT).
+// interruptGroup pide al grupo que termine (como Ctrl-C en una terminal).
 func interruptGroup(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGINT) }
 
 // killGroup mata todo lo que quede en el grupo. Un proceso que se fue a otra
-// sesión (setsid) escapa: límite conocido, ver ADR-0006.
+// sesión (setsid) escapa: límite conocido, ver ADR-0021.
 // También mata al líder por su pid, por si la señal al grupo fallara: así
 // Wait siempre vuelve.
 func killGroup(cmd *exec.Cmd) {

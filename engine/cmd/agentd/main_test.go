@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
@@ -164,44 +166,115 @@ func TestStepLimitFails(t *testing.T) {
 	}
 }
 
-// Demostración de desarrollo de F0: correr las pruebas, ver el fallo,
-// corregir con un parche aprobado y validar con las pruebas.
-func TestRunTestsFlow(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go not in PATH")
+// Bucle con modelo simulado (TASK-026): la IA corre un programa con
+// run_command, ve el error, lo corrige con un parche y lo vuelve a correr; la
+// carpeta de un cd sigue en el comando siguiente. Cada comando pasa por
+// aprobación.
+func TestRunCommandFlow(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not in PATH")
 	}
 	project, tmp := t.TempDir(), t.TempDir()
-	src := "package calc\n\nfunc Add(a, b int) int { return a - b }\n"
-	os.WriteFile(filepath.Join(project, "go.mod"), []byte("module example.com/calc\n\ngo 1.21\n"), 0o644)
-	os.WriteFile(filepath.Join(project, "calc.go"), []byte(src), 0o644)
-	os.WriteFile(filepath.Join(project, "calc_test.go"), []byte("package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Fatal(\"Add(2, 3) != 5\")\n\t}\n}\n"), 0o644)
-	runTests := map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "run_tests", "args": map[string]any{"packages": []any{"./..."}}}}}
+	src := "print('hola ' + nombre)\n"
+	os.WriteFile(filepath.Join(project, "hello.py"), []byte(src), 0o644)
+	os.Mkdir(filepath.Join(project, "sub"), 0o755)
+	cmd := func(c string) map[string]any {
+		return map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "run_command", "args": map[string]any{"command": c}}}}
+	}
 	script := writeScript(t, tmp,
-		runTests,
+		cmd("python3 hello.py"),
 		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
-			"path": "calc.go", "base_version": workspace.Version([]byte(src)),
-			"edits": []any{map[string]any{"old_text": "a - b", "new_text": "a + b"}}}}}},
-		runTests,
-		map[string]any{"type": "final", "text": "Fixed Add; tests pass."},
+			"path": "hello.py", "base_version": workspace.Version([]byte(src)),
+			"edits": []any{map[string]any{"old_text": "' + nombre", "new_text": "mundo'"}}}}}},
+		cmd("cd sub && python3 ../hello.py | tr a-z A-Z"),
+		cmd("pwd"),
+		map[string]any{"type": "final", "text": "hello.py works."},
 	)
 	db := filepath.Join(tmp, "agentd.db")
-	r := cli(t, "", "run", "--db", db, "--project", project, "--script", script, "--approve", "yes", "fix Add")
+	r := cli(t, "", "run", "--db", db, "--project", project, "--script", script, "--approve", "yes", "run hello.py")
 	if r.code != exitOK {
 		t.Fatalf("%+v", r)
 	}
-	for _, want := range []string{"ok run_tests: $ go test -timeout=120s ./... (in .) result: FAILED (exit code 1)", "ok run_tests: $ go test -timeout=120s ./... (in .) result: PASSED", "Fixed Add; tests pass."} {
-		if !strings.Contains(strings.Join(strings.Fields(r.out), " "), want) {
+	out := strings.Join(strings.Fields(r.out), " ")
+	for _, want := range []string{"proposed command in ", "$ python3 hello.py", "approved (--approve yes)", "hello.py works."} {
+		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, r.out)
+		}
+	}
+	// Los resultados completos que recibió la IA.
+	results := commandResults(t, db, r.out)
+	if len(results) != 3 {
+		t.Fatalf("results: %q", results)
+	}
+	for i, want := range [][]string{
+		{"$ python3 hello.py\n(in .)\nresult: exit code 1", "NameError"},
+		{"(in .)\nresult: exit code 0", "the working folder is now sub", "\nHOLA MUNDO\n"},
+		{"$ pwd\n(in sub)\nresult: exit code 0", "/sub\n"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(results[i], w) {
+				t.Errorf("result %d: missing %q in:\n%s", i, w, results[i])
+			}
 		}
 	}
 	// La salida completa queda en la carpeta del motor, no en el proyecto.
 	logs, _ := filepath.Glob(filepath.Join(tmp, "outputs", "*", "*.log"))
-	if len(logs) != 2 {
+	if len(logs) != 3 {
 		t.Errorf("stored outputs: %v", logs)
 	}
 	entries, _ := os.ReadDir(project)
-	if len(entries) != 3 {
+	if len(entries) != 2 {
 		t.Errorf("project folder changed: %v", entries)
+	}
+}
+
+// commandResults lee de la base los resultados de run_command de la
+// ejecución que imprimió el CLI.
+func commandResults(t *testing.T, db, out string) []string {
+	t.Helper()
+	id := regexp.MustCompile(`run (run_[0-9a-f]+)`).FindStringSubmatch(out)
+	if id == nil {
+		t.Fatalf("no run id in:\n%s", out)
+	}
+	st, err := store.Open(context.Background(), db, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	acts, err := st.Actions(context.Background(), id[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res []string
+	for _, a := range acts {
+		if a.Tool != "run_command" {
+			continue
+		}
+		var r protocol.ToolResult
+		if err := json.Unmarshal([]byte(a.Result), &r); err != nil {
+			t.Fatal(err)
+		}
+		res = append(res, string(r.Status)+": "+r.Output+r.Error)
+	}
+	return res
+}
+
+// Un comando rechazado no corre y la IA recibe el rechazo.
+func TestRejectedCommandDoesNotRun(t *testing.T) {
+	project, tmp := t.TempDir(), t.TempDir()
+	script := writeScript(t, tmp,
+		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "run_command", "args": map[string]any{"command": "touch made.txt"}}}},
+		map[string]any{"type": "final", "text": "ok"},
+	)
+	r := cli(t, "", "run", "--db", filepath.Join(tmp, "x.db"), "--project", project, "--script", script, "--approve", "no", "t")
+	if r.code != exitOK || !strings.Contains(r.out, "$ touch made.txt") || !strings.Contains(r.out, "rejected (--approve no)") {
+		t.Fatalf("%+v", r)
+	}
+	if res := commandResults(t, filepath.Join(tmp, "x.db"), r.out); len(res) != 1 || !strings.HasPrefix(res[0], "denied: The user rejected this command") {
+		t.Fatalf("results: %q", res)
+	}
+	if _, err := os.Stat(filepath.Join(project, "made.txt")); err == nil {
+		t.Fatal("a rejected command ran")
 	}
 }
 

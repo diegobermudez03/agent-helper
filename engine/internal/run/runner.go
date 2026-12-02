@@ -6,7 +6,7 @@
 //
 //	created → running → completed
 //	             │  ↘ failed (límites)
-//	             ├─→ awaiting_approval → running   (decisión sobre un parche)
+//	             ├─→ awaiting_approval → running   (decisión sobre un parche o un comando)
 //	             ├─→ awaiting_reply → running      (respuesta del chat web, sesión asistida)
 //	             ├─→ paused → running              (contrato o error del modelo)
 //	             └─→ indeterminate → running       (el usuario confirma un resultado)
@@ -22,8 +22,9 @@
 //   - Una acción encontrada en started se resuelve así: las herramientas de
 //     solo lectura se vuelven a ejecutar; apply_patch se reconcilia con el
 //     disco (contenido nuevo = aplicado, versión base = se aplica entonces,
-//     otra cosa = indeterminado); cualquier otra herramienta con efectos queda
-//     indeterminada hasta que el usuario confirme qué pasó.
+//     otra cosa = indeterminado); cualquier otra herramienta con efectos
+//     (run_command incluido) queda indeterminada hasta que el usuario
+//     confirme qué pasó: nunca se repite sola.
 //   - Las aprobaciones se guardan: una propuesta aprobada o rechazada no se
 //     vuelve a preguntar.
 package run
@@ -39,6 +40,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -46,8 +48,12 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
-// PatchTool es la herramienta que pasa por propuesta y aprobación.
-const PatchTool = "apply_patch"
+// PatchTool y CommandTool son las herramientas que pasan por propuesta y
+// aprobación (hasta TASK-027 es la regla fija; ADR-0021).
+const (
+	PatchTool   = "apply_patch"
+	CommandTool = command.Tool
+)
 
 // Motivos de parada (prefijo de store.Run.Reason).
 const (
@@ -84,13 +90,24 @@ type Patcher interface {
 	PatchStatus(ctx context.Context, p *workspace.Proposal) (workspace.PatchState, error)
 }
 
+// Commander es lo que el bucle necesita para run_command. *command.Runner
+// lo cumple.
+type Commander interface {
+	Prepare(a command.Args, cur string) (*command.Plan, error)
+	Run(ctx context.Context, p *command.Plan) (tools.Output, error)
+}
+
 // Env son las herramientas de un proyecto, abiertas para una ejecución.
 type Env struct {
 	Tools *tools.Registry
 	// Patcher maneja apply_patch. Si es nil, apply_patch se ejecuta como una
 	// herramienta más del registro.
 	Patcher Patcher
-	Close   func() error
+	// Commander maneja run_command: cada comando espera la aprobación del
+	// usuario y empieza en la carpeta donde terminó el anterior. Si es nil,
+	// run_command se ejecuta como una herramienta más del registro.
+	Commander Commander
+	Close     func() error
 }
 
 // Config configura el Runner.
@@ -403,8 +420,24 @@ func ProposalOf(a store.Action) (*workspace.Proposal, error) {
 	return &p, nil
 }
 
-// Decide registra la decisión del usuario sobre una propuesta. La ejecución
-// sigue en awaiting_approval hasta el siguiente Resume.
+// CommandPlanOf decodifica el plan guardado de una acción run_command.
+func CommandPlanOf(a store.Action) (*command.Plan, error) {
+	if a.Tool != CommandTool || a.Proposal == "" {
+		return nil, fmt.Errorf("run: action %s has no command plan", a.ID)
+	}
+	var p command.Plan
+	if err := json.Unmarshal([]byte(a.Proposal), &p); err != nil {
+		return nil, fmt.Errorf("run: action %s: command plan: %w", a.ID, err)
+	}
+	return &p, nil
+}
+
+// commandRejected es lo que recibe el modelo cuando el usuario no aprueba un
+// comando.
+const commandRejected = "The user rejected this command, so it did not run. Do not run it again unchanged: try another way or ask the user in your final reply."
+
+// Decide registra la decisión del usuario sobre una propuesta (parche o
+// comando). La ejecución sigue en awaiting_approval hasta el siguiente Resume.
 func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve bool) error {
 	run, a, err := r.actionFor(ctx, runID, actionID, store.RunAwaitingApproval, store.ActionAwaitingApproval)
 	if err != nil {
@@ -412,6 +445,9 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 	}
 	if approve {
 		a.State = store.ActionApproved
+	} else if a.Tool == CommandTool {
+		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied, Error: commandRejected}
+		a.State, a.Result = store.ActionDone, mustJSON(res)
 	} else {
 		p, err := ProposalOf(a)
 		if err != nil {
@@ -815,6 +851,7 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 // exec avanza una acción no terminada según su estado.
 func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) error {
 	isPatch := a.Tool == PatchTool && d.env.Patcher != nil
+	isCommand := a.Tool == CommandTool && d.env.Commander != nil
 	switch a.State {
 	case store.ActionIndeterminate:
 		return d.stopAs(store.RunIndeterminate, fmt.Sprintf("%s: action %s (%s)", ReasonUnknown, a.ID, a.Tool))
@@ -822,11 +859,17 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 		d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
 		return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
 	case store.ActionPending:
-		if isPatch {
+		switch {
+		case isPatch:
 			return d.propose(ctx, a, all)
+		case isCommand:
+			return d.proposeCommand(a, all)
 		}
 		return d.runTool(ctx, a)
 	case store.ActionApproved:
+		if isCommand {
+			return d.runCommand(ctx, a)
+		}
 		p, err := ProposalOf(*a)
 		if err != nil {
 			return err
@@ -907,6 +950,72 @@ func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Actio
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
 	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// proposeCommand valida el comando, fija su carpeta (donde terminó el
+// comando anterior) y lo deja esperando aprobación.
+func (d *driver) proposeCommand(a *store.Action, all []store.Action) error {
+	var args command.Args
+	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
+		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
+	}
+	p, err := d.env.Commander.Prepare(args, currentDir(all))
+	if err != nil {
+		return d.done(a, errorResult(*a, err))
+	}
+	a.Proposal = mustJSON(p)
+	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
+		a.Proposal = ""
+		return err
+	}
+	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
+	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// currentDir es la carpeta donde terminó el último comando ejecutado de la
+// ejecución; vacía si aún no hay ninguno (el directorio de trabajo).
+func currentDir(all []store.Action) string {
+	dir := ""
+	for _, a := range all {
+		if a.Tool != CommandTool || a.State != store.ActionDone {
+			continue
+		}
+		if p, err := CommandPlanOf(a); err == nil && p.EndDir != "" {
+			dir = p.EndDir
+		}
+	}
+	return dir
+}
+
+// runCommand ejecuta un comando aprobado con write-ahead: si el motor muere a
+// mitad, la acción queda en started y al reanudar pasa a indeterminada (no se
+// repite sola). Si se cancela, el comando muere y su salida parcial queda
+// como resultado.
+func (d *driver) runCommand(ctx context.Context, a *store.Action) error {
+	p, err := CommandPlanOf(*a)
+	if err != nil {
+		return err
+	}
+	if err := d.setAction(a, store.ActionStarted); err != nil {
+		return err
+	}
+	d.r.emit(Event{Kind: EventActionStarted, Run: d.run, Action: a})
+	if err := d.r.crashPoint("command_started"); err != nil {
+		return err
+	}
+	out, err := d.env.Commander.Run(ctx, p)
+	a.Proposal = mustJSON(p) // con la carpeta final y el output_id
+	switch {
+	case errors.Is(err, command.ErrInterrupted):
+		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultError, Error: out.Text}
+		if derr := d.done(a, res); derr != nil {
+			return derr
+		}
+		return ctx.Err()
+	case err != nil:
+		return d.done(a, errorResult(*a, err))
+	}
+	return d.done(a, d.okResult(*a, out))
 }
 
 // apply escribe una propuesta aprobada; la acción ya está en started.

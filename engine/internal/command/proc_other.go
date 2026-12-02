@@ -1,11 +1,11 @@
 //go:build !unix
 
-package testrun
+package command
 
 import "os/exec"
 
 // En Windows falta un Job Object para matar el árbol completo (TODO cuando
-// llegue el soporte de Windows, ver ADR-0006). Por ahora solo el proceso.
+// llegue el soporte de Windows, ver ADR-0021). Por ahora solo el proceso.
 func newProcessGroup(*exec.Cmd) {}
 
 func interruptGroup(cmd *exec.Cmd) { killGroup(cmd) }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -96,6 +97,7 @@ type harness struct {
 	reads, effects atomic.Int32 // ejecuciones de count_read y side_effect
 	onEffect       func()
 	events         []Event
+	eventsMu       sync.Mutex
 	opened         []string // raíces que recibió OpenEnv
 }
 
@@ -122,7 +124,11 @@ func (h *harness) open() {
 		h.t.Fatal(err)
 	}
 	h.st = st
-	h.r = New(Config{Store: st, Model: h.model, OpenEnv: h.openEnv, OnEvent: func(e Event) { h.events = append(h.events, e) }})
+	h.r = New(Config{Store: st, Model: h.model, OpenEnv: h.openEnv, OnEvent: func(e Event) {
+		h.eventsMu.Lock()
+		h.events = append(h.events, e)
+		h.eventsMu.Unlock()
+	}})
 }
 
 // restart simula un reinicio del proceso: todo lo que sobrevive es la base.
@@ -158,7 +164,14 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 		Run: func(context.Context, json.RawMessage) (tools.Output, error) {
 			return tools.Output{Text: strings.Repeat("ñ", 6000)}, nil
 		}})
-	return &Env{Tools: reg, Patcher: ws, Close: ws.Close}, nil
+	cmds, err := command.New(command.Config{Workdir: p.Workdir, Home: h.root, OutputDir: filepath.Join(filepath.Dir(h.dbPath), "outputs"), Shell: "/bin/sh"})
+	if err != nil {
+		return nil, err
+	}
+	if err := cmds.Register(reg); err != nil {
+		return nil, err
+	}
+	return &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}, nil
 }
 
 func (h *harness) write(name, content string) {

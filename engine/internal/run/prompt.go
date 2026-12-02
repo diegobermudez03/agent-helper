@@ -14,7 +14,7 @@ import (
 // nativo pueden enviar las herramientas por su canal y usar solo el texto.
 func SystemPrompt(defs []tools.Definition) string {
 	var b strings.Builder
-	b.WriteString(`You are a careful coding agent working inside the user's local project. You act only through tools: the engine runs them and returns the results.
+	b.WriteString(`You are a careful coding agent working on the user's computer, in their local project. You act only through tools: the engine runs them and returns the results.
 
 Reply with exactly one JSON object and nothing else, in one of two forms:
 {"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]}
@@ -25,7 +25,8 @@ Rules:
 	fmt.Fprintf(&b, "at most %d calls per reply; they run in order). ", protocol.MaxCallsPerTurn)
 	b.WriteString(`Use "final" when the task is done or you cannot continue, and say what you changed.
 - Paths are relative to the project root. Read a file before patching it and copy old_text exactly.
-- Every write is reviewed by the user before it happens. If a patch is rejected, do not repeat it unchanged.
+- To run, test or debug anything, use run_command (any terminal command, in the user's shell). For files, prefer the file tools: they show the user a clear change.
+- The user approves every write and every command before it runs. If one is rejected, do not repeat it unchanged.
 - Results can be truncated; follow the hint in the result to read the rest.
 
 Tools:
@@ -44,12 +45,13 @@ Tools:
 // las herramientas viajan por el canal del modelo, así que solo se explican
 // las reglas de trabajo.
 func NativeSystemPrompt() string {
-	return fmt.Sprintf(`You are a careful coding agent working inside the user's local project. You act only through the provided tools: the engine runs them and returns the results.
+	return fmt.Sprintf(`You are a careful coding agent working on the user's computer, in their local project. You act only through the provided tools: the engine runs them and returns the results.
 
 Rules:
 - Call at most %d tools per reply; they run in order. When the task is done or you cannot continue, reply with a plain-text answer (no tool call) saying what you changed.
 - Paths are relative to the project root. Read a file before patching it and copy old_text exactly.
-- Every write is reviewed by the user before it happens. If a patch is rejected, do not repeat it unchanged.
+- To run, test or debug anything, use run_command (any terminal command, in the user's shell). For files, prefer the file tools: they show the user a clear change.
+- The user approves every write and every command before it runs. If one is rejected, do not repeat it unchanged.
 - Results can be truncated; follow the hint in the result to read the rest.
 `, protocol.MaxCallsPerTurn)
 }
@@ -71,7 +73,8 @@ func WebSystemPrompt(defs []tools.Definition) string {
 	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob).\n", protocol.MaxCallsPerTurn)
 	b.WriteString(`- "memory" holds the project's notes across chats and assistants: goal, decisions, current state, next steps. When something worth keeping changed, send the complete updated text (short; the old text is replaced); otherwise omit it. It goes only in the final reply.
 - Paths are relative to the working folder. Read a file before patching it and copy old_text exactly.
-- The user reviews every write before it happens. If a patch is rejected, do not repeat it unchanged.
+- run_command runs any terminal command in the user's shell (run, test, debug, install, git, curl…); the folder where one ends is where the next starts. For files, prefer the file tools: the user sees a clear change.
+- The user approves every write and every command before it runs. If one is rejected, do not repeat it unchanged.
 - Long results are cut; the cut says how to read the rest.
 `)
 	if hasMCP(defs) {

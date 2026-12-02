@@ -338,6 +338,22 @@ type Proposal struct {
 	DiffTruncated bool `json:"diff_truncated,omitempty"`
 }
 
+// Command es un comando de terminal (run_command) que espera (o esperó)
+// aprobación: el texto exacto y la carpeta en que corre (ADR-0021).
+type Command struct {
+	Command string `json:"command"`
+	// Dir es la carpeta absoluta; ShownDir, como la ve la IA (relativa al
+	// directorio de trabajo, ~/… o absoluta).
+	Dir            string `json:"dir"`
+	ShownDir       string `json:"shown_dir"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Tras ejecutarse: código de salida (ausente si venció o se detuvo) y
+	// carpeta final, si cambió.
+	ExitCode *int   `json:"exit_code,omitempty"`
+	TimedOut bool   `json:"timed_out,omitempty"`
+	EndDir   string `json:"end_dir,omitempty"`
+}
+
 // Action es una llamada a herramienta. Args, Output y Error pueden venir
 // recortados para la vista.
 type Action struct {
@@ -353,6 +369,7 @@ type Action struct {
 	Error     string    `json:"error,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 	Proposal  *Proposal `json:"proposal,omitempty"`
+	Command   *Command  `json:"command,omitempty"`
 }
 
 // RunDetail responde a runs.get.

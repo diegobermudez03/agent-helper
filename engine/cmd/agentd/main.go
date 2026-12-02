@@ -111,7 +111,7 @@ func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
 		fs.StringVar(&c.modelSpec, "model", "", "real model: ollama:<name> (e.g. ollama:qwen3.8:27b), or manual (copy prompts to a web chat and paste replies)")
 		fs.StringVar(&c.ollamaURL, "ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 		fs.DurationVar(&c.scriptDelay, "script-delay", 0, "simulated model latency per reply")
-		fs.StringVar(&c.approve, "approve", "ask", "patch approval: ask (stdin), yes or no")
+		fs.StringVar(&c.approve, "approve", "ask", "approval of changes and commands: ask (stdin), yes or no")
 	}
 	return fs
 }
@@ -383,11 +383,17 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 		return false, a.fail(err)
 	}
 	for _, act := range aw {
-		p, err := run.ProposalOf(act)
-		if err != nil {
-			return false, a.fail(err)
+		what := "apply this change"
+		if cp, err := run.CommandPlanOf(act); err == nil {
+			fmt.Fprintf(a.stdout, "\nproposed command in %s:\n$ %s\n", cp.Dir, cp.Command)
+			what = "run this command"
+		} else {
+			p, err := run.ProposalOf(act)
+			if err != nil {
+				return false, a.fail(err)
+			}
+			fmt.Fprintf(a.stdout, "\nproposed change to %s (+%d -%d):\n%s", p.Path, p.Stats.Added, p.Stats.Removed, p.Diff)
 		}
-		fmt.Fprintf(a.stdout, "\nproposed change to %s (+%d -%d):\n%s", p.Path, p.Stats.Added, p.Stats.Removed, p.Diff)
 		var ok bool
 		switch c.approve {
 		case "yes":
@@ -396,7 +402,7 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 		case "no":
 			fmt.Fprintln(a.stdout, "rejected (--approve no)")
 		default:
-			fmt.Fprintf(a.stdout, "apply this change? [y/N] ")
+			fmt.Fprintf(a.stdout, "%s? [y/N] ", what)
 			answer, ok2 := a.readLine()
 			if !ok2 {
 				fmt.Fprintf(a.stdout, "\nno answer; the change is still waiting. Continue with: agentd resume --db %s %s %s\n", c.db, c.modelFlag(), runID)

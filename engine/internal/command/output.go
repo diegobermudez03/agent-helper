@@ -1,4 +1,4 @@
-package testrun
+package command
 
 import (
 	"bufio"
@@ -13,7 +13,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// ReadOutputArgs son los argumentos de read_test_output.
+// ReadOutputArgs son los argumentos de read_command_output.
 type ReadOutputArgs struct {
 	OutputID  string `json:"output_id"`
 	StartLine int    `json:"start_line"`
@@ -22,9 +22,9 @@ type ReadOutputArgs struct {
 
 // ReadOutput devuelve un intervalo de líneas numeradas de una salida
 // guardada. Solo lee la carpeta de salidas de este proyecto.
-func (t *Tester) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output, error) {
+func (r *Runner) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output, error) {
 	if !outputIDPattern.MatchString(a.OutputID) {
-		return tools.Output{}, errf(KindInvalid, "output_id %q is not valid; copy it from the run_tests result", a.OutputID)
+		return tools.Output{}, errf(KindInvalid, "output_id %q is not valid; copy it from the run_command result", a.OutputID)
 	}
 	start := max(a.StartLine, 1)
 	if a.EndLine != 0 && a.EndLine < start {
@@ -34,7 +34,7 @@ func (t *Tester) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output
 	if a.EndLine != 0 {
 		end = min(end, a.EndLine)
 	}
-	f, err := os.Open(filepath.Join(t.cfg.OutputDir, a.OutputID+".log"))
+	f, err := os.Open(filepath.Join(r.cfg.OutputDir, a.OutputID+".log"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return tools.Output{}, errf(KindNotFound, "output %s does not exist (old outputs are deleted)", a.OutputID)
 	}

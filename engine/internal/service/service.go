@@ -19,11 +19,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
-	"github.com/diegobermudez03/agent-helper/engine/internal/testrun"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
@@ -50,8 +50,8 @@ const (
 // Config configura el servicio.
 type Config struct {
 	Store *store.Store
-	// DataDir es la carpeta de datos del motor; las salidas de run_tests van a
-	// <DataDir>/outputs/<proyecto>.
+	// DataDir es la carpeta de datos del motor; las salidas de run_command van
+	// a <DataDir>/outputs/<proyecto>.
 	DataDir   string
 	Providers *Providers
 	// Limits son los límites de las ejecuciones nuevas (cero = por defecto).
@@ -586,7 +586,15 @@ func actionOut(a store.Action) api.Action {
 			out.Truncated = res.Truncated || len(res.Output) > maxViewOutput
 		}
 	}
-	if a.Proposal != "" {
+	if a.Tool == run.CommandTool {
+		if p, err := run.CommandPlanOf(a); err == nil {
+			out.Command = &api.Command{Command: p.Command, Dir: p.Dir, ShownDir: p.ShownDir, TimeoutSeconds: p.TimeoutSeconds,
+				ExitCode: p.ExitCode, TimedOut: p.TimedOut}
+			if p.EndDir != p.Dir {
+				out.Command.EndDir = p.EndDir
+			}
+		}
+	} else if a.Proposal != "" {
 		if p, err := run.ProposalOf(a); err == nil {
 			out.Proposal = &api.Proposal{
 				Path: p.Path, Create: p.Create, Diff: clip(p.Diff, maxViewDiff, "\n[diff truncated]\n"),
@@ -664,7 +672,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 }
 
 // OpenEnv abre el directorio al que está fijada una ejecución, con las
-// herramientas de lectura, apply_patch y run_tests, y las protecciones de la
+// herramientas de lectura, apply_patch y run_command, y las protecciones de la
 // carpeta personal de os.UserHomeDir(). Ver OpenEnvHome.
 func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) {
 	return OpenEnvHome(dataDir, "")
@@ -673,7 +681,8 @@ func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) 
 // OpenEnvHome es OpenEnv con la carpeta personal home (vacío =
 // os.UserHomeDir()). Si el directorio de la ejecución es la carpeta personal,
 // se excluyen sus zonas sensibles (workspace.HomeSecretPatterns). Las salidas
-// de run_tests van a <dataDir>/outputs/<proyecto>, fuera del directorio.
+// de run_command van a <dataDir>/outputs/<proyecto>, fuera del directorio.
+// Los comandos corren con la shell del usuario y su perfil (ADR-0021).
 func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.Env, error) {
 	return func(_ context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
@@ -695,15 +704,15 @@ func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.En
 			ws.Close()
 			return nil, err
 		}
-		tester, err := testrun.New(testrun.Config{Workspace: ws, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID)})
+		cmds, err := command.New(command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true})
 		if err == nil {
-			err = tester.Register(reg)
+			err = cmds.Register(reg)
 		}
 		if err != nil {
 			ws.Close()
 			return nil, err
 		}
-		return &run.Env{Tools: reg, Patcher: ws, Close: ws.Close}, nil
+		return &run.Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}, nil
 	}
 }
 
