@@ -1,13 +1,13 @@
 AGENT HELPER - VERSIÓN DE PRUEBA
 ================================
 
-Agent Helper deja que tu chat gratuito de ChatGPT lea y edite archivos de
+Agent Helper deja que tu chat gratuito (ChatGPT, Gemini o DeepSeek) lea y edite archivos de
 una carpeta que tú eliges. La extensión escribe cada mensaje en el chat y lo
 envía cuando tú lo apruebas en el panel. Antes de cambiar un archivo te
 muestra el cambio y espera a que lo apruebes.
 
 Necesitas: un Mac (Apple silicon o Intel), Google Chrome y una cuenta de
-ChatGPT (sirve la gratuita).
+ChatGPT, Gemini o DeepSeek (sirve la gratuita).
 
 Esta versión es de prueba: no está firmada por Apple y solo trabaja con
 archivos de texto (.txt, .md, .csv). Todavía no abre Word, Excel ni PDF.
@@ -29,7 +29,8 @@ No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
 
 USAR
 ----
-1. Abre chatgpt.com en Chrome y pulsa el ícono de Agent Helper en la barra
+1. Abre tu chat (chatgpt.com, gemini.google.com o chat.deepseek.com) en
+   Chrome y pulsa el ícono de Agent Helper en la barra
    de Chrome (si no lo ves, está en el ícono de piezas de rompecabezas).
    Se abre el panel lateral de Agent Helper.
 2. Crea un proyecto (un nombre basta). Trabaja en tu carpeta personal; con
@@ -51,10 +52,14 @@ Modo de envío (en "Envío", abajo en el panel):
   Automático        la extensión envía sola, esperando unos segundos entre
                     mensajes (con "Detener" la paras). Los cambios a archivos
                     y los comandos se aprueban según el modo de permisos. Puede
-                    ir contra los términos de ChatGPT y poner en riesgo tu
+                    ir contra los términos de tu chat y poner en riesgo tu
                     cuenta: úsalo sabiendo eso.
-Si ChatGPT no acepta el envío hecho por la extensión, el panel te avisa y
-pasa a modo manual.
+Si el chat no acepta el envío hecho por la extensión, el panel te avisa y
+pasa a modo manual. El modo de envío se elige por sitio.
+
+DeepSeek procesa tus mensajes en servidores de China, bajo ley china: lo
+que el agente lea de tus archivos sale de tu equipo hacia allá. El panel te
+lo recuerda la primera vez y pide que lo aceptes.
 
 Permisos (en "Permisos", abajo en el panel; valen para todo el proyecto):
   Preguntar         (por defecto) apruebas cada cambio de archivo y cada

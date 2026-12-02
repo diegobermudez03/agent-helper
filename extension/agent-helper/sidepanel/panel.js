@@ -102,7 +102,7 @@ function setOffline(text) {
 function connect() {
   if (!tabId) {
     body.dataset.connected = 'no-tab'
-    setOffline('Abre una conversación de ChatGPT y pulsa el ícono de Agent Helper para trabajar con ella aquí.')
+    setOffline('Abre una conversación de ChatGPT, Gemini o DeepSeek y pulsa el ícono de Agent Helper para trabajar con ella aquí.')
     for (const el of document.querySelectorAll('nav, section#project, footer')) el.classList.add('hidden')
     return
   }
@@ -556,6 +556,11 @@ const MODE_TEXT = {
 }
 const riskText = (label) =>
   `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
+// Avisos que se aceptan una vez por sitio antes de la primera tarea
+// (TASK-024, ADR-0010).
+const SITE_NOTICE = {
+  deepseek: 'DeepSeek procesa y guarda tus mensajes en servidores de China, y su uso se rige por la ley de la República Popular China (tribunales de Hangzhou). Todo lo que el agente envíe a este chat, incluido el contenido de los archivos que lea en tu carpeta y la salida de los comandos, sale de tu equipo hacia esos servidores. No lo uses con datos personales, de trabajo o confidenciales.',
+}
 let confirmingAuto = false
 let sendSettingsError = ''
 let lastSendKey = ''
@@ -578,6 +583,9 @@ function renderSend() {
   }
   // Avisos fuera de los ajustes: se ven siempre.
   notice.replaceChildren(...kids(
+    s.notice && SITE_NOTICE[s.notice] && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
+      h('p', {}, h('b', {}, `Antes de usar ${s.label}. `), SITE_NOTICE[s.notice]),
+      btn('ack-notice', `Entendido, usar ${s.label}`, () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')),
     s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
       h('p', {}, h('b', {}, 'Modo automático activo. '), riskText(s.label))),
     s.rejected && h('div', { class: 'warn', name: 'send-rejected' },

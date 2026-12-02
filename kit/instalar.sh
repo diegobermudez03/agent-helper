@@ -93,6 +93,6 @@ Falta cargar la extensión en Chrome (una sola vez):
   2. Pulsa "Cargar extensión sin empaquetar" y elige la carpeta:
        $WORK/extension
      (en el diálogo, Cmd+Shift+H va a tu carpeta personal; ahí está AgentHelper).
-  3. Abre chatgpt.com: arriba a la derecha aparece el panel "Agent Helper".
+  3. Abre chatgpt.com, gemini.google.com o chat.deepseek.com y pulsa el ícono de Agent Helper.
 Si Chrome ya tenía la extensión cargada, pulsa el botón de recargar de su tarjeta.
 EOF

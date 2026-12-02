@@ -78,6 +78,11 @@
   const OPEN_WAIT_MS = 8000 // tras navegar, cuánto esperar a que cargue la conversación nueva
   const OPEN_TRIES = 3
   const PREVIEW_CHARS = 20000 // texto del mensaje que se muestra en el panel
+  // Sitios que piden aceptar un aviso antes de la primera tarea (TASK-024,
+  // ADR-0010): DeepSeek procesa los datos en China, bajo ley china. Se
+  // acepta una vez por sitio (sendPrefs[site].noticeAckAt).
+  const SITE_NOTICE = new Set(['deepseek'])
+  const noticePending = (site) => SITE_NOTICE.has(site) && !sendPrefs[site]?.noticeAckAt
   let sendPrefs = {}
   let started = false // el estado de la pestaña ya se leyó
 
@@ -358,6 +363,7 @@
     if (!projectId()) return 'Elige un proyecto.'
     if (tab?.runId) return 'Espera a que termine la tarea en curso.'
     const page = inspectPage()
+    if (noticePending(page.site)) return `Lee el aviso sobre ${page.adapter.label} y acéptalo para empezar.`
     // conv_full: el ciclo empieza y pasa enseguida a una conversación nueva.
     if (page.state !== 'ready' && page.state !== 'conv_full') return PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const pid = projectId()
@@ -712,6 +718,7 @@
     let sendBlocked = ''
     if (!projectId()) sendBlocked = 'Elige o crea un proyecto para empezar.'
     else if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
+    else if (noticePending(page.site)) sendBlocked = `Lee el aviso sobre ${page.adapter?.label ?? page.site} y acéptalo para empezar.`
     else if (!ready && page.state !== 'conv_full') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const firstInChat = !tab?.chatId
     const others = earlier.projectId === projectId() ? earlier.total : 0
@@ -747,6 +754,7 @@
     return {
       site: page.site, label: page.adapter?.label ?? page.site, mode: p.mode, effective: p.effective, interval: p.interval,
       autoAllowed: AUTO_SITES.has(page.site), rejected: p.rejected?.reason ?? '',
+      notice: noticePending(page.site) ? page.site : '',
     }
   }
 
@@ -844,6 +852,13 @@
         if (!site) return 'Esta página no es de un chat conocido.'
         if (!Number.isInteger(n) || n < INTERVAL.min || n > INTERVAL.max) return `El intervalo va de ${INTERVAL.min} a ${INTERVAL.max} segundos.`
         await updatePrefs(site, { interval: n })
+        return null
+      }
+      case 'ackNotice': {
+        const site = inspectPage().site
+        if (!SITE_NOTICE.has(site)) return null
+        if (m.acknowledged !== true) return 'Confirma el aviso.'
+        await updatePrefs(site, { noticeAckAt: Date.now() })
         return null
       }
       case 'retrySend': {

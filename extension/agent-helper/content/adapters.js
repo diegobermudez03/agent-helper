@@ -177,14 +177,130 @@ function noticeMatches(re, sel, msgSel) {
 // confirmado en 2026 (se verifica en TASK-025). Se reconoce por las palabras.
 const CONV_FULL = /maximum (length|context) for this (conversation|chat)|conversation (is too long|has reached)|start(ing)? a new chat|longitud máxima de (esta|la) conversación|(inicia|empieza|abre) (un|una) (chat|conversación) nuev/i
 
-const ADAPTERS = {
-  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
+// Límite de uso escrito en un aviso (Gemini y DeepSeek no tienen un
+// data-testid para eso). Se reconoce por las palabras, en inglés o español.
+const LIMIT_WORDS = /reached (your|the) (usage |daily |message )?limit|usage limit|límite de (uso|mensajes)|alcanzaste (tu|el) límite|has alcanzado (tu|el) límite/i
+const noticeVisible = (re, sel) => $$(sel).some((e) => visible(e) && re.test(e.textContent))
+
+// Gemini (gemini.google.com/app, TASK-024). Interfaz de Angular con
+// elementos propios, más estables que sus clases: cada turno es un
+// .conversation-container con un user-query y un model-response. El texto
+// del usuario va en .query-text (fuera queda "You said", oculto para
+// lectores de pantalla) y la respuesta en message-content; el razonamiento
+// ("Mostrar razonamiento", model-thoughts) queda fuera de message-content.
+// El cuadro es un editor Quill (rich-textarea .ql-editor); el botón de
+// enviar (.send-button, aria-disabled con el cuadro vacío) pasa a "detener"
+// (.send-button.stop) mientras responde. Selectores sin confirmar con el
+// diagnóstico del panel: se ajustan con la prueba manual.
+const GEMINI_COMPOSER = ['rich-textarea .ql-editor[contenteditable]', 'input-area-v2 [role=textbox][contenteditable]', '.input-area [role=textbox][contenteditable]']
+const GEMINI_STOP = 'button.send-button.stop, button[aria-label="Stop response"], button[aria-label="Detener respuesta"], button[aria-label="Detener la respuesta"]'
+const GEMINI_ALERTS = '[role=alert], mat-snack-bar-container, simple-snack-bar, snack-bar-container'
+const GEMINI_TURN = 'user-query, model-response'
+const geminiWeb = {
+  name: 'gemini-web',
+  recognize: () => !!$([...GEMINI_COMPOSER, 'chat-app', 'bard-sidenav-container'].join(', ')),
+  composer: () => {
+    const all = GEMINI_COMPOSER.flatMap((s) => $$(s))
+    return all.find(visible) ?? all[0] ?? null
+  },
+  composerUsable: (el) => editable(el) && el.getAttribute('contenteditable') !== 'false',
+  isLoggedOut: () => $$('a[aria-label="Sign in"], a[aria-label="Iniciar sesión"], [data-test-id=sign-in-button], a[href*="ServiceLogin"]').some(visible),
+  isLimited: () => noticeVisible(LIMIT_WORDS, GEMINI_ALERTS),
+  isStreaming: () => $$(GEMINI_STOP).some(visible) || !!$('model-response [aria-busy=true], model-response pending-request'),
+  hasError: () => $$(GEMINI_ALERTS).some((e) => afterLastMessage(e, GEMINI_TURN)),
+  tooLong: () => tooLongNotice(GEMINI_ALERTS, GEMINI_TURN),
+  conversationFull: () => noticeMatches(CONV_FULL, GEMINI_ALERTS, GEMINI_TURN),
+  messages: (role) =>
+    role === 'user'
+      ? $$('user-query').map((q) => $('.query-text', q) ?? q)
+      : $$('model-response').map((r) => $('message-content', r) ?? r),
+  keyOf: (node) => {
+    const turn = node.closest('.conversation-container')
+    return turn?.id ? turn.id + (node.closest('user-query') ? ':u' : ':a') : ''
+  },
+  sendButton: () => {
+    const composer = geminiWeb.composer()
+    const area = composer?.closest('input-area-v2, .input-area, form') ?? document
+    const b = $$('button.send-button, button[aria-label="Send message"], button[aria-label="Enviar mensaje"]', area).find((x) => visible(x) && !x.matches(GEMINI_STOP))
+    return b ?? sendNear(composer)
+  },
 }
 
-// Sitio por host. 127.0.0.1 es el sitio de pruebas (testsite/), que imita la
-// interfaz de ChatGPT.
-function siteFor(host) {
-  if (host === 'chatgpt.com' || host === 'chat.openai.com' || host === '127.0.0.1') return 'chatgpt'
+// DeepSeek (chat.deepseek.com, TASK-024). Las clases son de CSS modules
+// (cambian en cada versión) salvo las del sistema de diseño (ds-*). Cada
+// mensaje es un .ds-message dentro de un elemento de lista virtual
+// (data-virtual-list-item-key, su id estable); las respuestas tienen
+// .ds-markdown y el razonamiento de DeepThink va aparte (.ds-think-content),
+// que messageText descarta. El cuadro es un textarea. Los botones son div
+// con role=button: el de enviar es el último botón de ícono (.ds-icon-button)
+// junto al cuadro, sin texto, con aria-disabled mientras el cuadro está
+// vacío; mientras responde se convierte en "detener" y queda activo con el
+// cuadro vacío. Selectores sin confirmar (el portátil de trabajo bloquea
+// DeepSeek): se ajustan con el diagnóstico de la prueba manual.
+const DS_ALERTS = '[role=alert], .ds-toast'
+const DS_ANSWER = '.ds-markdown, .ds-think-content'
+function dsComposer() {
+  const all = $$('textarea#chat-input, textarea[placeholder]')
+  return all.find(visible) ?? all[0] ?? null
+}
+// Botones de la barra del cuadro, de izquierda a derecha: se sube desde el
+// cuadro hasta el contenedor que tiene botones de ícono.
+function dsComposerButtons(composer) {
+  let scope = composer?.parentElement
+  for (let i = 0; scope && i < 6; i++, scope = scope.parentElement) {
+    const bs = $$('[role=button], button', scope).filter((b) => visible(b) && !b.contains(composer))
+    if (bs.some((b) => b.matches('.ds-icon-button'))) return bs
+  }
+  return []
+}
+function dsSendButton() {
+  const composer = dsComposer()
+  const bs = dsComposerButtons(composer)
+  const named = bs.find((b) => SEND_WORD.test(buttonWords(b)) && !NOT_SEND.test(buttonWords(b)))
+  if (named) return named
+  // Sin nombre: el último botón de ícono sin texto que no sea adjuntar.
+  return bs.filter((b) => b.matches('.ds-icon-button') && !b.textContent.trim() && !$('input[type=file]', b) && !NOT_SEND.test(buttonWords(b))).at(-1) ?? null
+}
+const dsDisabled = (b) => b.getAttribute('aria-disabled') === 'true' || b.disabled
+const deepseekWeb = {
+  name: 'deepseek-web',
+  // Sin sesión, DeepSeek lleva a /sign_in (formulario con contraseña).
+  recognize: () => !!dsComposer() || deepseekWeb.isLoggedOut(),
+  composer: dsComposer,
+  composerUsable: editable,
+  isLoggedOut: () => location.pathname.startsWith('/sign_in') || $$('input[type=password]').some(visible),
+  isLimited: () => noticeVisible(LIMIT_WORDS, DS_ALERTS),
+  // Con el cuadro vacío, el botón de enviar activo es el de detener.
+  isStreaming: () => {
+    const b = dsSendButton()
+    return !!b && !dsDisabled(b) && !composerText(dsComposer()).trim()
+  },
+  hasError: () => $$(DS_ALERTS).some((e) => afterLastMessage(e, '.ds-message')),
+  tooLong: () => tooLongNotice(DS_ALERTS, '.ds-message'),
+  conversationFull: () => noticeMatches(CONV_FULL, DS_ALERTS, '.ds-message'),
+  messages: (role) => $$('.ds-message').filter((m) => !!$(DS_ANSWER, m) === (role === 'assistant')),
+  keyOf: (node) => node.closest('[data-virtual-list-item-key]')?.dataset.virtualListItemKey ?? '',
+  sendButton: () => {
+    const b = dsSendButton()
+    // Mientras responde, ese botón detiene: nunca se pulsa como enviar.
+    return b && deepseekWeb.isStreaming() ? null : b
+  },
+}
+
+const ADAPTERS = {
+  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
+  gemini: { provider: 'assisted:gemini', label: 'Gemini', variants: [geminiWeb], newConversation: '/app' },
+  deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb], newConversation: '/' },
+}
+
+// Sitio por dirección. 127.0.0.1 es el sitio de pruebas (testsite/): /g/
+// imita Gemini, /d/ DeepSeek y el resto ChatGPT.
+function siteFor(loc = location) {
+  const host = loc.hostname
+  if (host === 'chatgpt.com' || host === 'chat.openai.com') return 'chatgpt'
+  if (host === 'gemini.google.com') return 'gemini'
+  if (host === 'chat.deepseek.com') return 'deepseek'
+  if (host === '127.0.0.1') return loc.pathname.startsWith('/g/') ? 'gemini' : loc.pathname.startsWith('/d/') ? 'deepseek' : 'chatgpt'
   return null
 }
 
@@ -194,7 +310,7 @@ function siteFor(host) {
 // dice que la conversación llegó a su límite. En los dos el cuadro sigue
 // usable.
 function inspectPage() {
-  const site = siteFor(location.hostname)
+  const site = siteFor()
   const adapter = site && ADAPTERS[site]
   const variant = adapter?.variants.find((v) => {
     try {
@@ -235,8 +351,8 @@ function conversationKey() {
   return location.pathname
 }
 
-// Dirección de una conversación nueva del sitio (TASK-022): en ChatGPT, la
-// raíz; en el sitio de pruebas, la misma página con otro conv. Devuelve
+// Dirección de una conversación nueva del sitio (TASK-022): en ChatGPT y
+// DeepSeek, la raíz; en Gemini, /app; en el sitio de pruebas, la misma página con otro conv. Devuelve
 // {url, key}: key es lo que dirá conversationKey() al llegar.
 function newConversationTarget() {
   if (location.hostname === '127.0.0.1') {
@@ -245,7 +361,8 @@ function newConversationTarget() {
     q.set('conv', conv)
     return { url: location.pathname + '?' + q, key: location.pathname + '?' + conv }
   }
-  return { url: '/', key: '/' }
+  const path = ADAPTERS[siteFor()]?.newConversation ?? '/'
+  return { url: path, key: path }
 }
 
 function composerText(el) {
@@ -292,7 +409,9 @@ function insertText(el, text) {
 // motor lea el JSON sin el formato que la página aplicó al resto.
 function messageText(node) {
   const copy = node.cloneNode(true)
-  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude]')) el.remove()
+  // Fuera: botones, lo oculto, y el razonamiento que algunos sitios muestran
+  // junto a la respuesta (DeepThink de DeepSeek, model-thoughts de Gemini).
+  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], .cdk-visually-hidden, .ds-think-content, model-thoughts')) el.remove()
   // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
   for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]'))
     el.replaceWith(document.createTextNode('\n```json\n' + el.dataset.chatgptCopyCode.replace(/\n$/, '') + '\n```\n'))
@@ -319,7 +438,7 @@ function idLike(name, value) {
 }
 
 function pageSignature() {
-  const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [data-testid], [data-message-author-role], [data-turn], [data-message-id], [aria-busy], article, section, form, main, pre, [role=alert], [role=log], [role=status]'
+  const SEL = 'textarea, input, [contenteditable], [role=textbox], button, [role=button], [data-testid], [data-test-id], [data-message-author-role], [data-turn], [data-message-id], [aria-busy], article, section, form, main, pre, [role=alert], [role=log], [role=status], user-query, model-response, message-content, model-thoughts, .ds-message, .ds-markdown, .ds-think-content, [data-virtual-list-item-key]'
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
   // dataValues: en las cadenas de contenedores también van los valores de
   // data-* (ids, roles, estados), que es lo que distingue un turno de otro.
@@ -330,9 +449,9 @@ function pageSignature() {
     if (cls.length) sig += '.' + cls.join('.')
     for (const a of el.attributes) {
       const n = a.name
-      if (n === 'data-testid' || n === 'data-message-author-role' || n === 'data-turn' || n === 'aria-busy' || n === 'role' || n === 'type' || n === 'name' || n === 'contenteditable')
+      if (n === 'data-testid' || n === 'data-test-id' || n === 'aria-disabled' || n === 'data-message-author-role' || n === 'data-turn' || n === 'aria-busy' || n === 'role' || n === 'type' || n === 'name' || n === 'contenteditable')
         sig += `[${n}=${clip(a.value, 40)}]`
-      else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, textarea, input, [contenteditable], [role=textbox], p'))
+      else if ((n === 'aria-label' || n === 'placeholder' || n === 'data-placeholder') && el.matches('button, [role=button], textarea, input, [contenteditable], [role=textbox], p'))
         sig += `[${n}=${clip(a.value, 40)}]`
       else if (n.startsWith('data-') && dataValues && idLike(n, a.value)) sig += `[${n}=${clip(a.value, 40)}]`
       else if (n.startsWith('data-') || n === 'disabled' || n === 'hidden') sig += `[${n}]`
@@ -354,6 +473,8 @@ function pageSignature() {
   const anchors = []
   const add = (label, el) => el && !el.closest('agent-helper-root') && anchors.push([label, el])
   add('composer', page.composer)
+  // Los mensajes que la variante reconoce (el último de cada rol).
+  if (page.variant) for (const role of ['user', 'assistant']) add(role + ' message', page.variant.messages(role).at(-1))
   for (const pre of [...scope.querySelectorAll('pre')].slice(-2)) add('pre', pre)
   for (const label of ['Copy message', 'Edit message', 'Copy', 'Read aloud', 'Good response', 'More actions', 'Stop'])
     add('button ' + label, [...scope.querySelectorAll(`button[aria-label="${label}"]`)].at(-1))
