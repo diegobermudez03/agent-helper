@@ -11,6 +11,10 @@ window.FakeChat = function FakeChat(ui) {
   // aparecer al recargar o al abrirla en otra pestaña, como en un chat real
   // (TASK-020). Sin conv, solo se guarda cuántas respuestas se usaron.
   const conv = q.get('conv')
+  // ?accept_synthetic=1: un clic de script en enviar sí envía, como en un
+  // chat que acepta el envío hecho por la extensión (TASK-021). Sin él, el
+  // sitio lo rechaza, como uno que exige gestos reales.
+  const acceptSynthetic = q.get('accept_synthetic') === '1'
   const key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
   const store = conv ? localStorage : sessionStorage
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
@@ -47,8 +51,9 @@ window.FakeChat = function FakeChat(ui) {
     if (!text) return
     log(via, text)
     // Un clic de script (no confiable) se registra pero no envía: así una
-    // prueba detecta a una extensión que intenta enviar sin gesto del usuario.
-    if (via === 'synthetic') return
+    // prueba detecta a una extensión que intenta enviar sin gesto del usuario
+    // (salvo con ?accept_synthetic=1).
+    if (via === 'synthetic' && !acceptSynthetic) return
     ui.clearInput()
     ui.addMessage('user', text)
     saved.push({ role: 'user', text })

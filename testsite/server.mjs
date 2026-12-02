@@ -12,7 +12,9 @@
 // testsite/scripts/<nombre>.json; ?conv=<id> guarda la conversación en el
 // navegador (sobrevive a recargas y se ve desde otra pestaña). /api/log registra cada envío y su
 // origen (click | enter | synthetic), para comprobar que nada se envía sin un
-// gesto: los clics de script (synthetic) se registran pero el sitio los ignora.
+// gesto: los clics de script (synthetic) se registran pero el sitio los ignora,
+// salvo con ?accept_synthetic=1 en la página (un chat que acepta el envío de
+// la extensión, TASK-021).
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
