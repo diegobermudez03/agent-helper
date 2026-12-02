@@ -7,9 +7,16 @@ window.FakeChat = function FakeChat(ui) {
   // ?maxlen=<n>: rechaza los mensajes más largos con un error, como un chat
   // real (TASK-019). El mensaje rechazado no consume respuesta del guion.
   const maxLen = Number(q.get('maxlen') || 0)
-  const key = 'fakechat:' + location.pathname
+  // ?conv=<id>: la conversación se guarda en localStorage y vuelve a
+  // aparecer al recargar o al abrirla en otra pestaña, como en un chat real
+  // (TASK-020). Sin conv, solo se guarda cuántas respuestas se usaron.
+  const conv = q.get('conv')
+  const key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
+  const store = conv ? localStorage : sessionStorage
+  const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
+  const save = () => conv && store.setItem(key + ':msgs', JSON.stringify(saved))
   let replies = []
-  let sent = Number(sessionStorage.getItem(key) || 0)
+  let sent = Number(store.getItem(key) || 0)
   let busy = false
 
   const log = (via, text) =>
@@ -28,6 +35,8 @@ window.FakeChat = function FakeChat(ui) {
       await new Promise((r) => setTimeout(r, chunkMs))
     }
     ui.updateMessage(node, text, true)
+    saved.push({ role: 'assistant', text })
+    save()
     busy = false
     ui.setBusy(false)
   }
@@ -42,16 +51,26 @@ window.FakeChat = function FakeChat(ui) {
     if (via === 'synthetic') return
     ui.clearInput()
     ui.addMessage('user', text)
+    saved.push({ role: 'user', text })
+    save()
     if (maxLen && text.length > maxLen)
       return ui.showError('The message you submitted was too long, please reload the conversation and submit something shorter.')
     const n = sent++
-    sessionStorage.setItem(key, String(sent))
+    store.setItem(key, String(sent))
     await reply(n)
   }
 
-  fetch('/api/script').then((r) => r.json()).then((d) => {
+  // ?script=<nombre>: guion de testsite/scripts/<nombre>.json en vez del
+  // del servidor.
+  const script = q.get('script')
+  fetch('/api/script' + (script ? '?name=' + encodeURIComponent(script) : '')).then((r) => r.json()).then((d) => {
     replies = d.replies
     ui.mount(state, submit)
+    // ?render=<ms>: la conversación guardada aparece tarde, como en ChatGPT
+    // al cambiar de conversación (la URL cambia antes que los mensajes).
+    setTimeout(() => {
+      for (const m of saved) ui.addMessage(m.role, m.text)
+    }, Number(q.get('render') || 0))
   })
 }
 

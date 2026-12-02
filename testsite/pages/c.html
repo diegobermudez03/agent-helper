@@ -28,7 +28,9 @@ form{display:flex;gap:8px;padding:12px;border-top:1px solid #ccc}.ProseMirror{fl
 const $ = (s) => document.querySelector(s)
 const thread = $('#thread'), editor = $('form[data-composer-placement=thread] .ProseMirror')
 const sendBtn = $('[data-testid=send-button]'), voiceBtn = $('[data-composer-voice-start]'), stopBtn = $('button[aria-label=Stop]')
-const id = () => crypto.randomUUID()
+// Ids estables por posición: al recargar, los mismos turnos tienen los mismos ids.
+let seq = 0
+const id = () => 'k' + seq++
 const refresh = () => { const has = !!editor.innerText.trim(); sendBtn.hidden = !has || !stopBtn.hidden; voiceBtn.hidden = has || !stopBtn.hidden }
 // Código con resaltado: spans dentro del pre; el texto crudo va en el atributo.
 const html = { p: (t) => { const e = document.createElement('p'); e.textContent = t.trim(); return e },

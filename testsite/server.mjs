@@ -8,7 +8,9 @@
 // Estados con ?state=ready|logged_out|no_chat|limit|streaming|error.
 // ?chunk=<ms> fija la pausa entre trozos del streaming (por defecto 40).
 // Los guiones son arreglos JSON como los del motor simulado: la respuesta n
-// se entrega al n-ésimo mensaje enviado. /api/log registra cada envío y su
+// se entrega al n-ésimo mensaje enviado. ?script=<nombre> en la página usa
+// testsite/scripts/<nombre>.json; ?conv=<id> guarda la conversación en el
+// navegador (sobrevive a recargas y se ve desde otra pestaña). /api/log registra cada envío y su
 // origen (click | enter | synthetic), para comprobar que nada se envía sin un
 // gesto: los clics de script (synthetic) se registran pero el sitio los ignora.
 import { createServer } from 'node:http'
@@ -23,7 +25,8 @@ const port = Number(opt('--port', process.env.PORT ?? 8787))
 const scriptFile = opt('--script', join(here, 'scripts/default.json'))
 
 const sendLog = []
-let script = JSON.parse(readFileSync(scriptFile, 'utf8')).map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))
+const loadScript = (file) => JSON.parse(readFileSync(file, 'utf8')).map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))
+const script = loadScript(scriptFile)
 
 const STATES = ['ready', 'logged_out', 'no_chat', 'limit', 'streaming', 'error']
 const page = (file) => readFileSync(join(here, 'pages', file), 'utf8')
@@ -40,7 +43,13 @@ const server = createServer((req, res) => {
   const m = p.match(/^\/(a|b|c|x)\/?$/)
   if (m && req.method === 'GET') return send(res, 200, 'text/html', page(`${m[1]}.html`))
   if (p === '/shared.js') return send(res, 200, 'text/javascript', page('shared.js'))
-  if (p === '/api/script') return send(res, 200, 'application/json', JSON.stringify({ replies: script, states: STATES }))
+  if (p === '/api/script') {
+    const name = url.searchParams.get('name')
+    if (!name) return send(res, 200, 'application/json', JSON.stringify({ replies: script, states: STATES }))
+    const file = join(here, 'scripts', name + '.json')
+    if (!/^[\w-]{1,40}$/.test(name) || !existsSync(file)) return send(res, 404, 'text/plain', 'guion desconocido')
+    return send(res, 200, 'application/json', JSON.stringify({ replies: loadScript(file), states: STATES }))
+  }
   if (p === '/api/log' && req.method === 'GET') return send(res, 200, 'application/json', JSON.stringify(sendLog))
   if (p === '/api/log' && req.method === 'POST') {
     let body = ''

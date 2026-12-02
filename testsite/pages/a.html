@@ -31,7 +31,7 @@ FakeChat({
   addMessage(role, text) {
     $('[data-testid=welcome]')?.remove()
     const d = document.createElement('div'); d.className = 'msg'; d.dataset.messageAuthorRole = role
-    d.dataset.messageId = crypto.randomUUID(); thread.append(d); this.updateMessage(d, text, true); return d
+    d.dataset.messageId = 'm' + thread.querySelectorAll('[data-message-author-role]').length; thread.append(d); this.updateMessage(d, text, true); return d
   },
   updateMessage(node, text, done) {
     node.dataset.streaming = done ? 'false' : 'true'
