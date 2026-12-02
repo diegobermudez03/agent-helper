@@ -23,8 +23,9 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.ListDir),
 		},
 		{
-			Name:        "read_file",
-			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns at most 400 lines per call; when output is truncated it says which start_line to use next.",
+			Name: "read_file",
+			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns at most 400 lines per call; when output is truncated it says which start_line to use next. " +
+				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way (pages, headings, tables and sheet rows marked); they are read-only and have no version.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":       pathSchema("File to read, relative to the project root."),
 				"start_line": {Type: "integer", Description: "First line to return (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
@@ -34,7 +35,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "read_files",
-			Description: "Read several whole text files in one call, each as read_file would (numbered lines, version header). Use it instead of many read_file calls.",
+			Description: "Read several whole text files (or PDF, Word, Excel documents) in one call, each as read_file would (numbered lines, version header). Use it instead of many read_file calls.",
 			Params: &tools.Schema{Type: "object", Required: []string{"paths"}, Properties: map[string]*tools.Schema{
 				"paths": {Type: "array", Description: "Files to read, relative to the project root.", MaxItems: tools.Ptr(MaxReadFilesPaths), Items: pathSchema("File path.")},
 			}},
@@ -42,7 +43,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Skips binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
+			Description: "Search file contents line by line under a path. Skips binary files, PDF/Word/Excel documents (read those with read_file), secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":          {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
 				"path":           pathSchema("Directory or file to search. Default: project root."),

@@ -50,9 +50,9 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 ## F3. Beta privada (semanas 6–8)
 
 - Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
-- Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029); escribirlos después.
+- Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); crear Word y Excel (TASK-031).
 - MCP por HTTP con OAuth + PKCE y un conector autenticado (Google Drive/Docs); el cliente stdio llega en F2 (TASK-023).
-- Exportación e importación de proyectos.
+- Exportación e importación de proyectos (TASK-032).
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
 
 Hito: primera demostración completa del profesor (PDF → guía → otro chat → exportar).

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -87,6 +88,9 @@ func (a *app) main(ctx context.Context, args []string) int {
 	case "-h", "--help", "help":
 		fmt.Fprint(a.stdout, usage)
 		return exitOK
+	case doctext.ChildCommand:
+		// Proceso hijo que saca el texto de un documento (no va en la ayuda).
+		return doctext.ServeChild(args[1:], a.stdin, a.stdout)
 	}
 	fmt.Fprintf(a.stderr, "agentd: unknown command %q\n\n%s", args[0], usage)
 	return exitUsage
@@ -173,7 +177,7 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 		st.Close()
 		return nil, nil, err
 	}
-	cfg := run.Config{Store: st, OpenEnv: service.OpenEnv(dataDir), OnEvent: a.printEvent}
+	cfg := run.Config{Store: st, OpenEnv: service.OpenEnv(dataDir, documentExtractor()), OnEvent: a.printEvent}
 	if c.modelSpec == manualSpec {
 		cfg.Model = &model.Manual{Exchange: &terminalExchange{a: a}}
 	} else if c.modelSpec != "" {
@@ -629,4 +633,15 @@ func describeEffect(w io.Writer, e *api.Effect) string {
 		fmt.Fprintf(w, "\n%s\n", e.Body)
 	}
 	return "send it"
+}
+
+// documentExtractor lee PDF, Word y Excel en un proceso hijo de este mismo
+// binario (agentd __doctext), que se mata si tarda demasiado (ADR-0025). Si
+// no se encuentra el binario, la lectura se hace en el propio proceso.
+func documentExtractor() doctext.Extractor {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	return doctext.Subprocess(exe)
 }

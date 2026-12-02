@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -43,6 +44,11 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		return tools.Output{}, errf(KindIsDir, shown, "is a directory; use list_dir")
 	case !t.info.Mode().IsRegular():
 		return tools.Output{}, errf(KindNotRegular, shown, "is not a regular file")
+	}
+	if kind, ok := doctext.Detect(t.rel, nil); ok {
+		return w.readDocument(ctx, shown, t, kind, a)
+	}
+	switch {
 	case t.info.Size() > MaxFileBytes:
 		return tools.Output{}, errf(KindTooLarge, shown, "file is %d bytes; read_file accepts up to %d", t.info.Size(), MaxFileBytes)
 	}
@@ -64,8 +70,16 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	// El hash de todo el archivo da la versión que exige apply_patch.
 	hash := sha256.New()
 	br := bufio.NewReaderSize(io.TeeReader(io.LimitReader(f, MaxFileBytes+1), hash), 64<<10)
-	if head, _ := br.Peek(sniffBytes); bytes.IndexByte(head, 0) >= 0 {
-		return tools.Output{}, errf(KindBinary, shown, "binary file; read_file only returns text")
+	head, _ := br.Peek(sniffBytes)
+	if kind, ok := doctext.Detect(t.rel, head); ok {
+		f.Close()
+		return w.readDocument(ctx, shown, t, kind, a)
+	}
+	if bytes.IndexByte(head, 0) >= 0 {
+		if advice := doctext.Unsupported(t.rel); advice != "" {
+			return tools.Output{}, errf(KindBinary, shown, "binary file; %s", advice)
+		}
+		return tools.Output{}, errf(KindBinary, shown, "binary file; read_file only returns text, and the text of PDF, Word (.docx) and Excel (.xlsx) files")
 	}
 
 	var body strings.Builder

@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.11
 
 require (
+	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.62.0
 )

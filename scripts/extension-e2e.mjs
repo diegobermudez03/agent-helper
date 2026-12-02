@@ -11,6 +11,7 @@
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
+//   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -44,6 +45,9 @@
 //    tarjeta "¿Se ejecutó?" en el panel.
 // 10. Borrar y mover (TASK-028): el panel muestra qué se borra y adónde se
 //    mueve; aprobado, se borra; rechazado, no se mueve.
+// 12. Documentos (TASK-029): la IA lee un PDF con read_file (el motor saca
+//    el texto en un proceso hijo) y escribe un resumen en .md, aprobado en
+//    el panel.
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
 //    panel pegando su configuración (el token pasa a secreto y no vuelve al
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
@@ -218,6 +222,28 @@ async function panelSends(q, text, label) {
   await q.click(Q('[name=send]'))
   check(await q.until(`${Q('[name=message]')}.value === '' && !!${ds('runId')}`), `${label}: el mensaje abre un ciclo y el cuadro del panel se vacía`)
   return q.ev(ds('runId'))
+}
+
+// PDF mínimo: una página por elemento, cada línea en Helvetica (WinAnsi, con
+// tildes), como el de las pruebas del motor (doctexttest.PDF).
+function simplePDF(pages) {
+  const str = (t) => [...t].map((c) => c === '(' || c === ')' || c === '\\' ? '\\' + c : c.charCodeAt(0) < 128 ? c : '\\' + c.charCodeAt(0).toString(8).padStart(3, '0')).join('')
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + 2 * i} 0 R`).join(' ')}] /Count ${pages.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+  ]
+  pages.forEach((lines, i) => {
+    const c = lines.map((l, j) => `BT /F1 12 Tf 72 ${720 - 16 * j} Td (${str(l)}) Tj ET\n`).join('')
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>`,
+      `<< /Length ${c.length} >>\nstream\n${c}endstream`)
+  })
+  let out = '%PDF-1.4\n'
+  const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at })
+  const xref = out.length
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
 }
 
 const cycle = (runId) => `document.querySelector('.cycle[data-run-id=${J(runId)}]')`
@@ -608,6 +634,44 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'efectos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('delete_path viejo.txt: aprobado y hecho') && steps.includes('move_path notas.txt → docs/notas.txt: rechazado'), `efectos: los pasos muestran hecho y rechazado (${steps})`)
+    await q.close()
+    await p.close()
+  }
+
+  // Documentos (TASK-029, ADR-0025): read_file devuelve el texto de un PDF y
+  // la IA escribe un resumen en Markdown.
+  if (!only || only === 'documents') {
+    const dir = folder('proj-docs')
+    writeFileSync(join(dir, 'guia.pdf'), simplePDF([
+      ['Gu\u00eda de biolog\u00eda', 'La c\u00e9lula es la unidad b\u00e1sica de la vida.'],
+      ['La mitocondria produce energ\u00eda.'],
+    ]))
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=documents&conv=doc1', 'documentos')
+    const q = await openPanel(p.tabId, 'documentos', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'documentos: modo manual')
+    }
+    await newProject(q, 'Documentos', dir, 'documentos')
+    const runId = await panelSends(q, 'Resume guia.pdf en resumen.md', 'documentos')
+    const first = await userSends(p, V.a, 'documentos paso 1', 0)
+    check(first.includes('PDF, Word (.docx) and Excel (.xlsx)'), 'documentos: las instrucciones dicen que read_file lee PDF, Word y Excel')
+    const second = await userSends(p, V.a, 'documentos paso 2', 1)
+    check(second.includes('guia.pdf (PDF document, 2 pages;') && second.includes('[page 1 of 2]') && second.includes('La c\u00e9lula es la unidad b\u00e1sica de la vida.') && second.includes('La mitocondria produce energ\u00eda.'),
+      'documentos: el resultado de read_file trae el texto del PDF, con sus páginas')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=diff]')}?.textContent.includes('+- La c\u00e9lula')`), 'documentos: el resumen espera aprobación en el panel, con su diff')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const third = await userSends(p, V.a, 'documentos paso 3', 2)
+    check(third.includes('resumen.md'), 'documentos: el resultado del parche llega al chat')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'documentos: la tarea termina')
+    const md = existsSync(join(dir, 'resumen.md')) ? readFileSync(join(dir, 'resumen.md'), 'utf8') : ''
+    check(md.startsWith('# Resumen de la gu\u00eda') && md.includes('mitocondria'), 'documentos: resumen.md escrito tras aprobar')
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('read_file guia.pdf: hecho'), `documentos: los pasos muestran la lectura del PDF (${steps})`)
+    await q.shot('18-documentos')
     await q.close()
     await p.close()
   }

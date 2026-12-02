@@ -1,6 +1,6 @@
 # TASK-029: Leer PDF, Word y Excel
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F3
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio (diseño de la herramienta y de los límites)
@@ -19,11 +19,21 @@ Que la IA pueda leer el contenido de los documentos más comunes de una persona 
 
 ## Criterios de aceptación
 
-- [ ] La IA lee un PDF de texto, un DOCX con una tabla y un XLSX de dos hojas de la carpeta del proyecto, con pruebas en `internal/workspace` (fixtures generados en la prueba, sin datos reales).
-- [ ] Un PDF escaneado (sin texto), un archivo dañado o uno demasiado grande devuelven un error claro para la IA, sin colgar el motor.
-- [ ] Prueba de punta a punta en el sitio de pruebas: un guion que lee un PDF y escribe un resumen en .md.
-- [ ] ADR con la decisión de herramienta, bibliotecas (licencias compatibles) y límites; kit/LEEME.txt actualizado.
+- [x] La IA lee un PDF de texto, un DOCX con una tabla y un XLSX de dos hojas de la carpeta del proyecto, con pruebas en `internal/workspace` (fixtures generados en la prueba, sin datos reales).
+- [x] Un PDF escaneado (sin texto), un archivo dañado o uno demasiado grande devuelven un error claro para la IA, sin colgar el motor.
+- [x] Prueba de punta a punta en el sitio de pruebas: un guion que lee un PDF y escribe un resumen en .md.
+- [x] ADR con la decisión de herramienta, bibliotecas (licencias compatibles) y límites; kit/LEEME.txt actualizado.
 
 ## Evidencia
+
+2026-12-02 (ADR-0025):
+
+- `cd engine && go test -race -count=1 ./... && go vet ./... && gofmt -l .`: todo en verde.
+  - `internal/doctext`: PDF de tres páginas (una sin texto) con tildes, en cuatro variantes de generación (un bloque por línea o uno por página con `Td`, con y sin anchos); DOCX con título (estilo en español "Ttulo1" → `#`), lista, tabla (con `|` escapado), tabulaciones (sin contar las definiciones de `w:pPr`) y cuadro de texto sin duplicar el `mc:Fallback`; XLSX de dos hojas con textos compartidos, fecha ISO, porcentaje, fórmula con y sin valor guardado y celda suelta en B1. Errores: PDF escaneado → `no_text`; PDF truncado, basura, sin cabecera o con xref roto, zip roto, DOCX dado como XLSX → `damaged`; Word y Excel vacíos → `no_text`; más de 32 MiB → `too_large`; líneas largas partidas sin cambiar el texto. Proceso hijo (el binario de prueba hace de `agentd __doctext`): extrae, devuelve errores, mata a un hijo colgado al vencer el plazo, **un PDF con árbol de páginas cíclico deja al lector en un bucle y el hijo se mata en 1 s**, y un hijo que muere sin respuesta da `damaged`.
+  - `internal/workspace/readdoc_test.go`: `read_file` de un PDF, un DOCX con tabla y un XLSX de dos hojas (cabecera con formato, páginas u hojas y "read-only"); `read_files` mezclando; intervalos de líneas; un PDF de 630 líneas se lee en dos llamadas con `start_line` y se extrae una sola vez (caché); errores claros para escaneado, dañados, `.xlsx` que es texto, `.doc` antiguo (consejo de guardarlo como .docx) y archivo de 32 MiB + 1 (disperso, no se lee); ningún error muestra la carpeta; extractor colgado → `unreadable` en el plazo; `search_files` salta los documentos y lo dice.
+- `E2E_ONLY=documents node scripts/extension-e2e.mjs`: en Chrome real con el motor real (extracción en el proceso hijo), la IA del sitio de pruebas lee `guia.pdf` (dos páginas, con tildes), el resultado de `read_file` llega al chat con `[page 1 of 2]` y el texto, el resumen `resumen.md` se aprueba en el panel con su diff y se escribe; las instrucciones del primer mensaje dicen que `read_file` lee PDF, Word y Excel.
+- `node scripts/extension-e2e.mjs` completo: 547 comprobaciones en verde, sin fallos (el prompt más largo no rompe las demás secciones).
+- Desde `desktop/`: `go test -race .` en verde (la API no cambió). `CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./cmd/agentd` compila (el kit sigue siendo universal sin cgo).
+- `kit/LEEME.txt` dice qué documentos lee y cuáles no.
 
 ## Notas

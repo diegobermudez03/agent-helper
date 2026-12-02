@@ -4,7 +4,7 @@ Actualizado: 2026-12-02
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto empieza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), primer paso del hito de F3.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel) quedó hecha; siguen TASK-031 (crear Word y Excel) y TASK-032 (exportar e importar proyectos), los pasos que faltan del hito de F3.
 
 ## Tareas
 
@@ -38,12 +38,14 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
-| TASK-029 | Leer PDF, Word y Excel (F3) | Pendiente | — |
+| TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
+| TASK-031 | Crear documentos Word y Excel (F3) | Pendiente | 029 |
+| TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 
 ## Tarea activa
 
-Ninguna. TASK-024 quedó hecha (ADR-0024, extensión 0.9.0): Juan Diego probó Gemini real y funciona. La prueba de DeepSeek real pasó a TASK-030, al final de todo. Próxima: TASK-029.
+Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. Próxima: TASK-031.
 
 ## Bloqueos
 
@@ -59,6 +61,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-029 (leer PDF, Word y Excel) en una sesión nueva.
+Ejecutar TASK-031 (crear documentos Word y Excel) en una sesión nueva.
 
-Para Juan Diego, cuando quiera (no bloquea): la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): pedirle a la IA que lea un PDF, un Word y un Excel reales suyos desde el panel (después de cerrar el motor viejo con `pkill -TERM -f "agentd serve"` y volver a ejecutar `scripts/register-host.sh`, y en un chat nuevo para que lleguen las instrucciones nuevas), y contar si el texto sale desordenado; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

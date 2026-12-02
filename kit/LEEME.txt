@@ -9,8 +9,11 @@ muestra el cambio y espera a que lo apruebes.
 Necesitas: un Mac (Apple silicon o Intel), Google Chrome y una cuenta de
 ChatGPT, Gemini o DeepSeek (sirve la gratuita).
 
-Esta versión es de prueba: no está firmada por Apple y solo trabaja con
-archivos de texto (.txt, .md, .csv). Todavía no abre Word, Excel ni PDF.
+Esta versión es de prueba: no está firmada por Apple. Edita archivos de
+texto (.txt, .md, .csv) y también lee PDF, Word (.docx) y Excel (.xlsx),
+aunque todavía no los modifica. Un PDF escaneado (fotos de páginas) no se
+puede leer, ni los formatos antiguos .doc y .xls: guárdalos como PDF, .docx
+o .xlsx.
 
 
 INSTALAR

@@ -1,0 +1,5 @@
+[
+  "Voy a leer la guía en PDF.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_file\", \"args\": {\"path\": \"guia.pdf\"}}]}\n```",
+  "Ya la leí. Escribo el resumen.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"resumen.md\", \"base_version\": \"new\", \"content\": \"# Resumen de la gu\\u00eda\\n\\n- La c\\u00e9lula es la unidad b\\u00e1sica de la vida.\\n- La mitocondria produce energ\\u00eda.\\n\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: escrib\\u00ed resumen.md con las ideas de la gu\\u00eda.\"}\n```"
+]

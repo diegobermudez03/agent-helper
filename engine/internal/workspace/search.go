@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -122,6 +123,7 @@ type searcher struct {
 	filesMatched int
 	scanned      int
 	skipBinary   int
+	skipDocs     int // PDF, Word y Excel: se leen con read_file (ADR-0025)
 	skipLarge    int
 	stopReason   string
 }
@@ -202,6 +204,10 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 		s.stopReason = fmt.Sprintf("examined %d files", MaxSearchFiles)
 		return errStop
 	}
+	if _, ok := doctext.Detect(rel, nil); ok {
+		s.skipDocs++
+		return nil
+	}
 	if info.Size() > MaxSearchFileBytes {
 		s.skipLarge++
 		return nil
@@ -214,6 +220,10 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 	data, err := io.ReadAll(io.LimitReader(f, MaxSearchFileBytes))
 	f.Close()
 	if err != nil {
+		return nil
+	}
+	if _, ok := doctext.Detect(rel, data); ok {
+		s.skipDocs++
 		return nil
 	}
 	if bytes.IndexByte(data[:min(len(data), sniffBytes)], 0) >= 0 {
@@ -323,6 +333,9 @@ func (s *searcher) output() tools.Output {
 	}
 	if s.skipLarge > 0 {
 		fmt.Fprintf(&b, "; skipped %d over %d bytes", s.skipLarge, MaxSearchFileBytes)
+	}
+	if s.skipDocs > 0 {
+		fmt.Fprintf(&b, "; skipped %d PDF/Word/Excel documents (read them with read_file)", s.skipDocs)
 	}
 	b.WriteString("]\n")
 	if s.stopReason != "" {

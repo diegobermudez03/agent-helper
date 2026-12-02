@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 )
 
 // Límites por llamada, verificados en el motor. Son constantes a propósito:
@@ -127,6 +129,9 @@ type Options struct {
 	// suma HomeSecretPatterns a sus secretos. Vacío = os.UserHomeDir();
 	// "-" desactiva la regla (pruebas).
 	Home string
+	// Extract saca el texto de PDF, DOCX y XLSX para read_file (ADR-0025).
+	// nil = doctext.InProcess (pruebas); el motor pasa doctext.Subprocess.
+	Extract doctext.Extractor
 }
 
 type root struct {
@@ -144,6 +149,11 @@ type Workspace struct {
 	approve  ApproveFunc
 	// searchTime es MaxSearchDuration; las pruebas lo acortan.
 	searchTime time.Duration
+	// extract y extractTime leen documentos (readdoc.go); docs guarda los
+	// últimos extraídos.
+	extract     doctext.Extractor
+	extractTime time.Duration
+	docs        docCache
 }
 
 var rootNamePattern = func(s string) bool {
@@ -171,7 +181,11 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 	if skip == nil {
 		skip = DefaultSkipDirs
 	}
-	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch, searchTime: MaxSearchDuration}
+	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch, searchTime: MaxSearchDuration,
+		extract: opts.Extract, extractTime: MaxExtractDuration}
+	if w.extract == nil {
+		w.extract = doctext.InProcess
+	}
 	home := opts.Home
 	if home == "" {
 		home, _ = os.UserHomeDir()

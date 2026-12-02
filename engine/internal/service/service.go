@@ -20,6 +20,7 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
@@ -71,7 +72,11 @@ type Config struct {
 	// shell con perfil (-l), para que encuentren npx, uvx, node… Vacío = se
 	// lanzan directamente (pruebas).
 	MCPShell string
-	Logf     func(format string, args ...any)
+	// Extract saca el texto de PDF, Word y Excel para read_file. nil = en el
+	// propio proceso (pruebas); el motor real pasa doctext.Subprocess
+	// (ADR-0025).
+	Extract doctext.Extractor
+	Logf    func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -114,7 +119,7 @@ func New(cfg Config) *Service {
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
@@ -818,24 +823,19 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 
 // OpenEnv abre el directorio al que está fijada una ejecución, con las
 // herramientas de lectura, apply_patch, delete_path, move_path, run_command y
-// http_request, y las protecciones de la
-// carpeta personal de os.UserHomeDir(). Ver OpenEnvHome.
-func OpenEnv(dataDir string) func(context.Context, store.Run) (*run.Env, error) {
-	return OpenEnvHome(dataDir, "")
+// http_request, y las protecciones de la carpeta personal de
+// os.UserHomeDir(). extract lee PDF, Word y Excel (nil = en el propio
+// proceso, ver workspace.Options.Extract). Las salidas de run_command van a
+// <dataDir>/outputs/<proyecto>, fuera del directorio.
+func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
+	return openEnv(dataDir, "", nil, extract)
 }
 
-// OpenEnvHome es OpenEnv con la carpeta personal home (vacío =
-// os.UserHomeDir()). Si el directorio de la ejecución es la carpeta personal,
-// se excluyen sus zonas sensibles (workspace.HomeSecretPatterns). Las salidas
-// de run_command van a <dataDir>/outputs/<proyecto>, fuera del directorio.
-// Los comandos corren con la shell del usuario y su perfil (ADR-0021).
-func OpenEnvHome(dataDir, home string) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, home, nil)
-}
-
-// openEnv es OpenEnvHome con las herramientas MCP del motor (mcp_list y
-// mcp_call) si m no es nil.
-func openEnv(dataDir, home string, m *mcp.Manager) func(context.Context, store.Run) (*run.Env, error) {
+// openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
+// si el directorio es la carpeta personal, se excluyen sus zonas sensibles,
+// workspace.HomeSecretPatterns) y con las herramientas MCP del motor
+// (mcp_list y mcp_call) si m no es nil.
+func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
 	return func(_ context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -847,7 +847,7 @@ func openEnv(dataDir, home string, m *mcp.Manager) func(context.Context, store.R
 		if err := workspace.CheckRoot(r.Workdir, h); err != nil {
 			return nil, err
 		}
-		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}}, workspace.Options{Home: home})
+		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}}, workspace.Options{Home: home, Extract: extract})
 		if err != nil {
 			return nil, err
 		}

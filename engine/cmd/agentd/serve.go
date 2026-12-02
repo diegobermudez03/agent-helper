@@ -102,6 +102,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay, ConversationOverride: *convBytes},
 		Keyring:   kr,
 		MCPShell:  command.UserShell(os.Environ()),
+		Extract:   documentExtractor(),
 		Logf:      logger.Printf,
 	})
 	for name, h := range svc.Methods() {
