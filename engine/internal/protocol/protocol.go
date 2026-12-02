@@ -2,7 +2,10 @@
 // el motor. Un turno del modelo es exactamente uno de:
 //
 //	{"type":"tool_calls","calls":[{"tool":"read_file","args":{...}}]}
-//	{"type":"final","text":"..."}
+//	{"type":"final","text":"...","memory":"..."}
+//
+// "memory" (protocolo v2, ADR-0018) es opcional: la memoria completa y
+// actualizada del proyecto, que el motor guarda al cerrar el ciclo.
 //
 // Los adaptadores traducen function calling o texto estructurado a ModelTurn.
 // Todo turno pasa por Validate antes de ejecutarse; si no cumple, el motor
@@ -29,8 +32,11 @@ const Version = ipc.ProtocolVersion
 // Límites del contrato, verificados por el motor.
 const (
 	MaxTurnBytes    = 256 << 10 // tamaño máximo de un turno crudo
-	MaxCallsPerTurn = 8         // llamadas a herramientas por turno
+	MaxCallsPerTurn = 16        // llamadas a herramientas por turno
 	MaxFinalChars   = 32 << 10  // longitud máxima de la respuesta final
+	// MaxMemoryBytes es el tope de la memoria de un proyecto: viaja en el
+	// primer mensaje de cada chat nuevo (~4k tokens).
+	MaxMemoryBytes = 16 << 10
 )
 
 // TurnType distingue los dos tipos de turno del modelo.
@@ -53,6 +59,9 @@ type ModelTurn struct {
 	Type  TurnType   `json:"type"`
 	Calls []ToolCall `json:"calls,omitempty"`
 	Text  string     `json:"text,omitempty"`
+	// Memory es la memoria nueva del proyecto, solo en "final". nil = sin
+	// cambios.
+	Memory *string `json:"memory,omitempty"`
 }
 
 // ResultStatus es el resultado de ejecutar una llamada.
@@ -101,6 +110,7 @@ const (
 	CodeEmptyFinal     Code = "empty_final"
 	CodeFinalTooLong   Code = "final_too_long"
 	CodeMixedTurn      Code = "mixed_turn"
+	CodeMemoryTooLong  Code = "memory_too_long"
 )
 
 // ContractError indica que la salida del modelo no cumple el contrato. Message
@@ -118,7 +128,7 @@ func (e *ContractError) Error() string {
 // Feedback es el texto que el motor devuelve al modelo para pedir corrección.
 func (e *ContractError) Feedback() string {
 	return "Your last reply did not follow the protocol: " + e.Message +
-		`. Reply with exactly one JSON object: {"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]} or {"type":"final","text":"<answer>"}.`
+		`. Reply with exactly one JSON object: {"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]} or {"type":"final","text":"<answer>","memory":"<updated project memory, optional>"}.`
 }
 
 // AsContractError extrae un *ContractError de err, si lo hay.
@@ -184,10 +194,16 @@ func Validate(turn ModelTurn, cat Catalog) error {
 		if utf8.RuneCountInString(turn.Text) > MaxFinalChars {
 			return contractErr(CodeFinalTooLong, `"text" is longer than %d characters`, MaxFinalChars)
 		}
+		if turn.Memory != nil && len(strings.TrimSpace(*turn.Memory)) > MaxMemoryBytes {
+			return contractErr(CodeMemoryTooLong, `"memory" is longer than %d bytes; keep only what matters for future work`, MaxMemoryBytes)
+		}
 		return nil
 	case TurnToolCalls:
 		if turn.Text != "" {
 			return contractErr(CodeMixedTurn, `a "tool_calls" reply must not include "text"; send the answer later as "final"`)
+		}
+		if turn.Memory != nil {
+			return contractErr(CodeMixedTurn, `"memory" goes only in the "final" reply`)
 		}
 		if len(turn.Calls) == 0 {
 			return contractErr(CodeEmptyCalls, `"tool_calls" requires at least one call`)

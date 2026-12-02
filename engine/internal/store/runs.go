@@ -98,10 +98,21 @@ type Run struct {
 	PendingPrompt string
 	// Reply es la respuesta del chat entregada y aún no procesada; el paso
 	// que la consume la borra en la misma transacción.
-	Reply      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FinishedAt time.Time // cero si no terminó
+	Reply string
+	// Intro es IntroFull si el primer mensaje lleva las instrucciones
+	// completas del protocolo, o IntroShort si el chat ya las recibió.
+	Intro string
+	// MaxMessageBytes es el tope de cada mensaje al chat web (0 = sin tope).
+	MaxMessageBytes int
+	// MemoryBaseRev es la revisión de la memoria del proyecto que vio el
+	// ciclo; MemorySavedRev la que guardó (0 = ninguna); MemoryProposal la
+	// memoria que propuso la IA y no se guardó porque cambió entretanto.
+	MemoryBaseRev  int64
+	MemorySavedRev int64
+	MemoryProposal string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	FinishedAt     time.Time // cero si no terminó
 }
 
 // RunEvent es una transición registrada.
@@ -206,21 +217,30 @@ var ErrMemoryChanged = errors.New("project memory changed since it was read")
 func (s *Store) SetMemory(ctx context.Context, id, memory string, baseRev int64) (int64, error) {
 	var rev int64
 	err := s.Update(ctx, func(tx *Tx) error {
-		err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, id).Scan(&rev)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("project %s: %w", id, ErrNotFound)
-		}
-		if err != nil {
-			return err
-		}
-		if rev != baseRev {
-			return fmt.Errorf("%w (revision %d, expected %d)", ErrMemoryChanged, rev, baseRev)
-		}
-		rev++
-		_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ? WHERE id = ?`,
-			memory, rev, s.ms(), id)
+		var err error
+		rev, err = tx.SetMemory(ctx, id, memory, baseRev)
 		return err
 	})
+	return rev, err
+}
+
+// SetMemory es la versión transaccional de Store.SetMemory. Si devuelve
+// ErrMemoryChanged no escribió nada.
+func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (int64, error) {
+	var rev int64
+	err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, id).Scan(&rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("project %s: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if rev != baseRev {
+		return 0, fmt.Errorf("%w (revision %d, expected %d)", ErrMemoryChanged, rev, baseRev)
+	}
+	rev++
+	_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ? WHERE id = ?`,
+		memory, rev, tx.s.ms(), id)
 	return rev, err
 }
 
@@ -257,7 +277,19 @@ type NewRun struct {
 	Context   string
 	// Workdir es la ruta absoluta (ya resuelta) donde trabaja la ejecución.
 	Workdir string
+	// Intro: IntroFull (por defecto) o IntroShort.
+	Intro           string
+	MaxMessageBytes int
+	// MemoryBaseRev es la revisión de la memoria que se entregó con el
+	// ciclo. nil = la revisión actual del proyecto.
+	MemoryBaseRev *int64
 }
+
+// Valores de Run.Intro.
+const (
+	IntroFull  = "full"
+	IntroShort = "short"
+)
 
 // CreateRun crea una ejecución en estado created. Falla con ErrChatBusy si la
 // conversación ya tiene una sin terminar, y con ErrNotFound si el chat no
@@ -266,10 +298,17 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	now := s.ms()
 	r := Run{
 		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
-		Workdir: n.Workdir, State: RunCreated, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
+		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
+		CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
 	}
 	if n.Workdir == "" {
 		return Run{}, errors.New("store: run needs a workdir")
+	}
+	if r.Intro == "" {
+		r.Intro = IntroFull
+	}
+	if r.MaxMessageBytes < 0 {
+		return Run{}, errors.New("store: negative max_message_bytes")
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
 		var ok int
@@ -280,8 +319,15 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		if err != nil {
 			return err
 		}
-		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State, now, now)
+		if n.MemoryBaseRev != nil {
+			r.MemoryBaseRev = *n.MemoryBaseRev
+		} else if err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, n.ProjectID).Scan(&r.MemoryBaseRev); err != nil {
+			return err
+		}
+		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, intro,
+			max_message_bytes, memory_base_rev, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
+			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -309,14 +355,16 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 	return id, err
 }
 
-const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply, created_at, updated_at, finished_at`
+const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
+	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
 	var finished sql.NullInt64
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
-		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply, &created, &updated, &finished)
+		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
+		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -381,8 +429,10 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 		finished = sql.NullInt64{Int64: r.FinishedAt.UnixMilli(), Valid: true}
 	}
 	res, err := tx.q.ExecContext(ctx, `UPDATE runs SET state = ?, reason = ?, step_count = ?, retries = ?, active_ms = ?,
-		final_text = ?, pending_prompt = ?, reply = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
-		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply, now, finished, r.ID, expect)
+		final_text = ?, pending_prompt = ?, reply = ?, max_message_bytes = ?, memory_saved_rev = ?, memory_proposal = ?,
+		updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply,
+		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, now, finished, r.ID, expect)
 	if err != nil {
 		return err
 	}

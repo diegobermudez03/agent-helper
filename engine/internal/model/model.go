@@ -36,10 +36,21 @@ type Request struct {
 	// Si está vacío, usar System.
 	NativeSystem string
 	// WebSystem es el prompt corto para el chat web de un proveedor
-	// (adaptador manual y sesión asistida). Si está vacío, usar System.
+	// (adaptador manual y sesión asistida). Si está vacío, usar System. En un
+	// ciclo que sigue en un chat que ya recibió el protocolo, es solo un
+	// recordatorio.
 	WebSystem string
 	Messages  []Message
 	Tools     []tools.Definition
+
+	// RunID y Step (el número del paso que se pide, desde 1) forman la marca
+	// del protocolo v2 en los mensajes a un chat web. Sin RunID no hay marca.
+	RunID string
+	Step  int
+	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin
+	// tope). Los resultados que no caben se recortan con un aviso para
+	// leer el resto con read_output.
+	MaxMessageBytes int
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

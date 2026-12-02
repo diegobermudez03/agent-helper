@@ -54,28 +54,50 @@ Rules:
 `, protocol.MaxCallsPerTurn)
 }
 
-// WebSystemPrompt es el prompt corto para el chat web de un proveedor
-// (adaptador manual y sesión asistida): el contrato, un ejemplo y las
-// herramientas en una línea cada una. Pide la respuesta en un bloque
-// ```json porque el chat muestra Markdown: fuera de un bloque de código,
-// guiones bajos o asteriscos de los argumentos se mostrarían como formato y
-// el texto leído de la página ya no sería el JSON original.
+// WebSystemPrompt es el prompt del protocolo v2 para el chat web de un
+// proveedor (adaptador manual y sesión asistida; ADR-0012, ADR-0018): el
+// ciclo, el contrato con un ejemplo, cómo gastar pocos mensajes, la memoria
+// del proyecto y las herramientas en una línea cada una. Pide la respuesta en
+// un bloque ```json porque el chat muestra Markdown: fuera de un bloque de
+// código, guiones bajos o asteriscos de los argumentos se mostrarían como
+// formato y el texto leído de la página ya no sería el JSON original.
 func WebSystemPrompt(defs []tools.Definition) string {
 	var b strings.Builder
-	b.WriteString("You are a coding agent working in the user's local project. You cannot see the project: you act only by calling tools, which a local engine runs for you; the results come back in the next message.\n\n")
-	b.WriteString("Every reply must be exactly one JSON object inside a ```json code block, with no other text, in one of two forms:\n")
-	b.WriteString(`{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"README.md"}}]}` + "\n")
-	b.WriteString(`{"type":"final","text":"<answer for the user>"}` + "\n\n")
-	b.WriteString("Rules:\n")
-	fmt.Fprintf(&b, "- Up to %d calls per reply; they run in order. Use \"final\" when the task is done or you cannot continue, and say what you changed.\n", protocol.MaxCallsPerTurn)
-	b.WriteString(`- Paths are relative to the project root. Read a file before patching it and copy old_text exactly.
+	b.WriteString("You are a coding agent working on the user's computer through a local engine (agent-helper protocol v2). You cannot see the files: you act only by calling tools; the engine runs them and sends the results in the next message.\n\n")
+	b.WriteString("Each user message opens a cycle: call tools until the task is done, then close the cycle with one final reply. Every reply is exactly one JSON object inside a ```json code block, with no other text, in one of two forms:\n")
+	b.WriteString(`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"paths":["README.md","package.json"]}},{"tool":"list_dir","args":{"depth":2}}]}` + "\n")
+	b.WriteString(`{"type":"final","text":"<answer for the user>","memory":"<updated project memory>"}` + "\n\n")
+	b.WriteString("Messages are scarce (the chat limits them), so:\n")
+	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob).\n", protocol.MaxCallsPerTurn)
+	b.WriteString(`- "memory" holds the project's notes across chats and assistants: goal, decisions, current state, next steps. When something worth keeping changed, send the complete updated text (short; the old text is replaced); otherwise omit it. It goes only in the final reply.
+- Paths are relative to the working folder. Read a file before patching it and copy old_text exactly.
 - The user reviews every write before it happens. If a patch is rejected, do not repeat it unchanged.
-- Results can be truncated; follow the hint in the result to read the rest.
-
-Tools (args; * = required):
+- Long results are cut; the cut says how to read the rest.
 `)
+	if hasMCP(defs) {
+		b.WriteString("- The user may have connected external tools (MCP servers). Check them with mcp_list before saying something cannot be done.\n")
+	}
+	b.WriteString("\nTools (args; * = required):\n")
 	for _, d := range defs {
 		fmt.Fprintf(&b, "- %s %s: %s\n", d.Name, d.Params.Signature(), d.Description)
 	}
 	return b.String()
+}
+
+// WebCycleReminder abre un ciclo en un chat que ya recibió las instrucciones
+// en un ciclo anterior: no se repiten (gastan contexto), solo se recuerda el
+// formato.
+func WebCycleReminder() string {
+	return "New cycle in this conversation, same protocol as before: reply with one JSON object in a ```json block, \"tool_calls\" or \"final\" (with \"memory\" if the project notes changed).\n"
+}
+
+// hasMCP indica si el motor ofrece herramientas de servidores MCP
+// (TASK-023): su prompt las menciona sin listarlas.
+func hasMCP(defs []tools.Definition) bool {
+	for _, d := range defs {
+		if strings.HasPrefix(d.Name, "mcp_") {
+			return true
+		}
+	}
+	return false
 }

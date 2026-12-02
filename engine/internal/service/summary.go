@@ -37,18 +37,32 @@ func (s *Service) summaryText(ctx context.Context, projectID string) (string, bo
 	if err != nil {
 		return "", false, err
 	}
-	runs, err := s.cfg.Store.ProjectRuns(ctx, pr.ID)
-	if err != nil {
-		return "", false, err
+	return s.contextText(ctx, pr, true, true)
+}
+
+// contextText arma el contexto que acompaña al mensaje del usuario: la
+// memoria del proyecto (withMemory) y las tareas anteriores (withHistory).
+// Dice si trae algo útil.
+func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory, withHistory bool) (string, bool, error) {
+	var runs []store.Run
+	if withHistory {
+		var err error
+		if runs, err = s.cfg.Store.ProjectRuns(ctx, pr.ID); err != nil {
+			return "", false, err
+		}
 	}
+	withMemory = withMemory && pr.Memory != ""
 	var b strings.Builder
 	fmt.Fprintf(&b, "Context from earlier work on project %q with the local engine (possibly with another assistant).\n", pr.Name)
-	if pr.Memory != "" {
+	if withMemory {
 		fmt.Fprintf(&b, "Project memory:\n%s\n", pr.Memory)
+	}
+	if !withHistory {
+		return b.String(), withMemory, nil
 	}
 	if len(runs) == 0 {
 		b.WriteString("No earlier tasks.\n")
-		return b.String(), pr.Memory != "", nil
+		return b.String(), withMemory, nil
 	}
 	if len(runs) > summaryRuns {
 		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first:\n", len(runs), summaryRuns)

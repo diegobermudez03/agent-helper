@@ -160,10 +160,34 @@ export interface Run {
     "reply_delivered"?: boolean;
 
     /**
-     * WithSummary: el primer mensaje llevó el resumen del trabajo anterior
-     * en el proyecto (runs.start con with_summary).
+     * WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
+     * resumen del trabajo anterior).
      */
     "with_summary"?: boolean;
+
+    /**
+     * ShortIntro: el primer mensaje no repitió las instrucciones del
+     * protocolo porque el chat ya las recibió en un ciclo anterior.
+     */
+    "short_intro"?: boolean;
+
+    /**
+     * MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
+     */
+    "max_message_bytes"?: number;
+
+    /**
+     * MemorySavedRev es la revisión de la memoria del proyecto que guardó
+     * el ciclo (0 = no la cambió).
+     */
+    "memory_saved_rev"?: number;
+
+    /**
+     * MemoryProposal es la memoria que propuso la IA y no se guardó porque
+     * el usuario la editó durante el ciclo. Para aceptarla:
+     * projects.set_memory con la revisión actual.
+     */
+    "memory_proposal"?: string;
 }
 
 /**

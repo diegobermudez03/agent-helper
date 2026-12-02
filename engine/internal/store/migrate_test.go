@@ -190,3 +190,48 @@ func TestMigrationFromV3SeparatesProjectAndFolder(t *testing.T) {
 		t.Fatal("deleting a project no longer cascades to its chats")
 	}
 }
+
+// TASK-019: una base del esquema 4 pasa al 5. Las ejecuciones existentes
+// quedan con instrucciones completas, sin tope de mensaje y con la memoria
+// base en 0; intro y memory_base_rev quedan fijadas; el ciclo guarda su
+// memoria en la misma transacción que su paso.
+func TestMigrationFromV4AddsCycleFields(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 4, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', 'm', 3, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_reply', 1, 'send this', '/w/billing', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.Intro != IntroFull || r.MaxMessageBytes != 0 || r.MemoryBaseRev != 0 || r.MemorySavedRev != 0 ||
+		r.PendingPrompt != "send this" {
+		t.Fatalf("run_a = %+v, %v", r, err)
+	}
+	for _, q := range []string{`UPDATE runs SET intro = 'short'`, `UPDATE runs SET memory_base_rev = 9`} {
+		if _, err := s.db.ExecContext(ctx, q); err == nil {
+			t.Fatalf("%s: pinned field changed", q)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET max_message_bytes = 8000`); err != nil {
+		t.Fatalf("max_message_bytes should change: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET state = 'cancelled' WHERE id = 'run_a'`); err != nil {
+		t.Fatal(err)
+	}
+	// Una ejecución nueva toma la revisión actual de la memoria si no se
+	// indica otra.
+	nr, err := s.CreateRun(ctx, NewRun{ProjectID: "prj_a", ChatID: "chat_a", Goal: "x", Limits: "{}", Workdir: "/w/billing", Intro: IntroShort, MaxMessageBytes: 20000})
+	if err != nil || nr.MemoryBaseRev != 3 || nr.Intro != IntroShort {
+		t.Fatalf("new run = %+v, %v", nr, err)
+	}
+	got, _ := s.GetRun(ctx, nr.ID)
+	if got.MemoryBaseRev != 3 || got.Intro != IntroShort || got.MaxMessageBytes != 20000 {
+		t.Fatalf("stored run = %+v", got)
+	}
+}

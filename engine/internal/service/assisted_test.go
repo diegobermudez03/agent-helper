@@ -49,7 +49,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 	if d.ContractErrors != 1 || d.Run.StepCount != 1 || len(d.Actions) != 0 {
 		t.Fatalf("after invalid reply: %+v", d)
 	}
-	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, "Engine message") || !strings.Contains(p, "did not follow the protocol") || strings.Contains(p, "read_file {") {
+	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the protocol") || strings.Contains(p, "read_file {") {
 		t.Fatalf("correction prompt:\n%s", p)
 	}
 

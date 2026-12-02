@@ -164,7 +164,19 @@ type StartRequest struct {
 	// Workdir fija el directorio de trabajo. Vacío = el del proyecto, o la
 	// carpeta personal si el proyecto no tiene uno.
 	Workdir string
+	// Intro: store.IntroFull (por defecto) o store.IntroShort, si el chat
+	// web ya recibió las instrucciones del protocolo en un ciclo anterior.
+	Intro string
+	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin tope).
+	MaxMessageBytes int
+	// MemoryBaseRev es la revisión de la memoria del proyecto entregada con
+	// el ciclo (en Context). nil = la revisión actual.
+	MemoryBaseRev *int64
 }
+
+// MinMessageBytes es el tope más bajo al que se puede reducir el tamaño de
+// los mensajes a un chat web.
+const MinMessageBytes = 4000
 
 // Create registra una ejecución nueva sin avanzarla. Falla con
 // store.ErrChatBusy si el chat tiene otra sin terminar.
@@ -187,8 +199,12 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 			return store.Run{}, err
 		}
 	}
+	if req.MaxMessageBytes != 0 && req.MaxMessageBytes < MinMessageBytes {
+		return store.Run{}, fmt.Errorf("run: max message size %d is below %d", req.MaxMessageBytes, MinMessageBytes)
+	}
 	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
-		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir})
+		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
+		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -244,6 +260,11 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 	}
 	if env.Close != nil {
 		defer env.Close()
+	}
+	if !env.Tools.Has(ReadOutputTool) {
+		if err := env.Tools.Register(r.readOutputDef(run.ID)); err != nil {
+			return run, err
+		}
 	}
 	m := r.cfg.Model
 	if r.cfg.ModelFor != nil {
@@ -305,6 +326,45 @@ func (r *Runner) Reply(ctx context.Context, runID string, step int, text string)
 		return fmt.Errorf("%w: %v", ErrWrongState, err)
 	}
 	return err
+}
+
+// MessageTooLong registra que el chat web rechazó por largo el texto
+// pendiente del paso step: baja el tope de mensaje de la ejecución (a la
+// mitad del menor entre el tope y el texto rechazado, sin bajar de
+// MinMessageBytes) y la deja en running para que el siguiente Resume arme el
+// texto otra vez, recortando los resultados. Devuelve el tope nuevo. El
+// primer mensaje del ciclo no se puede partir: falla con ErrWrongState, como
+// cuando el tope ya está en el mínimo.
+func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (int, error) {
+	run, err := r.cfg.Store.GetRun(ctx, runID)
+	if err != nil {
+		return 0, err
+	}
+	if run.State != store.RunAwaitingReply || run.StepCount != step || run.Reply != "" {
+		return 0, fmt.Errorf("%w: run %s is not waiting for the reply to step %d", ErrWrongState, runID, step)
+	}
+	if run.StepCount == 0 {
+		return 0, fmt.Errorf("%w: the first message of a cycle cannot be split; shorten the request", ErrWrongState)
+	}
+	cur := len(run.PendingPrompt)
+	if run.MaxMessageBytes > 0 {
+		cur = min(cur, run.MaxMessageBytes)
+	}
+	next := max(cur/2, MinMessageBytes)
+	if run.MaxMessageBytes > 0 && next >= run.MaxMessageBytes {
+		return 0, fmt.Errorf("%w: messages are already at the minimum size (%d bytes)", ErrWrongState, run.MaxMessageBytes)
+	}
+	expect := run.State
+	run.MaxMessageBytes, run.PendingPrompt = next, ""
+	run.State, run.Reason = store.RunRunning, fmt.Sprintf("message_too_long: step %d, new limit %d bytes", step+1, next)
+	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
+		if _, changed := store.AsStateChanged(err); changed {
+			return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
+		}
+		return 0, err
+	}
+	r.emit(Event{Kind: EventState, Run: run})
+	return next, nil
 }
 
 // Awaiting devuelve las acciones que esperan aprobación.
@@ -651,7 +711,12 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	d.r.emit(Event{Kind: EventModelTurn, Run: d.run, Text: raw})
 	if turn.Type == protocol.TurnFinal {
 		next.State, next.FinalText, next.Reason = store.RunCompleted, turn.Text, ""
-		if err := d.appendStep(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, nil); err != nil {
+		var memory *string
+		if turn.Memory != nil {
+			m := strings.TrimSpace(*turn.Memory)
+			memory = &m
+		}
+		if err := d.appendFinal(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, memory); err != nil {
 			return err
 		}
 		d.r.emit(Event{Kind: EventState, Run: d.run, Text: turn.Text})
@@ -675,6 +740,34 @@ func (d *driver) appendStep(next *store.Run, st *store.Step, actions []*store.Ac
 	return nil
 }
 
+// appendFinal guarda el paso final y, en la misma transacción, la memoria
+// que propuso la IA: solo si la memoria del proyecto sigue en la revisión que
+// vio el ciclo. Si el usuario la cambió entretanto, la propuesta queda en la
+// ejecución (MemoryProposal) para que la persona decida.
+func (d *driver) appendFinal(next *store.Run, st *store.Step, memory *string) error {
+	d.tick(next)
+	expect := d.run.State
+	err := d.st.Update(d.bg, func(tx *store.Tx) error {
+		if memory != nil {
+			rev, err := tx.SetMemory(d.bg, next.ProjectID, *memory, next.MemoryBaseRev)
+			switch {
+			case errors.Is(err, store.ErrMemoryChanged):
+				next.MemoryProposal = *memory
+			case err != nil:
+				return err
+			default:
+				next.MemorySavedRev = rev
+			}
+		}
+		return tx.AppendStep(d.bg, next, expect, st, nil)
+	})
+	if err != nil {
+		return err
+	}
+	d.run = *next
+	return nil
+}
+
 // request arma el historial: objetivo, y por cada paso la respuesta del
 // modelo seguida de los resultados de sus acciones o de la corrección.
 func (d *driver) request(acts []store.Action) (model.Request, int, error) {
@@ -691,7 +784,12 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 		byStep[a.Step] = append(byStep[a.Step], *res)
 	}
 	defs := d.env.Tools.Definitions()
-	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: WebSystemPrompt(defs), Tools: defs}
+	web := WebSystemPrompt(defs)
+	if d.run.Intro == store.IntroShort {
+		web = WebCycleReminder()
+	}
+	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, Tools: defs,
+		RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
 	first := d.run.Goal
 	if d.run.Context != "" {
 		first += "\n\n" + d.run.Context

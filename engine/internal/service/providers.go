@@ -41,10 +41,34 @@ const (
 // assistedSites son los chats web con sesión asistida (ADR-0011): el usuario
 // pulsa enviar en cada mensaje. Claude queda fuera por sus términos
 // (ADR-0010).
-var assistedSites = []struct{ name, label string }{
-	{"chatgpt", "ChatGPT"},
-	{"gemini", "Gemini"},
-	{"deepseek", "DeepSeek"},
+//
+// maxMessage es el tope inicial de cada mensaje al chat (bytes). Ningún sitio
+// publica el suyo (docs/research/limites-planes-gratuitos.md): son valores
+// conservadores que bajan solos si el sitio rechaza un mensaje por largo
+// (runs.message_too_long). Gemini gratis tiene ~32k tokens de contexto, así
+// que sus mensajes van más cortos.
+var assistedSites = []struct {
+	name, label string
+	maxMessage  int
+}{
+	{"chatgpt", "ChatGPT", 24000},
+	{"gemini", "Gemini", 16000},
+	{"deepseek", "DeepSeek", 24000},
+}
+
+// MaxMessageBytes es el tope de cada mensaje para el proveedor (0 = sin
+// tope: modelos locales y simulados reciben el historial completo).
+func (p *Providers) MaxMessageBytes(spec string) int {
+	kind, name, _ := strings.Cut(spec, ":")
+	if kind != kindAssisted {
+		return 0
+	}
+	for _, s := range assistedSites {
+		if s.name == name {
+			return s.maxMessage
+		}
+	}
+	return 0
 }
 
 func (p *Providers) ollamaURL() string {

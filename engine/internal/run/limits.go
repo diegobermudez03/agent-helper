@@ -28,9 +28,9 @@ type Limits struct {
 // DefaultLimits son los límites cuando el llamador no indica otros.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxSteps:           40,
+		MaxSteps:           100, // un ciclo en un chat web puede necesitar muchos pasos (ADR-0018)
 		MaxActiveMs:        (15 * time.Minute).Milliseconds(),
-		MaxToolOutputBytes: 32 << 10,
+		MaxToolOutputBytes: 96 << 10, // lo que no cabe en un mensaje se lee con read_output
 		MaxTranscriptBytes: 2 << 20,
 		MaxContractRetries: 2,
 		MaxWrites:          20,

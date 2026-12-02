@@ -13,6 +13,13 @@
 // chat responde, la extensión entrega la respuesta con runs.reply indicando
 // Run.StepCount; el motor la valida con el mismo contrato que cualquier
 // modelo y, si no cumple, el siguiente PendingPrompt trae la corrección.
+//
+// Protocolo v2 (ADR-0018, ipc.ProtocolVersion 2): cada PendingPrompt empieza
+// con la marca "[agent-helper:2 run=<id> step=<n>]"; el bloque final de la IA
+// puede traer la memoria del proyecto, que el motor guarda al cerrar el
+// ciclo (Run.MemorySavedRev) o deja como propuesta si el usuario la editó
+// entretanto (Run.MemoryProposal). Si el sitio rechaza un mensaje por largo,
+// la extensión llama runs.message_too_long y vuelve a leer PendingPrompt.
 package api
 
 // Métodos.
@@ -49,6 +56,9 @@ const (
 	MethodRunsCancel      = "runs.cancel"
 	MethodRunsResume      = "runs.resume"
 	MethodRunsReply       = "runs.reply"
+	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
+	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
+	MethodRunsMessageTooLong = "runs.message_too_long"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
@@ -264,9 +274,21 @@ type Run struct {
 	// ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
 	// motor aún no la procesa. No hay que volver a enviarla.
 	ReplyDelivered bool `json:"reply_delivered,omitempty"`
-	// WithSummary: el primer mensaje llevó el resumen del trabajo anterior
-	// en el proyecto (runs.start con with_summary).
+	// WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
+	// resumen del trabajo anterior).
 	WithSummary bool `json:"with_summary,omitempty"`
+	// ShortIntro: el primer mensaje no repitió las instrucciones del
+	// protocolo porque el chat ya las recibió en un ciclo anterior.
+	ShortIntro bool `json:"short_intro,omitempty"`
+	// MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
+	MaxMessageBytes int `json:"max_message_bytes,omitempty"`
+	// MemorySavedRev es la revisión de la memoria del proyecto que guardó
+	// el ciclo (0 = no la cambió).
+	MemorySavedRev int64 `json:"memory_saved_rev,omitempty"`
+	// MemoryProposal es la memoria que propuso la IA y no se guardó porque
+	// el usuario la editó durante el ciclo. Para aceptarla:
+	// projects.set_memory con la revisión actual.
+	MemoryProposal string `json:"memory_proposal,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
@@ -274,15 +296,30 @@ type RunsResult struct {
 	Runs []Run `json:"runs"`
 }
 
-// StartRunParams son los parámetros de runs.start. La ejecución queda fijada
-// al chat y a su proyecto. Con WithSummary, el primer mensaje lleva después
-// de la tarea el resumen del trabajo anterior en el proyecto (el de
-// projects.summary), para seguir en otro chat o con otro proveedor; si el
-// proyecto no tiene ejecuciones anteriores no se añade nada.
+// StartRunParams son los parámetros de runs.start: un mensaje del usuario,
+// que abre un ciclo. La ejecución queda fijada al chat y a su proyecto.
+//
+// El primer mensaje del ciclo lleva las instrucciones completas del
+// protocolo si es el primer ciclo del chat o si FreshConversation (la
+// conversación del proveedor es nueva); si no, solo un recordatorio. La
+// memoria del proyecto va en el primer ciclo de un chat, y en los siguientes
+// solo si cambió desde lo que el chat vio. Con WithSummary, el primer ciclo
+// lleva además el resumen de las tareas anteriores del proyecto.
 type StartRunParams struct {
-	ChatID      string `json:"chat_id"`
-	Goal        string `json:"goal"`
-	WithSummary bool   `json:"with_summary,omitempty"`
+	ChatID            string `json:"chat_id"`
+	Goal              string `json:"goal"`
+	WithSummary       bool   `json:"with_summary,omitempty"`
+	FreshConversation bool   `json:"fresh_conversation,omitempty"`
+	// MaxSteps sube o baja el límite de mensajes del modelo en el ciclo
+	// (0 = el del motor, 100 por defecto; máximo 500).
+	MaxSteps int `json:"max_steps,omitempty"`
+}
+
+// MessageTooLongParams son los parámetros de runs.message_too_long. Step es
+// el Run.StepCount leído con PendingPrompt.
+type MessageTooLongParams struct {
+	RunID string `json:"run_id"`
+	Step  int    `json:"step"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).

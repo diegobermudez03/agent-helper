@@ -29,7 +29,7 @@ func cli(t *testing.T, stdin string, args ...string) result {
 
 func TestVersionFlag(t *testing.T) {
 	r := cli(t, "", "--version")
-	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 1)") {
+	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 2)") {
 		t.Fatalf("%+v", r)
 	}
 }

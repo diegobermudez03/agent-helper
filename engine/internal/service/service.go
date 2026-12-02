@@ -38,7 +38,10 @@ const (
 	maxTitleBytes = 200
 	// maxMemoryBytes es el tope de la memoria de un proyecto: viaja en el
 	// primer mensaje de cada chat nuevo (~4k tokens).
-	maxMemoryBytes = 16 << 10
+	maxMemoryBytes = protocol.MaxMemoryBytes
+	// firstMessageOverhead estima lo que el primer mensaje de un ciclo suma
+	// al texto del usuario y al contexto (instrucciones y herramientas).
+	firstMessageOverhead = 6 << 10
 	// maxReplyBytes es el tope de una respuesta del chat (el contrato limita
 	// el turno a 256 KiB; algo de margen para el texto alrededor del JSON).
 	maxReplyBytes = 512 << 10
@@ -178,25 +181,26 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList:     handle(s.providers),
-		api.MethodProjectsList:      handle(s.projects),
-		api.MethodProjectsAdd:       handle(s.addProject),
-		api.MethodProjectsCreate:    handle(s.createProject),
-		api.MethodProjectsGet:       handle(s.getProject),
-		api.MethodProjectsUpdate:    handle(s.updateProject),
-		api.MethodProjectsSetMemory: handle(s.setMemory),
-		api.MethodProjectsSummary:   handle(s.summary),
-		api.MethodProjectsHistory:   handle(s.history),
-		api.MethodChatsList:         handle(s.chats),
-		api.MethodChatsCreate:       handle(s.createChat),
-		api.MethodRunsList:          handle(s.runs),
-		api.MethodRunsStart:         handle(s.startRun),
-		api.MethodRunsGet:           handle(s.getRun),
-		api.MethodRunsDecide:        handle(s.decide),
-		api.MethodRunsResolve:       handle(s.resolve),
-		api.MethodRunsCancel:        handle(s.cancel),
-		api.MethodRunsResume:        handle(s.resume),
-		api.MethodRunsReply:         handle(s.reply),
+		api.MethodProvidersList:      handle(s.providers),
+		api.MethodProjectsList:       handle(s.projects),
+		api.MethodProjectsAdd:        handle(s.addProject),
+		api.MethodProjectsCreate:     handle(s.createProject),
+		api.MethodProjectsGet:        handle(s.getProject),
+		api.MethodProjectsUpdate:     handle(s.updateProject),
+		api.MethodProjectsSetMemory:  handle(s.setMemory),
+		api.MethodProjectsSummary:    handle(s.summary),
+		api.MethodProjectsHistory:    handle(s.history),
+		api.MethodChatsList:          handle(s.chats),
+		api.MethodChatsCreate:        handle(s.createChat),
+		api.MethodRunsList:           handle(s.runs),
+		api.MethodRunsStart:          handle(s.startRun),
+		api.MethodRunsGet:            handle(s.getRun),
+		api.MethodRunsDecide:         handle(s.decide),
+		api.MethodRunsResolve:        handle(s.resolve),
+		api.MethodRunsCancel:         handle(s.cancel),
+		api.MethodRunsResume:         handle(s.resume),
+		api.MethodRunsReply:          handle(s.reply),
+		api.MethodRunsMessageTooLong: handle(s.messageTooLong),
 	}
 }
 
@@ -455,6 +459,8 @@ func (s *Service) runOut(r store.Run) api.Run {
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
+		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
+		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal,
 	}
 	if r.State == store.RunAwaitingReply {
 		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
@@ -495,18 +501,49 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if err := s.cfg.Providers.Check(c.Transport); err != nil {
 		return api.Run{}, invalid("%v", err)
 	}
-	var summary string
-	if p.WithSummary {
-		text, useful, err := s.summaryText(ctx, c.ProjectID)
-		if err != nil {
-			return api.Run{}, err
-		}
-		if useful {
-			summary = text
+	pr, err := s.cfg.Store.GetProject(ctx, c.ProjectID)
+	if err != nil {
+		return api.Run{}, err
+	}
+	prev, err := s.cfg.Store.ListRuns(ctx, c.ID)
+	if err != nil {
+		return api.Run{}, err
+	}
+	// Primer ciclo del chat (o conversación nueva del proveedor): todas las
+	// instrucciones y la memoria. Si no, un recordatorio, y la memoria solo
+	// si cambió desde la que vio el chat (la que entregó o guardó el último
+	// ciclo).
+	intro, seen := store.IntroFull, int64(-1)
+	if len(prev) > 0 && !p.FreshConversation {
+		last := prev[len(prev)-1]
+		intro, seen = store.IntroShort, last.MemoryBaseRev
+		if last.MemorySavedRev > 0 {
+			seen = last.MemorySavedRev
 		}
 	}
-	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: summary, Limits: s.cfg.Limits})
+	withHistory := p.WithSummary && intro == store.IntroFull
+	context, useful, err := s.contextText(ctx, pr, pr.MemoryRev != seen, withHistory)
 	if err != nil {
+		return api.Run{}, err
+	}
+	if !useful {
+		context = ""
+	}
+	limits := s.cfg.Limits
+	if p.MaxSteps != 0 {
+		limits.MaxSteps = p.MaxSteps
+	}
+	maxMsg := s.cfg.Providers.MaxMessageBytes(c.Transport)
+	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
+		return api.Run{}, invalid("the message and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or the project memory", size, maxMsg)
+	}
+	base := pr.MemoryRev
+	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
+		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base})
+	if err != nil {
+		if strings.Contains(err.Error(), "out of range") {
+			return api.Run{}, invalid("%v", err)
+		}
 		return api.Run{}, err
 	}
 	s.kick(r.ID)
@@ -603,6 +640,15 @@ func (s *Service) reply(ctx context.Context, p api.ReplyParams) (api.Run, error)
 	if err := s.runner.Reply(ctx, p.RunID, p.Step, p.Text); err != nil {
 		return api.Run{}, err
 	}
+	return s.continueRun(ctx, p.RunID)
+}
+
+func (s *Service) messageTooLong(ctx context.Context, p api.MessageTooLongParams) (api.Run, error) {
+	n, err := s.runner.MessageTooLong(ctx, p.RunID, p.Step)
+	if err != nil {
+		return api.Run{}, err
+	}
+	s.cfg.Logf("run %s: the chat rejected a long message; messages now up to %d bytes", p.RunID, n)
 	return s.continueRun(ctx, p.RunID)
 }
 
