@@ -40,7 +40,7 @@ Siguiente (ADR-0016):
 - Modos de envío: aprobar y enviar (por defecto) y automático con aviso; intervalo mínimo entre mensajes (TASK-021, ADR-0020). **Hecha** el 2026-12-02 (probada en ChatGPT real).
 - Terminal completa como un agente de código: `run_command` y retiro de `run_tests` (TASK-026), modos de permisos (TASK-027), borrar/mover y HTTP (TASK-028). Nada específico de un lenguaje (ADR-0021).
 - Varias sesiones por chat lógico con traspaso (TASK-022).
-- MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3).
+- MCP en el motor, configurados desde el panel (TASK-023, adelantado desde F3; ADR-0022): servidores stdio globales, `mcp_list` y `mcp_call` con aprobación, secretos en el llavero. **Hecha** el 2026-12-02.
 - Adaptadores de Gemini y DeepSeek (TASK-024).
 - Medición del protocolo v2 en ChatGPT gratis y ajuste de topes por sitio; la hace Juan Diego, en cualquier momento (TASK-025).
 - Al final: validación con 3–5 personas no técnicas sobre esta experiencia (TASK-017).
@@ -59,7 +59,7 @@ Hito: primera demostración completa del profesor (PDF → guía → otro chat �
 
 ## F4. Primera versión pública (semanas 9–14)
 
-- Windows (named pipes con ACL, instalador).
+- Windows (named pipes con ACL, instalador, llavero para los secretos de MCP).
 - Backend de cuentas: Firebase Auth, Cloud Run, Firestore; prueba de 14 días, licencias Ed25519, activación y recuperación.
 - Paddle: checkout, webhooks idempotentes, reembolsos, cambio de pasarela.
 - Términos, privacidad, release reproducible (versión, checksums, changelog, rollback).

@@ -32,7 +32,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Hecha | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
-| TASK-023 | MCP en el motor | Pendiente | 019 |
+| TASK-023 | MCP en el motor | Hecha | 019 |
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Pendiente | 021 |
 | TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
@@ -41,7 +41,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-Ninguna. TASK-028 quedó hecha (extensión 0.6.0): `delete_path`, `move_path` y `http_request` pasan por propuesta y por el modo de permisos con un mecanismo común (`tools.Effect`), que MCP (TASK-023) puede reutilizar. El panel muestra qué se borra (para siempre), adónde se mueve o qué petición sale antes de aprobar. Próxima: TASK-022 (varias sesiones por chat lógico) o TASK-023 (MCP).
+Ninguna. TASK-023 quedó hecha (ADR-0022, extensión 0.7.0): el motor lanza servidores MCP stdio configurados en la nueva pestaña "Conectores" del panel (con "pegar la configuración JSON"; los secretos van al llavero del sistema y no vuelven al panel). La IA los descubre con `mcp_list` y los llama con `mcp_call`, que pasa por propuesta y modo de permisos con la tarjeta "Usar un conector". Próxima: TASK-022 (varias sesiones por chat lógico).
 
 ## Bloqueos
 
@@ -57,6 +57,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-023 (MCP en el motor, Opus, esfuerzo medio) en una sesión nueva: sus herramientas pueden usar `tools.Effect` y la clase `mcp` para pasar por propuesta. Después TASK-022.
+Ejecutar TASK-022 (varias sesiones por chat lógico, Opus, esfuerzo medio) en una sesión nueva. Después TASK-024.
 
-Para Juan Diego, cuando quiera (no bloquea): probar en ChatGPT real "crea hello.py y ejecútalo" primero en Preguntar y luego con envío automático + "Sin preguntar" (en "Permisos", abajo en el panel), y "borra hello.py" para ver la tarjeta de borrado. Antes: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`. Empezar una conversación nueva en ChatGPT (las herramientas cambiaron). Siguen pendientes: revisar el automático con la pestaña en segundo plano y TASK-025.
+Para Juan Diego, cuando quiera (no bloquea): cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh`, recargar la extensión en `chrome://extensions` y empezar una conversación nueva en ChatGPT (las instrucciones cambiaron). Luego, en el panel → "Conectores" → "Añadir un conector" → "Pegar la configuración JSON" con `{"mcpServers": {"everything": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything"]}}}` → Añadir (la prueba debe listar sus herramientas), y en el chat: "usa el conector everything para sumar 2 y 3" (la tarjeta pide aprobar). Es la prueba con un servidor real que no se pudo hacer desde la sesión. Siguen pendientes: probar en ChatGPT real "crea hello.py y ejecútalo" con los modos de permisos, revisar el automático con la pestaña en segundo plano y TASK-025.

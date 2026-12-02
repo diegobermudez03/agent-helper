@@ -87,7 +87,7 @@ Proveedores candidatos: ChatGPT, Gemini, Claude, DeepSeek. La habilitación depe
 | Conector inicial | Google Drive, Docs, Sheets, Slides vía MCP oficial. [20] |
 | Después | Google Calendar, Canva; luego Notion, Gmail, Todoist, Zotero; Classroom y GitHub. |
 
-La app es cliente MCP: `tools/list`, validación por esquema, `tools/call`; stdio local o HTTP remoto con OAuth + PKCE. [22] [23] [24] Criterio para incluir algo de fábrica: tarea cotidiana demostrable desde instalación nueva, autenticación entendible por una persona no técnica, y plan/cuenta viable para el público.
+La app es cliente MCP: `tools/list`, validación por esquema, `tools/call`; stdio local o HTTP remoto con OAuth + PKCE. [22] [23] [24] Los servidores son del motor (valen para todos los proyectos), se configuran en el panel con sus secretos en el llavero del sistema, y la IA los descubre con `mcp_list` y los llama con `mcp_call`, aprobada según el modo de permisos (ADR-0022). Criterio para incluir algo de fábrica: tarea cotidiana demostrable desde instalación nueva, autenticación entendible por una persona no técnica, y plan/cuenta viable para el público.
 
 ## Comercial y licencias
 
