@@ -29,7 +29,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 | TASK-017 | Validación con personas no técnicas | Pendiente (al final de F2) | 020, 021, 024 |
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
-| TASK-020 | Panel lateral de Chrome como chat paralelo | Pendiente | 019 |
+| TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
 | TASK-021 | Modos de envío (aprobar y enviar, automático) | Pendiente | 020 |
 | TASK-022 | Varias sesiones por chat lógico | Pendiente | 021 |
 | TASK-023 | MCP en el motor | Pendiente | 019 |
@@ -38,7 +38,7 @@ F2. Chat paralelo sobre el chat del proveedor (ADR-0016). La base de F2 está he
 
 ## Tarea activa
 
-Ninguna. TASK-019 quedó hecha (ADR-0018): protocolo 2 (`ipc.ProtocolVersion` 2, esquema 5). Marcas `[agent-helper:2 run=… step=…]`, instrucciones una vez por conversación, memoria en el bloque final (o `memory_proposal` si el usuario la editó), `read_files` / `list_dir {depth, glob}` / `search_files {context}`, 16 llamadas por mensaje, 100 pasos por ciclo, tope por sitio con `read_output` y `runs.message_too_long` (detección en la extensión). La medición en ChatGPT real pasó a TASK-025. Próxima: TASK-020 (panel lateral). TASK-017 queda pospuesta al final de F2; su guion y kit se actualizan entonces.
+Ninguna. TASK-020 quedó hecha (ADR-0019): el panel lateral de Chrome (`extension/agent-helper/sidepanel/`) es el chat; el controlador sigue en el script de contenido y le manda una vista por un puerto. Proyecto por nombre con carpeta personal por defecto y carpeta elegible, memoria visible y propuesta aceptable, pasos plegables, aprobaciones en el panel, reconstrucción del chat por las marcas del protocolo. En la página queda solo un indicador. Extensión 0.2.0. Próxima: TASK-021 (modos de envío) sobre la misma vista.
 
 ## Bloqueos
 
@@ -54,6 +54,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-020 (Opus, esfuerzo medio) en una sesión nueva. Después, en orden: TASK-021, TASK-022; TASK-023 puede ir en paralelo.
+Ejecutar TASK-021 (Opus, esfuerzo medio) en una sesión nueva. Después TASK-022; TASK-023 puede ir en paralelo.
 
-Para Juan Diego, cuando quiera (no bloquea): TASK-025, medir v1 contra v2 en ChatGPT gratis con la tarea de referencia de la ficha. Antes de cualquier prueba manual con la extensión: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`) y volver a ejecutar `scripts/register-host.sh`, porque el protocolo subió a 2.
+Para Juan Diego, cuando quiera (no bloquea): abrir el panel con el ícono de la extensión en Chrome real y revisar que se vea bien (headless no muestra paneles laterales); y TASK-025, medir v1 contra v2 en ChatGPT gratis. Antes de cualquier prueba manual con la extensión: cerrar el motor viejo (`pkill -TERM -f "agentd serve"`), volver a ejecutar `scripts/register-host.sh` y recargar la extensión en `chrome://extensions`.
