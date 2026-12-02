@@ -25,7 +25,13 @@ type SearchArgs struct {
 	CaseSensitive bool   `json:"case_sensitive"`
 	Glob          string `json:"glob"` // filtra archivos por nombre, o por ruta si tiene "/"
 	MaxResults    int    `json:"max_results"`
+	// Context son las líneas que se muestran antes y después de cada
+	// coincidencia (buscar y leer en una llamada).
+	Context int `json:"context"`
 }
+
+// MaxSearchContext es el máximo de líneas de contexto por coincidencia.
+const MaxSearchContext = 10
 
 // SearchFiles busca texto línea a línea bajo una ruta. No sigue symlinks,
 // omite binarios, secretos, archivos grandes y DefaultSkipDirs. Se detiene al
@@ -60,8 +66,11 @@ func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output
 		limit = DefaultSearchResults
 	}
 	limit = min(limit, MaxSearchResults)
+	if a.Context < 0 || a.Context > MaxSearchContext {
+		return tools.Output{}, errf(KindInvalid, "", "context must be between 0 and %d", MaxSearchContext)
+	}
 
-	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit, deadline: time.Now().Add(w.searchTime)}
+	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit, context: a.Context, deadline: time.Now().Add(w.searchTime)}
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
 		return tools.Output{}, err
@@ -97,11 +106,12 @@ func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output
 var errStop = errors.New("search stopped")
 
 type searcher struct {
-	w     *Workspace
-	ctx   context.Context
-	re    *regexp.Regexp
-	glob  string
-	limit int
+	w       *Workspace
+	ctx     context.Context
+	re      *regexp.Regexp
+	glob    string
+	limit   int
+	context int
 	// deadline acota el tiempo de la búsqueda: desde la carpeta personal, un
 	// árbol enorme no debe bloquear el turno.
 	deadline time.Time
@@ -211,34 +221,65 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 		return nil
 	}
 	shown := s.w.display(r, rel)
+	lines := bytes.Split(data, []byte("\n"))
+	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
+		lines = lines[:len(lines)-1]
+	}
 	matched := false
-	for n := 1; len(data) > 0; n++ {
-		line := data
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			line, data = data[:i], data[i+1:]
-		} else {
-			data = nil
+	printed := -1 // último índice de línea escrito en este archivo
+	after := -1   // hasta qué índice se escribe contexto posterior
+	emit := func(i int, sep string, at int) error {
+		if printed >= 0 && i > printed+1 && s.context > 0 {
+			if err := s.write("--\n"); err != nil {
+				return err
+			}
 		}
+		line := bytes.TrimSuffix(lines[i], []byte("\r"))
+		if err := s.write(fmt.Sprintf("%s%s%d%s %s\n", shown, sep, i+1, sep, snippet(line, at))); err != nil {
+			return err
+		}
+		printed = i
+		return nil
+	}
+	for i, line := range lines {
 		loc := s.re.FindIndex(line)
 		if loc == nil {
+			if i <= after {
+				if err := emit(i, "-", 0); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if s.matches == s.limit {
 			s.stopReason = fmt.Sprintf("reached max_results=%d", s.limit)
 			return errStop
 		}
-		entry := fmt.Sprintf("%s:%d: %s\n", shown, n, snippet(bytes.TrimSuffix(line, []byte("\r")), loc[0]))
-		if s.out.Len()+len(entry) > MaxSearchOutputBytes {
-			s.stopReason = fmt.Sprintf("output reached %d bytes", MaxSearchOutputBytes)
-			return errStop
+		for j := max(printed+1, i-s.context); j < i; j++ {
+			if err := emit(j, "-", 0); err != nil {
+				return err
+			}
 		}
-		s.out.WriteString(entry)
+		if err := emit(i, ":", loc[0]); err != nil {
+			return err
+		}
+		after = i + s.context
 		s.matches++
 		if !matched {
 			matched = true
 			s.filesMatched++
 		}
 	}
+	return nil
+}
+
+// write añade una entrada a la salida si cabe en MaxSearchOutputBytes.
+func (s *searcher) write(entry string) error {
+	if s.out.Len()+len(entry) > MaxSearchOutputBytes {
+		s.stopReason = fmt.Sprintf("output reached %d bytes", MaxSearchOutputBytes)
+		return errStop
+	}
+	s.out.WriteString(entry)
 	return nil
 }
 

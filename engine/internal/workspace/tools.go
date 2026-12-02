@@ -4,7 +4,8 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// Register añade list_dir, search_files, read_file y apply_patch al registro. Las
+// Register añade list_dir, read_file, read_files, search_files y apply_patch
+// al registro. Las
 // descripciones están en inglés porque las leen los modelos.
 func (w *Workspace) Register(reg *tools.Registry) error {
 	pathSchema := func(desc string) *tools.Schema {
@@ -13,9 +14,11 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 	defs := []tools.Definition{
 		{
 			Name:        "list_dir",
-			Description: "List one directory (not recursive). Directories end with '/', symlinks with '@'. Paths are relative to the project root.",
+			Description: "List a directory. Directories end with '/', symlinks with '@'. With depth > 1 it also lists subdirectories (paths relative to the listed one); with glob it shows only matching files.",
 			Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
-				"path": pathSchema("Directory to list. Default: project root."),
+				"path":  pathSchema("Directory to list. Default: project root."),
+				"depth": {Type: "integer", Description: "Levels to list. Default 1.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxListDepth))},
+				"glob":  {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the listed directory.", MaxLength: tools.Ptr(256)},
 			}},
 			Run: tools.Typed(w.ListDir),
 		},
@@ -30,8 +33,16 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.ReadFile),
 		},
 		{
+			Name:        "read_files",
+			Description: "Read several whole text files in one call, each as read_file would (numbered lines, version header). Use it instead of many read_file calls.",
+			Params: &tools.Schema{Type: "object", Required: []string{"paths"}, Properties: map[string]*tools.Schema{
+				"paths": {Type: "array", Description: "Files to read, relative to the project root.", MaxItems: tools.Ptr(MaxReadFilesPaths), Items: pathSchema("File path.")},
+			}},
+			Run: tools.Typed(w.ReadFiles),
+		},
+		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Skips binary files, secrets, .git and node_modules. Returns path:line: snippet.",
+			Description: "Search file contents line by line under a path. Skips binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":          {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
 				"path":           pathSchema("Directory or file to search. Default: project root."),
@@ -39,6 +50,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				"case_sensitive": {Type: "boolean", Description: "Default false."},
 				"glob":           {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the root.", MaxLength: tools.Ptr(256)},
 				"max_results":    {Type: "integer", Description: "Default 50.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
+				"context":        {Type: "integer", Description: "Lines to show before and after each match. Default 0.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxSearchContext))},
 			}},
 			Run: tools.Typed(w.SearchFiles),
 		},

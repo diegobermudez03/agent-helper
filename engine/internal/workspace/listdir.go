@@ -11,9 +11,16 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// ListDirArgs son los argumentos de list_dir.
+// MaxListDepth es la profundidad máxima de list_dir.
+const MaxListDepth = 6
+
+// ListDirArgs son los argumentos de list_dir. Depth 0 o 1 lista solo la
+// carpeta; Glob filtra los archivos por nombre (o por ruta relativa a la
+// carpeta listada si tiene "/").
 type ListDirArgs struct {
-	Path string `json:"path"`
+	Path  string `json:"path"`
+	Depth int    `json:"depth"`
+	Glob  string `json:"glob"`
 }
 
 // ListDir lista una carpeta sin recursión, en orden alfabético. Marca las
@@ -39,6 +46,9 @@ func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, e
 	shown := w.display(r, t.rel)
 	if !t.info.IsDir() {
 		return tools.Output{}, errf(KindNotDir, shown, "is not a directory; use read_file")
+	}
+	if a.Depth > 1 || a.Glob != "" {
+		return w.listTree(ctx, t, shown, max(a.Depth, 1), a.Glob)
 	}
 	d, err := t.open()
 	if err != nil {
@@ -96,4 +106,97 @@ func humanSize(n int64) string {
 	default:
 		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
 	}
+}
+
+// listTree lista una carpeta hasta depth niveles, una ruta relativa por
+// línea. Con glob muestra solo los archivos que coinciden. No sigue symlinks
+// ni entra en secretos ni en DefaultSkipDirs.
+func (w *Workspace) listTree(ctx context.Context, t target, shown string, depth int, glob string) (tools.Output, error) {
+	if depth > MaxListDepth {
+		return tools.Output{}, errf(KindInvalid, shown, "depth is at most %d", MaxListDepth)
+	}
+	glob = strings.ToLower(strings.Trim(glob, "/"))
+	if glob != "" {
+		if _, err := path.Match(glob, ""); err != nil {
+			return tools.Output{}, errf(KindInvalid, shown, "invalid glob %q", glob)
+		}
+	}
+	l := &lister{w: w, ctx: ctx, root: t.root, base: t.rel, depth: depth, glob: glob}
+	if err := l.walk(t.rel, 1); err != nil && err != errStop {
+		return tools.Output{}, err
+	}
+	var out strings.Builder
+	what := "entries"
+	if glob != "" {
+		what = "files matching " + glob
+	}
+	fmt.Fprintf(&out, "%s (depth %d, %d %s)\n", shown, depth, l.n, what)
+	out.WriteString(l.out.String())
+	if l.full {
+		fmt.Fprintf(&out, "[truncated: stopped at %d entries; list a subdirectory, lower depth or use glob]\n", MaxListEntries)
+	}
+	return tools.Output{Text: out.String(), Truncated: l.full}, nil
+}
+
+type lister struct {
+	w     *Workspace
+	ctx   context.Context
+	root  *root
+	base  string // carpeta listada, relativa a la raíz
+	depth int
+	glob  string
+	out   strings.Builder
+	n     int
+	full  bool
+}
+
+func (l *lister) walk(dir string, level int) error {
+	if err := l.ctx.Err(); err != nil {
+		return err
+	}
+	d, err := l.root.r.Open(osPath(dir))
+	if err != nil {
+		return nil // ilegible: se omite
+	}
+	entries, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, e := range entries {
+		rel := path.Join(dir, e.Name())
+		shown := strings.TrimPrefix(strings.TrimPrefix(rel, l.base), "/")
+		secret := l.w.secret(l.root, rel)
+		descend := e.IsDir() && !secret && level < l.depth && !slices.Contains(l.w.skipDirs, e.Name())
+		if l.glob == "" || (!e.IsDir() && !secret && l.match(shown)) {
+			if l.n == MaxListEntries {
+				l.full = true
+				return errStop
+			}
+			line := l.w.describeEntry(l.root, dir, e)
+			line = shown + strings.TrimPrefix(line, e.Name())
+			if e.IsDir() && !secret && level < l.depth && !descend {
+				line += "  [not expanded]"
+			}
+			l.out.WriteString(line)
+			l.out.WriteByte('\n')
+			l.n++
+		}
+		if descend {
+			if err := l.walk(rel, level+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (l *lister) match(rel string) bool {
+	subject := strings.ToLower(path.Base(rel))
+	if strings.Contains(l.glob, "/") {
+		subject = strings.ToLower(rel)
+	}
+	ok, _ := path.Match(l.glob, subject)
+	return ok
 }
