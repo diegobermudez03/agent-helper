@@ -1,5 +1,5 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020, TASK-021, TASK-026, TASK-027) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021, TASK-026, TASK-027, TASK-028) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
@@ -7,6 +7,7 @@
 //   E2E_ONLY=modes node scripts/extension-e2e.mjs         # solo los modos de envío (~1 min)
 //   E2E_ONLY=commands node scripts/extension-e2e.mjs      # solo los comandos de terminal
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
+//   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -38,6 +39,8 @@
 //    comando; en Sin preguntar (aviso y confirmación) la tarea termina sin
 //    ningún clic. Un kill -9 del motor con un comando en marcha deja la
 //    tarjeta "¿Se ejecutó?" en el panel.
+// 10. Borrar y mover (TASK-028): el panel muestra qué se borra y adónde se
+//    mueve; aprobado, se borra; rechazado, no se mueve.
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -551,6 +554,51 @@ try {
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('run_command mkdir -p sub') && steps.includes(': ejecutado') && steps.includes('run_command touch rechazado.txt: rechazado'), 'comandos: los pasos muestran ejecutado y rechazado')
     await q.shot('12-comandos-terminada')
+    await q.close()
+    await p.close()
+  }
+
+  // Borrar y mover (TASK-028, ADR-0021): la tarjeta dice qué se borra (para
+  // siempre) o adónde se mueve; nada pasa sin un clic real en el panel.
+  if (!only || only === 'effects') {
+    const dir = folder('proj-effects')
+    writeFileSync(join(dir, 'viejo.txt'), 'ya no sirve\n')
+    writeFileSync(join(dir, 'notas.txt'), 'notas\n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=effects&conv=eff1', 'efectos')
+    const q = await openPanel(p.tabId, 'efectos', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'efectos: modo manual')
+    }
+    await newProject(q, 'Efectos', dir, 'efectos')
+    const runId = await panelSends(q, 'Ordena la carpeta', 'efectos')
+    await userSends(p, V.a, 'efectos paso 1', 0)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'delete'`), 'efectos: el panel muestra el borrado por aprobar')
+    const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { h: c.querySelector('h2').textContent, target: c.querySelector('[name=target]').textContent, caution: c.querySelector('[name=caution]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
+    check(card.h.startsWith('Borrar viejo.txt') && card.target === 'viejo.txt' && card.caution?.includes('para siempre') && card.approve === 'Borrar',
+      `efectos: la tarjeta dice qué se borra y que es para siempre (${J(card)})`)
+    check(await p.until(`${attr('phase')} === 'approval'`), 'efectos: el indicador de la página avisa que hay que aprobar en el panel')
+    await q.shot('16-borrar')
+    await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
+    await sleep(1200)
+    check(existsSync(join(dir, 'viejo.txt')) && (await q.ev(ds('phase'))) === 'approval', 'efectos: nada se borra antes de aprobar (un clic de script no aprueba)')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const second = await userSends(p, V.a, 'efectos paso 2', 1)
+    check(!existsSync(join(dir, 'viejo.txt')) && existsSync(join(dir, 'notas.txt')), 'efectos: aprobado, se borra el archivo y nada más')
+    check(second.includes('Deleted file viejo.txt'), 'efectos: el resultado del borrado llega al chat')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'move'`), 'efectos: el movimiento espera su aprobación')
+    const move = await q.ev(`${Q('[name=approval] [name=target]')}.textContent`)
+    check(move === 'notas.txt\n→ docs/notas.txt', `efectos: la tarjeta muestra origen y destino (${J(move)})`)
+    await q.shot('17-mover')
+    await q.click(Q('[name=approval] [name=deny]'))
+    const third = await userSends(p, V.a, 'efectos paso 3', 2)
+    check(third.includes('rejected this action') && existsSync(join(dir, 'notas.txt')) && !existsSync(join(dir, 'docs')), 'efectos: rechazado, no se mueve y la IA recibe el rechazo')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'efectos: la tarea termina')
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('delete_path viejo.txt: aprobado y hecho') && steps.includes('move_path notas.txt → docs/notas.txt: rechazado'), `efectos: los pasos muestran hecho y rechazado (${steps})`)
     await q.close()
     await p.close()
   }

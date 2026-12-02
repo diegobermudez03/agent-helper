@@ -1,0 +1,5 @@
+[
+  "Voy a ordenar la carpeta.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"delete_path\", \"args\": {\"path\": \"viejo.txt\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"move_path\", \"args\": {\"from\": \"notas.txt\", \"to\": \"docs/notas.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: borr\\u00e9 viejo.txt y dej\\u00e9 notas.txt donde estaba.\"}\n```"
+]

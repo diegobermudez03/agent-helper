@@ -549,11 +549,16 @@
         break
       case 'awaiting_approval':
         phase = 'approval'
-        message = (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.command)
-          ? 'Revisa el comando propuesto en el panel y apruébalo o recházalo.'
-          : (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.proposal)
-            ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
-            : 'Esperando una decisión sobre una acción.'
+        {
+          const waiting = (detail.actions ?? []).filter((a) => a.state === 'awaiting_approval')
+          message = waiting.some((a) => a.command)
+            ? 'Revisa el comando propuesto en el panel y apruébalo o recházalo.'
+            : waiting.some((a) => a.proposal)
+              ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
+              : waiting.some((a) => a.effect)
+                ? 'Revisa la acción propuesta en el panel y apruébala o recházala.'
+                : 'Esperando una decisión sobre una acción.'
+        }
         break
       case 'created':
       case 'running':
@@ -590,6 +595,7 @@
   function actionTarget(a) {
     if (a.proposal) return a.proposal.path
     if (a.command) return a.command.command
+    if (a.effect) return effectTarget(a.effect)
     try {
       const args = JSON.parse(a.args)
       if (Array.isArray(args.paths)) return args.paths.join(', ')
@@ -599,6 +605,8 @@
     }
   }
   const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s ?? '')
+  // delete_path, move_path y http_request (ADR-0021).
+  const effectTarget = (e) => (e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.path)
 
   function chatView() {
     const runs = chat.runs.map((r) => details.get(r.id)?.run ?? r)
@@ -607,7 +615,8 @@
     return runs.map((r) => {
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
-        error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, auto_approved: !!a.auto_approved,
+        error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, effect: a.effect ?? null,
+        auto_approved: !!a.auto_approved,
       }))
       const proposal = r.memory_proposal ?? ''
       return {

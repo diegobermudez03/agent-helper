@@ -70,6 +70,7 @@ function actionLine(a) {
   else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
   else if (a.tool === 'apply_patch') result = { ok: a.auto_approved ? 'aplicado sin preguntar' : 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
   else if (a.tool === 'run_command') result = commandResult(a)
+  else if (a.effect) result = { ok: a.auto_approved ? 'hecho sin preguntar' : 'aprobado y hecho', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
   else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
   const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
   return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}`
@@ -275,13 +276,63 @@ function diffLines(diff) {
     h('span', { class: l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '' }, l || ' '))
 }
 
+const ENTRY = { file: 'archivo', dir: 'carpeta', symlink: 'enlace', other: 'archivo especial' }
+
+function bytes(n) {
+  if (n < 1024) return plural(n, 'byte', 'bytes')
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+// Lo que hay dentro de una carpeta que se borra o se mueve.
+function folderContents(e) {
+  if (e.entry_kind !== 'dir') return null
+  if (!e.files && !e.dirs) return h('p', { class: 'muted small' }, 'La carpeta está vacía.')
+  const list = e.entries.join('\n') + (e.more ? `\n… y ${e.more} más` : '')
+  return kids(
+    h('p', { class: 'muted small' }, `Contiene ${plural(e.files, 'archivo', 'archivos')} y ${plural(e.dirs, 'carpeta', 'carpetas')} (${bytes(e.bytes)}):`),
+    h('pre', { class: 'wrap', name: 'entries' }, list))
+}
+
+// Tarjeta de delete_path, move_path o http_request (ADR-0021): qué va a pasar
+// exactamente, antes de aprobar.
+function effectBody(e) {
+  if (e.kind === 'delete') {
+    return kids(
+      h('p', { class: 'muted small' }, `El agente quiere borrar ${e.entry_kind === 'dir' ? 'esta carpeta y todo lo que contiene' : 'este ' + (ENTRY[e.entry_kind] ?? 'archivo')}:`),
+      h('pre', { class: 'wrap', name: 'target' }, e.path + (e.entry_kind === 'dir' ? '/' : '')),
+      folderContents(e),
+      e.entry_kind === 'file' && h('p', { class: 'muted small' }, bytes(e.bytes)),
+      e.entry_kind === 'symlink' && h('p', { class: 'muted small' }, `Se borra solo el enlace, no lo que apunta (${e.link}).`),
+      h('p', { class: 'small caution', name: 'caution' }, 'Se borra para siempre: no va a la papelera.'))
+  }
+  if (e.kind === 'move') {
+    return kids(
+      h('p', { class: 'muted small' }, `El agente quiere mover ${e.entry_kind === 'dir' ? 'esta carpeta' : 'este ' + (ENTRY[e.entry_kind] ?? 'archivo')} dentro de tu carpeta:`),
+      h('pre', { class: 'wrap', name: 'target' }, `${e.path}\n→ ${e.to}`),
+      folderContents(e))
+  }
+  return kids(
+    h('p', { class: 'muted small' }, 'El agente quiere hacer esta petición desde tu equipo:'),
+    h('pre', { class: 'wrap', name: 'request' }, `${e.method} ${e.url}`),
+    !!e.headers?.length && h('pre', { class: 'wrap', name: 'headers' }, e.headers.map((x) => `${x.name}: ${x.value}`).join('\n')),
+    e.body && h('pre', { class: 'wrap', name: 'body' }, e.body),
+    e.body_truncated && h('p', { class: 'muted small' }, 'El cuerpo es largo; se muestra recortado.'),
+    h('p', { class: 'small caution', name: 'caution' }, 'La petición sale tal cual a ese sitio. Apruébala solo si confías en él y en lo que envía.'))
+}
+
+const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet' }
+const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red' }
+const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar' }
+
 function approvalCard(run, a) {
   const p = a.proposal
   const c = a.command
+  const e = a.effect
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
     for (const b of card.querySelectorAll('button')) b.disabled = true
-    status.textContent = yes ? (c ? 'Ejecutando…' : 'Aplicando…') : 'Rechazando…'
+    status.textContent = yes ? (c ? 'Ejecutando…' : e ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
     const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes })
     if (err) {
       status.textContent = err
@@ -290,7 +341,11 @@ function approvalCard(run, a) {
   }
   // Un comando no tiene los límites de las operaciones de archivos: se
   // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
-  const card = c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
+  const card = e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
+    h('h2', {}, EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : ' ' + e.path), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
+    effectBody(e),
+    h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    status) : c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
     h('h2', {}, 'Ejecutar un comando', h('span', { class: 'badge' }, 'terminal')),
     h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
     h('pre', { class: 'wrap', name: 'folder' }, c.dir),
@@ -309,9 +364,12 @@ function approvalCard(run, a) {
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
 // usuario dice si llegó a hacerse. El motor no la repite sola.
+const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?' }
+
 function resolveCard(run, a) {
   const c = a.command
   const p = a.proposal
+  const e = a.effect
   const status = h('p', { class: 'muted small', name: 'status' })
   const answer = (yes) => async () => {
     for (const b of card.querySelectorAll('button')) b.disabled = true
@@ -323,11 +381,12 @@ function resolveCard(run, a) {
     }
   }
   const card = h('div', { class: 'card', name: 'resolve', 'data-action-id': a.id },
-    h('h2', {}, c ? '¿Se ejecutó el comando?' : '¿Se aplicó el cambio?'),
+    h('h2', {}, c ? '¿Se ejecutó el comando?' : e ? EFFECT_ASK[e.kind] : '¿Se aplicó el cambio?'),
     h('p', { class: 'muted small' }, 'Agent Helper se cerró mientras hacía esta acción y no sabe si terminó. No la repite solo.'),
     c ? kids(h('p', { class: 'muted small' }, 'En la carpeta:'), h('pre', { class: 'wrap', name: 'folder' }, c.dir), h('pre', { class: 'wrap', name: 'command' }, c.command))
-      : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? 'Crear ' : 'Cambiar ') + p.path : `${a.tool} ${a.target}`),
-    h('p', { class: 'small' }, c ? 'Revisa tu carpeta: ¿el comando llegó a hacer lo que debía?' : 'Revisa el archivo: ¿quedó el cambio?'),
+      : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? 'Crear ' : 'Cambiar ') + p.path : e ? `${EFFECT_TITLE[e.kind]} ${a.target}` : `${a.tool} ${a.target}`),
+    h('p', { class: 'small' }, c ? 'Revisa tu carpeta: ¿el comando llegó a hacer lo que debía?'
+      : e?.kind === 'http' ? 'Revisa el servicio: ¿llegó la petición?' : e ? 'Revisa tu carpeta: ¿llegó a hacerse?' : 'Revisa el archivo: ¿quedó el cambio?'),
     h('div', { class: 'row grow' }, btn('resolved-yes', 'Sí, se hizo', answer(true), 'primary'), btn('resolved-no', 'No se hizo', answer(false))),
     h('p', { class: 'muted small' }, 'Si no estás seguro, elige "No se hizo": el agente revisará el estado antes de seguir.'),
     status)
@@ -388,7 +447,7 @@ function renderChat() {
   }
   box.replaceChildren(...v.runs.map((r) => {
     const isActive = v.active?.runId === r.id
-    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command))
+    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command || a.effect))
     const unknown = r.actions.filter((a) => a.state === 'indeterminate')
     let end = null
     if (r.final_text) end = h('div', { class: 'bubble final', name: 'final' }, r.final_text)
@@ -538,11 +597,11 @@ function renderSend() {
 // Es del proyecto y lo aplica el motor; el envío (arriba) es del sitio.
 
 const PERM_TEXT = {
-  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos y cada comando.'],
-  accept_edits: ['Aceptar cambios de archivos', 'los cambios de archivos se aplican sin preguntar; los comandos siguen pidiendo tu aprobación.'],
-  no_ask: ['Sin preguntar', 'los cambios de archivos y los comandos se ejecutan sin preguntarte.'],
+  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando y cada petición a internet.'],
+  accept_edits: ['Aceptar cambios de archivos', 'crear, cambiar, borrar y mover archivos de tu carpeta se hace sin preguntar; los comandos y las peticiones a internet siguen pidiendo tu aprobación.'],
+  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos y las peticiones a internet se hacen sin preguntarte.'],
 }
-const PERM_RISK = 'El agente cambia archivos y ejecuta comandos en tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
+const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos y hace peticiones a internet desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
 let confirmingNoAsk = false
 let permError = ''
 let permProject = ''
@@ -778,6 +837,7 @@ function renderHistory() {
 function target(a) {
   if (a.proposal) return a.proposal.path
   if (a.command) return a.command.command
+  if (a.effect) return a.effect.kind === 'move' ? `${a.effect.path} → ${a.effect.to}` : a.effect.kind === 'http' ? `${a.effect.method} ${a.effect.url}` : a.effect.path
   try {
     const args = JSON.parse(a.args)
     if (Array.isArray(args.paths)) return args.paths.join(', ')
