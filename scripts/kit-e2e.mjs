@@ -66,6 +66,8 @@ try {
   check(existsSync(join(work, 'practica/gastos-noviembre.csv')), 'practice files copied')
   const extManifest = JSON.parse(readFileSync(join(work, 'extension/manifest.json'), 'utf8'))
   check(extManifest.content_scripts[0].matches.every((m) => !m.includes('127.0.0.1')), 'kit extension has no test-site matches')
+  check(['sidepanel/panel.html', 'sidepanel/panel.js', 'sidepanel/panel.css', ...extManifest.content_scripts[0].js].every((f) => existsSync(join(work, 'extension', f))),
+    'kit extension has the side panel and every content script')
 
   // 3. Chrome real con la carpeta personal falsa.
   chrome = spawn(chromeBin, [

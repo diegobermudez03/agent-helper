@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Agent Helper",
-  "version": "0.1.0",
-  "description": "Prepara en tu chat de IA los mensajes de un agente que trabaja en tus carpetas. Tú pulsas enviar.",
+  "version": "0.2.0",
+  "description": "Un agente que trabaja en tus carpetas a través de tu chat de IA. Conversas en el panel lateral; tú decides qué se envía y qué cambia.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqUBVCmjmsNbGstp/I4i5fYUj68UXnrDxxknkBm910mJ2z1KASxTeix+tEZAdt8hm2GPdWJILGN7MGBkq7uAT2BQNi7fxBaFywkPEP2owAU2/iG8LEU/iipsqgN1XWqx21DWeciMvK041NW8HpskXg5nho18HnHO+K4u9OekShJAORkps49XXjOh90oxnUemV15Rb0kF7SjTaPcnmhGDMbMljBTtqxXemMCN2rggJuMUYEgJvEsGih8n1J58rbSU11fhN8uizXAN2JAaMPd81l7POgKj1wHOd2GtvC6FmhLjG9+bRXjhA+M3t3DhMmjHpyL3MDSdvKK3fxph/FHkSxQIDAQAB",
-  "permissions": ["nativeMessaging", "storage"],
+  "permissions": ["nativeMessaging", "storage", "sidePanel"],
   "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Abrir Agent Helper" },
+  "side_panel": { "default_path": "sidepanel/panel.html" },
   "content_scripts": [
     {
       "matches": [
@@ -16,7 +18,7 @@
         "http://127.0.0.1/c/*",
         "http://127.0.0.1/x/*"
       ],
-      "js": ["content/adapters.js", "content/panel.js", "content/content.js"],
+      "js": ["content/adapters.js", "content/indicator.js", "content/content.js"],
       "run_at": "document_idle"
     }
   ]

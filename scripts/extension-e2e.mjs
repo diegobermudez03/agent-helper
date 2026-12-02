@@ -1,6 +1,6 @@
-// Prueba de punta a punta de la extensión Agent Helper (TASK-015) en Chrome
-// real headless, contra el sitio que imita un chat (TASK-014), sin tocar el
-// perfil, el motor ni la base del usuario:
+// Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
+// TASK-019, TASK-020) en Chrome real headless, contra el sitio que imita un
+// chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
 //   E2E_SHOTS=<carpeta> node scripts/extension-e2e.mjs   # además guarda capturas del panel
@@ -8,19 +8,24 @@
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
 // 2. Carga extension/agent-helper con Extensions.loadUnpacked (CDP).
-// 3. Por cada variante (a, b, c): elige la carpeta con el diálogo (el host usa
-//    un selector simulado, --picker) y escribe la tarea en el panel,
-//    y "el usuario" (clics reales con Input.dispatchMouseEvent) pulsa enviar
-//    en cada mensaje que la extensión deja en el cuadro. El guion del sitio
-//    pide read_file, luego apply_patch (aprobado en la tarjeta) y luego final.
-//    Comprueba que nada se envía sin un clic y que el archivo se escribe solo
-//    tras aprobar.
-// 4. Interfaz desconocida (/x/): ui_unrecognized y ni una letra insertada,
-//    también con una ejecución esperando texto en esa pestaña.
-// 5. Estados sin sesión y límite: la extensión no inserta.
-// 6. Mismo proyecto desde dos chats (TASK-016): el historial junta las dos
-//    tareas, la segunda empieza con el resumen de la primera y el resumen se
-//    puede copiar.
+// 3. El panel lateral (sidepanel/panel.html?tab=<id>) se abre como pestaña:
+//    Chrome headless no muestra paneles laterales, y abrirlo con
+//    chrome.sidePanel.open exige un gesto en la barra de Chrome. Se comprueba
+//    aparte que la pestaña del chat tiene su panel activado.
+// 4. Por cada variante (a, b, c): crea el proyecto y elige la carpeta (el host
+//    usa un selector simulado, --picker) desde el panel, escribe el mensaje
+//    en el panel, y "el usuario" (clics reales con Input.dispatchMouseEvent)
+//    pulsa enviar en cada mensaje que la extensión deja en el cuadro del chat.
+//    El guion del sitio pide read_file, luego apply_patch (aprobado en el
+//    panel) y luego final. Comprueba que nada se envía sin un clic, que el
+//    archivo se escribe solo tras aprobar y que el panel muestra los pasos
+//    plegados y la respuesta final.
+// 5. Reconstrucción: recargar la pestaña, o abrir la misma conversación en
+//    otra, vuelve a mostrar el chat en el panel (marcas del protocolo v2), y
+//    el siguiente mensaje sigue en el mismo chat.
+// 6. Mensaje demasiado largo, memoria del proyecto (guardada y propuesta),
+//    interfaz desconocida, sin sesión, límite, y el mismo proyecto desde dos
+//    chats (historial y resumen).
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -32,6 +37,7 @@ const extDir = join(root, 'extension/agent-helper')
 const expectedId = 'hnpdfckddgpkleccllneojefccdpmefn'
 const port = 18000 + Math.floor(Math.random() * 1000)
 const site = `http://127.0.0.1:${port}`
+const panelURL = (tabId) => `chrome-extension://${expectedId}/sidepanel/panel.html` + (tabId ? `?tab=${tabId}` : '')
 
 const base = mkdtempSync('/tmp/exte2e')
 const profile = join(base, 'profile')
@@ -71,16 +77,18 @@ let failed = false
 const check = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed = true }
 const J = JSON.stringify
 
-// Expresiones de página para el panel y las tarjetas (shadow DOM abierto).
-const PANEL = `document.getElementById('agent-helper-root')`
-const inPanel = (sel) => `${PANEL}?.shadowRoot?.querySelector(${J(sel)})`
-const attr = (name) => `${PANEL}?.dataset.${name}`
-const inCard = (sel) => `document.querySelector('agent-helper-card:not([data-decided])')?.shadowRoot?.querySelector(${J(sel)})`
+// En la página del chat: el indicador (shadow DOM abierto).
+const IND = `document.getElementById('agent-helper-root')`
+const attr = (name) => `${IND}?.dataset.${name}`
+// En el panel: documento normal.
+const Q = (sel) => `document.querySelector(${J(sel)})`
+const ds = (name) => `document.body.dataset.${name}`
 
-async function open(path) {
+async function open(url, { width } = {}) {
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
   await cdp('Page.enable', {}, sessionId)
+  if (width) await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId)
   const page = {
     ev: async (expression) => {
       const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)
@@ -89,7 +97,7 @@ async function open(path) {
     },
     // Clic de una persona (isTrusted = true) en el centro del elemento.
     click: async (expr) => {
-      const p = await page.ev(`(() => { const e = ${expr}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      const p = await page.ev(`(() => { const e = ${expr}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`)
       if (!p) throw new Error('nothing to click: ' + expr)
       for (const type of ['mousePressed', 'mouseReleased'])
         await cdp('Input.dispatchMouseEvent', { type, x: p[0], y: p[1], button: 'left', clickCount: 1 }, sessionId)
@@ -98,12 +106,12 @@ async function open(path) {
       for (let t = 0; t < ms; t += 100) { if (await page.ev(expr).catch(() => false)) return true; await sleep(100) }
       return false
     },
-    goto: async (p) => {
-      await cdp('Page.navigate', { url: site + p }, sessionId)
+    goto: async (u) => {
+      await cdp('Page.navigate', { url: u.startsWith('/') ? site + u : u }, sessionId)
       await page.until(`document.readyState === 'complete'`)
     },
     close: () => cdp('Target.closeTarget', { targetId }),
-    // Captura de la pestaña si se pidió E2E_SHOTS (revisión visual del panel).
+    // Captura si se pidió E2E_SHOTS (revisión visual del panel).
     shot: async (name) => {
       if (!process.env.E2E_SHOTS) return
       mkdirSync(process.env.E2E_SHOTS, { recursive: true })
@@ -111,21 +119,35 @@ async function open(path) {
       writeFileSync(join(process.env.E2E_SHOTS, name + '.png'), Buffer.from(data, 'base64'))
     },
   }
-  await page.goto(path)
+  await page.goto(url)
   return page
 }
+
+// Pestaña del chat: espera a que la extensión la reconozca y devuelve su id.
+async function openChat(path, label, want = 'ready') {
+  const p = await open(path)
+  check(await p.until(`${attr('page')} === ${J(want)} && !!${attr('tabId')}`), `${label}: la extensión reconoce la página (${want})`)
+  p.tabId = Number(await p.ev(attr('tabId')))
+  return p
+}
+async function openPanel(tabId, label) {
+  const q = await open(panelURL(tabId), { width: 400 })
+  check(await q.until(`${ds('connected')} === 'yes' && !!${ds('page')}`), `${label}: el panel se conecta con su pestaña`)
+  return q
+}
+
 const logOf = async () => (await fetch(site + '/api/log')).json()
 const setField = (name, value) =>
-  `(() => { const e = ${inPanel(`[name=${name}]`)}; e.value = ${J(value)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) })()`
+  `(() => { const e = ${Q(`[name=${name}]`)}; e.value = ${J(value)}; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) })()`
 
 const V = {
   a: { input: '#prompt-textarea', send: '[data-testid=send-button]', variant: 'chatgpt-testid' },
   b: { input: '[role=textbox][aria-label]', send: 'button[aria-label="Send message"]', variant: 'chatgpt-turns' },
-  c: { input: 'form[data-composer-placement=thread] [contenteditable]', send: '[data-testid=send-button]', variant: 'chatgpt-testid', reply: '[data-chatgpt-assistant-response]' },
+  c: { input: 'form[data-composer-placement=thread] [contenteditable]', send: '[data-testid=send-button]', variant: 'chatgpt-testid' },
 }
 const composer = (v) => `(() => { const e = document.querySelector(${J(v.input)}); return e.value !== undefined ? e.value : e.innerText })()`
 
-function project(name) {
+function folder(name) {
   const dir = join(base, name)
   mkdirSync(dir)
   writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n')
@@ -137,29 +159,45 @@ function project(name) {
 async function userSends(p, v, label, sentBefore) {
   check(await p.until(`${attr('phase')} === 'prompt_inserted'`), `${label}: el mensaje queda en el cuadro`)
   const text = await p.ev(composer(v))
-  await sleep(1500)
+  await sleep(1200)
   check((await logOf()).length === sentBefore, `${label}: nada se envía sin el clic del usuario`)
   await p.click(`document.querySelector(${J(v.send)})`)
   check(await p.until(`${attr('phase')} !== 'prompt_inserted'`), `${label}: el clic envía y la extensión espera la respuesta`)
   return text
 }
 
-// Elige la carpeta con el diálogo (simulado) desde el panel.
-async function pickFolder(p, dir, label) {
+// Proyecto nuevo desde el panel y carpeta elegida con el diálogo (simulado).
+async function newProject(q, name, dir, label) {
+  if (!(await q.ev(`!!${Q('[name=project-name]')}`))) await q.ev(`(() => { const s = ${Q('[name=project]')}; s.value = '__new'; s.dispatchEvent(new Event('change')) })()`)
+  check(await q.until(`!!${Q('[name=project-name]')}`), `${label}: formulario de proyecto nuevo`)
+  await q.ev(setField('project-name', name))
+  await q.click(Q('[name=create-project]'))
+  check(await q.until(`${Q('[name=project]')}?.selectedOptions[0]?.textContent === ${J(name)} && ${Q('[name=workdir]')}?.textContent.startsWith('tu carpeta personal')`),
+    `${label}: proyecto creado; trabaja por defecto en la carpeta personal`)
   writeFileSync(nextPick, dir)
-  await p.click(inPanel('[name=pick]'))
-  check(await p.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`), `${label}: carpeta elegida con el diálogo`)
+  await q.click(Q('[name=pick]'))
+  check(await q.until(`${Q('[name=workdir]')}?.title.endsWith(${J(dir)})`), `${label}: carpeta elegida con el diálogo`)
 }
 
-// Recorre una tarea completa con el guion del sitio: tres envíos del usuario
-// y la aprobación del parche. Devuelve el primer mensaje.
-async function completeTask(p, v, label) {
-  const first = await userSends(p, v, `${label} paso 1`, 0)
-  await userSends(p, v, `${label} paso 2`, 1)
-  check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), `${label}: tarjeta de aprobación`)
-  await p.click(inCard('[name=approve]'))
-  await userSends(p, v, `${label} paso 3`, 2)
-  check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), `${label}: la tarea termina`)
+// Escribe en el panel y pulsa Enviar.
+async function panelSends(q, text, label) {
+  await q.ev(setField('message', text))
+  check(await q.until(`!${Q('[name=send]')}.disabled`), `${label}: se puede enviar desde el panel`)
+  await q.click(Q('[name=send]'))
+  check(await q.until(`${Q('[name=message]')}.value === '' && !!${ds('runId')}`), `${label}: el mensaje abre un ciclo y el cuadro del panel se vacía`)
+  return q.ev(ds('runId'))
+}
+
+const cycle = (runId) => `document.querySelector('.cycle[data-run-id=${J(runId)}]')`
+
+// Recorre el guion del sitio: tres envíos del usuario y la aprobación del
+// parche. Devuelve el primer mensaje.
+async function completeTask(p, q, v, label, sent = 0) {
+  const first = await userSends(p, v, `${label} paso 1`, sent)
+  await userSends(p, v, `${label} paso 2`, sent + 1)
+  check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${label}: el panel muestra el cambio por aprobar`)
+  await q.click(Q('[name=approval] [name=approve]'))
+  await userSends(p, v, `${label} paso 3`, sent + 2)
   return first
 }
 
@@ -167,65 +205,126 @@ try {
   for (let i = 0; i < 50; i++) { try { await fetch(site + '/api/log'); break } catch { await sleep(100) } }
   const { id } = await cdp('Extensions.loadUnpacked', { path: extDir })
   check(id === expectedId, `extension loaded with fixed id ${id}`)
+  let worker
+  for (let i = 0; i < 50 && !worker; i++) {
+    const { targetInfos } = await cdp('Target.getTargets')
+    worker = targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${expectedId}/`))
+    if (!worker) await sleep(100)
+  }
+  const { sessionId: sw } = await cdp('Target.attachToTarget', { targetId: worker.targetId, flatten: true })
+  const swEval = async (expression) => {
+    const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sw)
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed')
+    return r.result.value
+  }
+
+  // Panel sin pestaña de chat (el genérico de Chrome).
+  const q0 = await open(panelURL(null), { width: 400 })
+  check(await q0.until(`${ds('connected')} === 'no-tab' && document.body.innerText.includes('Abre una conversación')`), 'panel genérico: pide abrir una conversación')
+  await q0.close()
 
   for (const [name, v] of Object.entries(V)) {
     await fetch(site + '/api/reset', { method: 'POST' })
-    const dir = project('proj-' + name)
-    const p = await open(`/${name}/?chunk=20`)
-    check(await p.until(`${attr('page')} === 'ready' && ${attr('variant')} === ${J(v.variant)} && !!${inPanel('[name=pick]')}`), `${name}: página reconocida (${v.variant}) y lista`)
+    const dir = folder('proj-' + name)
+    const p = await openChat(`/${name}/?chunk=20&conv=${name}1`, name)
+    check((await p.ev(attr('variant'))) === v.variant, `${name}: variante ${v.variant}`)
+    const opts = await swEval(`chrome.sidePanel.getOptions({ tabId: ${p.tabId} })`)
+    check(opts.enabled === true && opts.path.endsWith(`sidepanel/panel.html?tab=${p.tabId}`), `${name}: la pestaña tiene su panel lateral (${opts.path})`)
+    check(await p.ev(`${IND}.shadowRoot.querySelectorAll('button, input, textarea').length === 0`), `${name}: en la página solo queda un indicador, sin controles`)
+    const q = await openPanel(p.tabId, name)
+    check(await q.until(`${ds('page')} === 'ready' && ${ds('variant')} === ${J(v.variant)}`), `${name}: el panel muestra el estado de la página`)
 
-    // Carpeta (con el diálogo) y tarea desde el panel.
-    await p.ev(setField('goal', 'Crea notes.txt con un saludo'))
+    if (name === 'a') {
+      check(await q.until(`!!${Q('[name=project-name]')} && ${Q('[name=send]')}.disabled`), 'a: sin proyectos, el panel pide crear uno y no deja enviar')
+      await q.shot('0-sin-proyecto')
+    }
+    await newProject(q, 'Proyecto ' + name, dir, name)
     if (name === 'a') {
       // Cerrar el diálogo sin elegir no cambia nada ni muestra un error.
-      await p.click(inPanel('[name=pick]'))
-      check(await p.until(`${inPanel('[name=pick]')}?.disabled === true`), 'a: el botón espera mientras el diálogo está abierto')
-      check(await p.until(`${inPanel('[name=pick]')}?.disabled === false`) && !(await p.ev(`!!${inPanel('.err')}`)) &&
-        (await p.ev(`${inPanel('[name=project]')}.value`)) === '', 'a: cancelar el diálogo no agrega carpeta ni muestra error')
+      await q.click(Q('[name=pick]'))
+      check(await q.until(`${Q('[name=pick]')}?.disabled === true`), 'a: el botón espera mientras el diálogo está abierto')
+      check(await q.until(`${Q('[name=pick]')}?.disabled === false`) && !(await q.ev(`!!${Q('[name=project-error]')}`)) &&
+        (await q.ev(`${Q('[name=workdir]')}.title`)).endsWith(dir), 'a: cancelar el diálogo no cambia la carpeta ni muestra error')
     }
-    await pickFolder(p, dir, name)
-    check((await p.ev(`${inPanel('[name=goal]')}.value`)) === 'Crea notes.txt con un saludo', `${name}: la tarea escrita sigue en el campo tras elegir la carpeta`)
-    await p.click(inPanel('[name=start]'))
 
+    const runId = await panelSends(q, 'Crea notes.txt con un saludo', name)
+    check(await q.until(`${cycle(runId)}?.querySelector('[name=goal]')?.textContent === 'Crea notes.txt con un saludo'`), `${name}: el mensaje aparece en el chat del panel`)
     if (name === 'a') {
       // Recargar antes de enviar: la ejecución sigue en la pestaña y ofrece
-      // volver a escribir el mensaje.
+      // volver a escribir el mensaje; el panel se vuelve a conectar.
       check(await p.until(`${attr('phase')} === 'prompt_inserted'`), 'a: primer mensaje escrito antes de recargar')
-      await p.goto(`/${name}/?chunk=20`)
-      check(await p.until(`${attr('phase')} === 'reinsert' && ${attr('runState')} === 'awaiting_reply'`), 'a: tras recargar, la ejecución sigue y ofrece reinsertar')
-      await p.click(inPanel('[name=insert]'))
+      await p.goto(`/a/?chunk=20&conv=a1`)
+      check(await q.until(`${ds('phase')} === 'reinsert' && ${ds('runState')} === 'awaiting_reply' && ${ds('connected')} === 'yes'`), 'a: tras recargar, el panel sigue la ejecución y ofrece reinsertar')
+      await q.click(Q('[name=insert]'))
     }
     const first = await userSends(p, v, `${name} paso 1`, 0)
-    check(first.includes('```json') && first.includes('Crea notes.txt con un saludo'), `${name}: el primer mensaje trae el contrato y la tarea`)
+    check(/^\[agent-helper:2 run=run_[0-9a-f]+ step=1\]/.test(first) && first.includes('```json') && first.includes('Crea notes.txt con un saludo'), `${name}: el primer mensaje trae la marca, el contrato y la tarea`)
     const second = await userSends(p, v, `${name} paso 2`, 1)
     check(second.includes('Proyecto de prueba'), `${name}: el segundo mensaje trae el resultado de read_file`)
 
-    // apply_patch → tarjeta junto a la respuesta que lo pidió.
-    check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), `${name}: tarjeta de aprobación visible`)
-    const card = await p.ev(`(() => { const c = document.querySelector('agent-helper-card'); return { diff: c.shadowRoot.querySelector('[name=diff]').textContent, afterReply: c.previousElementSibling?.matches(${J(v.reply ?? (name === 'a' ? '[data-message-author-role=assistant]' : 'article.turn.assistant'))}) } })()`)
-    check(card.diff.includes('+hola') && card.afterReply, `${name}: la tarjeta muestra el diff y va después de la respuesta del chat`)
-    await p.ev(`${inCard('[name=approve]')}.click()`)
-    await sleep(1500)
-    check(!existsSync(join(dir, 'notes.txt')) && (await p.ev(`${attr('phase')}`)) === 'approval', `${name}: un clic de script de la página no aprueba; nada se escribe antes de aprobar`)
-    await p.click(inCard('[name=approve]'))
+    // apply_patch → tarjeta en el panel, con el diff.
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${name}: el panel muestra el cambio por aprobar`)
+    check(await p.until(`${attr('phase')} === 'approval'`), `${name}: el indicador de la página avisa que hay que aprobar en el panel`)
+    check((await q.ev(`${Q('[name=approval] [name=diff]')}.textContent`)).includes('+hola'), `${name}: la tarjeta muestra el diff`)
+    check(await q.ev(`${Q('details[name=steps]')}.open && ${Q('details[name=steps]')}.textContent.includes('read_file README.md: hecho')`), `${name}: los pasos del ciclo en curso se ven abiertos`)
+    if (name === 'a') await q.shot('1-aprobacion')
+    await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
+    await sleep(1200)
+    check(!existsSync(join(dir, 'notes.txt')) && (await q.ev(ds('phase'))) === 'approval', `${name}: un clic de script no aprueba; nada se escribe antes de aprobar`)
+    await q.click(Q('[name=approval] [name=approve]'))
 
     const third = await userSends(p, v, `${name} paso 3`, 2)
     check(third.includes('notes.txt'), `${name}: el tercer mensaje trae el resultado del parche`)
-    check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), `${name}: la tarea termina`)
-    check((await p.ev(`${inPanel('[name=final]')}?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${name}: el panel muestra la respuesta final`)
-    check(!/undefined|null/.test(await p.ev(`[...${PANEL}.shadowRoot.querySelectorAll('div.box *')].map((e) => e.childNodes.length ? [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : '').join(' ')`)), `${name}: el panel no muestra "undefined" ni "null"`)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`), `${name}: la tarea termina y el panel queda listo para otro mensaje`)
+    check((await q.ev(`${cycle(runId)}.querySelector('[name=final]')?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${name}: el panel muestra la respuesta final como mensaje`)
+    const steps = await q.ev(`(() => { const d = ${cycle(runId)}.querySelector('details[name=steps]'); return { open: d.open, summary: d.querySelector('summary').textContent, text: d.textContent } })()`)
+    check(!steps.open && steps.summary === 'Procesamiento: 2 pasos, 2 acciones' && steps.text.includes('apply_patch notes.txt (+1 −0): aprobado y aplicado'),
+      `${name}: los pasos quedan plegados bajo la respuesta (${steps.summary})`)
+    check(!/undefined|null|NaN/.test(await q.ev(`document.body.innerText`)), `${name}: el panel no muestra "undefined", "null" ni "NaN"`)
     check(existsSync(join(dir, 'notes.txt')) && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', `${name}: notes.txt escrito tras aprobar`)
     const log = await logOf()
     check(log.length === 3 && log.every((e) => e.via === 'click'), `${name}: tres envíos, todos con clic real (${log.map((e) => e.via).join(',')})`)
-    // Nueva tarea y diagnóstico: la forma de la página, sin el texto de la conversación.
-    await p.click(inPanel('[name=new]'))
-    check(await p.until(`${attr('phase')} === 'idle' && !!${inPanel('[name=copy-diagnosis]')}`), `${name}: "Nueva tarea" vuelve al panel inicial`)
-    await p.click(inPanel('[name=copy-diagnosis]'))
-    await p.until(`!!${inPanel('[name=diagnosis]')}?.value`)
-    const diag = await p.ev(`${inPanel('[name=diagnosis]')}.value`)
+    if (name === 'a') await q.shot('2-terminada')
+
+    // Diagnóstico: la forma de la página, sin el texto de la conversación.
+    await q.click(Q('#help summary'))
+    await q.click(Q('[name=copy-diagnosis]'))
+    await q.until(`!!${Q('[name=diagnosis]')}?.value`)
+    const diag = await q.ev(`${Q('[name=diagnosis]')}.value`)
     const d = JSON.parse(diag)
     check(d.variant === v.variant && d.elements.length > 0, `${name}: el diagnóstico describe la página (${d.elements.length} formas)`)
     check(!/Listo|hola|Proyecto de prueba|notes\.txt|Crea notes/.test(diag), `${name}: el diagnóstico no lleva texto de la conversación`)
+
+    if (name === 'a') {
+      // Reconstrucción (TASK-020): recargar la pestaña conserva el chat.
+      await p.goto(`/a/?chunk=20&conv=a1`)
+      check(await q.until(`${ds('connected')} === 'yes' && ${cycle(runId)}?.querySelector('[name=final]')?.textContent.startsWith('Listo')`), 'a: tras recargar, el panel muestra el mismo chat')
+      // La misma conversación en otra pestaña (sin estado guardado): el panel
+      // la reconoce por las marcas y muestra el chat, aunque los mensajes
+      // aparezcan después que la página (render=2000).
+      const p2 = await openChat(`/a/?chunk=20&conv=a1&render=2000`, 'a otra pestaña')
+      check(p2.tabId !== p.tabId, 'a: es otra pestaña')
+      const q2 = await openPanel(p2.tabId, 'a otra pestaña')
+      check(await q2.until(`${cycle(runId)}?.querySelector('[name=final]')?.textContent.startsWith('Listo') && ${Q('[name=project]')}.selectedOptions[0]?.textContent === 'Proyecto a'`),
+        'a: la otra pestaña reconstruye el chat y su proyecto desde las marcas')
+      await q2.shot('3-reconstruido')
+      // El siguiente mensaje sigue en el mismo chat: solo el recordatorio.
+      const run2 = await panelSends(q2, 'Ahora una segunda cosa', 'a otra pestaña')
+      check(await p2.until(`${attr('phase')} === 'prompt_inserted'`), 'a: segundo ciclo escrito en el cuadro')
+      const again = await p2.ev(composer(V.a))
+      check(again.startsWith(`[agent-helper:2 run=${run2} step=1]`) && again.includes('New cycle in this conversation') && !again.includes('Tools (args'),
+        `a: el segundo ciclo lleva la marca y solo el recordatorio (${again.length} caracteres)`)
+      check(await q2.until(`document.querySelectorAll('.cycle').length === 2`), 'a: el panel muestra los dos ciclos del chat')
+      await q2.click(Q('[name=cancel]'))
+      check(await q2.until(`${cycle(run2)}?.dataset.state === 'cancelled' && ${cycle(run2)}.querySelector('[name=end]')?.textContent === 'Tarea cancelada.'`), 'a: cancelar desde el panel')
+      // Otra conversación del sitio (sin marcas): chat nuevo, mismo proyecto.
+      await p2.goto(`/a/?chunk=20&conv=a2`)
+      check(await q2.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')} && ${Q('[name=project]')}.selectedOptions[0]?.textContent === 'Proyecto a'`),
+        'a: una conversación nueva del sitio empieza un chat vacío en el mismo proyecto')
+      await q2.close()
+      await p2.close()
+    }
+    await q.close()
     await p.close()
   }
 
@@ -235,141 +334,153 @@ try {
   {
     await fetch(site + '/api/reset', { method: 'POST' })
     const v = V.a
-    const dir = project('proj-long')
+    const dir = folder('proj-long')
     writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n' + 'Una línea larga de relleno para que el resultado no quepa en un mensaje.\n'.repeat(190))
-    const p = await open('/a/?chunk=5&maxlen=9000')
-    check(await p.until(`${attr('page')} === 'ready' && !!${inPanel('[name=pick]')}`), 'largo: página lista')
-    await p.ev(setField('goal', 'Crea notes.txt con un saludo'))
-    await pickFolder(p, dir, 'largo')
-    await p.click(inPanel('[name=start]'))
+    const p = await openChat('/a/?chunk=5&maxlen=9000&conv=long', 'largo')
+    const q = await openPanel(p.tabId, 'largo')
+    await newProject(q, 'Largo', dir, 'largo')
+    await panelSends(q, 'Crea notes.txt con un saludo', 'largo')
     await userSends(p, v, 'largo paso 1', 0)
     const long = await userSends(p, v, 'largo paso 2', 1)
     check(long.length > 9000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
-    check(await p.until(`${attr('page')} === 'too_long' || ${attr('phase')} === 'prompt_inserted'`), 'largo: la extensión ve el rechazo por largo')
     const short = await userSends(p, v, 'largo paso 2 rehecho', 2)
     check(short.length <= 9000 && short.includes('[cut to fit the chat') && short.includes('read_output'), `largo: el mensaje rehecho (${short.length}) cabe y dice cómo leer el resto`)
-    check(await p.until(`${attr('phase')} === 'approval' && !!${inCard('[name=approve]')}`), 'largo: la tarea sigue tras el rechazo (tarjeta de aprobación)')
-    await p.click(inCard('[name=approve]'))
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'largo: la tarea sigue tras el rechazo')
+    await q.click(Q('[name=approval] [name=approve]'))
     await userSends(p, v, 'largo paso 3', 3)
-    check(await p.until(`${attr('phase')} === 'done' && ${attr('runState')} === 'completed'`), 'largo: la tarea termina')
+    check(await q.until(`${ds('phase')} === 'idle' && !!document.querySelector('.cycle[data-state=completed]')`), 'largo: la tarea termina')
+    await q.close()
+    await p.close()
+  }
 
-    // Segunda tarea en la misma conversación: la página ya tiene las marcas
-    // del protocolo, así que el ciclo empieza con el recordatorio y no repite
-    // las instrucciones (ADR-0018).
-    await p.click(inPanel('[name=new]'))
-    check(await p.until(`${attr('phase')} === 'idle'`), 'largo: nueva tarea en la misma conversación')
-    await p.ev(setField('goal', 'Ahora una segunda cosa'))
-    await p.click(inPanel('[name=start]'))
-    check(await p.until(`${attr('phase')} === 'prompt_inserted'`), 'largo: segundo ciclo escrito en el cuadro')
-    const again = await p.ev(composer(v))
-    check(/^\[agent-helper:2 run=run_[0-9a-f]+ step=1\]/.test(again) && again.includes('New cycle in this conversation') && !again.includes('Tools (args'),
-      `largo: el segundo ciclo lleva la marca y solo el recordatorio (${again.length} caracteres)`)
-    await p.click(inPanel('[name=cancel]'))
-    check(await p.until(`${attr('runState')} === 'cancelled'`), 'largo: el segundo ciclo se cancela')
+  // Memoria del proyecto (ADR-0018): la respuesta final la guarda; si el
+  // usuario la editó durante el ciclo, queda como propuesta en el panel.
+  {
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const v = V.a
+    const dir = folder('proj-mem')
+    const p = await openChat('/a/?chunk=5&script=memory&conv=mem', 'memoria')
+    const q = await openPanel(p.tabId, 'memoria')
+    await newProject(q, 'Memoria', dir, 'memoria')
+    check(await q.ev(`${Q('[name=memory] summary')}.textContent === 'Memoria del proyecto (vacía)'`), 'memoria: empieza vacía')
+    const r1 = await panelSends(q, 'Uso tabs', 'memoria 1')
+    await userSends(p, v, 'memoria 1', 0)
+    check(await q.until(`!!${cycle(r1)}?.querySelector('[name=memory-saved]') && ${Q('[name=memory-text]')}.textContent === '- El usuario prefiere tabs.'`),
+      'memoria: la respuesta final guarda la memoria y el panel la muestra')
+    const r2 = await panelSends(q, 'Los commits van en español', 'memoria 2')
+    // El usuario edita la memoria mientras el ciclo trabaja.
+    const edited = await swEval(`(async () => { const p = await self.agentHelper.rpc('projects.get', { project_id: ${J(await q.ev(ds('projectId')))} }); return (await self.agentHelper.rpc('projects.set_memory', { project_id: p.id, memory: 'Edición del usuario', base_rev: p.memory_rev })).memory })()`)
+    check(edited === 'Edición del usuario', 'memoria: el usuario la edita durante el ciclo')
+    await userSends(p, v, 'memoria 2', 1)
+    check(await q.until(`!!${cycle(r2)}?.querySelector('[name=memory-proposal]') && ${Q('[name=memory-text]')}.textContent === 'Edición del usuario'`),
+      'memoria: la propuesta de la IA no pisa la edición y aparece en el panel')
+    await q.shot('4-memoria-propuesta')
+    await q.click(`${cycle(r2)}.querySelector('[name=accept-memory]')`)
+    check(await q.until(`!${cycle(r2)}?.querySelector('[name=memory-proposal]') && ${Q('[name=memory-text]')}.textContent.endsWith('Commits en español.')`),
+      'memoria: aceptar la propuesta la guarda y la tarjeta desaparece')
+    await q.close()
     await p.close()
   }
 
   // Interfaz desconocida.
   await fetch(site + '/api/reset', { method: 'POST' })
-  const px = await open('/x/')
-  check(await px.until(`${attr('page')} === 'ui_unrecognized'`), 'x: ui_unrecognized')
-  check(await px.until(`${inPanel('[name=start]')}?.disabled === true`), 'x: no deja empezar una tarea')
-  await px.click(inPanel('[name=copy-diagnosis]'))
-  await px.until(`!!${inPanel('[name=diagnosis]')}?.value`)
-  const dx = JSON.parse(await px.ev(`${inPanel('[name=diagnosis]')}.value`))
-  check(dx.state === 'ui_unrecognized' && dx.variants.every((x) => x.recognize === false), 'x: el diagnóstico dice qué variantes se probaron y que ninguna coincide')
-  await px.close()
+  {
+    const px = await openChat('/x/', 'x', 'ui_unrecognized')
+    const qx = await openPanel(px.tabId, 'x')
+    check(await qx.until(`${ds('page')} === 'ui_unrecognized' && ${Q('[name=send]')}.disabled && ${Q('#page-badge')}.textContent === 'No reconozco esta página'`), 'x: el panel no deja enviar')
+    await qx.click(Q('#help summary'))
+    await qx.click(Q('[name=copy-diagnosis]'))
+    await qx.until(`!!${Q('[name=diagnosis]')}?.value`)
+    const dx = JSON.parse(await qx.ev(`${Q('[name=diagnosis]')}.value`))
+    check(dx.state === 'ui_unrecognized' && dx.variants.every((x) => x.recognize === false), 'x: el diagnóstico dice qué variantes se probaron y que ninguna coincide')
+    await qx.close()
+    await px.close()
+  }
 
   // Una ejecución esperando texto en una pestaña que pasa a una interfaz
-  // desconocida: no se inserta nada; al cancelar queda cancelada.
-  const dir = project('proj-x')
-  const pt = await open('/a/?chunk=20')
-  await pt.until(`${attr('page')} === 'ready'`)
-  // Sin diálogo: escribir la ruta sigue disponible.
-  await pt.click(inPanel('[name=type-path]'))
-  await pt.until(`!!${inPanel('[name=path]')}`)
-  await pt.ev(setField('path', dir))
-  await pt.click(inPanel('[name=add]'))
-  check(await pt.until(`${inPanel('[name=project]')}?.selectedOptions[0]?.title.endsWith(${J(dir)})`), 'a: carpeta agregada escribiendo la ruta')
-  // Antes de empezar, la pestaña pasa a /x/ tras escribir la tarea: se empieza
-  // en /a/ con el cuadro ocupado para que no se inserte, y luego se navega.
-  await pt.ev(`(() => { const e = document.querySelector('#prompt-textarea'); e.value = 'texto mío'; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
-  await pt.ev(setField('goal', 'Tarea en interfaz desconocida'))
-  await pt.click(inPanel('[name=start]'))
-  check(await pt.until(`${attr('phase')} === 'composer_busy'`), 'a: con texto del usuario en el cuadro no lo reemplaza sin pedirlo')
-  check((await pt.ev(composer(V.a))) === 'texto mío', 'a: el texto del usuario sigue intacto')
-  await pt.goto('/x/')
-  check(await pt.until(`${attr('page')} === 'ui_unrecognized' && ${attr('phase')} === 'waiting_page' && ${attr('runState')} === 'awaiting_reply'`), 'x: con una ejecución esperando texto, espera sin insertar')
-  check(await pt.ev(`!document.querySelector('textarea, [contenteditable=true]') && !document.body.innerText.includes('json')`), 'x: la página no tiene ni una letra del mensaje')
-  await pt.click(inPanel('[name=cancel]'))
-  check(await pt.until(`${attr('runState')} === 'cancelled'`), 'x: cancelar la tarea desde el panel')
-  await pt.close()
+  // desconocida: no se inserta nada; se cancela desde el panel.
+  {
+    const dir = folder('proj-x')
+    const pt = await openChat('/a/?chunk=20', 'a con texto')
+    const qt = await openPanel(pt.tabId, 'a con texto')
+    await qt.ev(`(() => { const s = ${Q('[name=project]')}; s.value = '__new'; s.dispatchEvent(new Event('change')) })()`)
+    await qt.until(`!!${Q('[name=project-name]')}`)
+    await qt.ev(setField('project-name', 'Ruta escrita'))
+    await qt.click(Q('[name=create-project]'))
+    await qt.until(`${Q('[name=project]')}?.selectedOptions[0]?.textContent === 'Ruta escrita'`)
+    // Sin diálogo: escribir la ruta sigue disponible.
+    await qt.click(Q('[name=type-path]'))
+    await qt.until(`!!${Q('[name=path]')}`)
+    await qt.ev(setField('path', dir))
+    await qt.click(Q('[name=set-path]'))
+    check(await qt.until(`${Q('[name=workdir]')}?.title.endsWith(${J(dir)})`), 'a: carpeta elegida escribiendo la ruta')
+    await pt.ev(`(() => { const e = document.querySelector('#prompt-textarea'); e.value = 'texto mío'; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await panelSends(qt, 'Tarea en interfaz desconocida', 'a con texto')
+    check(await qt.until(`${ds('phase')} === 'composer_busy' && !!${Q('[name=insert]')}`), 'a: con texto del usuario en el cuadro no lo reemplaza sin pedirlo')
+    check((await pt.ev(composer(V.a))) === 'texto mío', 'a: el texto del usuario sigue intacto')
+    await pt.goto('/x/')
+    check(await qt.until(`${ds('page')} === 'ui_unrecognized' && ${ds('phase')} === 'waiting_page' && ${ds('runState')} === 'awaiting_reply'`), 'x: con una ejecución esperando texto, espera sin insertar')
+    check(await pt.ev(`!document.querySelector('textarea, [contenteditable=true]') && !document.body.innerText.includes('json')`), 'x: la página no tiene ni una letra del mensaje')
+    await qt.click(Q('[name=cancel]'))
+    check(await qt.until(`${ds('phase')} === 'idle' && document.querySelector('.cycle')?.dataset.state === 'cancelled'`), 'x: cancelar la tarea desde el panel')
+    await qt.close()
+    await pt.close()
+  }
 
-  // Sin sesión y límite: la extensión los reconoce y no inserta.
-  for (const [state, want] of [['logged_out', 'logged_out'], ['limit', 'limit']]) {
-    const ps = await open(`/a/?state=${state}`)
-    check(await ps.until(`${attr('page')} === ${J(want)} && ${inPanel('[name=start]')}?.disabled === true`), `a: estado ${state} reconocido, sin empezar`)
+  // Sin sesión y límite: la extensión los reconoce y no deja enviar.
+  for (const state of ['logged_out', 'limit']) {
+    const ps = await openChat(`/a/?state=${state}`, `a ${state}`, state)
+    const qs = await openPanel(ps.tabId, `a ${state}`)
+    check(await qs.until(`${ds('page')} === ${J(state)} && ${Q('[name=send]')}.disabled`), `a: estado ${state} en el panel, sin enviar`)
+    await qs.close()
     await ps.close()
   }
   check((await logOf()).length === 0, 'ningún envío fuera de los clics del usuario')
 
   // Mismo proyecto desde dos chats (TASK-016).
   await fetch(site + '/api/reset', { method: 'POST' })
-  const shared = project('proj-shared')
-  const t1 = await open('/a/?chunk=20')
-  await t1.until(`${attr('page')} === 'ready' && !!${inPanel('[name=pick]')}`)
-  await pickFolder(t1, shared, 'chat 1')
-  await t1.ev(setField('goal', 'Crea notes.txt con un saludo'))
-  check(!(await t1.ev(`!!${inPanel('[name=with-summary]')}`)), 'chat 1: sin tareas anteriores no ofrece el resumen')
-  await t1.click(inPanel('[name=start]'))
-  await completeTask(t1, V.a, 'chat 1')
-  await t1.click(inPanel('[name=tab-history]'))
-  check(await t1.until(`${PANEL}.dataset.view === 'history' && ${inPanel('li.run')}?.dataset.state === 'completed'`), 'chat 1: el historial muestra la tarea terminada')
-  check(/1 cambio aprobado/.test(await t1.ev(`${inPanel('li.run')}.textContent`)), 'chat 1: el historial cuenta el cambio aprobado')
+  const shared = folder('proj-shared')
+  const t1 = await openChat('/a/?chunk=20&conv=h1', 'chat 1')
+  const u1 = await openPanel(t1.tabId, 'chat 1')
+  await newProject(u1, 'Compartido', shared, 'chat 1')
+  check(await u1.until(`${Q('#summary-row')}.classList.contains('hidden')`), 'chat 1: sin tareas anteriores no ofrece el resumen')
+  const h1 = await panelSends(u1, 'Crea notes.txt con un saludo', 'chat 1')
+  await completeTask(t1, u1, V.a, 'chat 1')
+  check(await u1.until(`${cycle(h1)}?.dataset.state === 'completed'`), 'chat 1: la tarea termina')
+  await u1.click(Q('[name=tab-history]'))
+  check(await u1.until(`${ds('view')} === 'history' && document.querySelector('li.run')?.dataset.state === 'completed'`), 'chat 1: el historial muestra la tarea terminada')
+  check(/1 cambio aprobado/.test(await u1.ev(`document.querySelector('li.run').textContent`)), 'chat 1: el historial cuenta el cambio aprobado')
 
   rmSync(join(shared, 'notes.txt'))
   await fetch(site + '/api/reset', { method: 'POST' })
-  const t2 = await open('/b/?chunk=20')
-  await t2.until(`${attr('page')} === 'ready' && !!${inPanel('[name=project]')}?.options.length`)
-  await t2.until(`[...${inPanel('[name=project]')}.options].some((o) => o.title.endsWith(${J(shared)}))`)
-  await t2.ev(`(() => { const s = ${inPanel('[name=project]')}; s.value = [...s.options].find((o) => o.title.endsWith(${J(shared)})).value; s.dispatchEvent(new Event('change')) })()`)
-  check(await t2.until(`${inPanel('[name=with-summary]')}?.checked === true`), 'chat 2: ofrece contarle lo hecho antes, marcado por defecto')
-  await t2.shot('1-chat2-idle-con-resumen')
-  await t2.click(inPanel('[name=tab-history]'))
-  check(await t2.until(`${inPanel('li.run [title]')}?.title === 'Crea notes.txt con un saludo'`), 'chat 2: el historial muestra la tarea del chat 1')
-  check(!/este chat/.test(await t2.ev(`${inPanel('li.run')}.textContent`)), 'chat 2: la tarea del chat 1 no figura como de este chat')
-  await t2.click(inPanel('[name=tab-history]'))
-  await t2.ev(setField('goal', 'Agrega otra vez notes.txt'))
-  await t2.click(inPanel('[name=start]'))
-  const first2 = await completeTask(t2, V.b, 'chat 2')
+  const t2 = await openChat('/b/?chunk=20&conv=h2', 'chat 2')
+  const u2 = await openPanel(t2.tabId, 'chat 2')
+  check(await u2.until(`${Q('[name=project]')}.selectedOptions[0]?.textContent === 'Compartido'`), 'chat 2: abre con el último proyecto usado')
+  check(await u2.until(`!${Q('#summary-row')}.classList.contains('hidden') && ${Q('[name=with-summary]')}.checked`), 'chat 2: ofrece contarle lo hecho antes, marcado por defecto')
+  await u2.shot('5-chat2-con-resumen')
+  await u2.click(Q('[name=tab-history]'))
+  check(await u2.until(`document.querySelector('li.run .goal')?.title === 'Crea notes.txt con un saludo'`), 'chat 2: el historial muestra la tarea del chat 1')
+  check(!/este chat/.test(await u2.ev(`document.querySelector('li.run').textContent`)), 'chat 2: la tarea del chat 1 no figura como de este chat')
+  await u2.click(Q('[name=tab-chat]'))
+  await panelSends(u2, 'Agrega otra vez notes.txt', 'chat 2')
+  const first2 = await completeTask(t2, u2, V.b, 'chat 2')
   check(first2.includes('Agrega otra vez notes.txt') && first2.includes('Context from earlier work') && first2.includes('Task: Crea notes.txt con un saludo'),
     'chat 2: el primer mensaje trae la tarea y el resumen de lo hecho en el chat 1')
-  check(readFileSync(join(shared, 'notes.txt'), 'utf8') === 'hola\n', 'chat 2: notes.txt escrito otra vez tras aprobar')
+  check(await u2.until(`${ds('phase')} === 'idle'`) && readFileSync(join(shared, 'notes.txt'), 'utf8') === 'hola\n', 'chat 2: notes.txt escrito otra vez tras aprobar')
 
   // El chat 1 ve las dos tareas, cada una con su chat.
-  check(await t1.until(`${inPanel('[name=runs]')}?.children.length === 2`, 10000), 'chat 1: el historial se actualiza con la tarea del chat 2')
-  const runs = await t1.ev(`[...${inPanel('[name=runs]')}.children].map((li) => ({ chat: li.dataset.chatId, text: li.textContent }))`)
+  check(await u1.until(`${Q('[name=runs]')}?.children.length === 2`, 10000), 'chat 1: el historial se actualiza con la tarea del chat 2')
+  const runs = await u1.ev(`[...${Q('[name=runs]')}.children].map((li) => ({ chat: li.dataset.chatId, text: li.textContent }))`)
   check(runs[0].text.includes('Agrega otra vez') && runs[0].text.includes('empezó con el resumen') && !runs[0].text.includes('este chat') &&
     runs[1].text.includes('este chat') && runs[0].chat !== runs[1].chat, 'chat 1: la más nueva primero, cada una con su chat')
-  await t1.click(`${inPanel('[name=runs]')}.children[1].querySelector('[name=details]')`)
-  check(await t1.until(`${inPanel('[name=runs]')}.children[1].querySelectorAll('[name=actions] li').length === 2`), 'chat 1: "Ver acciones" lista las acciones de la tarea')
-  await t1.shot('2-chat1-historial')
-  const acts = await t1.ev(`[...${inPanel('[name=runs]')}.children[1].querySelectorAll('[name=actions] li')].map((li) => li.textContent)`)
+  await u1.click(`${Q('[name=runs]')}.children[1].querySelector('[name=details]')`)
+  check(await u1.until(`${Q('[name=runs]')}.children[1].querySelectorAll('[name=actions] li').length === 2`), 'chat 1: "Ver acciones" lista las acciones de la tarea')
+  const acts = await u1.ev(`[...${Q('[name=runs]')}.children[1].querySelectorAll('[name=actions] li')].map((li) => li.textContent)`)
   check(acts[0].startsWith('read_file README.md') && acts[1].includes('apply_patch notes.txt') && acts[1].includes('aprobado y aplicado'), `chat 1: acciones ${J(acts)}`)
-  await t1.click(inPanel('[name=copy-summary]'))
-  check(await t1.until(`${inPanel('[name=summary]')}?.value.includes('Agrega otra vez notes.txt')`), 'chat 1: "Copiar resumen" da el resumen con las dos tareas')
-
-  // Minimizar el panel se recuerda al recargar.
-  await t1.shot('3-chat1-resumen-copiado')
-  await t1.click(inPanel('[name=collapse]'))
-  check(await t1.until(`${PANEL}.dataset.view === 'collapsed'`), 'el panel se minimiza')
-  await t1.shot('4-minimizado')
-  await t1.goto('/a/?chunk=20')
-  check(await t1.until(`${PANEL}?.dataset.view === 'collapsed' && ${attr('phase')} === 'done'`), 'sigue minimizado tras recargar, con la tarea de la pestaña')
-  await t1.click(inPanel('[name=collapse]'))
-  check(await t1.until(`${PANEL}.dataset.view === 'task'`), 'el panel se vuelve a abrir')
-  await t1.close()
-  await t2.close()
+  await u1.click(Q('[name=copy-summary]'))
+  check(await u1.until(`${Q('[name=summary]')}?.value.includes('Agrega otra vez notes.txt')`), 'chat 1: "Copiar resumen" da el resumen con las dos tareas')
+  await u1.shot('6-historial')
+  for (const t of [u1, u2, t1, t2]) await t.close()
 } catch (err) {
   console.error(err)
   failed = true

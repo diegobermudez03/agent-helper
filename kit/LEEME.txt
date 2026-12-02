@@ -29,15 +29,16 @@ No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
 
 USAR
 ----
-1. Abre chatgpt.com en Chrome. Arriba a la derecha aparece el panel
-   "Agent Helper".
-2. Pulsa "Agregar carpeta…" y elige la carpeta con la que quieres trabajar
-   (por ejemplo ~/AgentHelper/practica).
-3. Escribe en el panel lo que quieres que haga y pulsa "Preparar el primer
-   mensaje".
-4. Cuando el panel deje un mensaje en el cuadro del chat, revísalo y pulsa
-   enviar. Repite hasta que la tarea termine.
-5. Si el chat propone cambiar un archivo, aparece una tarjeta con el cambio:
+1. Abre chatgpt.com en Chrome y pulsa el ícono de Agent Helper en la barra
+   de Chrome (si no lo ves, está en el ícono de piezas de rompecabezas).
+   Se abre el panel lateral de Agent Helper.
+2. Crea un proyecto (un nombre basta). Trabaja en tu carpeta personal; con
+   "Cambiar…" eliges otra (por ejemplo ~/AgentHelper/practica).
+3. Escribe en el panel lo que quieres que haga y pulsa "Enviar".
+4. Cuando Agent Helper deje un mensaje en el cuadro del chat, revísalo y
+   pulsa enviar en el chat. Repite hasta que la tarea termine. Los pasos
+   quedan en el panel; la respuesta final aparece como mensaje.
+5. Si el chat propone cambiar un archivo, el panel muestra el cambio:
    apruébalo o recházalo.
 
 

@@ -1,0 +1,588 @@
+// Panel lateral de Agent Helper (TASK-020, ADR-0016): el chat del producto.
+//
+// Cada pestaña de un chat reconocido tiene su panel (panel.html?tab=<id>).
+// El panel es la vista: el trabajo en la página lo hace el script de
+// contenido de esa pestaña (content/content.js), con el que habla por un
+// puerto. Recibe {type: 'view'} con el proyecto, el chat (ciclos, pasos,
+// aprobaciones) y la fase actual, y manda órdenes {type: 'cmd'}. El
+// historial del proyecto lo pide directo al motor (rpc por el service worker).
+//
+// Los botones solo responden a clics reales (event.isTrusted).
+//
+// Para pruebas, el estado queda en atributos de <body>: data-connected,
+// data-page, data-variant, data-phase, data-run-state, data-run-id,
+// data-project-id y data-view.
+
+const tabId = Number(new URLSearchParams(location.search).get('tab')) || null
+const body = document.body
+const $ = (sel) => document.querySelector(sel)
+
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else if (k === 'class') el.className = v
+    else el.setAttribute(k, v === true ? '' : v)
+  }
+  el.append(...kids.flat().filter((k) => k != null && k !== false && k !== ''))
+  return el
+}
+
+// Un manejador que solo corre con gestos del usuario.
+const trusted = (fn) => (e) => {
+  if (!e.isTrusted) return
+  fn(e)
+}
+const btn = (name, text, fn, cls) => h('button', { type: 'button', name, class: cls ?? '', onclick: trusted(fn) }, text)
+
+const PAGE_TEXT = {
+  ready: ['Chat listo', 'ok'],
+  streaming: ['El chat está respondiendo', ''],
+  logged_out: ['Inicia sesión en el chat', 'bad'],
+  limit: ['Límite de uso del chat', 'bad'],
+  error: ['El chat mostró un error', 'bad'],
+  too_long: ['Mensaje demasiado largo', 'bad'],
+  not_ready: ['El cuadro del chat no está disponible', 'bad'],
+  ui_unrecognized: ['No reconozco esta página', 'bad'],
+}
+const PROVIDER_LABEL = { chatgpt: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek' }
+const providerLabel = (id) => {
+  const [kind, name] = String(id).split(':')
+  return kind === 'assisted' ? PROVIDER_LABEL[name] ?? name : id
+}
+const RUN_STATE = {
+  created: 'empezando', running: 'trabajando', awaiting_approval: 'esperando aprobación',
+  awaiting_reply: 'esperando al chat', paused: 'en pausa', indeterminate: 'por revisar',
+  completed: 'terminada', cancelled: 'cancelada', failed: 'falló',
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const when = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '')
+const short = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
+
+// Una acción en una línea: herramienta, destino y resultado.
+function actionLine(a) {
+  let result
+  if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
+  else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
+  else if (a.tool === 'apply_patch') result = { ok: 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
+  else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
+  const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
+  return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}`
+}
+
+// ---- Conexión con la pestaña ------------------------------------------------
+
+let port = null
+let view = null
+let nextCmd = 0
+const acks = new Map()
+let offlineTimer = null
+
+function setOffline(text) {
+  const el = $('#offline')
+  el.textContent = text
+  el.classList.toggle('hidden', !text)
+}
+
+function connect() {
+  if (!tabId) {
+    body.dataset.connected = 'no-tab'
+    setOffline('Abre una conversación de ChatGPT y pulsa el ícono de Agent Helper para trabajar con ella aquí.')
+    for (const el of document.querySelectorAll('nav, section#project, footer')) el.classList.add('hidden')
+    return
+  }
+  const p = chrome.tabs.connect(tabId, { name: 'ah-panel' })
+  port = p
+  p.onMessage.addListener((m) => {
+    if (port !== p) return
+    clearTimeout(offlineTimer)
+    body.dataset.connected = 'yes'
+    setOffline('')
+    if (m.type === 'view') {
+      view = m.view
+      render()
+    } else if (m.type === 'ack') {
+      acks.get(m.id)?.(m.error)
+      acks.delete(m.id)
+    } else if (m.type === 'diagnosis') onDiagnosis?.(m.text)
+  })
+  p.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError
+    if (port !== p) return
+    port = null
+    body.dataset.connected = 'no'
+    for (const [id, cb] of acks) {
+      cb('Se perdió la conexión con la pestaña.')
+      acks.delete(id)
+    }
+    // Una recarga de la pestaña corta el puerto un momento: avisar solo si
+    // dura.
+    clearTimeout(offlineTimer)
+    offlineTimer = setTimeout(async () => {
+      let closed = false
+      try {
+        await chrome.tabs.get(tabId)
+      } catch {
+        closed = true
+      }
+      setOffline(closed ? 'La pestaña de este panel se cerró.' : 'Esperando la página del chat… Si no aparece, recarga la pestaña del chat.')
+    }, 1500)
+    setTimeout(connect, 700)
+  })
+}
+
+// Orden al script de contenido. Devuelve el error (texto) o null.
+function cmd(name, args = {}) {
+  if (!port) return Promise.resolve('La pestaña del chat no está conectada.')
+  const id = ++nextCmd
+  return new Promise((resolve) => {
+    acks.set(id, resolve)
+    try {
+      port.postMessage({ type: 'cmd', id, name, ...args })
+    } catch {
+      acks.delete(id)
+      resolve('La pestaña del chat no está conectada.')
+    }
+  })
+}
+
+async function rpc(method, params) {
+  const r = await chrome.runtime.sendMessage({ type: 'rpc', method, params })
+  if (!r) throw new Error('no answer from the extension')
+  if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code })
+  return r.result
+}
+
+// ---- Proyecto y carpeta -----------------------------------------------------
+
+let creating = false
+let projectError = ''
+const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del proyecto'), h('pre', { name: 'memory-text' }))
+let lastProjectKey = ''
+
+function keepInputs(container, build) {
+  const kept = new Map()
+  for (const e of container.querySelectorAll('input[name]:not([type=checkbox])')) if (e.value) kept.set(e.name, e.value)
+  container.replaceChildren(...build().flat().filter((k) => k != null && k !== false && k !== ''))
+  for (const e of container.querySelectorAll('input[name]')) if (kept.has(e.name)) e.value = kept.get(e.name)
+}
+
+async function runCmd(name, args, onError) {
+  const err = await cmd(name, args)
+  onError(err ?? '')
+  return !err
+}
+
+function renderProject() {
+  const v = view
+  const p = v.project
+  const key = JSON.stringify([v.projects, v.projectId, p && [p.name, p.workdir, p.workdir_is_home], v.locked, v.picking, v.typePath, creating, projectError])
+  if (key !== lastProjectKey) {
+    lastProjectKey = key
+    const setErr = (e) => {
+      projectError = e
+      lastProjectKey = ''
+      render()
+    }
+    keepInputs($('#project'), () => {
+      const select = h('select', { name: 'project', disabled: v.locked, title: v.locked ? 'Hay una tarea en curso' : null },
+        h('option', { value: '' }, v.projects.length ? 'Elige un proyecto' : 'Aún no hay proyectos'),
+        v.projects.map((x) => h('option', { value: x.id, selected: x.id === v.projectId, title: x.workdir }, x.name)),
+        h('option', { value: '__new' }, '+ Nuevo proyecto…'))
+      select.addEventListener('change', () => {
+        if (select.value === '__new') {
+          creating = true
+          select.value = v.projectId
+          lastProjectKey = ''
+          render()
+          setTimeout(() => $('[name=project-name]')?.focus(), 0)
+          return
+        }
+        creating = false
+        runCmd('selectProject', { projectId: select.value }, setErr)
+      })
+      let create = null
+      if (creating || !v.projects.length) {
+        const name = h('input', { name: 'project-name', placeholder: 'Nombre del proyecto (p. ej. Mi tienda)' })
+        const doCreate = async () => {
+          if (await runCmd('createProject', { projectName: name.value }, setErr)) {
+            creating = false
+            name.value = ''
+            lastProjectKey = ''
+            render()
+          }
+        }
+        name.addEventListener('keydown', (e) => e.isTrusted && e.key === 'Enter' && doCreate())
+        create = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, name), btn('create-project', 'Crear', doCreate, 'primary'),
+          v.projects.length ? btn('cancel-create', 'Cancelar', () => { creating = false; lastProjectKey = ''; render() }, 'link') : null)
+      }
+      let folder = null
+      if (p) {
+        folder = h('div', { class: 'folder', name: 'folder' },
+          h('span', { class: 'muted small' }, 'Carpeta:'),
+          h('span', { class: 'path', name: 'workdir', title: p.workdir }, p.workdir_is_home ? `tu carpeta personal (${p.workdir})` : p.workdir),
+          h('span', { class: 'row' },
+            btn('pick', v.picking ? 'Elige la carpeta en la ventana…' : 'Cambiar…', async (e) => {
+              // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
+              e.target.disabled = true
+              e.target.textContent = 'Elige la carpeta en la ventana…'
+              await runCmd('pickFolder', {}, setErr)
+              lastProjectKey = ''
+              render()
+            }, 'link'),
+            btn('type-path', v.typePath ? 'Ocultar' : 'Escribir la ruta', () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
+            !p.workdir_is_home && btn('use-home', 'Usar la carpeta personal', () => runCmd('useHome', {}, setErr), 'link')))
+        if (v.picking) folder.querySelector('[name=pick]').disabled = true
+      }
+      let pathRow = null
+      if (p && v.typePath) {
+        const path = h('input', { name: 'path', placeholder: '/ruta/absoluta/de/la/carpeta' })
+        pathRow = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, path),
+          btn('set-path', 'Usar', () => runCmd('setFolder', { path: path.value }, setErr)))
+      }
+      return [select, create, folder, pathRow, p && memoryBox, projectError && h('p', { class: 'err small', name: 'project-error' }, projectError)]
+    })
+  }
+  if (p) {
+    const text = p.memory?.trim() ? p.memory : 'Aún vacía. La IA la completa al terminar cada tarea.'
+    const pre = memoryBox.querySelector('pre')
+    if (pre.textContent !== text) pre.textContent = text
+    memoryBox.querySelector('summary').textContent = p.memory?.trim() ? 'Memoria del proyecto' : 'Memoria del proyecto (vacía)'
+  }
+}
+
+// ---- Chat -------------------------------------------------------------------
+
+const openSteps = new Map() // runId → abierto (lo que eligió el usuario)
+let lastChatKey = ''
+
+function diffLines(diff) {
+  return (diff || '').split('\n').map((l) =>
+    h('span', { class: l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '' }, l || ' '))
+}
+
+function approvalCard(run, a) {
+  const p = a.proposal
+  const status = h('p', { class: 'muted small', name: 'status' })
+  const decide = (yes) => async () => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true
+    status.textContent = yes ? 'Aplicando…' : 'Rechazando…'
+    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes })
+    if (err) {
+      status.textContent = err
+      for (const b of card.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  const card = h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
+    h('h2', {}, (p.create ? 'Crear ' : 'Cambiar ') + p.path, h('span', { class: 'badge' }, `+${p.added} −${p.removed}`)),
+    h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
+    h('pre', { name: 'diff' }, diffLines(p.diff)),
+    p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.'),
+    h('div', { class: 'row grow' }, btn('approve', 'Aprobar el cambio', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    status)
+  return card
+}
+
+function memoryCard(run) {
+  const status = h('p', { class: 'muted small' })
+  const act = (name) => async () => {
+    status.textContent = ''
+    const err = await cmd(name, { runId: run.id })
+    if (err) status.textContent = err
+  }
+  return h('div', { class: 'card', name: 'memory-proposal' },
+    h('h2', {}, 'Memoria propuesta'),
+    h('p', { class: 'muted small' }, 'La IA propuso esta memoria del proyecto, pero la memoria cambió mientras trabajaba y no la guardé.'),
+    h('pre', { name: 'proposal' }, run.memory_proposal),
+    h('div', { class: 'row grow' }, btn('accept-memory', 'Usar esta memoria', act('acceptMemory'), 'primary'), btn('dismiss-memory', 'Descartar', act('dismissMemory'))),
+    status)
+}
+
+function stepsBlock(run, isActive) {
+  const bySteps = new Map()
+  for (const a of run.actions) {
+    if (!bySteps.has(a.step)) bySteps.set(a.step, [])
+    bySteps.get(a.step).push(a)
+  }
+  const steps = [...bySteps.values()]
+  if (!steps.length && !isActive) return null
+  const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive
+  const d = h('details', { class: 'steps', name: 'steps', open },
+    h('summary', {}, steps.length
+      ? `Procesamiento: ${plural(steps.length, 'paso', 'pasos')}, ${plural(run.actions.length, 'acción', 'acciones')}`
+      : 'Procesamiento'),
+    steps.length
+      ? h('ol', {}, steps.map((acts, i) => h('li', { class: 'step', 'data-step': acts[0].step },
+        h('span', {}, `Paso ${i + 1}`),
+        h('ul', {}, acts.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }, actionLine(a)))))))
+      : h('p', { class: 'muted small' }, 'Aún sin acciones.'))
+  // Solo cuenta lo que eligió el usuario (el evento toggle salta también al
+  // crear el elemento abierto).
+  d.querySelector('summary').addEventListener('click', (e) => e.isTrusted && openSteps.set(run.id, !d.open))
+  return d
+}
+
+function renderChat() {
+  const v = view
+  const key = JSON.stringify([v.chatId, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message]])
+  if (key === lastChatKey) return
+  lastChatKey = key
+  const box = $('#chat')
+  const scroller = $('#view-chat')
+  const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40
+  if (!v.runs.length) {
+    box.replaceChildren(h('p', { class: 'empty', name: 'empty' },
+      v.projectId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.' : 'Elige o crea un proyecto para empezar.'))
+    return
+  }
+  box.replaceChildren(...v.runs.map((r) => {
+    const isActive = v.active?.runId === r.id
+    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && a.proposal)
+    let end = null
+    if (r.final_text) end = h('div', { class: 'bubble final', name: 'final' }, r.final_text)
+    else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
+    else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
+    return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state },
+      h('div', { class: 'bubble user', name: 'goal' }, r.goal),
+      stepsBlock(r, isActive),
+      isActive && waiting.map((a) => approvalCard(r, a)),
+      isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
+      end,
+      r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del proyecto actualizada.'),
+      r.memory_proposal && memoryCard(r))
+  }))
+  if (atBottom) scroller.scrollTop = scroller.scrollHeight
+}
+
+// ---- Estado y compositor ------------------------------------------------------
+
+let lastStatusKey = ''
+function renderStatus() {
+  const a = view.active
+  const key = JSON.stringify(a && [a.runId, a.phase, a.error, a.canInsert, a.canResume, a.canCancel])
+  if (key === lastStatusKey) return
+  lastStatusKey = key
+  const box = $('#status')
+  if (!a) return box.replaceChildren()
+  const report = (e) => {
+    if (e) box.querySelector('[name=cmd-error]').textContent = e
+  }
+  box.replaceChildren(
+    a.error && h('p', { class: 'err small', name: 'run-error' }, a.error),
+    h('p', { class: 'err small', name: 'cmd-error' }),
+    h('div', { class: 'row' },
+      a.canInsert && btn('insert', 'Insertar el mensaje', async () => report(await cmd('insert')), 'primary'),
+      a.canResume && btn('resume', 'Reintentar', async () => report(await cmd('resume')), 'primary'),
+      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel')))))
+}
+
+const message = $('[name=message]')
+const sendBtn = $('[name=send]')
+const summaryRow = $('#summary-row')
+const summaryBox = summaryRow.querySelector('input')
+let summaryTouched = false
+summaryBox.addEventListener('change', () => (summaryTouched = true))
+
+function renderComposer() {
+  const v = view
+  sendBtn.disabled = !v.canSend || sending
+  $('#send-hint').textContent = v.sendBlocked
+  summaryRow.classList.toggle('hidden', !v.offerSummary)
+  if (v.offerSummary) {
+    summaryRow.querySelector('span').textContent = `Contarle a este chat lo hecho antes en el proyecto (${plural(v.offerSummary, 'tarea', 'tareas')})`
+    if (!summaryTouched) summaryBox.checked = true
+  }
+}
+
+let sending = false
+async function sendMessage() {
+  if (!view?.canSend || sending || !message.value.trim()) return
+  sending = true
+  sendBtn.disabled = true
+  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked })
+  sending = false
+  $('#send-error').textContent = err ?? ''
+  $('#send-error').classList.toggle('hidden', !err)
+  if (!err) {
+    message.value = ''
+    summaryTouched = false
+  }
+  if (view) renderComposer()
+}
+sendBtn.addEventListener('click', trusted(sendMessage))
+message.addEventListener('keydown', (e) => {
+  if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+  e.preventDefault()
+  sendMessage()
+})
+
+// ---- Diagnóstico ---------------------------------------------------------------
+
+let onDiagnosis = null
+// Texto copiable: lo deja visible por si el portapapeles no está disponible.
+function copyBlock(name, label, getText, done) {
+  const out = h('textarea', { name, class: 'hidden', readonly: true, rows: 4 })
+  const note = h('p', { class: 'muted small hidden', name: name + '-note' })
+  const b = btn('copy-' + name, label, async () => {
+    b.disabled = true
+    let text
+    try {
+      text = await getText()
+    } catch (err) {
+      note.textContent = err.message
+      note.classList.remove('hidden')
+      b.disabled = false
+      return
+    }
+    b.disabled = false
+    out.value = text
+    out.classList.remove('hidden')
+    note.classList.remove('hidden')
+    try {
+      await navigator.clipboard.writeText(text)
+      note.textContent = 'Copiado. ' + done
+    } catch {
+      out.select()
+      note.textContent = 'Selecciona el texto de arriba y cópialo. ' + done
+    }
+  })
+  return h('div', {}, h('div', { class: 'row' }, b), out, note)
+}
+$('#diagnosis-box').append(copyBlock('diagnosis', 'Copiar diagnóstico de la página', () => new Promise((resolve, reject) => {
+  onDiagnosis = (text) => {
+    onDiagnosis = null
+    resolve(text)
+  }
+  cmd('diagnose').then((err) => err && reject(new Error(err)))
+}), 'No incluye el texto de tus conversaciones.'))
+
+// ---- Historial del proyecto --------------------------------------------------
+
+let showing = 'chat'
+let history = { projectId: '', runs: [], total: 0, at: 0, error: '' }
+const runDetails = new Map() // runId → acciones | 'loading' | mensaje de error
+let lastHistKey = ''
+
+function setView(name) {
+  showing = name
+  body.dataset.view = name
+  $('#view-chat').classList.toggle('hidden', name !== 'chat')
+  $('#composer').classList.toggle('hidden', name !== 'chat')
+  $('#view-history').classList.toggle('hidden', name !== 'history')
+  $('[name=tab-chat]').classList.toggle('on', name === 'chat')
+  $('[name=tab-history]').classList.toggle('on', name === 'history')
+  if (name === 'history') refreshHistory(true)
+}
+$('[name=tab-chat]').addEventListener('click', trusted(() => setView('chat')))
+$('[name=tab-history]').addEventListener('click', trusted(() => setView('history')))
+
+async function refreshHistory(force) {
+  const id = view?.projectId ?? ''
+  if (!id) history = { projectId: '', runs: [], total: 0, at: Date.now(), error: '' }
+  else if (force || id !== history.projectId || Date.now() - history.at > 5_000) {
+    try {
+      const r = await rpc('projects.history', { project_id: id, limit: 30 })
+      history = { projectId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
+    } catch (err) {
+      const runs = history.projectId === id ? history.runs : []
+      history = { projectId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
+    }
+  }
+  renderHistory()
+}
+
+function renderHistory() {
+  $('[name=tab-history]').textContent = history.total ? `Historial (${history.total})` : 'Historial'
+  if (showing !== 'history') return
+  const project = view?.projects.find((p) => p.id === history.projectId) ?? null
+  const detailKey = [...runDetails].map(([id, v]) => [id, Array.isArray(v) ? v.length : v])
+  const key = JSON.stringify([project?.id, history.runs.map((r) => [r.id, r.state, r.changes_applied, r.changes_denied, r.actions]), history.total, view?.chatId, history.error, detailKey])
+  if (key === lastHistKey) return
+  lastHistKey = key
+  const box = $('#view-history')
+  if (!project) return box.replaceChildren(h('p', { class: 'muted' }, 'Elige un proyecto para ver su historial.'))
+  const items = history.runs.map((r) => {
+    const d = runDetails.get(r.id)
+    const toggle = btn('details', d ? 'Ocultar acciones' : 'Ver acciones', async () => {
+      if (runDetails.has(r.id)) {
+        runDetails.delete(r.id)
+        return renderHistory()
+      }
+      runDetails.set(r.id, 'loading')
+      renderHistory()
+      try {
+        runDetails.set(r.id, ((await rpc('runs.get', { run_id: r.id })).actions ?? []).map((a) => ({ ...a, target: target(a) })))
+      } catch (err) {
+        runDetails.set(r.id, 'No pude leer las acciones: ' + err.message)
+      }
+      renderHistory()
+    }, 'link')
+    const counts = [plural(r.actions, 'acción', 'acciones')]
+    if (r.changes_applied) counts.push(plural(r.changes_applied, 'cambio aprobado', 'cambios aprobados'))
+    if (r.changes_denied) counts.push(plural(r.changes_denied, 'cambio rechazado', 'cambios rechazados'))
+    let list = null
+    if (d === 'loading') list = h('p', { class: 'muted small' }, 'Cargando…')
+    else if (typeof d === 'string') list = h('p', { class: 'err small' }, d)
+    else if (d) list = d.length
+      ? h('ul', { name: 'actions' }, d.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status ?? a.state }, actionLine(a))))
+      : h('p', { class: 'muted small' }, 'Sin acciones.')
+    return h('li', { class: 'run', 'data-run-id': r.id, 'data-chat-id': r.chat_id, 'data-state': r.state },
+      h('div', { class: 'goal', title: r.goal }, short(r.goal, 120)),
+      h('div', { class: 'muted small' },
+        [providerLabel(r.provider), RUN_STATE[r.state] ?? r.state, when(r.created_at), r.chat_id === view?.chatId ? 'este chat' : ''].filter(Boolean).join(' · ')),
+      h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : ''),
+      toggle, list)
+  })
+  box.replaceChildren(
+    h('p', { class: 'muted small' }, 'Proyecto: ' + project.name),
+    h('p', { class: 'muted small' }, 'Tareas de todos los chats y proveedores de este proyecto.'),
+    copyBlock('summary', 'Copiar resumen para otro chat', async () => (await rpc('projects.summary', { project_id: history.projectId })).text,
+      'Pégalo al empezar en otro chat para que sepa lo hecho en este proyecto.'),
+    history.error && h('p', { class: 'err' }, history.error),
+    history.runs.length
+      ? h('ul', { class: 'runs', name: 'runs' }, items)
+      : h('p', { class: 'muted', name: 'no-runs' }, 'Aún no hay tareas en este proyecto.'),
+    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`))
+}
+
+// Destino de una acción del historial (las del chat ya lo traen).
+function target(a) {
+  if (a.proposal) return a.proposal.path
+  try {
+    const args = JSON.parse(a.args)
+    if (Array.isArray(args.paths)) return args.paths.join(', ')
+    return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? '')
+  } catch {
+    return ''
+  }
+}
+
+// ---- Dibujo -------------------------------------------------------------------
+
+function render() {
+  const v = view
+  if (!v) return
+  const [text, cls] = PAGE_TEXT[v.page.state] ?? [v.page.state, '']
+  const badge = $('#page-badge')
+  badge.textContent = v.page.label && v.page.state === 'ready' ? `${v.page.label} listo` : text
+  badge.className = 'badge ' + cls
+  Object.assign(body.dataset, { page: v.page.state, variant: v.page.variant, phase: v.active?.phase ?? 'idle', projectId: v.projectId })
+  if (v.active) Object.assign(body.dataset, { runState: v.active.state, runId: v.active.runId })
+  else {
+    delete body.dataset.runState
+    delete body.dataset.runId
+  }
+  if (v.error) setOffline(v.error)
+  else if (body.dataset.connected === 'yes') setOffline('')
+  renderProject()
+  renderChat()
+  renderStatus()
+  renderComposer()
+  if (history.projectId !== v.projectId) refreshHistory()
+  else renderHistory()
+}
+
+setInterval(() => showing === 'history' && refreshHistory(), 5_000)
+setView('chat')
+connect()

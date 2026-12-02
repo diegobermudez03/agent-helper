@@ -1,31 +1,42 @@
-// Controlador del modo asistido en la página del chat (TASK-015, ADR-0011,
-// ADR-0012). Cada ~0,6 s:
+// Controlador de Agent Helper en la página del chat (TASK-015, TASK-020,
+// ADR-0011, ADR-0016, ADR-0018). La interfaz es el panel lateral de Chrome
+// (sidepanel/); este script hace el trabajo en la página y vive aunque el
+// panel esté cerrado. Cada ~0,6 s:
 //
 // 1. Inspecciona la página con el adaptador (adapters.js). Si no la reconoce,
 //    no escribe nada.
-// 2. Si la pestaña tiene una ejecución, la consulta con runs.get y:
+// 2. Sigue la conversación: si la pestaña muestra otra conversación del sitio
+//    (pestaña nueva, recarga en otra, navegación), la reconoce por las marcas
+//    del protocolo v2 en los mensajes del usuario y adopta su chat del motor;
+//    sin marcas, empieza un chat nuevo en el mismo proyecto.
+// 3. Si la pestaña tiene una ejecución, la consulta con runs.get y:
 //    - awaiting_reply: escribe Run.PendingPrompt en el cuadro del chat (si
 //      está vacío) y espera. Cuando aparece un mensaje nuevo del usuario (lo
 //      envió él) y luego la respuesta del chat termina, la entrega con
 //      runs.reply {run_id, step: Run.StepCount, text}.
-//    - awaiting_approval: pone la tarjeta con el diff junto a la respuesta
-//      que pidió el cambio.
-//    - el resto: muestra el estado en el panel.
-//
-// 3. Mantiene el historial del proyecto (projects.history: tareas de todos
-//    los chats y proveedores) en la vista "Historial" del panel (TASK-016).
+//    - awaiting_approval: el panel muestra el diff con aprobar y rechazar.
+//    - al terminar, la suelta: el siguiente mensaje abre otro ciclo en el
+//      mismo chat.
+// 4. Publica una vista (proyecto, chat con sus ciclos y pasos, fase actual)
+//    a los paneles conectados y al indicador de la página.
 //
 // Nunca pulsa enviar ni simula Enter. El estado de la pestaña vive en el
-// service worker (sobrevive a recargas): runId, chatId, projectId,
-// insertedStep (paso cuyo texto ya se escribió), baseUserKey (último mensaje
-// del usuario al escribirlo), deliveredStep y anchorKey (mensaje del
-// asistente que se entregó, donde van las tarjetas). Los mensajes se
-// identifican por su id (adapter keyOf) y, si la variante no tiene, por su
-// posición.
+// service worker (sobrevive a recargas): chatId, projectId, conv
+// (conversación del sitio), runId (ejecución sin terminar), insertedStep
+// (paso cuyo texto ya se escribió), baseUserKey (último mensaje del usuario al
+// escribirlo), deliveredStep, tooLongStuck y dismissed (propuestas de memoria
+// descartadas). Los mensajes se identifican por su id (adapter keyOf) y, si la
+// variante no tiene, por su posición.
+//
+// Panel ↔ página: el panel abre un puerto 'ah-panel' (chrome.tabs.connect) y
+// recibe {type: 'view', view}; manda {type: 'cmd', id, name, ...} y recibe
+// {type: 'ack', id, error?} (y {type: 'diagnosis', text} si lo pidió).
 ;(() => {
   if (window.top !== window || document.getElementById('agent-helper-root')) return
 
   const TICK_MS = 600
+  const CHAT_RUNS = 20 // ciclos del chat que se muestran en el panel
+  const FINISHED = new Set(['completed', 'cancelled', 'failed'])
   const send = (msg) => chrome.runtime.sendMessage(msg)
 
   async function rpc(method, params) {
@@ -34,153 +45,30 @@
     if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code })
     return r.result
   }
-  const saveTab = () => send({ type: 'tab:set', value: tab })
 
+  const indicator = createIndicator()
+  let tabId = null
   let tab = null
+  const saveTab = () => send({ type: 'tab:set', value: tab })
+  const projectId = () => tab?.projectId ?? ''
+  // La pestaña sin ejecución en curso: mismo chat, proyecto y conversación.
+  const idleTab = () => ({ chatId: tab?.chatId, projectId: tab?.projectId, conv: tab?.conv, dismissed: tab?.dismissed })
+
   let projects = []
-  let projectId = ''
   let projectsAt = 0
-  let idleError = ''
+  let project = null // ProjectDetail del proyecto de la pestaña
+  let projectAt = 0
+  let earlier = { projectId: '', total: 0, at: 0 } // tareas anteriores del proyecto
+  let chat = { id: '', runs: [], at: 0 } // runs.list del chat de la pestaña
+  const details = new Map() // runId → {updatedAt, run, actions}
+  const notFound = new Set() // marcas de ejecuciones que este motor no conoce
+  let active = null // fase de la ejecución en curso
+  let engineError = ''
   let runError = ''
   let insertRequested = false
   let lastReply = null // {step, text}: la respuesta se entrega cuando deja de cambiar
   let picking = false // el diálogo de carpetas del sistema está abierto
   let typePath = false // mostrar el campo para escribir la ruta
-  let history = { projectId: '', runs: [], total: 0, at: 0, error: '' }
-  let lastRunState = ''
-
-  // El proyecto de la pestaña: el de su ejecución, o el elegido en el panel.
-  // Elegir otro proyecto suelta el chat del motor de la pestaña (era de otro
-  // proyecto); la conversación del proveedor sigue siendo la misma.
-  async function selectProject(id) {
-    projectId = id
-    chrome.storage.local.set({ lastProject: id })
-    if (!tab?.runId && tab?.projectId !== id) {
-      tab = id ? { projectId: id } : null
-      await saveTab()
-    }
-    history.at = 0
-  }
-
-  async function addProject(path) {
-    idleError = ''
-    try {
-      const p = await rpc('projects.add', { root: path.trim() })
-      projectsAt = 0
-      typePath = false
-      await selectProject(p.id)
-    } catch (err) {
-      idleError = 'No pude agregar la carpeta: ' + err.message
-    }
-  }
-
-  const panel = createPanel({
-    async onSelectProject(id) {
-      await selectProject(id)
-      tick()
-    },
-    async onAddProject(path) {
-      await addProject(path)
-      tick()
-    },
-    // Diálogo de carpetas del sistema, abierto por el host (host.pick_folder).
-    async onPickFolder() {
-      idleError = ''
-      picking = true
-      tick()
-      try {
-        const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta en la que Agent Helper puede trabajar' })
-        if (r.path) await addProject(r.path)
-      } catch (err) {
-        if (err.code === 'unsupported') {
-          typePath = true
-          idleError = 'No puedo abrir el selector de carpetas en este equipo. Escribe la ruta de la carpeta.'
-        } else if (err.code === 'busy') idleError = 'Ya hay una ventana abierta para elegir la carpeta.'
-        else idleError = 'No pude abrir el selector de carpetas: ' + err.message
-      } finally {
-        picking = false
-      }
-      tick()
-    },
-    onTypePath(v) {
-      typePath = v
-      tick()
-    },
-    onView() {
-      history.at = 0
-      tick()
-    },
-    onCollapse(v) {
-      chrome.storage.local.set({ panelCollapsed: v })
-    },
-    onHistoryChanged: () => tick(),
-    onRunDetails: async (runId) => (await rpc('runs.get', { run_id: runId })).actions ?? [],
-    onSummary: async () => (await rpc('projects.summary', { project_id: history.projectId })).text,
-    async onStart(id, goal, withSummary) {
-      idleError = ''
-      goal = goal.trim()
-      const page = inspectPage()
-      if (!id || !goal) idleError = 'Elige una carpeta y escribe la tarea.'
-      else if (page.state !== 'ready') idleError = 'El chat no está listo.'
-      if (idleError) return tick()
-      try {
-        let chatId = tab?.projectId === id ? tab.chatId : null
-        const newChat = async () =>
-          (await rpc('chats.create', { project_id: id, title: goal.slice(0, 60), provider: page.adapter.provider })).id
-        if (!chatId) chatId = await newChat()
-        // Protocolo v2: las instrucciones van una vez por conversación. Si la
-        // conversación de la página no muestra ninguna marca nuestra (otra
-        // conversación, o ChatGPT desmontó los mensajes viejos), se envían
-        // completas otra vez: cuesta texto, no mensajes.
-        const fresh = !page.variant.messages('user').some((m) => V2_MARK.test(m.textContent))
-        let run
-        try {
-          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary, fresh_conversation: fresh })
-        } catch (err) {
-          if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
-          chatId = await newChat()
-          run = await rpc('runs.start', { chat_id: chatId, goal, with_summary: withSummary })
-        }
-        tab = { runId: run.id, chatId, projectId: id }
-        await saveTab()
-        history.at = 0
-      } catch (err) {
-        idleError = 'No pude empezar la tarea: ' + err.message
-      }
-      tick()
-    },
-    onDiagnose: () => pageSignature(),
-    onInsert() {
-      insertRequested = true
-      tick()
-    },
-    async onCancel() {
-      try {
-        await rpc('runs.cancel', { run_id: tab.runId })
-      } catch (err) {
-        runError = 'No pude cancelar: ' + err.message
-      }
-      tick()
-    },
-    async onResume() {
-      try {
-        await rpc('runs.resume', { run_id: tab.runId })
-      } catch (err) {
-        runError = 'No pude reintentar: ' + err.message
-      }
-      tick()
-    },
-    async onNewTask() {
-      tab = { chatId: tab.chatId, projectId: tab.projectId }
-      projectId = tab.projectId ?? projectId
-      runError = ''
-      await saveTab()
-      tick()
-    },
-  })
-
-  // Marca del protocolo v2 al principio de cada mensaje del motor (ADR-0018).
-  const V2_MARK = /^\[agent-helper:2 run=[A-Za-z0-9_]{1,64} step=[1-9]\d{0,5}\]/m
 
   const PAGE_WAIT = {
     ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',
@@ -193,55 +81,227 @@
     too_long_stuck: 'El chat rechaza el mensaje por largo y no se puede partir más. Cancela la tarea y pídela en partes más pequeñas.',
   }
 
+  // Exclusión mutua entre el ciclo y las órdenes del panel: las dos cambian
+  // `tab` tras esperar al motor.
+  let chain = Promise.resolve()
+  const locked = (fn) => {
+    const p = chain.then(fn)
+    chain = p.catch(() => {})
+    return p
+  }
+
+  // ---- Proyecto y carpeta -------------------------------------------------
+
+  async function selectProject(id) {
+    chrome.storage.local.set({ lastProject: id })
+    if (tab?.runId) return 'Espera a que termine la tarea en curso para cambiar de proyecto.'
+    // El chat del motor es de un proyecto: cambiar de proyecto empieza otro
+    // chat. La conversación del proveedor sigue siendo la misma.
+    if (projectId() !== id) tab = { projectId: id, conv: tab?.conv }
+    project = null
+    projectAt = 0
+    earlier.at = 0
+    await saveTab()
+    return null
+  }
+
+  async function createProject(name) {
+    name = String(name ?? '').trim()
+    if (!name) return 'Escribe el nombre del proyecto.'
+    const p = await rpc('projects.create', { name })
+    projectsAt = 0
+    return selectProject(p.id)
+  }
+
+  async function setFolder(path) {
+    if (!projectId()) return 'Elige un proyecto primero.'
+    await rpc('projects.update', { project_id: projectId(), workdir: path })
+    typePath = false
+    projectsAt = projectAt = 0
+    return null
+  }
+
+  // Diálogo de carpetas del sistema, abierto por el host (host.pick_folder).
+  // Fuera del candado: el usuario puede tardar minutos en elegir.
+  async function pickFolder() {
+    if (!projectId()) return 'Elige un proyecto primero.'
+    picking = true
+    tick()
+    try {
+      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta en la que Agent Helper puede trabajar' })
+      if (r.path) return await locked(() => setFolder(r.path))
+      return null
+    } catch (err) {
+      if (err.code === 'unsupported') {
+        typePath = true
+        return 'No puedo abrir el selector de carpetas en este equipo. Escribe la ruta de la carpeta.'
+      }
+      if (err.code === 'busy') return 'Ya hay una ventana abierta para elegir la carpeta.'
+      return 'No pude abrir el selector de carpetas: ' + err.message
+    } finally {
+      picking = false
+    }
+  }
+
   async function refreshProjects() {
     if (Date.now() - projectsAt <= 10_000) return
     try {
       projects = (await rpc('projects.list', {})).projects ?? []
       projectsAt = Date.now()
-      if (!projectId) projectId = (await chrome.storage.local.get('lastProject')).lastProject ?? ''
-      if (!projects.some((p) => p.id === projectId)) projectId = ''
-      if (idleError.startsWith('No pude hablar')) idleError = ''
+      if (projectId() && !projects.some((p) => p.id === projectId())) {
+        tab = { conv: tab?.conv }
+        await saveTab()
+      }
+      if (!projectId()) {
+        const last = (await chrome.storage.local.get('lastProject')).lastProject ?? ''
+        if (projects.some((p) => p.id === last)) tab = { ...tab, projectId: last }
+      }
+      engineError = ''
     } catch (err) {
-      idleError = 'No pude hablar con el motor de Agent Helper: ' + err.message
+      engineError = 'No pude hablar con el motor de Agent Helper: ' + err.message
     }
   }
 
-  // Historial del proyecto de la pestaña, cada ~5 s o al cambiar algo.
-  async function refreshHistory() {
-    const id = tab?.runId ? tab.projectId : projectId
-    if (!id) history = { projectId: '', runs: [], total: 0, at: Date.now(), error: '' }
-    else if (id !== history.projectId || Date.now() - history.at > 5_000) {
+  async function refreshProject() {
+    const id = projectId()
+    if (!id) {
+      project = null
+      return
+    }
+    if (project?.id === id && Date.now() - projectAt <= 5_000) return
+    try {
+      project = await rpc('projects.get', { project_id: id })
+      projectAt = Date.now()
+    } catch (err) {
+      if (err.code === 'not_found') project = null
+    }
+    if (earlier.projectId !== id || Date.now() - earlier.at > 10_000) {
       try {
-        const r = await rpc('projects.history', { project_id: id, limit: 30 })
-        history = { projectId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
+        earlier = { projectId: id, total: (await rpc('projects.history', { project_id: id, limit: 1 })).total ?? 0, at: Date.now() }
+      } catch {}
+    }
+  }
+
+  // ---- Conversación y chat -------------------------------------------------
+
+  const keyAt = (v, nodes, i) => (i >= 0 && nodes[i] && v.keyOf?.(nodes[i])) || '#' + i
+  const lastUserKey = (v) => {
+    const users = v.messages('user')
+    return users.length ? keyAt(v, users, users.length - 1) : null
+  }
+
+  // La pestaña muestra otra conversación del sitio: adopta su chat por la
+  // última marca, o empieza uno nuevo si no tiene marcas. Una ejecución en
+  // curso se queda con la pestaña hasta terminar. Si se empezó un chat nuevo
+  // porque la conversación aún no mostraba mensajes (ChatGPT cambia la URL
+  // antes de dibujarlos), las marcas que aparezcan después también se
+  // adoptan (`adoptable`); tras elegir otro proyecto, no.
+  async function followConversation(page) {
+    if (!page.variant || page.state === 'not_ready' || page.state === 'logged_out') return
+    const conv = conversationKey()
+    if (tab?.runId) return
+    const v = page.variant
+    const marks = pageMarkers(v)
+    if (tab?.conv === conv && !(tab.adoptable && !tab.chatId && marks.length)) return
+    const last = marks.at(-1)
+    if (last && !notFound.has(last.run)) {
+      let d = null
+      try {
+        d = await rpc('runs.get', { run_id: last.run })
       } catch (err) {
-        const runs = history.projectId === id ? history.runs : []
-        history = { projectId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
+        if (err.code !== 'not_found') return // el motor no responde: se reintenta
+        notFound.add(last.run)
+      }
+      if (d) {
+        const r = d.run
+        tab = { chatId: r.chat_id, projectId: r.project_id, conv, dismissed: tab?.chatId === r.chat_id ? tab.dismissed : undefined }
+        if (!FINISHED.has(r.state)) {
+          tab.runId = r.id
+          // El último mensaje del usuario es el texto de este paso: ya se envió.
+          const users = v.messages('user')
+          if (r.state === 'awaiting_reply' && last.run === r.id && last.step === r.step_count && last.index === users.length - 1) {
+            tab.insertedStep = r.step_count
+            tab.baseUserKey = users.length > 1 ? keyAt(v, users, users.length - 2) : null
+          }
+        }
+        chrome.storage.local.set({ lastProject: r.project_id })
+        project = null
+        chat.at = 0
+        await saveTab()
+        return
       }
     }
-    panel.showHistory({
-      project: projects.find((p) => p.id === history.projectId) ?? null,
-      runs: history.runs,
-      total: history.total,
-      chatId: tab?.chatId ?? '',
-      error: history.error,
-    })
+    // Conversación sin marcas (o de otro equipo): chat nuevo, mismo proyecto.
+    if (tab?.conv === conv) return
+    tab = { projectId: projectId() || undefined, conv, adoptable: true }
+    chat.at = 0
+    await saveTab()
   }
 
-  async function idle(page) {
-    const earlier = history.projectId === projectId ? history.total : 0
-    panel.showIdle({
-      projects,
-      projectId,
-      canStart: page.state === 'ready',
-      notice: page.state === 'ready' ? '' : PAGE_WAIT[page.state],
-      error: idleError,
-      picking,
-      typePath,
-      earlierTasks: earlier,
-      // Si este chat ya trabajó en la carpeta, ya lo sabe.
-      summaryDefault: earlier > 0 && !(tab?.chatId && tab.projectId === projectId),
-    })
+  // Ciclos del chat de la pestaña, con sus acciones.
+  async function refreshChat() {
+    const id = tab?.chatId
+    if (!id) {
+      chat = { id: '', runs: [], at: Date.now() }
+      return
+    }
+    if (chat.id !== id || Date.now() - chat.at > 2_000) {
+      try {
+        const runs = (await rpc('runs.list', { chat_id: id })).runs ?? []
+        chat = { id, runs: runs.slice(-CHAT_RUNS), at: Date.now() }
+      } catch (err) {
+        if (err.code === 'not_found') {
+          tab = { projectId: projectId(), conv: tab?.conv }
+          await saveTab()
+        }
+        return
+      }
+    }
+    let fetched = 0
+    for (const r of chat.runs) {
+      const d = details.get(r.id)
+      if (r.id === tab.runId || (d && d.updatedAt === r.updated_at) || fetched >= 4) continue
+      fetched++
+      try {
+        const x = await rpc('runs.get', { run_id: r.id })
+        details.set(r.id, { updatedAt: x.run.updated_at, run: x.run, actions: x.actions ?? [] })
+      } catch {}
+    }
+  }
+
+  // ---- Ejecución en curso -------------------------------------------------
+
+  async function startRun(text, withSummary) {
+    text = String(text ?? '').trim()
+    if (!text) return 'Escribe un mensaje.'
+    if (!projectId()) return 'Elige un proyecto.'
+    if (tab?.runId) return 'Espera a que termine la tarea en curso.'
+    const page = inspectPage()
+    if (page.state !== 'ready') return PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    const pid = projectId()
+    const newChat = async () =>
+      (await rpc('chats.create', { project_id: pid, title: text.slice(0, 60), provider: page.adapter.provider })).id
+    let chatId = tab.chatId || (await newChat())
+    // Protocolo v2: las instrucciones van una vez por conversación. Si la
+    // conversación de la página no muestra ninguna marca nuestra (otra
+    // conversación, o ChatGPT desmontó los mensajes viejos), se envían
+    // completas otra vez: cuesta texto, no mensajes.
+    const fresh = !pageMarkers(page.variant).length
+    let run
+    try {
+      run = await rpc('runs.start', { chat_id: chatId, goal: text, with_summary: !!withSummary, fresh_conversation: fresh })
+    } catch (err) {
+      if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
+      chatId = await newChat()
+      run = await rpc('runs.start', { chat_id: chatId, goal: text, with_summary: !!withSummary, fresh_conversation: fresh })
+    }
+    tab = { chatId, projectId: pid, conv: conversationKey(), runId: run.id, dismissed: tab.chatId === chatId ? tab.dismissed : undefined }
+    runError = ''
+    lastReply = null
+    chat.at = 0
+    earlier.at = 0
+    await saveTab()
+    return null
   }
 
   function insert(page, run) {
@@ -252,12 +312,6 @@
     }
     runError = ''
     return true
-  }
-
-  const keyAt = (v, nodes, i) => (i >= 0 && nodes[i] && v.keyOf?.(nodes[i])) || '#' + i
-  const lastUserKey = (v) => {
-    const users = v.messages('user')
-    return users.length ? keyAt(v, users, users.length - 1) : null
   }
 
   // Ejecución esperando la respuesta del chat. Devuelve [fase, mensaje, opciones].
@@ -292,8 +346,7 @@
     }
     // Respuestas: mensajes del asistente después del que envió el usuario.
     const lastUser = users.at(-1)
-    const all = v.messages('assistant')
-    const replies = all.filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
       if (page.state === 'too_long') return messageTooLong(v, run)
       if (page.state === 'error') return ['chat_error', PAGE_WAIT.error]
@@ -316,7 +369,7 @@
         return ['reply_failed', 'La respuesta del chat no llegó al motor.']
       }
     }
-    tab = { ...tab, deliveredStep: step, anchorKey: keyAt(v, all, all.indexOf(replies.at(-1))) }
+    tab = { ...tab, deliveredStep: step }
     await saveTab()
     return ['delivered', 'Leyendo la respuesta del chat…']
   }
@@ -343,53 +396,44 @@
     return ['too_long', 'El chat rechazó el mensaje por largo. Preparo uno más corto…']
   }
 
-  function approvals(page, run, actions) {
-    const waiting = actions.filter((a) => a.state === 'awaiting_approval' && a.proposal)
-    const v = page.variant
-    const msgs = v?.messages('assistant') ?? []
-    const anchor = msgs.find((m, i) => keyAt(v, msgs, i) === tab.anchorKey) ?? msgs.at(-1) ?? null
-    for (const a of waiting) {
-      placeCard(anchor, a, async (actionId, approve) => {
-        try {
-          await rpc('runs.decide', { run_id: run.id, action_id: actionId, approve })
-          setTimeout(tick, 50)
-          return null
-        } catch (err) {
-          return 'No se pudo registrar: ' + err.message
-        }
-      })
-    }
-    return waiting.length
-  }
-
   async function withRun(page) {
     let detail
     try {
       detail = await rpc('runs.get', { run_id: tab.runId })
     } catch (err) {
       if (err.code === 'not_found') {
-        tab = { chatId: tab.chatId, projectId: tab.projectId }
+        tab = idleTab()
         await saveTab()
-        return idle(page)
+        active = null
+        return
       }
-      runError = 'No pude hablar con el motor de Agent Helper: ' + err.message
-      panel.showRun({ run: { id: tab.runId, state: 'unknown', goal: '' }, phase: 'engine_error', message: '', error: runError })
+      active = { runId: tab.runId, state: 'unknown', phase: 'engine_error', message: 'No pude hablar con el motor de Agent Helper.', error: err.message, canCancel: false }
       return
     }
     const run = detail.run
+    details.set(run.id, { updatedAt: run.updated_at, run, actions: detail.actions ?? [] })
+    if (FINISHED.has(run.state)) {
+      // El ciclo terminó: la pestaña queda libre para el siguiente mensaje.
+      tab = idleTab()
+      await saveTab()
+      active = null
+      runError = ''
+      chat.at = 0
+      earlier.at = 0
+      projectAt = 0 // la memoria pudo cambiar
+      return
+    }
     let phase, message, opts = {}
     switch (run.state) {
       case 'awaiting_reply':
         ;[phase, message, opts = {}] = await awaitingReply(page, run)
         break
-      case 'awaiting_approval': {
-        const n = approvals(page, run, detail.actions ?? [])
+      case 'awaiting_approval':
         phase = 'approval'
-        message = n
-          ? 'Revisa el cambio propuesto en el chat y apruébalo o recházalo.'
+        message = (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.proposal)
+          ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
           : 'Esperando una decisión sobre una acción.'
         break
-      }
       case 'created':
       case 'running':
         phase = 'working'
@@ -405,66 +449,208 @@
         phase = 'indeterminate'
         message = 'Una acción quedó a medias y hay que revisarla en la consola de Agent Helper.'
         break
-      case 'completed':
-        phase = 'done'
-        message = 'Tarea terminada.'
-        break
-      case 'cancelled':
-        phase = 'cancelled'
-        message = 'Tarea cancelada.'
-        break
       default:
-        phase = 'failed'
-        message = 'La tarea falló.'
+        phase = 'unknown'
+        message = run.state
     }
-    const finished = ['completed', 'cancelled', 'failed'].includes(run.state)
-    if (finished) runError = ''
-    if (run.state !== lastRunState) {
-      lastRunState = run.state
-      history.at = 0
+    active = { runId: run.id, state: run.state, phase, message, error: runError, canInsert: !!opts.canInsert, canResume: !!opts.canResume, canCancel: true }
+  }
+
+  // ---- Vista para el panel -------------------------------------------------
+
+  // Destino de una acción para mostrarla: ruta, patrón o archivos.
+  function actionTarget(a) {
+    if (a.proposal) return a.proposal.path
+    try {
+      const args = JSON.parse(a.args)
+      if (Array.isArray(args.paths)) return args.paths.join(', ')
+      return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? '')
+    } catch {
+      return ''
     }
-    panel.showRun({
-      run,
-      project: projects.find((p) => p.id === tab.projectId) ?? null,
-      phase,
-      message,
-      error: runError,
-      canInsert: !!opts.canInsert,
-      canResume: !!opts.canResume,
-      canCancel: !finished,
-      finished,
+  }
+  const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s ?? '')
+
+  function chatView() {
+    const runs = chat.runs.map((r) => details.get(r.id)?.run ?? r)
+    // La ejecución en curso aparece aunque runs.list aún no la traiga.
+    if (tab?.runId && !runs.some((r) => r.id === tab.runId) && details.has(tab.runId)) runs.push(details.get(tab.runId).run)
+    return runs.map((r) => {
+      const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
+        id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
+        error: clip(a.error, 300), proposal: a.proposal ?? null,
+      }))
+      const proposal = r.memory_proposal ?? ''
+      return {
+        id: r.id, goal: r.goal, state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
+        with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
+        memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
+      }
     })
   }
 
-  let busy = false
-  let timer = null
-  async function tick() {
-    clearTimeout(timer)
-    if (busy) {
-      timer = setTimeout(tick, 100)
-      return
-    }
-    busy = true
-    try {
-      panel.ensureAttached()
-      const page = inspectPage()
-      panel.setPage(page.state, page.variant?.name)
-      await refreshProjects()
-      if (!tab?.runId) await idle(page)
-      else await withRun(page)
-      await refreshHistory()
-    } catch (err) {
-      console.warn('agent-helper', err)
-    } finally {
-      busy = false
-      timer = setTimeout(tick, TICK_MS)
+  function buildView(page) {
+    const pageInfo = { state: page.state, variant: page.variant?.name ?? '', label: page.adapter?.label ?? '' }
+    const ready = page.state === 'ready'
+    let sendBlocked = ''
+    if (!projectId()) sendBlocked = 'Elige o crea un proyecto para empezar.'
+    else if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
+    else if (!ready) sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    const firstInChat = !tab?.chatId
+    const others = earlier.projectId === projectId() ? earlier.total : 0
+    return {
+      tabId,
+      page: pageInfo,
+      projects: projects.map((p) => ({ id: p.id, name: p.name, workdir: p.workdir, workdir_is_home: p.workdir_is_home })),
+      projectId: projectId(),
+      project: project && project.id === projectId()
+        ? { id: project.id, name: project.name, workdir: project.workdir, workdir_is_home: project.workdir_is_home, memory: project.memory, memory_rev: project.memory_rev }
+        : null,
+      locked: !!tab?.runId,
+      picking,
+      typePath,
+      chatId: tab?.chatId ?? '',
+      runs: chatView(),
+      active,
+      canSend: !sendBlocked,
+      sendBlocked,
+      // Contarle a un chat nuevo lo hecho antes en el proyecto.
+      offerSummary: firstInChat && others > 0 ? others : 0,
+      error: engineError,
     }
   }
 
-  Promise.all([send({ type: 'tab:get' }), chrome.storage.local.get('panelCollapsed')]).then(([r, prefs]) => {
+  const ports = new Set()
+  let lastViewKey = ''
+  function publish(page) {
+    const view = buildView(page)
+    const key = JSON.stringify(view)
+    if (key !== lastViewKey) {
+      lastViewKey = key
+      for (const p of ports) {
+        try {
+          p.postMessage({ type: 'view', view })
+        } catch {}
+      }
+    }
+    // Indicador en la página: lo que pasa ahora, en una línea.
+    let msg, tone
+    if (active) {
+      msg = active.phase === 'approval' ? 'revisa el cambio en el panel lateral.' : active.message
+      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval'].includes(active.phase) ? 'act' : ''
+    } else if (page.state === 'ui_unrecognized') {
+      msg = 'no reconozco esta página.'
+      tone = 'bad'
+    } else msg = ''
+    indicator.set({
+      tabId, page: page.state, variant: page.variant?.name, phase: active?.phase ?? 'idle',
+      runState: active?.state, runId: active?.runId,
+    }, msg, tone)
+  }
+
+  // ---- Órdenes del panel ----------------------------------------------------
+
+  async function command(m, port) {
+    switch (m.name) {
+      case 'selectProject':
+        return selectProject(String(m.projectId ?? ''))
+      case 'createProject':
+        return createProject(m.projectName)
+      case 'setFolder':
+        return setFolder(String(m.path ?? '').trim())
+      case 'useHome':
+        return setFolder('')
+      case 'typePath':
+        typePath = !!m.value
+        return null
+      case 'send':
+        return startRun(m.text, m.withSummary)
+      case 'insert':
+        insertRequested = true
+        return null
+      case 'cancel':
+        if (tab?.runId) await rpc('runs.cancel', { run_id: tab.runId })
+        return null
+      case 'resume':
+        if (tab?.runId) await rpc('runs.resume', { run_id: tab.runId })
+        return null
+      case 'decide':
+        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
+        await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve })
+        return null
+      case 'acceptMemory': {
+        const proposal = details.get(m.runId)?.run.memory_proposal
+        if (!proposal) return 'No hay una memoria propuesta en esa tarea.'
+        const p = await rpc('projects.get', { project_id: details.get(m.runId).run.project_id })
+        await rpc('projects.set_memory', { project_id: p.id, memory: proposal, base_rev: p.memory_rev })
+        projectAt = 0
+        return null
+      }
+      case 'dismissMemory':
+        tab = { ...tab, dismissed: [...(tab?.dismissed ?? []), String(m.runId)].slice(-50) }
+        await saveTab()
+        return null
+      case 'diagnose':
+        port.postMessage({ type: 'diagnosis', text: pageSignature() })
+        return null
+      default:
+        return 'Orden desconocida.'
+    }
+  }
+
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== 'ah-panel' || port.sender?.id !== chrome.runtime.id || !port.sender?.url?.startsWith(chrome.runtime.getURL('sidepanel/'))) {
+      port.disconnect()
+      return
+    }
+    ports.add(port)
+    lastViewKey = ''
+    port.onDisconnect.addListener(() => ports.delete(port))
+    port.onMessage.addListener((m) => {
+      if (m?.type !== 'cmd') return
+      const run = m.name === 'pickFolder' ? pickFolder() : locked(() => command(m, port))
+      run.then((error) => error, (err) => 'No se pudo: ' + err.message).then((error) => {
+        try {
+          port.postMessage({ type: 'ack', id: m.id, error: error ?? null })
+        } catch {}
+        tick()
+      })
+    })
+    tick()
+  })
+
+  // ---- Ciclo ----------------------------------------------------------------
+
+  let timer = null
+  let queued = false
+  function tick() {
+    if (queued) return
+    queued = true
+    clearTimeout(timer)
+    locked(async () => {
+      queued = false
+      try {
+        indicator.ensureAttached()
+        const page = inspectPage()
+        await refreshProjects()
+        await followConversation(page)
+        if (tab?.runId) await withRun(page)
+        else active = null
+        await refreshChat()
+        await refreshProject()
+        publish(page)
+      } catch (err) {
+        console.warn('agent-helper', err)
+      }
+    }).finally(() => {
+      clearTimeout(timer)
+      timer = setTimeout(tick, TICK_MS)
+    })
+  }
+
+  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' })]).then(([hello, r]) => {
+    tabId = hello?.tabId ?? null
     tab = r?.value ?? null
-    projectId = tab?.projectId ?? ''
-    panel.setCollapsed(!!prefs.panelCollapsed)
     tick()
   })
 })()

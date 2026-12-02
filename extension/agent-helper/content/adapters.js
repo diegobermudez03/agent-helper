@@ -159,6 +159,28 @@ function inspectPage() {
   return { site, adapter, variant, composer, state }
 }
 
+// Marca del protocolo v2 al principio de cada mensaje del motor (ADR-0018).
+const V2_MARK = /^\[agent-helper:2 run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\]/m
+
+// Mensajes del usuario con marca, en orden: {run, step, index} (index en
+// messages('user')). Con ellos el panel reconoce una conversación compatible
+// y reconstruye el chat (TASK-020).
+function pageMarkers(variant) {
+  const out = []
+  variant.messages('user').forEach((m, index) => {
+    const g = V2_MARK.exec(m.textContent)
+    if (g) out.push({ run: g[1], step: Number(g[2]), index })
+  })
+  return out
+}
+
+// Qué conversación del sitio muestra la pestaña: en ChatGPT, la ruta
+// (/c/<id>); en el sitio de pruebas, además el parámetro conv.
+function conversationKey() {
+  if (location.hostname === '127.0.0.1') return location.pathname + '?' + (new URLSearchParams(location.search).get('conv') ?? '')
+  return location.pathname
+}
+
 function composerText(el) {
   if (!el) return ''
   return (el.value !== undefined && !(el.isContentEditable) ? el.value : el.innerText).replace(/ /g, ' ')
@@ -203,7 +225,7 @@ function insertText(el, text) {
 // motor lea el JSON sin el formato que la página aplicó al resto.
 function messageText(node) {
   const copy = node.cloneNode(true)
-  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], agent-helper-card')) el.remove()
+  for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude]')) el.remove()
   // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
   for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]'))
     el.replaceWith(document.createTextNode('\n```json\n' + el.dataset.chatgptCopyCode.replace(/\n$/, '') + '\n```\n'))
@@ -254,7 +276,7 @@ function pageSignature() {
   }
   const counts = new Map()
   for (const el of document.querySelectorAll(SEL)) {
-    if (el.closest('nav, aside, agent-helper-root, agent-helper-card')) continue
+    if (el.closest('nav, aside, agent-helper-root')) continue
     const sig = sigOf(el, false)
     counts.set(sig, (counts.get(sig) ?? 0) + 1)
   }
@@ -263,7 +285,7 @@ function pageSignature() {
   // puntos que delatan un mensaje: bloques de código y botones de cada turno.
   const scope = page.composer?.closest('main') ?? document
   const anchors = []
-  const add = (label, el) => el && !el.closest('agent-helper-root, agent-helper-card') && anchors.push([label, el])
+  const add = (label, el) => el && !el.closest('agent-helper-root') && anchors.push([label, el])
   add('composer', page.composer)
   for (const pre of [...scope.querySelectorAll('pre')].slice(-2)) add('pre', pre)
   for (const label of ['Copy message', 'Edit message', 'Copy', 'Read aloud', 'Good response', 'More actions', 'Stop'])
@@ -296,4 +318,4 @@ function pageSignature() {
   }, null, 1)
 }
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, ADAPTERS }
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, ADAPTERS }

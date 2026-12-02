@@ -7,10 +7,17 @@
 //   paso entregado) en chrome.storage.session, que sobrevive a recargas de la
 //   página y a que Chrome duerma el service worker.
 //
+// - Panel lateral (TASK-020, ADR-0016): cada pestaña de un chat reconocido
+//   tiene su propio panel (sidepanel/panel.html?tab=<id>), que se abre con el
+//   ícono de la extensión. El resto de pestañas muestran el panel genérico.
+//
 // Los scripts de contenido piden:
+//   {type: 'hello'}                   → {tabId}; activa el panel de su pestaña
 //   {type: 'rpc', method, params}     → {result} | {error: {code, message}}
 //   {type: 'tab:get'}                 → estado de su pestaña
 //   {type: 'tab:set', value}          → reemplaza ese estado (null lo borra)
+// El panel lateral solo pide {type: 'rpc'}; el resto lo habla con el script
+// de contenido de su pestaña por un puerto (chrome.tabs.connect).
 
 const HOST = 'io.github.diegobermudez03.agent_helper'
 const PROTOCOL = 2
@@ -22,14 +29,15 @@ const PICK_TIMEOUT_MS = 11 * 60_000
 // Métodos que un script de contenido puede pedir.
 const ALLOWED = new Set([
   'host.pick_folder',
-  'providers.list', 'projects.list', 'projects.add', 'projects.summary', 'projects.history',
+  'providers.list', 'projects.list', 'projects.add', 'projects.create', 'projects.get', 'projects.update',
+  'projects.set_memory', 'projects.summary', 'projects.history',
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long',
 ])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get'])
+const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get'])
 
 let port = null
 let ready = null // Promise del hello del puerto actual
@@ -111,12 +119,21 @@ async function rpc(method, params) {
 
 const tabKey = (tabId) => `tab:${tabId}`
 
+const PANEL_PAGE = 'sidepanel/panel.html'
+const isPanel = (sender) => !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(PANEL_PAGE))
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  // Solo scripts de esta extensión en una pestaña.
-  if (sender.id !== chrome.runtime.id || !sender.tab) return false
-  const tabId = sender.tab.id
+  // Solo scripts de esta extensión en una pestaña, o su panel lateral.
+  if (sender.id !== chrome.runtime.id) return false
+  const fromPanel = isPanel(sender)
+  if (!sender.tab && !fromPanel) return false
+  const tabId = sender.tab?.id
   ;(async () => {
+    if (fromPanel && msg?.type !== 'rpc') throw rpcError('invalid', 'unknown message')
     switch (msg?.type) {
+      case 'hello':
+        await chrome.sidePanel.setOptions({ tabId, path: `${PANEL_PAGE}?tab=${tabId}`, enabled: true })
+        return { tabId }
       case 'rpc':
         if (!ALLOWED.has(msg.method)) throw rpcError('not_allowed', `method ${msg.method} is not available to pages`)
         return { result: await rpc(msg.method, msg.params ?? {}) }
@@ -132,6 +149,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   })().then(reply, (err) => reply({ error: { code: err.code ?? 'internal', message: String(err.message ?? err) } }))
   return true
 })
+
+// El ícono de la extensión abre el panel lateral de la pestaña.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {})
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.session.remove(tabKey(tabId))

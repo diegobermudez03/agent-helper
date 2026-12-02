@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Helper</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Agent Helper</h1>
+    <span class="badge" id="page-badge"></span>
+  </div>
+  <nav>
+    <button type="button" name="tab-chat" class="tab on">Chat</button>
+    <button type="button" name="tab-history" class="tab">Historial</button>
+  </nav>
+</header>
+<div id="offline" class="notice hidden"></div>
+<section id="project"></section>
+<main id="view-chat">
+  <div id="chat" aria-live="polite"></div>
+</main>
+<main id="view-history" class="hidden"></main>
+<footer id="composer">
+  <div id="status"></div>
+  <label class="check hidden" id="summary-row"><input type="checkbox" name="with-summary"><span></span></label>
+  <div class="send-row">
+    <textarea name="message" rows="3" placeholder="Escribe lo que quieres que haga el agente"></textarea>
+    <button type="button" name="send" class="primary">Enviar</button>
+  </div>
+  <p class="muted small" id="send-hint"></p>
+  <p class="err small hidden" id="send-error"></p>
+  <details id="help">
+    <summary>Ayuda</summary>
+    <p class="muted small">Agent Helper prepara cada mensaje en el chat de la pestaña. Tú lo envías allí, y apruebas aquí cada cambio a tus archivos.</p>
+    <div id="diagnosis-box"></div>
+  </details>
+</footer>
+<script src="panel.js"></script>
+</body>
+</html>
