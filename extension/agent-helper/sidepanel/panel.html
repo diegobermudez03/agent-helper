@@ -15,6 +15,7 @@
   <nav>
     <button type="button" name="tab-chat" class="tab on">Chat</button>
     <button type="button" name="tab-history" class="tab">Historial</button>
+    <button type="button" name="tab-mcp" class="tab">Conectores</button>
   </nav>
 </header>
 <div id="offline" class="notice hidden"></div>
@@ -25,6 +26,7 @@
   <div id="chat" aria-live="polite"></div>
 </main>
 <main id="view-history" class="hidden"></main>
+<main id="view-mcp" class="hidden"></main>
 <footer id="composer">
   <div id="status"></div>
   <label class="check hidden" id="summary-row"><input type="checkbox" name="with-summary"><span></span></label>
@@ -44,7 +46,7 @@
   </details>
   <details id="help">
     <summary>Ayuda</summary>
-    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos del proyecto decide qué apruebas aquí: por defecto, cada cambio de archivos y cada comando.</p>
+    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos del proyecto decide qué apruebas aquí: por defecto, cada cambio de archivos, cada comando y cada uso de un conector.</p>
     <div id="diagnosis-box"></div>
   </details>
 </footer>

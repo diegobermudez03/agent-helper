@@ -1,5 +1,5 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020, TASK-021, TASK-026, TASK-027, TASK-028) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021, TASK-023, TASK-026, TASK-027, TASK-028) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
@@ -8,6 +8,7 @@
 //   E2E_ONLY=commands node scripts/extension-e2e.mjs      # solo los comandos de terminal
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
+//   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -41,6 +42,10 @@
 //    tarjeta "¿Se ejecutó?" en el panel.
 // 10. Borrar y mover (TASK-028): el panel muestra qué se borra y adónde se
 //    mueve; aprobado, se borra; rechazado, no se mueve.
+// 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
+//    panel pegando su configuración (el token pasa a secreto y no vuelve al
+//    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
+//    aprueba en el panel con el servidor, la herramienta y los datos.
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -74,6 +79,7 @@ const chrome = spawn(chromeBin, [
 ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
 
 let buf = '', nextId = 0
+const contexts = [] // contextos de ejecución (Runtime.enable), p. ej. el del script de contenido
 const pending = new Map()
 chrome.stdio[4].on('data', (d) => {
   buf += d
@@ -81,6 +87,7 @@ chrome.stdio[4].on('data', (d) => {
     const msg = JSON.parse(buf.slice(0, i))
     if (process.env.E2E_CONSOLE && msg.method === 'Runtime.consoleAPICalled')
       console.log('console:', msg.params.args.map((a) => a.value ?? a.description).join(' '))
+    if (msg.method === 'Runtime.executionContextCreated') contexts.push({ session: msg.sessionId, ...msg.params.context })
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
   }
 })
@@ -599,6 +606,87 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'efectos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('delete_path viejo.txt: aprobado y hecho') && steps.includes('move_path notas.txt → docs/notas.txt: rechazado'), `efectos: los pasos muestran hecho y rechazado (${steps})`)
+    await q.close()
+    await p.close()
+  }
+
+  // Conectores MCP (TASK-023, ADR-0022). El motor de prueba guarda los
+  // secretos en memoria (register-host.sh --engine-dir): nunca en el llavero.
+  if (!only || only === 'mcp') {
+    const bin = join(base, 'bin', 'mcp-testserver')
+    execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    const dir = folder('proj-mcp')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=mcp&conv=mcp1', 'mcp')
+    const q = await openPanel(p.tabId, 'mcp', { newWindow: true })
+    await q.click(Q('[name=tab-mcp]'))
+    check(await q.until(`${ds('view')} === 'mcp' && !!${Q('[name=mcp-add]')}`), 'mcp: la pestaña Conectores ofrece añadir uno')
+    await q.click(Q('[name=mcp-add]'))
+    await q.click(Q('[name=mcp-paste-box] summary'))
+    const config = { mcpServers: { notas: { command: bin, args: ['--name', 'notas-server', '--env', 'NOTAS_TOKEN'], env: { NOTAS_TOKEN: 'abc123', LOG_LEVEL: 'info' } } } }
+    await q.ev(`${Q('[name=mcp-paste]')}.value = ${J(J(config))}`)
+    await q.click(Q('[name=mcp-paste-apply]'))
+    const form = await q.ev(`({ name: ${Q('[name=mcp-name]')}.value, command: ${Q('[name=mcp-command]')}.value, env: ${Q('[name=mcp-env]')}.value,
+      secret: ${Q('[name=mcp-secret-name-0]')}?.value, secretType: ${Q('[name=mcp-secret-value-0]')}?.type })`)
+    check(form.name === 'notas' && form.command === bin && form.env === 'LOG_LEVEL=info' && form.secret === 'NOTAS_TOKEN' && form.secretType === 'password',
+      `mcp: la configuración pegada llena el formulario y el token pasa a secreto (${J(form)})`)
+    await q.shot('18-conector-formulario')
+    await q.click(Q('[name=mcp-save]'))
+    check(await q.until(`${Q('[name=mcp-server][data-name=notas] [name=test-result]')}?.dataset.ok === 'yes'`, 30000), 'mcp: guardado y probado desde el panel')
+    const tools = await q.ev(`[...document.querySelectorAll('[name=mcp-server][data-name=notas] [name=tools] li')].map((l) => l.textContent)`)
+    check(tools.length === 5 && tools[0] === 'echo · solo consulta', `mcp: la prueba lista sus herramientas (${J(tools)})`)
+    const listed = await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => JSON.stringify(r))`)
+    check(!listed.includes('abc123') && listed.includes('"secret_names":["NOTAS_TOKEN"]'), 'mcp: el secreto no vuelve del motor, solo su nombre')
+    check(!(await q.ev(`document.body.innerText.includes('abc123')`)), 'mcp: el panel no muestra el secreto')
+    await q.shot('19-conector-probado')
+
+    await q.click(Q('[name=tab-chat]'))
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'mcp: modo manual')
+    }
+    await newProject(q, 'Conectores', dir, 'mcp')
+    const runId = await panelSends(q, 'Usa el conector notas', 'mcp')
+    const first = await userSends(p, V.a, 'mcp paso 1', 0)
+    check(first.includes('mcp_call') && first.includes('MCP servers'), 'mcp: las instrucciones le dicen a la IA que hay conectores y cómo usarlos')
+    const second = await userSends(p, V.a, 'mcp paso 2', 1)
+    check(second.includes('- notas (notas-server): 5 tools: echo, write_note'), 'mcp: mcp_list (sin aprobación) le muestra el conector a la IA')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'mcp: la llamada espera aprobación en el panel')
+    const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { h: c.querySelector('h2').textContent, tool: c.querySelector('[name=tool]').textContent,
+      args: c.querySelector('[name=arguments]').textContent, hint: c.querySelector('[name=hint]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
+    check(card.h.startsWith('Usar un conector: notas') && card.tool === 'echo' && card.args.includes('"text": "hola desde el chat"') && card.hint?.includes('solo consulta') && card.approve === 'Usar',
+      `mcp: la tarjeta muestra conector, herramienta y datos (${J(card)})`)
+    check(await p.until(`${attr('phase')} === 'approval'`), 'mcp: el indicador de la página avisa que hay que aprobar en el panel')
+    await q.shot('20-conector-aprobar')
+    await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
+    await sleep(1000)
+    check((await q.ev(ds('phase'))) === 'approval', 'mcp: un clic de script no aprueba')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const third = await userSends(p, V.a, 'mcp paso 3', 2)
+    check(third.includes('hola desde el chat NOTAS_TOKEN=abc123'), 'mcp: el resultado llega al chat (el servidor recibió su secreto)')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'mcp: la tarea termina')
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('mcp_list') && steps.includes('mcp_call notas/echo: aprobado y hecho'), `mcp: los pasos muestran la llamada (${steps})`)
+    await q.click(Q('[name=tab-mcp]'))
+    check(await q.until(`${Q('[name=mcp-server][data-name=notas] [name=mcp-state]')}?.textContent.startsWith('en marcha')`), 'mcp: el conector queda en marcha')
+    await q.click(Q('[name=mcp-server][data-name=notas] [name=toggle]'))
+    check(await q.until(`${Q('[name=mcp-server][data-name=notas]')}?.dataset.enabled === 'false'`), 'mcp: se apaga desde el panel')
+    await q.click(Q('[name=mcp-server][data-name=notas] [name=remove]'))
+    await q.click(Q('[name=mcp-server][data-name=notas] [name=confirm-remove]'))
+    check(await q.until(`!${Q('[name=mcp-server]')} && !!${Q('[name=mcp-empty]')}`), 'mcp: se quita desde el panel')
+    // Un script de contenido (corre en la página del proveedor) no puede
+    // configurar servidores: solo el panel.
+    await cdp('Runtime.enable', {}, p.session)
+    await sleep(300)
+    const cs = contexts.find((c) => c.session === p.session && c.auxData?.type === 'isolated' && c.origin?.includes(expectedId))
+    if (check(!!cs, 'mcp: se encuentra el contexto del script de contenido')) {
+      const r = await cdp('Runtime.evaluate', { contextId: cs.id, awaitPromise: true, returnByValue: true,
+        expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'mcp.save', params: { name: 'x', command: '/bin/echo' } })` }, p.session)
+      const listed = await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => r.servers.length)`)
+      check(r.result.value?.error?.code === 'not_allowed' && listed === 0, `mcp: un script de contenido no puede añadir un conector (${J(r.result.value)})`)
+    }
     await q.close()
     await p.close()
   }

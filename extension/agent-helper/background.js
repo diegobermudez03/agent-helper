@@ -34,10 +34,15 @@ const ALLOWED = new Set([
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long',
+  'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test',
 ])
+// Configurar un servidor MCP es decidir qué programa ejecuta el motor: solo
+// el panel (página de la extensión) puede hacerlo, nunca un script de
+// contenido, que corre dentro de la página del proveedor (ADR-0022).
+const PANEL_ONLY = new Set(['mcp.save', 'mcp.remove', 'mcp.test'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get'])
+const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'mcp.list'])
 
 let port = null
 let ready = null // Promise del hello del puerto actual
@@ -136,6 +141,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return { tabId }
       case 'rpc':
         if (!ALLOWED.has(msg.method)) throw rpcError('not_allowed', `method ${msg.method} is not available to pages`)
+        // La URL del remitente distingue al panel (también abierto como
+        // pestaña) de un script de contenido, cuya URL es la de la página.
+        if (PANEL_ONLY.has(msg.method) && !sender.url?.startsWith(chrome.runtime.getURL(PANEL_PAGE))) throw rpcError('not_allowed', `method ${msg.method} is only available to the side panel`)
         return { result: await rpc(msg.method, msg.params ?? {}) }
       case 'tab:get':
         return { value: (await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)] ?? null }

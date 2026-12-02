@@ -1,0 +1,5 @@
+[
+  "Veo qué conectores hay.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_list\", \"args\": {}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"notas\", \"tool\": \"echo\", \"arguments\": {\"text\": \"hola desde el chat\"}}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: el conector notas respondi\\u00f3.\"}\n```"
+]

@@ -312,6 +312,18 @@ function effectBody(e) {
       h('pre', { class: 'wrap', name: 'target' }, `${e.path}\n→ ${e.to}`),
       folderContents(e))
   }
+  if (e.kind === 'mcp') {
+    return kids(
+      h('p', { class: 'muted small' }, `El agente quiere usar una herramienta del conector ${e.server}:`),
+      h('pre', { class: 'wrap', name: 'tool' }, e.tool + (e.tool_title ? ` (${e.tool_title})` : '')),
+      e.tool_description && h('p', { class: 'muted small', name: 'tool-description' }, short(e.tool_description, 400)),
+      h('p', { class: 'muted small' }, 'Con estos datos:'),
+      h('pre', { class: 'wrap', name: 'arguments' }, e.arguments || '{}'),
+      e.arguments_truncated && h('p', { class: 'muted small' }, 'Los datos son largos; se muestran recortados.'),
+      e.read_only && h('p', { class: 'muted small', name: 'hint' }, 'El conector dice que esta herramienta solo consulta, sin cambiar nada.'),
+      e.destructive && h('p', { class: 'small caution', name: 'hint' }, 'El conector avisa que esta herramienta puede cambiar, borrar o enviar cosas.'),
+      h('p', { class: 'small caution', name: 'caution' }, 'Se ejecuta con tu cuenta y tus permisos en ese servicio. Apruébala solo si estás de acuerdo con lo que hace.'))
+  }
   return kids(
     h('p', { class: 'muted small' }, 'El agente quiere hacer esta petición desde tu equipo:'),
     h('pre', { class: 'wrap', name: 'request' }, `${e.method} ${e.url}`),
@@ -321,9 +333,10 @@ function effectBody(e) {
     h('p', { class: 'small caution', name: 'caution' }, 'La petición sale tal cual a ese sitio. Apruébala solo si confías en él y en lo que envía.'))
 }
 
-const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet' }
-const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red' }
-const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar' }
+const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet', mcp: 'Usar un conector' }
+const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP' }
+const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar' }
+const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : ' ' + e.path)
 
 function approvalCard(run, a) {
   const p = a.proposal
@@ -342,7 +355,7 @@ function approvalCard(run, a) {
   // Un comando no tiene los límites de las operaciones de archivos: se
   // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
   const card = e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
-    h('h2', {}, EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : ' ' + e.path), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
+    h('h2', {}, effectHeading(e), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
     effectBody(e),
     h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
     status) : c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
@@ -364,7 +377,7 @@ function approvalCard(run, a) {
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
 // usuario dice si llegó a hacerse. El motor no la repite sola.
-const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?' }
+const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?', mcp: '¿Se usó el conector?' }
 
 function resolveCard(run, a) {
   const c = a.command
@@ -386,7 +399,8 @@ function resolveCard(run, a) {
     c ? kids(h('p', { class: 'muted small' }, 'En la carpeta:'), h('pre', { class: 'wrap', name: 'folder' }, c.dir), h('pre', { class: 'wrap', name: 'command' }, c.command))
       : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? 'Crear ' : 'Cambiar ') + p.path : e ? `${EFFECT_TITLE[e.kind]} ${a.target}` : `${a.tool} ${a.target}`),
     h('p', { class: 'small' }, c ? 'Revisa tu carpeta: ¿el comando llegó a hacer lo que debía?'
-      : e?.kind === 'http' ? 'Revisa el servicio: ¿llegó la petición?' : e ? 'Revisa tu carpeta: ¿llegó a hacerse?' : 'Revisa el archivo: ¿quedó el cambio?'),
+      : e?.kind === 'http' ? 'Revisa el servicio: ¿llegó la petición?' : e?.kind === 'mcp' ? `Revisa en ${e.server}: ¿llegó a hacerse?`
+        : e ? 'Revisa tu carpeta: ¿llegó a hacerse?' : 'Revisa el archivo: ¿quedó el cambio?'),
     h('div', { class: 'row grow' }, btn('resolved-yes', 'Sí, se hizo', answer(true), 'primary'), btn('resolved-no', 'No se hizo', answer(false))),
     h('p', { class: 'muted small' }, 'Si no estás seguro, elige "No se hizo": el agente revisará el estado antes de seguir.'),
     status)
@@ -597,11 +611,11 @@ function renderSend() {
 // Es del proyecto y lo aplica el motor; el envío (arriba) es del sitio.
 
 const PERM_TEXT = {
-  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando y cada petición a internet.'],
-  accept_edits: ['Aceptar cambios de archivos', 'crear, cambiar, borrar y mover archivos de tu carpeta se hace sin preguntar; los comandos y las peticiones a internet siguen pidiendo tu aprobación.'],
-  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos y las peticiones a internet se hacen sin preguntarte.'],
+  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando, cada petición a internet y cada uso de un conector.'],
+  accept_edits: ['Aceptar cambios de archivos', 'crear, cambiar, borrar y mover archivos de tu carpeta se hace sin preguntar; los comandos, las peticiones a internet y los conectores siguen pidiendo tu aprobación.'],
+  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos, las peticiones a internet y los conectores se usan sin preguntarte.'],
 }
-const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos y hace peticiones a internet desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
+const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos, hace peticiones a internet y usa tus conectores desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
 let confirmingNoAsk = false
 let permError = ''
 let permProject = ''
@@ -757,12 +771,15 @@ function setView(name) {
   $('#view-chat').classList.toggle('hidden', name !== 'chat')
   $('#composer').classList.toggle('hidden', name !== 'chat')
   $('#view-history').classList.toggle('hidden', name !== 'history')
-  $('[name=tab-chat]').classList.toggle('on', name === 'chat')
-  $('[name=tab-history]').classList.toggle('on', name === 'history')
+  $('#view-mcp').classList.toggle('hidden', name !== 'mcp')
+  $('section#project').classList.toggle('hidden', name === 'mcp')
+  for (const t of ['chat', 'history', 'mcp']) $(`[name=tab-${t}]`).classList.toggle('on', name === t)
   if (name === 'history') refreshHistory(true)
+  if (name === 'mcp') refreshMCP()
 }
 $('[name=tab-chat]').addEventListener('click', trusted(() => setView('chat')))
 $('[name=tab-history]').addEventListener('click', trusted(() => setView('history')))
+$('[name=tab-mcp]').addEventListener('click', trusted(() => setView('mcp')))
 
 async function refreshHistory(force) {
   const id = view?.projectId ?? ''
@@ -837,15 +854,253 @@ function renderHistory() {
 function target(a) {
   if (a.proposal) return a.proposal.path
   if (a.command) return a.command.command
-  if (a.effect) return a.effect.kind === 'move' ? `${a.effect.path} → ${a.effect.to}` : a.effect.kind === 'http' ? `${a.effect.method} ${a.effect.url}` : a.effect.path
+  const e = a.effect
+  if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.path
   try {
     const args = JSON.parse(a.args)
     if (Array.isArray(args.paths)) return args.paths.join(', ')
-    return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? '')
+    return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? [args.server, args.tool].filter(Boolean).join('/'))
   } catch {
     return ''
   }
 }
+
+// ---- Conectores MCP (TASK-023, ADR-0022) --------------------------------------
+// Son del motor, no del proyecto: se configuran una vez y la IA los ve desde
+// cualquier proyecto. Los secretos van al llavero del sistema y nunca vuelven
+// aquí. El panel habla directo con el motor (no es lógica de una tarea).
+
+let mcp = { servers: [], secretsSupported: true, error: '', loaded: false }
+let mcpForm = null // null | {id?, name, command, args, env, secrets: [{name, value, saved, remove}]}
+let mcpFormError = ''
+const mcpTests = new Map() // id → 'loading' | resultado de mcp.test
+const mcpBusy = new Set()
+const mcpConfirmRemove = new Set()
+
+async function refreshMCP() {
+  try {
+    const r = await rpc('mcp.list', {})
+    mcp = { servers: r.servers ?? [], secretsSupported: !!r.secrets_supported, error: '', loaded: true }
+  } catch (err) {
+    mcp = { ...mcp, error: 'No pude leer los conectores: ' + err.message, loaded: true }
+  }
+  renderMCP()
+}
+
+// Nombres con forma de secreto (como los filtra el motor en los comandos).
+const looksSecret = (name) => /TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE_KEY|_PAT$|_KEY$|_PASS$|_PWD$/i.test(name)
+
+function blankForm() {
+  return { name: '', command: '', args: '', env: '', secrets: [] }
+}
+
+function formFrom(s) {
+  return {
+    id: s.id, name: s.name, command: s.command, args: (s.args ?? []).join('\n'),
+    env: Object.entries(s.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'),
+    secrets: (s.secret_names ?? []).map((n) => ({ name: n, value: '', saved: true, remove: false })),
+  }
+}
+
+// Configuración pegada en el formato habitual de los clientes MCP:
+// {"mcpServers": {"nombre": {command, args, env}}} o {command, args, env}.
+function parseConfig(text) {
+  let v
+  try {
+    v = JSON.parse(text)
+  } catch {
+    throw new Error('No es JSON válido.')
+  }
+  let name = ''
+  if (v && typeof v === 'object' && v.mcpServers && typeof v.mcpServers === 'object') {
+    const entries = Object.entries(v.mcpServers)
+    if (entries.length !== 1) throw new Error(`La configuración trae ${entries.length} servidores; pega uno a la vez.`)
+    ;[name, v] = entries[0]
+  }
+  if (!v || typeof v.command !== 'string' || !v.command) {
+    throw new Error(v && (v.url || v.type === 'http' || v.type === 'sse') ? 'Los conectores remotos (por URL) aún no están disponibles: solo los que se ejecutan en tu equipo (con "command").' : 'Falta "command".')
+  }
+  const env = Object.entries(v.env ?? {}).map(([k, val]) => [k, String(val)])
+  return {
+    name: name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 40), command: v.command,
+    args: (Array.isArray(v.args) ? v.args.map(String) : []).join('\n'),
+    env: env.filter(([k]) => !looksSecret(k)).map(([k, val]) => `${k}=${val}`).join('\n'),
+    secrets: env.filter(([k]) => looksSecret(k)).map(([k, val]) => ({ name: k, value: val, saved: false, remove: false })),
+  }
+}
+
+async function saveMCP(f) {
+  const lines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean)
+  const env = {}
+  for (const l of lines(f.env)) {
+    const i = l.indexOf('=')
+    if (i <= 0) throw new Error(`La variable "${l}" debe tener la forma NOMBRE=valor.`)
+    env[l.slice(0, i).trim()] = l.slice(i + 1)
+  }
+  const secrets = {}
+  for (const x of f.secrets) {
+    const n = x.name.trim()
+    if (!n) continue
+    if (x.remove) secrets[n] = null
+    else if (x.value !== '') secrets[n] = x.value
+    else if (!x.saved) throw new Error(`Escribe el valor del secreto ${n}.`)
+  }
+  const params = { name: f.name, command: f.command, args: lines(f.args), env, secrets }
+  if (f.id) params.id = f.id
+  return rpc('mcp.save', params)
+}
+
+function mcpStatus(s) {
+  if (!s.enabled) return ['apagado', '']
+  if (s.missing_secrets?.length) return [`falta el secreto ${s.missing_secrets.join(', ')}`, 'bad']
+  if (s.error) return ['con error', 'bad']
+  if (s.running) return [s.tools >= 0 ? `en marcha · ${plural(s.tools, 'herramienta', 'herramientas')}` : 'en marcha', 'ok']
+  return ['listo (arranca cuando se use)', '']
+}
+
+function testBlock(t) {
+  if (!t) return null
+  if (t === 'loading') return h('p', { class: 'muted small', name: 'test-result' }, 'Probando… (la primera vez puede tardar si hay que descargar el conector)')
+  if (!t.ok) {
+    return h('div', { name: 'test-result', 'data-ok': 'no' },
+      h('p', { class: 'err small' }, 'No funcionó: ' + t.error),
+      t.stderr && h('details', {}, h('summary', {}, 'Lo que escribió el conector'), h('pre', { class: 'wrap' }, t.stderr)))
+  }
+  return h('div', { name: 'test-result', 'data-ok': 'yes' },
+    h('p', { class: 'small' }, `Funciona${t.server_name ? ` (${t.server_name}${t.server_version ? ' ' + t.server_version : ''})` : ''}: ${plural(t.tools.length, 'herramienta', 'herramientas')}.`),
+    !!t.tools.length && h('ul', { class: 'tools', name: 'tools' }, t.tools.map((x) => h('li', { title: x.description || null }, x.name + (x.read_only ? ' · solo consulta' : '')))))
+}
+
+function serverCard(s) {
+  const [state, cls] = mcpStatus(s)
+  const act = (name, text, fn, c) => btn(name, text, async () => {
+    if (mcpBusy.has(s.id)) return
+    mcpBusy.add(s.id)
+    renderMCP()
+    try {
+      await fn()
+    } catch (err) {
+      mcpTests.set(s.id, { ok: false, error: err.message, tools: [] })
+    }
+    mcpBusy.delete(s.id)
+    await refreshMCP()
+  }, c)
+  const busy = mcpBusy.has(s.id)
+  const confirming = mcpConfirmRemove.has(s.id)
+  const card = h('div', { class: 'card', name: 'mcp-server', 'data-id': s.id, 'data-name': s.name, 'data-enabled': String(s.enabled) },
+    h('h2', {}, s.name, h('span', { class: 'badge ' + cls, name: 'mcp-state' }, state)),
+    h('p', { class: 'muted small path' }, [s.command, ...(s.args ?? [])].join(' ')),
+    !!s.secret_names?.length && h('p', { class: 'muted small' }, 'Secretos en el llavero: ' + s.secret_names.join(', ')),
+    s.error && s.enabled && h('details', { name: 'mcp-error' }, h('summary', { class: 'err' }, short(s.error, 160)), s.stderr && h('pre', { class: 'wrap' }, s.stderr)),
+    testBlock(mcpTests.get(s.id)),
+    confirming
+      ? h('div', { class: 'row' }, h('span', { class: 'small' }, '¿Quitar este conector y sus secretos?'),
+        act('confirm-remove', 'Quitar', async () => {
+          mcpConfirmRemove.delete(s.id)
+          await rpc('mcp.remove', { id: s.id })
+        }, 'link'),
+        btn('cancel-remove', 'Cancelar', () => { mcpConfirmRemove.delete(s.id); renderMCP() }, 'link'))
+      : h('div', { class: 'row' },
+        act('test', 'Probar', async () => {
+          mcpTests.set(s.id, 'loading')
+          renderMCP()
+          mcpTests.set(s.id, await rpc('mcp.test', { id: s.id }))
+        }, 'link'),
+        act('toggle', s.enabled ? 'Apagar' : 'Encender', () => rpc('mcp.save', { ...formParams(s), enabled: !s.enabled }), 'link'),
+        btn('edit', 'Editar', () => { mcpForm = formFrom(s); mcpFormError = ''; renderMCP() }, 'link'),
+        btn('remove', 'Quitar', () => { mcpConfirmRemove.add(s.id); renderMCP() }, 'link')))
+  if (busy) for (const b of card.querySelectorAll('button')) b.disabled = true
+  return card
+}
+
+// Los parámetros de un servidor tal como está (para encender o apagar).
+const formParams = (s) => ({ id: s.id, name: s.name, command: s.command, args: s.args, env: s.env })
+
+function formCard() {
+  const f = mcpForm
+  const field = (name, label, el) => h('label', { class: 'field' }, h('span', {}, label), el)
+  const input = (name, value, attrs = {}) => {
+    const el = h('input', { name, ...attrs })
+    el.value = value
+    el.addEventListener('input', () => (f[name.replace('mcp-', '')] = el.value))
+    return el
+  }
+  const area = (name, value, placeholder) => {
+    const el = h('textarea', { name, rows: 3, placeholder })
+    el.value = value
+    el.addEventListener('input', () => (f[name.replace('mcp-', '')] = el.value))
+    return el
+  }
+  const paste = h('textarea', { name: 'mcp-paste', rows: 3, placeholder: '{"mcpServers": {"nombre": {"command": "npx", "args": [...], "env": {...}}}}' })
+  const secretRows = f.secrets.map((x, i) => {
+    const value = h('input', { name: `mcp-secret-value-${i}`, type: 'password', autocomplete: 'off', placeholder: x.saved ? 'guardado (déjalo vacío para no cambiarlo)' : 'valor' })
+    value.value = x.value
+    value.addEventListener('input', () => (x.value = value.value))
+    const nameEl = h('input', { name: `mcp-secret-name-${i}`, placeholder: 'NOMBRE', disabled: x.saved })
+    nameEl.value = x.name
+    nameEl.addEventListener('input', () => (x.name = nameEl.value))
+    return h('div', { class: 'row secret', 'data-removed': String(x.remove) },
+      h('div', { style: 'flex:1' }, nameEl), h('div', { style: 'flex:2' }, value),
+      btn(`mcp-secret-remove-${i}`, x.remove ? 'Conservar' : 'Quitar', () => {
+        if (x.saved) x.remove = !x.remove
+        else f.secrets.splice(i, 1)
+        renderMCP()
+      }, 'link'))
+  })
+  const saveBtn = btn('mcp-save', f.id ? 'Guardar' : 'Añadir', async () => {
+    saveBtn.disabled = true
+    try {
+      const saved = await saveMCP(f)
+      mcpForm = null
+      mcpFormError = ''
+      mcpTests.set(saved.id, 'loading')
+      await refreshMCP()
+      mcpTests.set(saved.id, await rpc('mcp.test', { id: saved.id }))
+      await refreshMCP()
+    } catch (err) {
+      mcpFormError = err.message
+      renderMCP()
+    }
+  }, 'primary')
+  return h('div', { class: 'card', name: 'mcp-form' },
+    h('h2', {}, f.id ? 'Editar conector' : 'Añadir un conector'),
+    !f.id && h('details', { name: 'mcp-paste-box' }, h('summary', {}, 'Pegar la configuración JSON de su documentación'),
+      paste, btn('mcp-paste-apply', 'Usar esta configuración', () => {
+        try {
+          mcpForm = parseConfig(paste.value)
+          mcpFormError = ''
+        } catch (err) {
+          mcpFormError = err.message
+        }
+        renderMCP()
+      }, 'link')),
+    field('mcp-name', 'Nombre (así lo llama el agente)', input('mcp-name', f.name, { placeholder: 'p. ej. github' })),
+    field('mcp-command', 'Comando', input('mcp-command', f.command, { placeholder: 'p. ej. npx' })),
+    field('mcp-args', 'Argumentos, uno por línea', area('mcp-args', f.args, '-y\n@modelcontextprotocol/server-filesystem\n/Users/tu/Documentos')),
+    field('mcp-env', 'Variables, una por línea (NOMBRE=valor)', area('mcp-env', f.env, '')),
+    h('div', { class: 'field' }, h('span', {}, 'Secretos (claves, tokens): se guardan en el llavero del sistema'), ...secretRows,
+      btn('mcp-secret-add', '+ Añadir un secreto', () => { f.secrets.push({ name: '', value: '', saved: false, remove: false }); renderMCP() }, 'link')),
+    !mcp.secretsSupported && h('p', { class: 'small caution' }, 'Este sistema aún no tiene llavero compatible: no se pueden guardar secretos.'),
+    mcpFormError && h('p', { class: 'err small', name: 'mcp-form-error' }, mcpFormError),
+    h('div', { class: 'row grow' }, saveBtn, btn('mcp-cancel', 'Cancelar', () => { mcpForm = null; mcpFormError = ''; renderMCP() })))
+}
+
+function renderMCP() {
+  if (showing !== 'mcp') return
+  const box = $('#view-mcp')
+  // No redibujar el formulario mientras se escribe en él.
+  const focused = document.activeElement
+  const typing = mcpForm && box.contains(focused) && focused.closest('[name=mcp-form]') && /INPUT|TEXTAREA/.test(focused.tagName)
+  if (typing) return
+  box.replaceChildren(...kids(
+    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Se ejecutan en tu equipo y valen para todos tus proyectos. El agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del proyecto.'),
+    mcp.error && h('p', { class: 'err small' }, mcp.error),
+    mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, 'Aún no hay conectores.'),
+    mcp.servers.map(serverCard),
+    mcpForm ? formCard() : h('div', { class: 'row' }, btn('mcp-add', '+ Añadir un conector', () => { mcpForm = blankForm(); mcpFormError = ''; renderMCP() }, 'primary'))))
+}
+
+setInterval(() => showing === 'mcp' && !mcpForm && refreshMCP(), 5_000)
 
 // ---- Dibujo -------------------------------------------------------------------
 

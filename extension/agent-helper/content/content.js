@@ -555,7 +555,9 @@
             ? 'Revisa el comando propuesto en el panel y apruébalo o recházalo.'
             : waiting.some((a) => a.proposal)
               ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
-              : waiting.some((a) => a.effect)
+              : waiting.some((a) => a.effect?.kind === 'mcp')
+                ? 'Revisa la llamada al conector en el panel y apruébala o recházala.'
+                : waiting.some((a) => a.effect)
                 ? 'Revisa la acción propuesta en el panel y apruébala o recházala.'
                 : 'Esperando una decisión sobre una acción.'
         }
@@ -599,14 +601,14 @@
     try {
       const args = JSON.parse(a.args)
       if (Array.isArray(args.paths)) return args.paths.join(', ')
-      return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? '')
+      return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? [args.server, args.tool].filter(Boolean).join('/'))
     } catch {
       return ''
     }
   }
   const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s ?? '')
-  // delete_path, move_path y http_request (ADR-0021).
-  const effectTarget = (e) => (e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.path)
+  // delete_path, move_path, http_request (ADR-0021) y mcp_call (ADR-0022).
+  const effectTarget = (e) => (e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.path)
 
   function chatView() {
     const runs = chat.runs.map((r) => details.get(r.id)?.run ?? r)

@@ -87,3 +87,13 @@ li.run ul li{font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all}
 /* Permisos (TASK-027) */
 #perm-notice:empty{display:none}
 #perm-settings-body{display:grid;gap:6px;margin-top:6px}
+
+/* Conectores (TASK-023) */
+#view-mcp{display:grid;gap:8px;align-content:start}
+#view-mcp .card{margin-top:0;display:grid;gap:6px}
+#view-mcp .path{font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all}
+label.field{display:grid;gap:3px}
+div.field{display:grid;gap:4px}
+div.field>span{color:var(--muted);font-size:12px}
+.row.secret[data-removed=true] input{text-decoration:line-through;opacity:.6}
+ul.tools{margin:0;padding:0 0 0 16px;font:12px/1.4 ui-monospace,Menlo,monospace}
