@@ -1,0 +1,5 @@
+[
+  "Voy a probar con la terminal.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"mkdir -p sub && cd sub && echo \\\"hola desde $(basename \\\"$PWD\\\")\\\" | tee ../salida.txt\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"touch rechazado.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: ejecuté el comando y no repetí el que rechazaste.\"}\n```"
+]

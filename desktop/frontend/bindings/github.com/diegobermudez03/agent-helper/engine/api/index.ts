@@ -4,6 +4,7 @@
 export type {
     Action,
     Chat,
+    Command,
     Project,
     Proposal,
     Provider,

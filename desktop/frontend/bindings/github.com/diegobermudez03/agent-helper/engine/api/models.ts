@@ -21,6 +21,7 @@ export interface Action {
     "error"?: string;
     "truncated"?: boolean;
     "proposal"?: Proposal | null;
+    "command"?: Command | null;
 }
 
 /**
@@ -38,6 +39,30 @@ export interface Chat {
      */
     "active_run_id"?: string;
     "active_run_state"?: string;
+}
+
+/**
+ * Command es un comando de terminal (run_command) que espera (o esperó)
+ * aprobación: el texto exacto y la carpeta en que corre (ADR-0021).
+ */
+export interface Command {
+    "command": string;
+
+    /**
+     * Dir es la carpeta absoluta; ShownDir, como la ve la IA (relativa al
+     * directorio de trabajo, ~/… o absoluta).
+     */
+    "dir": string;
+    "shown_dir": string;
+    "timeout_seconds": number;
+
+    /**
+     * Tras ejecutarse: código de salida (ausente si venció o se detuvo) y
+     * carpeta final, si cambió.
+     */
+    "exit_code"?: number | null;
+    "timed_out"?: boolean;
+    "end_dir"?: string;
 }
 
 /**

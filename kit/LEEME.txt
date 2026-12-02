@@ -40,14 +40,17 @@ USAR
    la tarea termine. Los pasos quedan en el panel; la respuesta final
    aparece como mensaje.
 5. Si el chat propone cambiar un archivo, el panel muestra el cambio:
-   apruébalo o recházalo.
+   apruébalo o recházalo. Si propone ejecutar un comando de terminal, el
+   panel muestra el comando y la carpeta: un comando puede leer o cambiar
+   cualquier archivo al que tengas acceso, así que apruébalo solo si
+   entiendes lo que hace.
 
 Modo de envío (en "Envío", abajo en el panel):
   Manual            tú pulsas enviar en el chat en cada mensaje.
   Aprobar y enviar  (por defecto) apruebas en el panel y la extensión envía.
   Automático        la extensión envía sola, esperando unos segundos entre
                     mensajes (con "Detener" la paras). Los cambios a archivos
-                    siguen pidiendo tu aprobación. Puede ir contra los
+                    y los comandos siguen pidiendo tu aprobación. Puede ir contra los
                     términos de ChatGPT y poner en riesgo tu cuenta: úsalo
                     sabiendo eso.
 Si ChatGPT no acepta el envío hecho por la extensión, el panel te avisa y

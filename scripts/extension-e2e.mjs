@@ -1,10 +1,11 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020, TASK-021) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021, TASK-026) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
 //   E2E_SHOTS=<carpeta> node scripts/extension-e2e.mjs   # además guarda capturas del panel
 //   E2E_ONLY=modes node scripts/extension-e2e.mjs         # solo los modos de envío (~1 min)
+//   E2E_ONLY=commands node scripts/extension-e2e.mjs      # solo los comandos de terminal
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -30,6 +31,7 @@
 // 7. Modos de envío (TASK-021): aprobar y enviar, automático (aviso, cuenta
 //    regresiva, detener y seguir, el intervalo tras aprobar un cambio) y un
 //    sitio que rechaza el clic de la extensión (cae a manual).
+// 8. Comandos de terminal (TASK-026): aprobar o rechazar en el panel.
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -502,6 +504,50 @@ try {
   await u1.shot('6-historial')
   for (const t of [u1, u2, t1, t2]) await t.close()
   } // !only
+
+  // Comandos de terminal (TASK-026, ADR-0021): el panel muestra el comando
+  // y su carpeta; aprobado, corre y el resultado llega al chat; rechazado, no
+  // corre. El segundo comando empieza en la carpeta donde terminó el primero.
+  if (!only || only === 'commands') {
+    const dir = folder('proj-cmd')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=command&conv=cmd1', 'comandos')
+    const q = await openPanel(p.tabId, 'comandos', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'comandos: modo manual')
+    }
+    await newProject(q, 'Comandos', dir, 'comandos')
+    const runId = await panelSends(q, 'Prueba la terminal', 'comandos')
+    await userSends(p, V.a, 'comandos paso 1', 0)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'comandos: el panel muestra el comando por aprobar')
+    const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent, caution: !!c.querySelector('[name=caution]'), approve: c.querySelector('[name=approve]').textContent } })()`)
+    check(card.cmd.startsWith('mkdir -p sub && cd sub') && card.folder.endsWith(dir) && card.caution && card.approve === 'Ejecutar',
+      `comandos: la tarjeta muestra el texto exacto, la carpeta y el aviso (${card.folder})`)
+    check(await p.until(`${attr('phase')} === 'approval'`), 'comandos: el indicador de la página avisa que hay que aprobar en el panel')
+    await q.shot('11-comando')
+    await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
+    await sleep(1200)
+    check(!existsSync(join(dir, 'salida.txt')) && (await q.ev(ds('phase'))) === 'approval', 'comandos: nada corre antes de aprobar (un clic de script no aprueba)')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const second = await userSends(p, V.a, 'comandos paso 2', 1)
+    check(existsSync(join(dir, 'salida.txt')) && readFileSync(join(dir, 'salida.txt'), 'utf8') === 'hola desde sub\n', 'comandos: aprobado, el comando corre')
+    check(second.includes('hola desde sub') && second.includes('result: exit code 0') && second.includes('the working folder is now sub'),
+      'comandos: el resultado (salida, código y carpeta nueva) llega al chat')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === 'touch rechazado.txt'`), 'comandos: el segundo comando espera su aprobación')
+    check((await q.ev(`${Q('[name=approval] [name=folder]')}.textContent`)).endsWith(join(dir, 'sub')), 'comandos: el segundo comando corre donde terminó el primero')
+    await q.click(Q('[name=approval] [name=deny]'))
+    const third = await userSends(p, V.a, 'comandos paso 3', 2)
+    check(third.includes('rejected this command') && !existsSync(join(dir, 'sub', 'rechazado.txt')), 'comandos: rechazado, no corre y la IA recibe el rechazo')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'comandos: la tarea termina')
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('run_command mkdir -p sub') && steps.includes(': ejecutado') && steps.includes('run_command touch rechazado.txt: rechazado'), 'comandos: los pasos muestran ejecutado y rechazado')
+    await q.shot('12-comandos-terminada')
+    await q.close()
+    await p.close()
+  }
 
   // Modos de envío (TASK-021, ADR-0020). Con ?accept_synthetic=1 el sitio
   // acepta el clic de la extensión en enviar (lo registra como synthetic).

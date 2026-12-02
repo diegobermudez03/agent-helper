@@ -69,9 +69,19 @@ function actionLine(a) {
   if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
   else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
   else if (a.tool === 'apply_patch') result = { ok: 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
+  else if (a.tool === 'run_command') result = commandResult(a)
   else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
   const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
   return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}`
+}
+
+function commandResult(a) {
+  if (a.status === 'denied') return 'rechazado'
+  if (a.status !== 'ok') return 'falló'
+  const c = a.command
+  if (c?.timed_out) return 'se pasó del tiempo y se detuvo'
+  if (c?.exit_code === 0) return 'ejecutado'
+  return c?.exit_code != null ? `ejecutado, terminó con código ${c.exit_code}` : 'ejecutado'
 }
 
 // ---- Conexión con la pestaña ------------------------------------------------
@@ -267,17 +277,27 @@ function diffLines(diff) {
 
 function approvalCard(run, a) {
   const p = a.proposal
+  const c = a.command
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
     for (const b of card.querySelectorAll('button')) b.disabled = true
-    status.textContent = yes ? 'Aplicando…' : 'Rechazando…'
+    status.textContent = yes ? (c ? 'Ejecutando…' : 'Aplicando…') : 'Rechazando…'
     const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes })
     if (err) {
       status.textContent = err
       for (const b of card.querySelectorAll('button')) b.disabled = false
     }
   }
-  const card = h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
+  // Un comando no tiene los límites de las operaciones de archivos: se
+  // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
+  const card = c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
+    h('h2', {}, 'Ejecutar un comando', h('span', { class: 'badge' }, 'terminal')),
+    h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
+    h('pre', { class: 'wrap', name: 'folder' }, c.dir),
+    h('pre', { class: 'wrap', name: 'command' }, c.command),
+    h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso. Apruébalo solo si entiendes lo que hace.'),
+    h('div', { class: 'row grow' }, btn('approve', 'Ejecutar', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    status) : h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
     h('h2', {}, (p.create ? 'Crear ' : 'Cambiar ') + p.path, h('span', { class: 'badge' }, `+${p.added} −${p.removed}`)),
     h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
     h('pre', { name: 'diff' }, diffLines(p.diff)),
@@ -341,7 +361,7 @@ function renderChat() {
   }
   box.replaceChildren(...v.runs.map((r) => {
     const isActive = v.active?.runId === r.id
-    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && a.proposal)
+    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command))
     let end = null
     if (r.final_text) end = h('div', { class: 'bubble final', name: 'final' }, r.final_text)
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
@@ -414,7 +434,7 @@ setInterval(() => {
 const MODE_TEXT = {
   manual: ['Manual', 'tú pulsas enviar en el chat en cada mensaje.'],
   approve: ['Aprobar y enviar', 'revisas cada mensaje aquí y, al aprobarlo, la extensión lo envía.'],
-  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos siguen pidiendo tu aprobación.'],
+  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos y los comandos siguen pidiendo tu aprobación.'],
 }
 const riskText = (label) =>
   `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
@@ -657,6 +677,7 @@ function renderHistory() {
 // Destino de una acción del historial (las del chat ya lo traen).
 function target(a) {
   if (a.proposal) return a.proposal.path
+  if (a.command) return a.command.command
   try {
     const args = JSON.parse(a.args)
     if (Array.isArray(args.paths)) return args.paths.join(', ')

@@ -38,8 +38,8 @@ export const TOOL_LABEL: Record<string, string> = {
   read_file: 'Leer archivo',
   search_files: 'Buscar en archivos',
   apply_patch: 'Editar archivo',
-  run_tests: 'Correr pruebas',
-  read_test_output: 'Leer salida de pruebas',
+  run_command: 'Ejecutar comando',
+  read_command_output: 'Leer salida de un comando',
 }
 
 // argsSummary muestra el dato más útil de los argumentos de una herramienta.
@@ -47,7 +47,7 @@ export function argsSummary(args: string): string {
   try {
     const v = JSON.parse(args) as Record<string, unknown>
     const parts: string[] = []
-    for (const key of ['path', 'query', 'pattern', 'dir', 'packages', 'run', 'output_id', 'id']) {
+    for (const key of ['path', 'query', 'pattern', 'command', 'cwd', 'output_id', 'id']) {
       const x = v[key]
       if (x === undefined || x === null || x === '') continue
       parts.push(Array.isArray(x) ? x.join(' ') : String(x))

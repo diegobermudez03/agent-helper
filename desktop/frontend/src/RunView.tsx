@@ -128,6 +128,25 @@ function ActionRow({
         </div>
       )}
 
+      {a.command && a.state !== 'done' && (
+        <div className="proposal">
+          <div className="proposal-head">
+            <span className="mono">{a.command.dir}</span>
+          </div>
+          <pre className="mono">{a.command.command}</pre>
+          {a.state === 'awaiting_approval' && (
+            <div className="decide">
+              <button className="primary" disabled={busy} data-testid="approve" onClick={() => act(() => EngineService.Decide(runId, a.id, true))}>
+                Ejecutar
+              </button>
+              <button disabled={busy} data-testid="reject" onClick={() => act(() => EngineService.Decide(runId, a.id, false))}>
+                Rechazar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {a.state === 'indeterminate' && (
         <div className="indeterminate">
           <p>

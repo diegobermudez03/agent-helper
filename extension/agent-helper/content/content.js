@@ -14,7 +14,8 @@
 //      está vacío) y espera. Cuando aparece un mensaje nuevo del usuario (lo
 //      envió él) y luego la respuesta del chat termina, la entrega con
 //      runs.reply {run_id, step: Run.StepCount, text}.
-//    - awaiting_approval: el panel muestra el diff con aprobar y rechazar.
+//    - awaiting_approval: el panel muestra el diff o el comando (con su
+//      carpeta) para aprobar o rechazar.
 //    - al terminar, la suelta: el siguiente mensaje abre otro ciclo en el
 //      mismo chat.
 // 4. Publica una vista (proyecto, chat con sus ciclos y pasos, fase actual)
@@ -536,9 +537,11 @@
         break
       case 'awaiting_approval':
         phase = 'approval'
-        message = (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.proposal)
-          ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
-          : 'Esperando una decisión sobre una acción.'
+        message = (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.command)
+          ? 'Revisa el comando propuesto en el panel y apruébalo o recházalo.'
+          : (detail.actions ?? []).some((a) => a.state === 'awaiting_approval' && a.proposal)
+            ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
+            : 'Esperando una decisión sobre una acción.'
         break
       case 'created':
       case 'running':
@@ -571,9 +574,10 @@
 
   // ---- Vista para el panel -------------------------------------------------
 
-  // Destino de una acción para mostrarla: ruta, patrón o archivos.
+  // Destino de una acción para mostrarla: ruta, patrón, archivos o comando.
   function actionTarget(a) {
     if (a.proposal) return a.proposal.path
+    if (a.command) return a.command.command
     try {
       const args = JSON.parse(a.args)
       if (Array.isArray(args.paths)) return args.paths.join(', ')
@@ -591,7 +595,7 @@
     return runs.map((r) => {
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
-        error: clip(a.error, 300), proposal: a.proposal ?? null,
+        error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null,
       }))
       const proposal = r.memory_proposal ?? ''
       return {
