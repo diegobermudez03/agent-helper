@@ -67,6 +67,16 @@ func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
 		env = slices.DeleteFunc(env, func(kv string) bool { n, _, _ := strings.Cut(kv, "="); return n == k })
 		env = append(env, k+"="+v)
 	}
+	// uvx y el Python incluido (ADR-0031); el entorno propio del servidor
+	// puede cambiar estas variables.
+	var pathFirst []string
+	if dir := s.cfg.PyEnv.BinDir(); dir != "" {
+		pathFirst = []string{dir}
+		for _, kv := range s.cfg.PyEnv.Vars() {
+			k, v, _ := strings.Cut(kv, "=")
+			set(k, v)
+		}
+	}
 	keys := make([]string, 0, len(m.Env))
 	for k := range m.Env {
 		keys = append(keys, k)
@@ -83,7 +93,7 @@ func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
 		}
 		set(name, v)
 	}
-	return mcp.Spec{ID: m.ID, Name: m.Name, Command: m.Command, Args: m.Args, Env: env, Dir: s.cfg.Home, Shell: s.cfg.MCPShell}
+	return mcp.Spec{ID: m.ID, Name: m.Name, Command: m.Command, Args: m.Args, Env: env, Dir: s.cfg.Home, Shell: s.cfg.MCPShell, PathFirst: pathFirst}
 }
 
 func (s *Service) mcpOut(m store.MCPServer) api.MCPServer {

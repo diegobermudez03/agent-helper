@@ -100,6 +100,13 @@ const (
 	// MethodSupportReport devuelve lo que el motor aporta al informe para
 	// soporte, ya sin datos personales.
 	MethodSupportReport = "support.report"
+
+	// Entorno de trabajo incluido (TASK-031, ADR-0031).
+	// MethodEnvStatus devuelve el estado del Python incluido.
+	MethodEnvStatus = "env.status"
+	// MethodEnvRepair rehace el Python incluido (o lo reintenta tras un
+	// error). Solo desde el panel.
+	MethodEnvRepair = "env.repair"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
@@ -744,7 +751,40 @@ type SupportReport struct {
 	MCPServers int            `json:"mcp_servers"`
 	MCPEnabled int            `json:"mcp_enabled"`
 	MCPRunning int            `json:"mcp_running"`
-	Logs       []SupportLog   `json:"logs"`
+	// Python es el estado del Python incluido (sin rutas ni salida de uv).
+	Python PythonEnvSummary `json:"python"`
+	Logs   []SupportLog     `json:"logs"`
+}
+
+// PythonEnvSummary es el Python incluido en el informe para soporte.
+type PythonEnvSummary struct {
+	State   string `json:"state"`
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// EnvStatus responde a env.status.
+type EnvStatus struct {
+	Python PythonEnv `json:"python"`
+}
+
+// PythonEnv es el estado del Python incluido. State: unavailable (la
+// instalación no trae uv), missing, preparing, ready o error. Mientras se
+// prepara, Phase (python, venv, packages, check) es el paso Step de Steps.
+// Usable: python3 ya funciona (listo, o el entorno de una versión anterior
+// mientras se prepara el nuevo). Network: el error parece de falta de red.
+// Detail es la cola de la salida de uv (puede llevar rutas del equipo).
+type PythonEnv struct {
+	State     string   `json:"state"`
+	Phase     string   `json:"phase,omitempty"`
+	Step      int      `json:"step,omitempty"`
+	Steps     int      `json:"steps"`
+	Usable    bool     `json:"usable"`
+	Version   string   `json:"version,omitempty"`
+	Libraries []string `json:"libraries"`
+	Error     string   `json:"error,omitempty"`
+	Network   bool     `json:"network,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
 }
 
 // SupportLog son las últimas líneas de error de un registro, ya limpias.

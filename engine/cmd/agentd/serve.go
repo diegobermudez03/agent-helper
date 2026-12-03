@@ -13,6 +13,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/service"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/trash"
@@ -33,6 +34,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	convBytes := fs.Int("conversation-bytes", envInt("AGENTD_CONVERSATION_BYTES"), "development only: size of a web chat conversation (bytes sent and received) at which the engine continues in a new one; default $AGENTD_CONVERSATION_BYTES or each site's own")
 	keys := fs.String("keyring", envOr("AGENTD_KEYRING", "system"), "where MCP server secrets are kept: system (the OS keychain) or memory (development only: lost on exit); default $AGENTD_KEYRING or system")
 	trashMode := fs.String("trash", envOr("AGENTD_TRASH", "system"), "where delete_path sends what it deletes: system (the OS trash, when there is one) or off (development only: delete; the engine keeps its copy to undo); default $AGENTD_TRASH or system")
+	uvPath := fs.String("uv", envOr("AGENTD_UV", "auto"), "uv binary that prepares the bundled Python: auto (uv next to agentd, as installed), a path, or off (no bundled Python); default $AGENTD_UV or auto")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -67,6 +69,21 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		return exitUsage
 	}
 	logger := log.New(a.stderr, "agentd: ", log.LstdFlags)
+	switch *uvPath {
+	case "off":
+		*uvPath = ""
+	case "auto":
+		*uvPath = ""
+		if exe, err := os.Executable(); err == nil {
+			*uvPath = pyenv.UVNextTo(exe)
+		}
+	default:
+		abs, err := filepath.Abs(*uvPath)
+		if err != nil {
+			return a.fail(err)
+		}
+		*uvPath = abs
+	}
 	// engine.shutdown (TASK-041) cierra el motor como una señal.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -123,7 +140,9 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		// (enginelink); el host, en <dir>/agentd-host.log.
 		LogFiles:    []string{filepath.Join(*dir, ipc.LogName), filepath.Join(*dir, ipc.HostLogName)},
 		KeyringName: *keys,
-		Logf:        logger.Printf,
+		// El Python incluido (TASK-031, ADR-0031) vive junto a la base.
+		PyEnv: pyenv.New(pyenv.Config{UV: *uvPath, Dir: filepath.Join(dataDir, "pyenv"), Env: command.FilterEnv(os.Environ()), Logf: logger.Printf}),
+		Logf:  logger.Printf,
 	})
 	for name, h := range svc.Methods() {
 		methods[name] = h

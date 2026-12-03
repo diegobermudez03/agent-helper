@@ -104,7 +104,12 @@ type Config struct {
 	// Env es el entorno de partida (por defecto os.Environ()). Siempre se
 	// filtra con FilterEnv.
 	Env []string
-	Now func() time.Time
+	// PathFirst son carpetas que van al principio del PATH (el Python
+	// incluido, ADR-0031). Se anteponen dentro del guion, después de que la
+	// shell lea el perfil: en macOS, path_helper de /etc/zprofile reordena el
+	// PATH y las dejaría detrás de /usr/bin.
+	PathFirst []string
+	Now       func() time.Time
 }
 
 // Runner ejecuta comandos, uno a la vez.
@@ -344,18 +349,34 @@ type result struct {
 	duration    time.Duration
 }
 
-// script envuelve el comando: al salir (también con exit) deja la carpeta
-// final en el archivo de $AGENT_HELPER_CWD_FILE.
-func script(command string) string {
-	return "trap 'pwd -P >\"$" + cwdFileEnv + "\" 2>/dev/null' EXIT\n" + command + "\n"
+// script envuelve el comando: antepone pathFirst al PATH y, al salir
+// (también con exit), deja la carpeta final en el archivo de
+// $AGENT_HELPER_CWD_FILE.
+func script(command string, pathFirst []string) string {
+	var b strings.Builder
+	if len(pathFirst) > 0 {
+		b.WriteString("PATH=")
+		for i, d := range pathFirst {
+			if i > 0 {
+				b.WriteString(":")
+			}
+			b.WriteString(shQuote(d))
+		}
+		b.WriteString("\"${PATH:+:$PATH}\"; export PATH\n")
+	}
+	b.WriteString("trap 'pwd -P >\"$" + cwdFileEnv + "\" 2>/dev/null' EXIT\n" + command + "\n")
+	return b.String()
 }
+
+// shQuote cita para sh entre comillas simples.
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func (r *Runner) execute(ctx context.Context, p *Plan, cwdFile string, c *capture) (result, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return result{}, errf(KindIO, "could not start the command")
 	}
-	args := []string{"-c", script(p.Command)}
+	args := []string{"-c", script(p.Command, r.cfg.PathFirst)}
 	if r.cfg.Login {
 		args = append([]string{"-l"}, args...)
 	}

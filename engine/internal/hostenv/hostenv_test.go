@@ -84,3 +84,33 @@ func has(l []string, s string) bool {
 	}
 	return false
 }
+
+// Con el Python incluido, python3 se describe con él (nunca como ausente
+// ni como el del sistema) en sus tres estados.
+func TestDescribeBundledPython(t *testing.T) {
+	libs := []string{"openpyxl", "python-docx"}
+	for _, c := range []struct {
+		b    Bundled
+		want []string
+	}{
+		{Bundled{Usable: true, Version: "3.13.9", Libraries: libs}, []string{"python3 and python run Python 3.13.9 included", "openpyxl, python-docx", "pip install", "uvx"}},
+		{Bundled{Preparing: true, Libraries: libs}, []string{"still being installed", "openpyxl, python-docx"}},
+		{Bundled{Error: "no internet connection while downloading Python", Libraries: libs}, []string{"could not be installed (no internet connection while downloading Python)", "Repair"}},
+	} {
+		info := Detect(probe("darwin", map[string]string{"python3": "/usr/bin/python3"}, false))
+		b := c.b
+		info.Bundled = &b
+		text := info.Describe()
+		for _, w := range c.want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%+v: missing %q in %q", c.b, w, text)
+			}
+		}
+		if strings.Contains(text, "Not installed (do not try them): python3") || strings.Contains(text, ", python3") {
+			t.Errorf("python3 listed as a system tool: %q", text)
+		}
+		if strings.Contains(text, "/") {
+			t.Errorf("path in %q", text)
+		}
+	}
+}

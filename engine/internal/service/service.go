@@ -27,6 +27,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
@@ -96,7 +97,10 @@ type Config struct {
 	// informe.
 	LogFiles    []string
 	KeyringName string
-	Logf        func(format string, args ...any)
+	// PyEnv es el Python incluido (ADR-0031): los comandos y los servidores
+	// MCP ven su bin/ primero en el PATH. nil = sin Python incluido.
+	PyEnv *pyenv.Env
+	Logf  func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -153,10 +157,10 @@ func New(cfg Config) *Service {
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, cfg.PyEnv),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
-		HostEnv:  hostEnvText(),
+		HostEnv:  hostEnvText(cfg.PyEnv),
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
 			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
 			if err != nil {
@@ -185,6 +189,9 @@ func (s *Service) Start(ctx context.Context) error {
 		s.kick(r.ID)
 	}
 	s.pruneUndo()
+	if s.cfg.PyEnv != nil {
+		s.cfg.PyEnv.Start(ctx)
+	}
 	return nil
 }
 
@@ -194,6 +201,9 @@ func (s *Service) Start(ctx context.Context) error {
 func (s *Service) Wait() {
 	s.wg.Wait()
 	s.mcp.Close()
+	if s.cfg.PyEnv != nil {
+		s.cfg.PyEnv.Wait()
+	}
 }
 
 // modelFor usa el proveedor del chat de la ejecución.
@@ -283,6 +293,8 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPTest:             handle(s.mcpTest),
 		api.MethodEngineShutdown:      handle(s.shutdown),
 		api.MethodSupportReport:       handle(s.supportReport),
+		api.MethodEnvStatus:           handle(s.envStatus),
+		api.MethodEnvRepair:           handle(s.envRepair),
 	}
 }
 
@@ -880,7 +892,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract, nil)
+	return openEnv(dataDir, "", nil, extract, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -888,8 +900,9 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // workspace.HomeSecretPatterns) y con las herramientas MCP del motor
 // (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
-// papelera bin (nil = borra; ADR-0028).
-func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func) func(context.Context, store.Run) (*run.Env, error) {
+// papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
+// incluido py (nil = ninguno; ADR-0031).
+func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, py *pyenv.Env) func(context.Context, store.Run) (*run.Env, error) {
 	return func(_ context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -911,7 +924,12 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 			ws.Close()
 			return nil, err
 		}
-		cmds, err := command.New(command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true})
+		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true}
+		if dir := py.BinDir(); dir != "" {
+			cc.PathFirst = []string{dir}
+			cc.Env = append(os.Environ(), py.Vars()...)
+		}
+		cmds, err := command.New(cc)
 		if err == nil {
 			err = cmds.Register(reg)
 		}

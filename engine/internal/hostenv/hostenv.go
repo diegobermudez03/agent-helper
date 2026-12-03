@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -57,6 +58,20 @@ type Info struct {
 	Shell   string
 	Present []string // etiquetas ordenadas
 	Absent  []string
+	// Bundled es el Python incluido (ADR-0031); nil si la instalación no lo
+	// trae. Si está, python3 se describe con él y no con el del sistema.
+	Bundled *Bundled
+}
+
+// Bundled describe el Python incluido.
+type Bundled struct {
+	// Usable: python3 ya funciona. Si no, Preparing dice si se está
+	// instalando; si tampoco, Error dice por qué falló.
+	Usable    bool
+	Preparing bool
+	Version   string
+	Libraries []string
+	Error     string
 }
 
 // SystemProbe consulta el equipo real. shell es la shell que usará
@@ -132,11 +147,35 @@ func (i Info) Describe() string {
 		b.WriteString("; run_command uses " + i.Shell)
 	}
 	b.WriteString(".\n")
-	if len(i.Present) > 0 {
-		b.WriteString("Available: " + strings.Join(i.Present, ", ") + ".\n")
+	present, absent := i.Present, i.Absent
+	if i.Bundled != nil {
+		notPython := func(s string) bool { return s == "python3" }
+		present = slices.DeleteFunc(slices.Clone(present), notPython)
+		absent = slices.DeleteFunc(slices.Clone(absent), notPython)
 	}
-	if len(i.Absent) > 0 {
-		b.WriteString("Not installed (do not try them): " + strings.Join(i.Absent, ", ") + ".\n")
+	if len(present) > 0 {
+		b.WriteString("Available: " + strings.Join(present, ", ") + ".\n")
+	}
+	if len(absent) > 0 {
+		b.WriteString("Not installed (do not try them): " + strings.Join(absent, ", ") + ".\n")
+	}
+	if p := i.Bundled; p != nil {
+		libs := strings.Join(p.Libraries, ", ")
+		switch {
+		case p.Usable:
+			v := "a Python"
+			if p.Version != "" {
+				v = "Python " + p.Version
+			}
+			b.WriteString("python3 and python run " + v + " included with Agent Helper (not the system one), with " + libs +
+				": use it for scripts that read or write Excel, Word, PowerPoint and PDF files, images and charts. Install other packages with pip install <name>. uv and uvx are available.\n")
+		case p.Preparing:
+			b.WriteString("python3 and python will run a Python included with Agent Helper, with " + libs +
+				"; it is still being installed (a few minutes the first time): if python3 says it is not ready, wait or tell the user. uv and uvx are available.\n")
+		default:
+			b.WriteString("The Python included with Agent Helper could not be installed (" + p.Error +
+				"): python3 does not work until the user presses Repair under Python in Help, in the Agent Helper side panel.\n")
+		}
 	}
 	return b.String()
 }

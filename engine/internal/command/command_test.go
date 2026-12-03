@@ -249,6 +249,37 @@ func TestLoginZsh(t *testing.T) {
 	}
 }
 
+// PathFirst gana aunque el perfil reescriba el PATH (como path_helper en
+// macOS), y una ruta con espacios y comillas no rompe el guion (ADR-0031).
+func TestPathFirstAfterProfile(t *testing.T) {
+	if !isExec("/bin/zsh") {
+		t.Skip("no zsh")
+	}
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".zprofile"), "PATH=/usr/bin:/bin; export PATH\n")
+	bin := filepath.Join(t.TempDir(), "Application Support", "it's", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\necho bundled \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(Config{Workdir: root, Home: home, OutputDir: filepath.Join(t.TempDir(), "o"), Shell: "/bin/zsh", Login: true,
+		Env: []string{"PATH=/opt/elsewhere:/usr/bin:/bin", "HOME=" + home, "ZDOTDIR=" + home}, PathFirst: []string{bin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.Prepare(Args{Command: `python3 -c x; echo "PATH=$PATH"`}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Run(context.Background(), p)
+	if err != nil || !strings.Contains(out.Text, "bundled -c x") || !strings.Contains(out.Text, "PATH="+bin+":/usr/bin:/bin") {
+		t.Fatalf("%v\n%s", err, out.Text)
+	}
+}
+
 // --- timeout, cancelación, árbol de procesos ----------------------------------
 
 func TestTimeoutKillsProcessTree(t *testing.T) {

@@ -18,8 +18,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -53,6 +56,9 @@ type Spec struct {
 	// usuario con perfil (-l): así encuentra npx, uvx o node del PATH de
 	// Homebrew aunque el motor lo haya lanzado Chrome con un entorno mínimo.
 	Shell string
+	// PathFirst son carpetas que van al principio del PATH (el Python
+	// incluido y uvx, ADR-0031), después del perfil de la shell.
+	PathFirst []string
 }
 
 // Tool es una herramienta de un servidor (tools/list).
@@ -181,14 +187,16 @@ func Start(ctx context.Context, spec Spec, clientVersion string) (*Client, error
 		return nil, errors.New("the server has no command")
 	}
 	var cmd *exec.Cmd
+	env := spec.Env
 	if spec.Shell != "" {
 		// exec "$0" "$@": la shell solo carga el perfil y se reemplaza por el
 		// comando, con los argumentos tal cual (sin volver a partirlos).
-		cmd = exec.Command(spec.Shell, append([]string{"-l", "-c", `exec "$0" "$@"`, spec.Command}, spec.Args...)...)
+		cmd = exec.Command(spec.Shell, append([]string{"-l", "-c", pathFirstScript(spec.PathFirst) + `exec "$0" "$@"`, spec.Command}, spec.Args...)...)
 	} else {
-		cmd = exec.Command(spec.Command, spec.Args...)
+		env = withPathFirst(env, spec.PathFirst)
+		cmd = exec.Command(lookPathIn(spec.Command, spec.PathFirst), spec.Args...)
 	}
-	cmd.Env = spec.Env
+	cmd.Env = env
 	cmd.Dir = spec.Dir
 	// Si un nieto retiene stderr tras salir el servidor, Wait no espera más.
 	cmd.WaitDelay = closeWait
@@ -580,4 +588,52 @@ func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// pathFirstScript antepone dirs al PATH dentro del guion de la shell (tras
+// leer el perfil, que en macOS reordena el PATH).
+func pathFirstScript(dirs []string) string {
+	if len(dirs) == 0 {
+		return ""
+	}
+	q := make([]string, len(dirs))
+	for i, d := range dirs {
+		q[i] = "'" + strings.ReplaceAll(d, "'", `'\''`) + "'"
+	}
+	return "PATH=" + strings.Join(q, ":") + `"${PATH:+:$PATH}"; export PATH; `
+}
+
+// withPathFirst antepone dirs a la variable PATH de env (sin shell).
+func withPathFirst(env, dirs []string) []string {
+	if len(dirs) == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	path := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	p := strings.Join(dirs, string(os.PathListSeparator))
+	if path != "" {
+		p += string(os.PathListSeparator) + path
+	}
+	return append(out, "PATH="+p)
+}
+
+// lookPathIn busca un comando sin carpeta primero en dirs: exec.Command lo
+// buscaría en el PATH del motor, no en el del proceso.
+func lookPathIn(command string, dirs []string) string {
+	if strings.ContainsAny(command, `/\`) {
+		return command
+	}
+	for _, d := range dirs {
+		if p, err := exec.LookPath(filepath.Join(d, command)); err == nil {
+			return p
+		}
+	}
+	return command
 }

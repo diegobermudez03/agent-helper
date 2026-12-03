@@ -146,6 +146,27 @@ func TestShellLaunchKeepsArgs(t *testing.T) {
 	}
 }
 
+// Un servidor por nombre (como uvx) se encuentra en PathFirst, con shell y
+// sin ella, y el servidor ve esas carpetas primero en su PATH (ADR-0031).
+func TestPathFirstFindsServer(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "it's bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(serverBin, filepath.Join(dir, "bundled-server")); err != nil {
+		t.Fatal(err)
+	}
+	for _, shell := range []string{"/bin/sh", ""} {
+		s := Spec{ID: "srv_p", Name: "p", Command: "bundled-server", Args: []string{"--name", "p", "--env", "PATH"},
+			Env: []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}, Shell: shell, PathFirst: []string{dir}}
+		c := start(t, s)
+		res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`))
+		if err != nil || !strings.HasPrefix(FormatResult(res), "x PATH="+dir+":") {
+			t.Fatalf("shell %q: echo = %q, %v", shell, FormatResult(res), err)
+		}
+	}
+}
+
 func newManager(t *testing.T, specs *[]Spec) *Manager {
 	m := NewManager(ManagerConfig{ClientVersion: "t", Catalog: func(context.Context) ([]Spec, error) { return *specs, nil }})
 	t.Cleanup(m.Close)

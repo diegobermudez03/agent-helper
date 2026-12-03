@@ -1,0 +1,35 @@
+# Bibliotecas del Python incluido (TASK-031, ADR-0031). Cierre completo de
+# dependencias, cada una fijada con ==. Después de cambiar esta lista:
+#   node scripts/pyenv-lock.mjs
+# regenera requirements.txt (con los hashes de PyPI) y comprueba que cada
+# dependencia esté aquí y tenga wheels para Python 3.13 en macOS (arm64,
+# x86_64) y Windows (x64, arm64). Licencias: ADR-0031.
+
+# Excel
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+xlsxwriter==3.3.5
+xlrd==2.0.2
+# Word y PowerPoint
+python-docx==1.2.0
+python-pptx==1.0.2
+lxml==6.2.1
+typing-extensions==4.16.0
+# PDF
+pypdf==7.2.0
+reportlab==5.1.3
+charset-normalizer==3.5.3
+# Imágenes y gráficos
+pillow==13.0.0
+matplotlib==3.11.2
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+kiwisolver==1.5.1
+packaging==26.4
+pyparsing==3.3.3
+# Datos
+numpy==2.5.5
+pandas==3.1.2
+python-dateutil==4.0.0
+tzdata==2026.6

@@ -118,6 +118,8 @@ func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportRep
 	if s.cfg.MCPShell == "" {
 		rep.Shell = ""
 	}
+	py := s.cfg.PyEnv.Status()
+	rep.Python = api.PythonEnvSummary{State: string(py.State), Version: py.Version, Error: py.Error}
 	if rep.Keyring == "" {
 		rep.Keyring = "memory"
 	}
