@@ -53,7 +53,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); buscar dentro de ellos (TASK-033); crear Word y Excel (TASK-031).
 - Contexto entre conversaciones escrito por la IA, historial bajo demanda y conversaciones más largas en planes de pago (TASK-034, ADR-0026; **Hecha** el 2026-12-03).
 - Entorno de trabajo incluido (`uv`, Python con bibliotecas, Node para MCP) y descripción del equipo para la IA (TASK-031, TASK-042, ADR-0027).
-- Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038, ADR-0028; **Hecha** en macOS el 2026-12-03, Windows en TASK-046), aviso de datos y defensa contra instrucciones inyectadas (TASK-039, ADR-0029; **Hecha** el 2026-12-03), actualizaciones e informe para soporte (TASK-041).
+- Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038, ADR-0028; **Hecha** en macOS el 2026-12-03, Windows en TASK-046), aviso de datos y defensa contra instrucciones inyectadas (TASK-039, ADR-0029; **Hecha** el 2026-12-03), actualizaciones e informe para soporte (TASK-041, ADR-0030; **Hecha** en macOS el 2026-12-03).
 - Seguir en otro proveedor al llegar al límite del plan gratuito (TASK-040); adjuntar archivos desde el panel (TASK-037).
 - MCP por HTTP con OAuth + PKCE y un conector autenticado (TASK-035); catálogo de conectores en el panel (TASK-036). El cliente stdio llegó en F2 (TASK-023).
 - Exportación e importación de proyectos (TASK-032).

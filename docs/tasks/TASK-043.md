@@ -17,6 +17,7 @@ ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la 
 - Rutas y seguridad (`internal/workspace`): mayúsculas/minúsculas sin distinguir en la lista de secretos, nombres cortos 8.3 (`PROGRA~1`), flujos alternativos (`archivo.txt:flujo`), nombres reservados (`CON`, `NUL`, `COM1`), unidades y rutas UNC, uniones (*junctions*) y enlaces simbólicos con `os.Root`; `CheckRoot` (`C:\Users`, `C:\`); secretos de la carpeta personal de Windows (`AppData`, `NTUSER.DAT*`, `.ssh`…). CRLF ya lo trata `apply_patch` (verificar).
 - Carpeta de datos: `%LOCALAPPDATA%\AgentHelper` (la decisión final en el ADR).
 - `doctext.Subprocess` usa `Dir = "/"`: cambiar a una carpeta válida en los dos sistemas.
+- Versión de Windows para el informe para soporte (TASK-041): hoy `service.osVersion` solo existe en macOS (`osversion_darwin.go`); añadir `osversion_windows.go` (p. ej. `RtlGetVersion` o el registro) y comprobar que `internal/support` limpia rutas `C:\Users\<nombre>\…` y UNC en registros reales.
 
 ## Criterios de aceptación
 
