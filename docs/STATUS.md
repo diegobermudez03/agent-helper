@@ -1,10 +1,10 @@
 # Estado
 
-Actualizado: 2026-12-02
+Actualizado: 2026-12-03
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel) quedó hecha; siguen TASK-031 (crear Word y Excel) y TASK-032 (exportar e importar proyectos), los pasos que faltan del hito de F3.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel) y TASK-034 (contexto entre conversaciones) quedaron hechas; siguen TASK-031 (crear Word y Excel) y TASK-032 (exportar e importar proyectos), los pasos que faltan del hito de F3.
 
 ## Tareas
 
@@ -43,13 +43,18 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-031 | Crear documentos Word y Excel (F3) | Pendiente | 029 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
-| TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Pendiente | 022 |
+| TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
 
 ## Tarea activa
 
-Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. La prueba manual en Gemini dejó dos arreglos: el lector de PDF (copiado a `engine/internal/pdf`) ahora lee las fuentes Type 3 de los PDF impresos por navegadores, y la extensión ya no vacía el panel al terminar un ciclo en Gemini. La extensión 0.10.0 muestra la respuesta final con formato Markdown. Pedidos de Juan Diego tras la prueba: TASK-033 (buscar dentro de documentos) y TASK-034 (traspaso con notas de la IA, memoria exigida, historial bajo demanda, conversaciones más largas en planes de pago). Próxima: TASK-034.
+Ninguna. TASK-034 quedó hecha (ADR-0026, esquema 9, extensión 0.11.0):
+
+- Antes de un traspaso por tamaño, el motor pide a la IA notas en la conversación que se cierra (un mensaje más) y el traspaso las lleva; si no llegan, el chat ya no acepta mensajes o el usuario pide seguir en otra, el traspaso sale sin ellas, como antes.
+- La memoria se exige cuando el ciclo cambió algo (Goal, State, Decisions, Next steps; menos de ~3000 caracteres); si la IA cierra sin ella tras cambiar archivos, el motor se lo recuerda una vez. `"memory": ""` ya no borra la memoria.
+- `project_history` da a la IA todas las tareas anteriores del proyecto, en páginas y con búsqueda.
+- Ajuste "Uso un plan de pago" por sitio en el panel (ChatGPT 128 KB, Gemini 320 KB por conversación; gratis sigue en 64 KB).
 
 ## Bloqueos
 
@@ -65,6 +70,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-034 (contexto entre conversaciones) en una sesión nueva; luego TASK-033, TASK-035 y TASK-036 (conectores remotos y catálogo) y TASK-031.
+Ejecutar TASK-033 (buscar dentro de PDF, Word y Excel) en una sesión nueva; luego TASK-035 y TASK-036 (conectores remotos y catálogo) y TASK-031.
 
-Para Juan Diego, cuando quiera (no bloquea): volver a probar la tesis en Gemini con los dos arreglos (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.10.0 en `chrome://extensions`; chat nuevo), y un Word y un Excel reales; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.11.0 en `chrome://extensions`; chat nuevo, para que la IA reciba las reglas nuevas) y probar una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (el panel muestra "con notas que la IA escribió antes de pasar"); si usa un plan de pago, marcarlo en los ajustes de envío. También siguen pendientes: un Word y un Excel reales, el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (ahora también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

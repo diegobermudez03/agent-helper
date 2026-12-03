@@ -1,7 +1,7 @@
 # ADR-0018: Protocolo v2 para chats web
 
 - Fecha: 2026-12-01
-- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016.
+- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`.
 
 ## Contexto
 
