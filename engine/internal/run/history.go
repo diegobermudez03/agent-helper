@@ -154,6 +154,9 @@ func (r *Runner) projectHistory(ctx context.Context, cur store.Run, a historyArg
 			}
 			fmt.Fprintf(&b, " · changed: %s%s", strings.Join(files, ", "), more)
 		}
+		if !t.run.UndoneAt.IsZero() {
+			b.WriteString(" · undone by the user")
+		}
 		fmt.Fprintf(&b, "\n  Task: %s\n", oneLine(t.run.Goal, historyGoalLine))
 		if t.run.FinalText != "" {
 			fmt.Fprintf(&b, "  Answer: %s\n", oneLine(t.run.FinalText, historyFinalLine))
@@ -198,9 +201,16 @@ func (r *Runner) historyDetail(ctx context.Context, t historyTask, c store.Chat)
 		}
 		fmt.Fprintf(&b, "Files changed: %s%s\n", strings.Join(files, ", "), more)
 	}
+	if !t.run.UndoneAt.IsZero() {
+		b.WriteString(UndoneNote + "\n")
+	}
 	b.WriteString("Files may have changed since; read them again before editing.\n")
 	return tools.Output{Text: b.String()}, nil
 }
+
+// UndoneNote dice a la IA que el usuario deshizo los cambios de archivos de
+// una tarea (ADR-0028).
+const UndoneNote = "The user undid this task's file changes afterwards (commands it ran were not undone)."
 
 func (r *Runner) changedFilesOf(ctx context.Context, runID string) ([]string, error) {
 	acts, err := r.cfg.Store.Actions(ctx, runID)

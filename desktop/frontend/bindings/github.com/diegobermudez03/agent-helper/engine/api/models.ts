@@ -343,6 +343,13 @@ export interface Run {
      * extensión al empezar el ciclo (StartRunParams.PaidPlan).
      */
     "conversation_budget"?: number;
+
+    /**
+     * UndoneAt: cuándo el usuario deshizo los cambios de archivos de la
+     * tarea (0 = no se deshicieron); Undo resume lo revertido.
+     */
+    "undone_at"?: number;
+    "undo"?: UndoSummary | null;
 }
 
 /**
@@ -362,4 +369,24 @@ export interface RunDetail {
      * Handoffs son los cambios de conversación del proveedor en el ciclo.
      */
     "handoffs"?: Handoff[] | null;
+}
+
+/**
+ * UndoSummary cuenta lo que hizo runs.undo.
+ */
+export interface UndoSummary {
+    /**
+     * revertidos
+     */
+    "undone": number;
+
+    /**
+     * ya estaban como antes
+     */
+    "done": number;
+
+    /**
+     * sin copia: no se pudieron revertir
+     */
+    "lost": number;
 }

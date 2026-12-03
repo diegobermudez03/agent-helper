@@ -13,5 +13,6 @@ export type {
     Provider,
     ProvidersResult,
     Run,
-    RunDetail
+    RunDetail,
+    UndoSummary
 } from "./models.js";

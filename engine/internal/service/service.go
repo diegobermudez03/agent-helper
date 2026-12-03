@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
@@ -29,6 +30,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+	"github.com/diegobermudez03/agent-helper/engine/internal/trash"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
@@ -76,7 +78,10 @@ type Config struct {
 	// propio proceso (pruebas); el motor real pasa doctext.Subprocess
 	// (ADR-0025).
 	Extract doctext.Extractor
-	Logf    func(format string, args ...any)
+	// Trash manda a la papelera del sistema lo que borra delete_path
+	// (ADR-0028). nil = se borra (la copia del motor permite deshacer).
+	Trash trash.Func
+	Logf  func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -91,6 +96,10 @@ type Service struct {
 
 	mu      sync.Mutex
 	drivers map[string]*driverState
+	// undoing marca las tareas que se están deshaciendo; lastPrune es la
+	// última limpieza de copias para deshacer.
+	undoing   map[string]bool
+	lastPrune time.Time
 }
 
 type driverState struct {
@@ -112,14 +121,14 @@ func New(cfg Config) *Service {
 			cfg.Home = real
 		}
 	}
-	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, ctx: context.Background(), keys: cfg.Keyring}
+	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring}
 	if s.keys == nil {
 		s.keys = keyring.NewMemory()
 	}
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
@@ -149,6 +158,7 @@ func (s *Service) Start(ctx context.Context) error {
 		s.cfg.Logf("resuming run %s (%s)", r.ID, r.State)
 		s.kick(r.ID)
 	}
+	s.pruneUndo()
 	return nil
 }
 
@@ -239,6 +249,8 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodRunsReply:           handle(s.reply),
 		api.MethodRunsMessageTooLong:  handle(s.messageTooLong),
 		api.MethodRunsNewConversation: handle(s.newConversation),
+		api.MethodRunsUndoPreview:     handle(s.undoPreview),
+		api.MethodRunsUndo:            handle(s.undo),
 		api.MethodMCPList:             handle(s.mcpList),
 		api.MethodMCPSave:             handle(s.mcpSave),
 		api.MethodMCPRemove:           handle(s.mcpRemove),
@@ -283,8 +295,10 @@ func toIPC(err error) error {
 		code = api.CodeNotFound
 	case errors.Is(err, store.ErrChatBusy):
 		code = api.CodeChatBusy
-	case errors.Is(err, store.ErrMemoryChanged):
+	case errors.Is(err, store.ErrMemoryChanged), errors.Is(err, errUndoConflict):
 		code = api.CodeConflict
+	case errors.Is(err, store.ErrAlreadyUndone):
+		code = api.CodeWrongState
 	case errors.Is(err, run.ErrWrongState), errors.Is(err, run.ErrFinished):
 		code = api.CodeWrongState
 	default:
@@ -523,6 +537,13 @@ func (s *Service) runOut(r store.Run) api.Run {
 		out.NewConversation, out.HandoffReason = true, r.HandoffReason
 	}
 	out.NotesRequest, out.ConversationBudget = r.NotesRequest(), r.ConversationBudget
+	if !r.UndoneAt.IsZero() {
+		out.UndoneAt = r.UndoneAt.UnixMilli()
+		var sum api.UndoSummary
+		if json.Unmarshal([]byte(r.UndoResult), &sum) == nil {
+			out.Undo = &sum
+		}
+	}
 	if r.State == store.RunAwaitingReply {
 		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
 	}
@@ -615,6 +636,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
 		return api.Run{}, invalid("the message and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or the project memory", size, maxMsg)
 	}
+	s.pruneUndo()
 	base := pr.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
 		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff})
@@ -829,14 +851,16 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract)
+	return openEnv(dataDir, "", nil, extract, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
 // si el directorio es la carpeta personal, se excluyen sus zonas sensibles,
 // workspace.HomeSecretPatterns) y con las herramientas MCP del motor
-// (mcp_list y mcp_call) si m no es nil.
-func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
+// (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
+// guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
+// papelera bin (nil = borra; ADR-0028).
+func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func) func(context.Context, store.Run) (*run.Env, error) {
 	return func(_ context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -848,7 +872,8 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor) fu
 		if err := workspace.CheckRoot(r.Workdir, h); err != nil {
 			return nil, err
 		}
-		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}}, workspace.Options{Home: home, Extract: extract})
+		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}},
+			workspace.Options{Home: home, Extract: extract, UndoDir: undoDir(dataDir), Trash: bin})
 		if err != nil {
 			return nil, err
 		}

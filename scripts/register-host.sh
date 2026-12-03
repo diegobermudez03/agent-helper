@@ -20,8 +20,8 @@
 # Sin --extension-id se autorizan las dos extensiones de desarrollo:
 # extension/agent-helper y extension/host-test (ids fijos por su "key").
 # Con --engine-dir el manifiesto apunta a un envoltorio que fija
-# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory), para no tocar el motor, la base
-# ni el llavero reales. Con --picker el
+# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory, AGENTD_TRASH=off), para no tocar
+# el motor, la base, el llavero ni la papelera reales. Con --picker el
 # envoltorio fija AGENT_HELPER_PICKER: el host usa ese comando en lugar del
 # diálogo de carpetas del sistema (pruebas).
 set -euo pipefail
@@ -87,9 +87,9 @@ if [ -n "$engine_dir$picker" ]; then
   path=$OUT/agentd-host-$tag.sh
   {
     printf '#!/bin/sh\n'
-    # Un motor de prueba guarda los secretos de MCP en memoria: nunca en el
-    # llavero real.
-    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\n' "$engine_dir"
+    # Un motor de prueba guarda los secretos de MCP en memoria (nunca en el
+    # llavero real) y no usa la papelera del sistema.
+    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\n' "$engine_dir"
     [ -n "$picker" ] && printf 'export AGENT_HELPER_PICKER=%q\n' "$picker"
     printf 'exec %q "$@"\n' "$OUT/agentd-host"
   } > "$path"

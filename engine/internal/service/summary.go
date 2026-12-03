@@ -94,6 +94,9 @@ func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory,
 			}
 			fmt.Fprintf(&b, "   Files changed: %s%s\n", strings.Join(files, ", "), more)
 		}
+		if !r.UndoneAt.IsZero() {
+			b.WriteString("   " + run.UndoneNote + "\n")
+		}
 	}
 	b.WriteString("Files may have changed since; read them again before editing.\n")
 	return b.String(), true, nil

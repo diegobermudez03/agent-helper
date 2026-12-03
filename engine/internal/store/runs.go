@@ -148,9 +148,14 @@ type Run struct {
 	// ADR-0026). HandoffNotes son las notas que escribió.
 	NotesStep    int
 	HandoffNotes string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	FinishedAt   time.Time // cero si no terminó
+	// UndoneAt es cuándo el usuario deshizo los cambios de archivos de la
+	// tarea (cero = no se deshizo; ADR-0028). UndoResult resume lo revertido
+	// (JSON).
+	UndoneAt   time.Time
+	UndoResult string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt time.Time // cero si no terminó
 }
 
 // NewConversation indica si el texto pendiente del paso actual va a una
@@ -432,16 +437,16 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 
 const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
 	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
-	notes_step, handoff_notes, created_at, updated_at, finished_at`
+	notes_step, handoff_notes, undone_at, undo_result, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
-	var finished sql.NullInt64
+	var finished, undone sql.NullInt64
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
 		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
-		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.NotesStep, &r.HandoffNotes, &created, &updated, &finished)
+		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.NotesStep, &r.HandoffNotes, &undone, &r.UndoResult, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -449,7 +454,39 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	if finished.Valid {
 		r.FinishedAt = time.UnixMilli(finished.Int64)
 	}
+	if undone.Valid {
+		r.UndoneAt = time.UnixMilli(undone.Int64)
+	}
 	return r, nil
+}
+
+// ErrAlreadyUndone: los cambios de la tarea ya se deshicieron.
+var ErrAlreadyUndone = errors.New("the changes of this task were already undone")
+
+// MarkUndone anota que el usuario deshizo los cambios de una tarea terminada,
+// con el resumen result. Falla con ErrAlreadyUndone si ya estaba anotada.
+func (s *Store) MarkUndone(ctx context.Context, runID, result string) (Run, error) {
+	var out Run
+	err := s.Update(ctx, func(tx *Tx) error {
+		r, err := tx.GetRun(ctx, runID)
+		if err != nil {
+			return err
+		}
+		if !r.UndoneAt.IsZero() {
+			return ErrAlreadyUndone
+		}
+		if !r.State.Terminal() {
+			return fmt.Errorf("store: run %s is %s; only a finished task can be undone", runID, r.State)
+		}
+		now := tx.s.ms()
+		if _, err := tx.q.ExecContext(ctx, `UPDATE runs SET undone_at = ?, undo_result = ?, updated_at = ? WHERE id = ? AND undone_at IS NULL`,
+			now, result, now, runID); err != nil {
+			return err
+		}
+		out, err = tx.GetRun(ctx, runID)
+		return err
+	})
+	return out, err
 }
 
 // GetRun lee una ejecución.

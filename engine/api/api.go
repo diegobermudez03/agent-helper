@@ -71,6 +71,13 @@ const (
 	// conversación nueva del chat (el chat avisó que la actual llegó a su
 	// límite, o el usuario lo pidió). El motor arma un traspaso (ADR-0023).
 	MethodRunsNewConversation = "runs.new_conversation"
+	// MethodRunsUndoPreview dice qué se revertiría al deshacer los cambios
+	// de archivos de una tarea terminada, sin cambiar nada (ADR-0028).
+	MethodRunsUndoPreview = "runs.undo_preview"
+	// MethodRunsUndo deshace los cambios de archivos de una tarea terminada.
+	// Si algo cambió después de la tarea, falla con conflict salvo con
+	// Force (lo pisado va a la papelera).
+	MethodRunsUndo = "runs.undo"
 
 	// Servidores MCP (TASK-023, ADR-0022). Son del motor, no de un proyecto.
 	// MethodMCPList devuelve los servidores configurados con su estado.
@@ -350,6 +357,67 @@ type Run struct {
 	// el motor pasa a una nueva (0 = sin tope), según el plan que indicó la
 	// extensión al empezar el ciclo (StartRunParams.PaidPlan).
 	ConversationBudget int `json:"conversation_budget,omitempty"`
+	// UndoneAt: cuándo el usuario deshizo los cambios de archivos de la
+	// tarea (0 = no se deshicieron); Undo resume lo revertido.
+	UndoneAt int64        `json:"undone_at,omitempty"`
+	Undo     *UndoSummary `json:"undo,omitempty"`
+}
+
+// UndoSummary cuenta lo que hizo runs.undo.
+type UndoSummary struct {
+	Undone int `json:"undone"` // revertidos
+	Done   int `json:"done"`   // ya estaban como antes
+	Lost   int `json:"lost"`   // sin copia: no se pudieron revertir
+}
+
+// UndoItem es un cambio de la tarea al deshacer, en el orden en que se
+// revierte (el inverso al de la tarea). Op: patch, create, delete o move.
+// State en runs.undo_preview: ready, conflict, done o lost; en runs.undo:
+// undone, conflict, done, lost, failed o skipped. Reason (conflict y lost):
+// changed, missing, occupied, no_copy, too_large o special. InTrash: lo
+// borrado sigue en la papelera del sistema.
+type UndoItem struct {
+	ActionID string `json:"action_id"`
+	Op       string `json:"op"`
+	Path     string `json:"path"`
+	To       string `json:"to,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	State    string `json:"state"`
+	Reason   string `json:"reason,omitempty"`
+	InTrash  bool   `json:"in_trash,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// UndoPreview responde a runs.undo_preview. CanUndo es false si la tarea
+// sigue en curso (Blocked "running"), ya se deshizo ("undone") o no cambió
+// archivos ("nothing"). Commands y External cuentan lo que no se puede
+// deshacer: comandos de terminal ejecutados y acciones fuera del equipo
+// (peticiones HTTP y conectores MCP).
+type UndoPreview struct {
+	RunID     string     `json:"run_id"`
+	CanUndo   bool       `json:"can_undo"`
+	Blocked   string     `json:"blocked,omitempty"`
+	Items     []UndoItem `json:"items"`
+	Ready     int        `json:"ready"`
+	Conflicts int        `json:"conflicts"`
+	Lost      int        `json:"lost"`
+	Commands  int        `json:"commands"`
+	External  int        `json:"external"`
+}
+
+// UndoParams son los parámetros de runs.undo.
+type UndoParams struct {
+	RunID string `json:"run_id"`
+	Force bool   `json:"force,omitempty"`
+}
+
+// UndoResult responde a runs.undo. Complete: se revirtió todo lo que tenía
+// copia y la tarea quedó marcada como deshecha; si no, Items dice dónde paró
+// y se puede volver a intentar.
+type UndoResult struct {
+	Run      Run        `json:"run"`
+	Items    []UndoItem `json:"items"`
+	Complete bool       `json:"complete"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.

@@ -483,7 +483,43 @@ func TestMigrationFromV8AddsHandoffNotes(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("memory_reminder: %v", err)
 	}
-	if v, _ := s.SchemaVersion(ctx); v != 9 {
+	if v, _ := s.SchemaVersion(ctx); v < 9 {
+		t.Fatalf("schema = %d", v)
+	}
+}
+
+// TASK-038: una base del esquema 9 pasa al 10 con las tareas sin deshacer;
+// una tarea terminada se deshace una sola vez y una en curso no.
+func TestMigrationFromV9AddsUndo(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 9, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 0)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, workdir, created_at, updated_at, finished_at)
+			VALUES ('run_done', 'prj_a', 'chat_a', 'fix', '{}', 'completed', 2, '/w/billing', 1, 1, 2)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, workdir, created_at, updated_at)
+			VALUES ('run_live', 'prj_a', 'chat_a', 'more', '{}', 'running', 1, '/w/billing', 3, 3)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r, err := s.GetRun(ctx, "run_done")
+	if err != nil || !r.UndoneAt.IsZero() || r.UndoResult != "" || r.FinishedAt.IsZero() {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	r, err = s.MarkUndone(ctx, "run_done", `{"undone":3}`)
+	if err != nil || r.UndoneAt.IsZero() || r.UndoResult != `{"undone":3}` || r.State != RunCompleted {
+		t.Fatalf("mark = %+v, %v", r, err)
+	}
+	if _, err := s.MarkUndone(ctx, "run_done", "{}"); !errors.Is(err, ErrAlreadyUndone) {
+		t.Fatalf("second mark: %v", err)
+	}
+	if _, err := s.MarkUndone(ctx, "run_live", "{}"); err == nil {
+		t.Fatal("a running task was marked undone")
+	}
+	if v, _ := s.SchemaVersion(ctx); v != 10 {
 		t.Fatalf("schema = %d", v)
 	}
 }
