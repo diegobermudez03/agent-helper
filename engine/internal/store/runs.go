@@ -780,3 +780,45 @@ func (s *Store) RunsInState(ctx context.Context, states ...RunState) ([]Run, err
 	}
 	return out, rows.Err()
 }
+
+// Counts resume la base para el informe para soporte: cuántos proyectos y
+// chats hay y cuántas ejecuciones en cada estado.
+func (s *Store) Counts(ctx context.Context) (projects, chats int, runs map[RunState]int, err error) {
+	if err = s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM chats)`).Scan(&projects, &chats); err != nil {
+		return 0, 0, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT state, count(*) FROM runs GROUP BY state`)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer rows.Close()
+	runs = map[RunState]int{}
+	for rows.Next() {
+		var st RunState
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return 0, 0, nil, err
+		}
+		runs[st] = n
+	}
+	return projects, chats, runs, rows.Err()
+}
+
+// RecentGoals devuelve los pedidos de las últimas n ejecuciones (para que el
+// informe para soporte los quite si un error los copió).
+func (s *Store) RecentGoals(ctx context.Context, n int) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT goal FROM runs ORDER BY created_at DESC, rowid DESC LIMIT ?`, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var g string
+		if err := rows.Scan(&g); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}

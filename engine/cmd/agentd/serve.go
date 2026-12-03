@@ -67,6 +67,9 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		return exitUsage
 	}
 	logger := log.New(a.stderr, "agentd: ", log.LstdFlags)
+	// engine.shutdown (TASK-041) cierra el motor como una señal.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	if *scripts != "" {
 		abs, err := filepath.Abs(*scripts)
 		if err != nil {
@@ -115,7 +118,12 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		MCPShell:  command.UserShell(os.Environ()),
 		Extract:   documentExtractor(),
 		Trash:     bin,
-		Logf:      logger.Printf,
+		Shutdown:  stop,
+		// El motor lanzado por un cliente escribe en <dir>/agentd.log
+		// (enginelink); el host, en <dir>/agentd-host.log.
+		LogFiles:    []string{filepath.Join(*dir, ipc.LogName), filepath.Join(*dir, ipc.HostLogName)},
+		KeyringName: *keys,
+		Logf:        logger.Printf,
 	})
 	for name, h := range svc.Methods() {
 		methods[name] = h

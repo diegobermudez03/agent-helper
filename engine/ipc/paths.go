@@ -12,6 +12,8 @@ const (
 	SocketName = "agentd.sock"
 	LockName   = "agentd.lock"
 	LogName    = "agentd.log"
+	// HostLogName es el registro del host de Chrome (agentd-host).
+	HostLogName = "agentd-host.log"
 )
 
 // maxSocketPath es el límite de sun_path en macOS (104 bytes con el NUL).

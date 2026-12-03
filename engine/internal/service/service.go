@@ -81,7 +81,22 @@ type Config struct {
 	// Trash manda a la papelera del sistema lo que borra delete_path
 	// (ADR-0028). nil = se borra (la copia del motor permite deshacer).
 	Trash trash.Func
-	Logf  func(format string, args ...any)
+	// Shutdown cierra el motor cuando un cliente lo pide con engine.shutdown
+	// para que arranque el binario instalado (TASK-041, ADR-0030). nil: el
+	// motor no se cierra a pedido.
+	Shutdown func()
+	// BusyWithin: una ejecución que espera al chat o una aprobación cuenta
+	// como tarea en marcha si cambió hace menos que esto (30 min por
+	// defecto). DrainEvery es cada cuánto se revisa un cierre pendiente (5 s
+	// por defecto).
+	BusyWithin time.Duration
+	DrainEvery time.Duration
+	// LogFiles son los registros de los que el informe para soporte saca sus
+	// últimas líneas de error. KeyringName ("system" o "memory") va al
+	// informe.
+	LogFiles    []string
+	KeyringName string
+	Logf        func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -100,6 +115,10 @@ type Service struct {
 	// última limpieza de copias para deshacer.
 	undoing   map[string]bool
 	lastPrune time.Time
+	// draining: se pidió cerrar el motor y se espera a que no haya tareas en
+	// marcha (engine.shutdown).
+	draining bool
+	started  time.Time
 }
 
 type driverState struct {
@@ -121,7 +140,13 @@ func New(cfg Config) *Service {
 			cfg.Home = real
 		}
 	}
-	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring}
+	if cfg.BusyWithin <= 0 {
+		cfg.BusyWithin = 30 * time.Minute
+	}
+	if cfg.DrainEvery <= 0 {
+		cfg.DrainEvery = 5 * time.Second
+	}
+	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring, started: time.Now()}
 	if s.keys == nil {
 		s.keys = keyring.NewMemory()
 	}
@@ -255,6 +280,8 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPSave:             handle(s.mcpSave),
 		api.MethodMCPRemove:           handle(s.mcpRemove),
 		api.MethodMCPTest:             handle(s.mcpTest),
+		api.MethodEngineShutdown:      handle(s.shutdown),
+		api.MethodSupportReport:       handle(s.supportReport),
 	}
 }
 

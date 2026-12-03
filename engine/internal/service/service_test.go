@@ -39,18 +39,26 @@ type harness struct {
 	cancel  context.CancelFunc
 	srvDone chan struct{}
 	c       *ipc.Client
+	// tweak cambia la configuración del servicio antes de arrancarlo.
+	tweak func(*Config)
 }
 
 // newHarness levanta el servicio detrás de un socket real. Las rutas van en
 // /tmp: las de t.TempDir() en macOS no caben en sun_path.
 func newHarness(t *testing.T, delay time.Duration) *harness {
 	t.Helper()
+	return newHarnessWith(t, delay, nil)
+}
+
+// newHarnessWith es newHarness con cambios en la configuración del servicio.
+func newHarnessWith(t *testing.T, delay time.Duration, tweak func(*Config)) *harness {
+	t.Helper()
 	base, err := os.MkdirTemp("/tmp", "svc")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	h := &harness{t: t, base: base, project: filepath.Join(base, "proj"), home: filepath.Join(base, "home"), keys: keyring.NewMemory()}
+	h := &harness{t: t, base: base, project: filepath.Join(base, "proj"), home: filepath.Join(base, "home"), keys: keyring.NewMemory(), tweak: tweak}
 	for _, d := range []string{h.project, h.home, filepath.Join(base, "scripts")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -76,14 +84,18 @@ func (h *harness) start(delay time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := New(Config{
+	cfg := Config{
 		Store:     st,
 		DataDir:   h.base,
 		Home:      h.home,
 		Keyring:   h.keys,
 		Providers: &Providers{OllamaURL: "http://127.0.0.1:1", ScriptsDir: filepath.Join(h.base, "scripts"), ScriptDelay: delay},
 		Logf:      t.Logf,
-	})
+	}
+	if h.tweak != nil {
+		h.tweak(&cfg)
+	}
+	svc := New(cfg)
 	srv, err := ipc.Listen(ipc.ServerConfig{Dir: filepath.Join(h.base, "e"), Protocol: ipc.ProtocolVersion, Engine: "test", Methods: svc.Methods()})
 	if err != nil {
 		t.Fatal(err)

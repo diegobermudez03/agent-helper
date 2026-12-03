@@ -90,6 +90,16 @@ const (
 	// MethodMCPTest lanza un servidor guardado aparte, lista sus herramientas
 	// y lo cierra.
 	MethodMCPTest = "mcp.test"
+
+	// Actualizaciones e informe para soporte (TASK-041, ADR-0030).
+	// MethodEngineShutdown pide al motor que se cierre para que arranque el
+	// binario instalado: enseguida si no hay una tarea en marcha y, si la hay,
+	// al terminar. Solo lo usa el host de Chrome (no lo reenvía desde la
+	// extensión).
+	MethodEngineShutdown = "engine.shutdown"
+	// MethodSupportReport devuelve lo que el motor aporta al informe para
+	// soporte, ya sin datos personales.
+	MethodSupportReport = "support.report"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
@@ -688,4 +698,58 @@ type MCPTestResult struct {
 	Tools         []MCPTool `json:"tools"`
 	Error         string    `json:"error,omitempty"`
 	Stderr        string    `json:"stderr,omitempty"`
+}
+
+// EngineShutdownParams pide cerrar el motor. Version es la del binario
+// instalado que lo reemplazará (solo para el registro).
+type EngineShutdownParams struct {
+	Version string `json:"version,omitempty"`
+}
+
+// EngineShutdownResult responde a engine.shutdown. Stopping: el motor se
+// cierra ahora. Si no, queda pendiente (Pending) y se cierra solo cuando no
+// haya una tarea en marcha.
+type EngineShutdownResult struct {
+	Stopping bool `json:"stopping"`
+	Pending  bool `json:"pending"`
+}
+
+// SupportReport es la parte del motor del informe para soporte. Nunca lleva
+// texto de conversaciones, contenido de archivos, rutas personales ni
+// secretos: los registros pasan por la limpieza de internal/support.
+type SupportReport struct {
+	Engine   string `json:"engine"`
+	Protocol int    `json:"protocol"`
+	// Extension es la versión de la extensión que trae la instalación del
+	// motor (vacía en desarrollo sin registrar).
+	Extension string `json:"extension,omitempty"`
+	Go        string `json:"go"`
+	OS        string `json:"os"`
+	OSVersion string `json:"os_version,omitempty"`
+	Arch      string `json:"arch"`
+	Schema    int    `json:"schema"`
+	UptimeSec int64  `json:"uptime_sec"`
+	// RestartPending: el motor se cerrará para actualizarse al terminar la
+	// tarea en marcha.
+	RestartPending bool   `json:"restart_pending"`
+	Keyring        string `json:"keyring"`
+	Trash          bool   `json:"trash"`
+	Shell          string `json:"shell,omitempty"`
+	Projects       int    `json:"projects"`
+	Chats          int    `json:"chats"`
+	// Runs cuenta las ejecuciones por estado; Active, las que el motor está
+	// avanzando ahora.
+	Runs       map[string]int `json:"runs"`
+	Active     int            `json:"active"`
+	MCPServers int            `json:"mcp_servers"`
+	MCPEnabled int            `json:"mcp_enabled"`
+	MCPRunning int            `json:"mcp_running"`
+	Logs       []SupportLog   `json:"logs"`
+}
+
+// SupportLog son las últimas líneas de error de un registro, ya limpias.
+type SupportLog struct {
+	File  string   `json:"file"`
+	Lines []string `json:"lines"`
+	Error string   `json:"error,omitempty"`
 }
