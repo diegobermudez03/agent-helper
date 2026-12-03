@@ -44,6 +44,8 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Pendiente | 022 |
+| TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
+| TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
 
 ## Tarea activa
 
@@ -63,6 +65,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-034 (contexto entre conversaciones) en una sesión nueva; luego TASK-033 y TASK-031.
+Ejecutar TASK-034 (contexto entre conversaciones) en una sesión nueva; luego TASK-033, TASK-035 y TASK-036 (conectores remotos y catálogo) y TASK-031.
 
 Para Juan Diego, cuando quiera (no bloquea): volver a probar la tesis en Gemini con los dos arreglos (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.10.0 en `chrome://extensions`; chat nuevo), y un Word y un Excel reales; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

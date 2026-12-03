@@ -52,7 +52,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
 - Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); buscar dentro de ellos (TASK-033); crear Word y Excel (TASK-031).
 - Contexto entre conversaciones escrito por la IA, historial bajo demanda y conversaciones más largas en planes de pago (TASK-034).
-- MCP por HTTP con OAuth + PKCE y un conector autenticado (Google Drive/Docs); el cliente stdio llega en F2 (TASK-023).
+- MCP por HTTP con OAuth + PKCE y un conector autenticado (TASK-035); catálogo de conectores en el panel (TASK-036). El cliente stdio llegó en F2 (TASK-023).
 - Exportación e importación de proyectos (TASK-032).
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
 
