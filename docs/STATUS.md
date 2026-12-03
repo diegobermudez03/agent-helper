@@ -4,7 +4,13 @@ Actualizado: 2026-12-03
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel) y TASK-034 (contexto entre conversaciones) quedaron hechas; siguen TASK-031 (crear Word y Excel) y TASK-032 (exportar e importar proyectos), los pasos que faltan del hito de F3.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel) y TASK-034 (contexto entre conversaciones) quedaron hechas.
+
+Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
+
+- **El producto incluye su entorno de trabajo** (TASK-031, reescrita): `uv` en el kit y un Python propio con bibliotecas de documentos, y Node para los MCP de `npx`. La IA edita Excel, crea Word, etc. con scripts, como Claude Code; el motor solo suma herramientas propias si son muy frecuentes y ahorran mensajes. TASK-042 le describe el equipo a la IA.
+- **Antes de la validación con personas (TASK-017)**: deshacer (TASK-038), aviso de datos e inyección de instrucciones (TASK-039), actualizaciones e informe de soporte (TASK-041).
+- **Windows es plataforma de primera**: fichas TASK-043 a TASK-046, que se ejecutan desde un equipo Windows (Juan Diego abrirá el repo ahí). Toda función nueva se diseña para los dos sistemas.
 
 ## Tareas
 
@@ -40,13 +46,22 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 | TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
-| TASK-031 | Crear documentos Word y Excel (F3) | Pendiente | 029 |
+| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y Node para MCP (F3; antes "crear Word y Excel", ADR-0027) | Pendiente | 042 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
 | TASK-037 | Adjuntar archivos desde el panel (F3) | Pendiente | — |
+| TASK-038 | Deshacer los cambios de una tarea y borrar a la papelera (antes de 017) | Pendiente | — |
+| TASK-039 | Aviso de datos y defensa contra instrucciones inyectadas (antes de 017) | Pendiente | — |
+| TASK-040 | Seguir en otro proveedor al llegar al límite y contador de mensajes | Pendiente | 034 |
+| TASK-041 | Actualizaciones del motor y la extensión, e informe para soporte (antes de 017) | Pendiente | — |
+| TASK-042 | Describir el equipo a la IA en el protocolo | Pendiente | — |
+| TASK-043 | Windows: núcleo del motor (equipo Windows) | Pendiente | — |
+| TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (equipo Windows) | Pendiente | 043 |
+| TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
+| TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
 
 ## Tarea activa
 
@@ -71,6 +86,8 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-033 (buscar dentro de PDF, Word y Excel) en una sesión nueva; luego TASK-035 y TASK-036 (conectores remotos y catálogo) y TASK-031.
+En macOS: ejecutar TASK-038 (deshacer) en una sesión nueva. Orden sugerido después: TASK-039, TASK-041, TASK-042, TASK-031, TASK-037, TASK-040, TASK-033, TASK-035, TASK-036, TASK-032.
+
+En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046. Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
 Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.11.0 en `chrome://extensions`; chat nuevo, para que la IA reciba las reglas nuevas) y probar una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (el panel muestra "con notas que la IA escribió antes de pasar"); si usa un plan de pago, marcarlo en los ajustes de envío. También siguen pendientes: un Word y un Excel reales, el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (ahora también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

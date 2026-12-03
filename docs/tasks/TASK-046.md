@@ -1,0 +1,27 @@
+# TASK-046: Windows, kit de prueba e instalador
+
+- Estado: Pendiente
+- Fase: F3-W (equipo Windows)
+- Depende de: TASK-045
+- Modelo sugerido: Sonnet, esfuerzo medio
+
+## Objetivo
+
+Que una persona con Windows instale la versión de prueba como hoy se hace en macOS (TASK-017 incluye personas con Windows).
+
+## Alcance
+
+- `scripts/build-tester-kit` genera también el kit de Windows (amd64 y arm64): binarios, extensión, `kit/practica`, `instalar.ps1`/`desinstalar.ps1` (o `.cmd` que los lance), LEEME para Windows.
+- Instalación por usuario (sin administrador): binarios en `%LOCALAPPDATA%`, registro del host en HKCU, entorno incluido (TASK-031).
+- Archivos descargados de internet (Mark of the Web) y SmartScreen sin firma Authenticode: documentar el aviso y quitarlo con `Unblock-File` donde corresponda; la firma es la decisión D7.
+- Prueba de instalación limpia sin tocar el equipo real (usuario de prueba o `USERPROFILE`/`LOCALAPPDATA` falsos), equivalente a `kit-e2e.mjs`.
+- Criterios pendientes de Windows de TASK-031 y TASK-038.
+
+## Criterios de aceptación
+
+- [ ] `kit-e2e` de Windows en verde.
+- [ ] Instalación y desinstalación limpias en un Windows real (Juan Diego).
+
+## Evidencia
+
+## Notas

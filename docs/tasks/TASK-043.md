@@ -1,0 +1,33 @@
+# TASK-043: Windows, núcleo del motor
+
+- Estado: Pendiente
+- Fase: F3-W (se ejecuta en un equipo Windows)
+- Depende de: —
+- Modelo sugerido: Opus, esfuerzo medio (seguridad de rutas y procesos)
+
+## Objetivo
+
+ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la primera tarea de la sesión en Windows. Hoy `GOOS=windows go build ./...` falla (`enginelink` usa `Setsid`) y varias pruebas usan `syscall.Kill`, `/bin/sh` o `/tmp`.
+
+## Alcance
+
+- Compilar y `go vet` en Windows (amd64 y arm64): `enginelink` (proceso del motor separado de Chrome: `CREATE_NEW_PROCESS_GROUP`/`DETACHED_PROCESS`), pruebas portables.
+- Árbol de procesos con Job Objects (`internal/command`, `internal/mcp`): cancelar o vencer un comando mata a todos sus hijos; interrupción suave con `CTRL_BREAK_EVENT` antes de matar.
+- `run_command` con PowerShell (decidir `pwsh` si existe o `powershell.exe`, perfil o `-NoProfile`, salida en UTF-8) y con el `PATH` del usuario; el texto de la herramienta y la descripción del equipo (TASK-042) dicen qué shell es.
+- Rutas y seguridad (`internal/workspace`): mayúsculas/minúsculas sin distinguir en la lista de secretos, nombres cortos 8.3 (`PROGRA~1`), flujos alternativos (`archivo.txt:flujo`), nombres reservados (`CON`, `NUL`, `COM1`), unidades y rutas UNC, uniones (*junctions*) y enlaces simbólicos con `os.Root`; `CheckRoot` (`C:\Users`, `C:\`); secretos de la carpeta personal de Windows (`AppData`, `NTUSER.DAT*`, `.ssh`…). CRLF ya lo trata `apply_patch` (verificar).
+- Carpeta de datos: `%LOCALAPPDATA%\AgentHelper` (la decisión final en el ADR).
+- `doctext.Subprocess` usa `Dir = "/"`: cambiar a una carpeta válida en los dos sistemas.
+
+## Criterios de aceptación
+
+- [ ] En Windows: `cd engine && go test -race ./... && go vet ./...` en verde (las pruebas que dependen del IPC pueden quedar para TASK-044, marcadas).
+- [ ] Pruebas nuevas de escapes propios de Windows (8.3, flujos alternativos, uniones, mayúsculas en secretos).
+- [ ] Prueba de que cancelar un `run_command` con hijos (`powershell` que lanza otro proceso) no deja procesos.
+- [ ] CLAUDE.md con una sección "Verificación en Windows" y aprendizajes.
+- [ ] ADR de las decisiones de Windows (shell, procesos, rutas).
+
+## Evidencia
+
+## Notas
+
+- Al abrir el repo en Windows: revisar `git config --local` (identidad, llave SSH personal en `core.sshCommand` con la ruta de Windows, `core.hooksPath`), y que `.claude/settings.json` siga con `disableAllHooks`.
