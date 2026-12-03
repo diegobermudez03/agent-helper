@@ -1,5 +1,5 @@
 // Prueba de punta a punta de la extensión Agent Helper (TASK-015, TASK-016,
-// TASK-019, TASK-020, TASK-021, TASK-023, TASK-026, TASK-027, TASK-028) en Chrome real headless, contra el sitio que imita un
+// TASK-019, TASK-020, TASK-021, TASK-023, TASK-026, TASK-027, TASK-028, TASK-034) en Chrome real headless, contra el sitio que imita un
 // chat (TASK-014), sin tocar el perfil, el motor ni la base del usuario:
 //
 //   node scripts/extension-e2e.mjs
@@ -9,7 +9,8 @@
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
-//   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación
+//   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación (con notas de la IA y plan de pago)
+//   E2E_ONLY=notes node scripts/extension-e2e.mjs         # solo el traspaso por tamaño con notas de la IA y el plan de pago
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
 //   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
@@ -1112,6 +1113,78 @@ try {
     check(chats.chats.length === 1 && chats.chats[0].conversation === 4, `traspaso: un chat lógico en su cuarta conversación del sitio (${J(chats.chats.map((c) => c.conversation))})`)
     await q.close()
     await p.close()
+  }
+  // Traspaso por tamaño con notas de la IA (TASK-034, ADR-0026): dos
+  // respuestas largas llenan los 64 KB de una conversación de ChatGPT
+  // gratis; el motor pide notas en esa misma conversación (sin los
+  // resultados nuevos) y las lleva al traspaso. Luego, con el plan de pago,
+  // el ciclo siguiente usa un tope mayor.
+  if (!only || only === 'handoff' || only === 'notes') {
+    const summary = `${Q('#send-settings summary')}.textContent`
+    const dirN = folder('proj-notes')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const pn = await openChat('/a/?chunk=5&accept_synthetic=1&script=notes&shared_count=1&conv=nt1', 'notas')
+    const qn = await openPanel(pn.tabId, 'notas', { newWindow: true })
+    await newProject(qn, 'Notas', dirN, 'notas')
+    if (!(await qn.ev(`${Q('#send-settings')}.open`))) await qn.click(Q('#send-settings summary'))
+    if (!(await qn.ev(`${summary}.startsWith('Envío: Automático')`))) {
+      await qn.click(Q('[data-mode=auto] input'))
+      if (await qn.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await qn.click(Q('[name=confirm-auto]'))
+    }
+    check(await qn.until(`${summary}.startsWith('Envío: Automático')`), 'notas: modo automático')
+    await qn.ev(setField('interval', '3'))
+    await qn.click(Q('[name=set-interval]'))
+    check(await qn.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), 'notas: 3 s entre mensajes, sin plan de pago')
+    check((await qn.ev(`${Q('[name=paid-plan]')}?.checked`)) === false, 'notas: el ajuste de plan de pago está y empieza apagado')
+    const rn = await panelSends(qn, 'Revisa todo con calma', 'notas')
+    let notesAsked = false
+    for (let t = 0; t < 180000; t += 200) {
+      const st = await qn.ev(`${cycle(rn)}?.dataset.state`).catch(() => '')
+      if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+      notesAsked ||= !!(await qn.ev(`${Q('[name=pending] summary')}?.textContent.includes('la IA anota cómo va la tarea')`).catch(() => false))
+      await sleep(200)
+    }
+    if (!check((await qn.ev(`${cycle(rn)}?.dataset.state`)) === 'completed', 'notas: el ciclo termina sin intervención del usuario')) {
+      const x = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rn)} })`)
+      console.log('  estado:', J({ state: x.run.state, reason: x.run.reason, step: x.run.step_count, notes: x.run.notes_request, new_conv: x.run.new_conversation,
+        delivered: x.run.reply_delivered, driver_error: x.run.driver_error, phase: await qn.ev(ds('phase')), message: await qn.ev(`document.body.innerText.slice(0, 600)`) }))
+      console.log('  envíos:', J((await logOf()).map((e) => e.text.slice(0, 100))))
+    }
+    check(notesAsked, 'notas: el panel muestra que el mensaje pide notas a la IA antes de pasar a otra conversación')
+    const logN = await logOf()
+    const ask = logN[2]?.text ?? '', handoffN = logN[3]?.text ?? ''
+    check(logN.length === 4 && logN.every((e) => e.via === 'synthetic'),
+      `notas: cuatro envíos (dos pasos, la petición de notas y el traspaso) (${logN.length})`)
+    check(/^\[agent-helper:2 run=\w+ step=3\]/.test(ask) && ask.includes('write notes for yourself') && !ask.includes('README.md') && !ask.includes('agent-helper protocol v2'),
+      'notas: el tercer mensaje pide las notas en la misma conversación, sin los resultados nuevos')
+    check(/^\[agent-helper:2 run=\w+ step=4\]/.test(handoffN) && handoffN.includes('agent-helper protocol v2') &&
+      handoffN.includes('Your notes, written at the end of the previous conversation') && handoffN.includes('Dato clave: README.md es el único documento') &&
+      handoffN.includes('the previous conversation grew too long') && handoffN.includes('The results of your last calls (step 2) follow.') && handoffN.includes('README.md'),
+      'notas: el traspaso lleva las instrucciones, las notas de la IA y los resultados del paso 2')
+    const dn = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rn)} })`)
+    check(J((dn.handoffs ?? []).map((x) => [x.step, x.conversation, x.reason, x.notes_bytes > 0])) === J([[3, 2, 'budget', true]]),
+      `notas: el motor registra un traspaso por tamaño con notas (${J(dn.handoffs)})`)
+    check(dn.run.conversation_budget === 64000, `notas: tope del plan gratuito (${dn.run.conversation_budget})`)
+    check((await pn.ev(`new URLSearchParams(location.search).get('conv')`)) !== 'nt1', 'notas: la pestaña sigue en otra conversación del sitio')
+    check(await qn.until(`${cycle(rn)}.querySelector('[name=handoff][data-notes=yes]')?.textContent.includes('con notas que la IA escribió')`),
+      'notas: el panel muestra el cambio de conversación con las notas de la IA')
+    await qn.shot('22-traspaso-con-notas')
+
+    // Plan de pago: el ajuste se guarda por sitio y el ciclo siguiente usa
+    // el tope del plan de pago (128 KB en ChatGPT).
+    await qn.ev(`${Q('[name=paid-plan]')}.click()`)
+    await sleep(800)
+    check(!(await qn.ev(`${summary}.endsWith(' · plan de pago')`)), 'plan de pago: un clic de script no cambia el ajuste')
+    await qn.click(Q('[name=paid-plan]'))
+    check(await qn.until(`${summary} === 'Envío: Automático · 3 s entre mensajes · plan de pago'`), 'plan de pago: activado desde el panel')
+    const rp = await panelSends(qn, 'Sigue con el plan de pago', 'plan de pago')
+    check(await qn.until(`${cycle(rp)}?.dataset.state === 'completed'`, 30000), 'plan de pago: el ciclo termina')
+    const dp = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rp)} })`)
+    check(dp.run.conversation_budget === 128000 && dp.run.chat_id === dn.run.chat_id, `plan de pago: el ciclo usa el tope del plan de pago (${dp.run.conversation_budget})`)
+    await qn.click(Q('[name=paid-plan]'))
+    check(await qn.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), 'plan de pago: se puede desactivar')
+    await qn.close()
+    await pn.close()
   }
   // Gemini y DeepSeek (TASK-024): variantes G y D del sitio de pruebas, que
   // imitan la estructura de cada sitio. Estados de la página, aviso de

@@ -529,4 +529,8 @@ function clickSend(variant) {
 // Sitios donde se puede activar el modo automático (ADR-0016). Claude nunca.
 const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, clickSend, ADAPTERS, AUTO_SITES }
+// Sitios con un plan de pago de más contexto (ADR-0026): con él, el motor deja
+// crecer más la conversación antes de pasar a otra. DeepSeek no lo tiene.
+const PAID_SITES = new Set(['chatgpt', 'gemini'])
+
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES }

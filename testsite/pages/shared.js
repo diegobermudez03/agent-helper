@@ -25,11 +25,12 @@ window.FakeChat = function FakeChat(ui) {
   const convMax = Number(q.get('convmax') || 0)
   // ?shared_count=1: las respuestas del guion siguen de una conversación a
   // otra de la misma página (un ciclo que pasa a otra conversación sigue el
-  // mismo guion).
+  // mismo guion). La cuenta es por guion: otro guion en la misma página
+  // empieza por su primera respuesta.
   const sharedCount = q.get('shared_count') === '1'
   let key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
   let store = conv ? localStorage : sessionStorage
-  const countKey = sharedCount ? 'fakechat:' + location.pathname + ':shared' : key
+  const countKey = sharedCount ? 'fakechat:' + location.pathname + ':shared:' + (q.get('script') ?? '') : key
   const countStore = sharedCount ? localStorage : store
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
   const save = () => conv && store.setItem(key + ':msgs', JSON.stringify(saved))
@@ -46,8 +47,11 @@ window.FakeChat = function FakeChat(ui) {
     busy = true
     ui.setBusy(true)
     const node = ui.addMessage('assistant', '')
-    // Streaming: el texto crece por trozos; al terminar se renderiza el Markdown.
-    const step = 12
+    // Streaming: el texto crece por trozos; al terminar se renderiza el
+    // Markdown. Una respuesta larga va en trozos más grandes (25 como mucho):
+    // en Chrome headless, cada trozo de un texto de ~33 KB costaba cerca de
+    // un segundo.
+    const step = Math.max(12, Math.ceil(text.length / 25))
     for (let i = step; i < text.length + step; i += step) {
       ui.updateMessage(node, text.slice(0, i), false)
       await new Promise((r) => setTimeout(r, chunkMs))

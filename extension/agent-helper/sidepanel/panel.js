@@ -429,8 +429,9 @@ const HANDOFF_WHY = {
   user: 'lo pediste tú',
 }
 const handoffLine = (x) =>
-  h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason },
-    `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason}). Para ti es el mismo chat.`)
+  h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason, 'data-notes': x.notes_bytes > 0 ? 'yes' : 'no' },
+    `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason})` +
+    (x.notes_bytes > 0 ? ', con notas que la IA escribió antes de pasar' : '') + '. Para ti es el mismo chat.')
 
 function stepsBlock(run, isActive) {
   const bySteps = new Map()
@@ -503,7 +504,7 @@ const secondsLeft = (at) => String(Math.max(1, Math.ceil((at - Date.now()) / 100
 
 function renderStatus() {
   const a = view.active
-  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.canNewConversation])
+  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.notesRequest, a.canNewConversation])
   if (key === lastStatusKey) return
   lastStatusKey = key
   const box = $('#status')
@@ -521,7 +522,9 @@ function renderStatus() {
   let pending = null
   if (a.pending) {
     pending = h('details', { class: 'pending', name: 'pending', open: pendingOpen },
-      h('summary', {}, `Mensaje del paso ${a.step + 1} para ${a.newConversation ? 'una conversación nueva del chat' : 'el chat'} (${a.pendingChars.toLocaleString()} caracteres)`),
+      h('summary', {}, a.notesRequest
+        ? `Mensaje del paso ${a.step + 1} para el chat: la IA anota cómo va la tarea antes de pasar a una conversación nueva (${a.pendingChars.toLocaleString()} caracteres)`
+        : `Mensaje del paso ${a.step + 1} para ${a.newConversation ? 'una conversación nueva del chat' : 'el chat'} (${a.pendingChars.toLocaleString()} caracteres)`),
       h('pre', { name: 'pending-text' }, a.pending + (a.pendingChars > a.pending.length ? '\n…' : '')))
     pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
   }
@@ -594,6 +597,7 @@ function renderSend() {
   $('#send-settings summary').textContent = s.rejected
     ? `Envío: Manual por ahora (elegiste ${MODE_TEXT[s.mode][0]})`
     : `Envío: ${MODE_TEXT[s.effective][0]}` + (s.effective === 'manual' ? '' : ` · ${s.interval} s entre mensajes`)
+  $('#send-settings summary').textContent += s.paid ? ' · plan de pago' : ''
   const shown = confirmingAuto ? 'auto' : s.mode
   const radios = Object.entries(MODE_TEXT).map(([mode, [title, desc]]) => {
     const off = mode === 'auto' && !s.autoAllowed
@@ -626,9 +630,23 @@ function renderSend() {
   const intervalRow = h('div', { class: 'row' },
     h('span', { class: 'small' }, 'Esperar'), interval, h('span', { class: 'small' }, 's entre mensajes'),
     btn('set-interval', 'Guardar', () => runCmd('setInterval', { seconds: Number(interval.value) }, setErr), 'link'))
+  // Plan de pago del sitio (ADR-0026): conversaciones más largas.
+  let paidRow = null
+  if (s.paidAllowed) {
+    const paid = h('input', { type: 'checkbox', name: 'paid-plan', checked: s.paid })
+    // Solo un clic de una persona: el change que sigue a un click() de
+    // script también llega como confiable.
+    paid.addEventListener('click', (e) => {
+      if (!e.isTrusted) return e.preventDefault()
+      sendSettingsError = ''
+      runCmd('setPaidPlan', { paid: paid.checked }, setErr)
+    })
+    paidRow = h('label', { class: 'check', name: 'paid-plan-row' }, paid,
+      h('span', {}, h('b', {}, `Uso un plan de pago de ${s.label}`), ': el chat recuerda más, así que el agente sigue más tiempo en la misma conversación antes de pasar a otra. Vale desde la siguiente tarea.'))
+  }
   $('#send-settings-body').replaceChildren(...kids(...radios, confirm,
     h('p', { class: 'muted small' }, 'Antes de cada envío de la extensión hay una espera, para que veas lo que pasa y puedas detenerlo, y para no gastar de golpe los mensajes de tu plan.'),
-    intervalRow, sendSettingsError && h('p', { class: 'err small', name: 'send-settings-error' }, sendSettingsError)))
+    intervalRow, paidRow, sendSettingsError && h('p', { class: 'err small', name: 'send-settings-error' }, sendSettingsError)))
 }
 
 // ---- Modo de permisos (TASK-027, ADR-0021) ------------------------------------

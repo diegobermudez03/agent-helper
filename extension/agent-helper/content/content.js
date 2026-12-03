@@ -29,7 +29,7 @@
 // runs.new_conversation. Para el usuario sigue siendo el mismo chat.
 //
 // Modos de envío por sitio (TASK-021, ADR-0016, ADR-0020), guardados en
-// chrome.storage.local (sendPrefs[site] = {mode, interval, rejected}):
+// chrome.storage.local (sendPrefs[site] = {mode, interval, rejected, paid}):
 //   manual   el usuario pulsa enviar en el chat (fase prompt_inserted).
 //   approve  por defecto: el panel muestra el mensaje y "Enviar al chat"
 //            (approve_send); al aprobar, la extensión pulsa enviar.
@@ -42,6 +42,13 @@
 // sitio rechazó el envío de la extensión: queda en modo manual (rejected)
 // hasta que el usuario pida volver a probar. Sin camuflaje: un clic de DOM y
 // nada más.
+//
+// Plan de pago por sitio (TASK-034, ADR-0026): sendPrefs[site].paid (solo
+// PAID_SITES) va en runs.start como paid_plan; el motor deja crecer más la
+// conversación antes de pasar a otra. Antes de un traspaso por tamaño, el
+// motor pide a la IA notas en la conversación que se cierra
+// (Run.notes_request): es un mensaje más del ciclo, en la misma conversación,
+// y se envía como cualquier otro.
 //
 // El estado de la pestaña vive en el service worker (sobrevive a recargas):
 // chatId, projectId, conv (conversación del sitio), runId (ejecución sin
@@ -95,7 +102,8 @@
     const n = Math.round(Number(p.interval))
     const interval = Number.isFinite(n) && p.interval != null ? Math.min(INTERVAL.max, Math.max(INTERVAL.min, n)) : INTERVAL.def
     const rejected = mode !== 'manual' && p.rejected ? p.rejected : null
-    return { mode, interval, rejected, effective: rejected ? 'manual' : mode }
+    const paid = PAID_SITES.has(site) && p.paid === true
+    return { mode, interval, rejected, effective: rejected ? 'manual' : mode, paid }
   }
 
   async function updatePrefs(site, patch) {
@@ -375,13 +383,14 @@
     // conversación, o ChatGPT desmontó los mensajes viejos), se envían
     // completas otra vez: cuesta texto, no mensajes.
     const fresh = !pageMarkers(page.variant).length
+    const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh, paid_plan: prefsFor(page.site).paid }
     let run
     try {
-      run = await rpc('runs.start', { chat_id: chatId, goal: text, with_summary: !!withSummary, fresh_conversation: fresh })
+      run = await rpc('runs.start', { chat_id: chatId, ...params })
     } catch (err) {
       if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
       chatId = await newChat()
-      run = await rpc('runs.start', { chat_id: chatId, goal: text, with_summary: !!withSummary, fresh_conversation: fresh })
+      run = await rpc('runs.start', { chat_id: chatId, ...params })
     }
     // El primer mensaje (step_count 0; la marca lleva step_count + 1) lleva
     // lo que el usuario acaba de escribir en el panel: pulsar Enviar ahí ya es
@@ -666,6 +675,8 @@
       canApproveSend: !!opts.canApproveSend, canStop: !!opts.canStop, canContinue: !!opts.canContinue, sendAt: opts.sendAt ?? 0,
       // El texto es un traspaso a una conversación nueva; o se puede pedir.
       newConversation: !!run.new_conversation,
+      // El texto pide a la IA notas antes de pasar a otra conversación.
+      notesRequest: !!run.notes_request,
       canNewConversation: run.state === 'awaiting_reply' && !run.new_conversation && !run.reply_delivered && NEW_CONV_PHASES.has(phase) && opts.canNewConversation !== false,
       // El mensaje que se va a enviar, para revisarlo en el panel.
       pending: SHOW_PENDING.has(phase) ? clip(run.pending_prompt ?? '', PREVIEW_CHARS) : '',
@@ -706,7 +717,7 @@
       return {
         id: r.id, goal: r.goal, state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
-        handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason })),
+        handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0 })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
       }
     })
@@ -754,6 +765,7 @@
     return {
       site: page.site, label: page.adapter?.label ?? page.site, mode: p.mode, effective: p.effective, interval: p.interval,
       autoAllowed: AUTO_SITES.has(page.site), rejected: p.rejected?.reason ?? '',
+      paid: p.paid, paidAllowed: PAID_SITES.has(page.site),
       notice: noticePending(page.site) ? page.site : '',
     }
   }
@@ -852,6 +864,13 @@
         if (!site) return 'Esta página no es de un chat conocido.'
         if (!Number.isInteger(n) || n < INTERVAL.min || n > INTERVAL.max) return `El intervalo va de ${INTERVAL.min} a ${INTERVAL.max} segundos.`
         await updatePrefs(site, { interval: n })
+        return null
+      }
+      case 'setPaidPlan': {
+        // Vale desde el siguiente ciclo: el motor fija el tope al empezarlo.
+        const site = inspectPage().site
+        if (!PAID_SITES.has(site)) return 'Este chat no tiene un plan de pago con más contexto.'
+        await updatePrefs(site, { paid: m.paid === true })
         return null
       }
       case 'ackNotice': {
