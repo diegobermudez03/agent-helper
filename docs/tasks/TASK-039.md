@@ -1,6 +1,6 @@
 # TASK-039: Aviso de datos y defensa contra instrucciones inyectadas
 
-- Estado: Hecha (textos del aviso por revisar con Juan Diego)
+- Estado: Hecha
 - Fase: F3 (antes de TASK-017)
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio (seguridad y texto del protocolo)
@@ -21,7 +21,7 @@
 
 - [x] Pruebas del runner: tras leer un PDF con instrucciones inyectadas, un comando en "Sin preguntar" pide aprobación; sin lectura externa, no.
 - [x] E2E: el guion lee un documento "malicioso" y el comando que pide queda en el panel por aprobar.
-- [ ] Textos del aviso revisados por Juan Diego (en `sidepanel/panel.js`: `SITE_DATA`, `dataNotice`, `GUARD_RULE`, `guardNotice`, `PERM_RISK`; capturas en la evidencia).
+- [x] Textos del aviso revisados por Juan Diego (aprobados el 2026-12-03; en `sidepanel/panel.js`: `SITE_DATA`, `dataNotice`, `GUARD_RULE`, `guardNotice`, `PERM_RISK`; capturas en la evidencia).
 - [x] ADR (amplía ADR-0021): ADR-0029.
 
 ## Evidencia

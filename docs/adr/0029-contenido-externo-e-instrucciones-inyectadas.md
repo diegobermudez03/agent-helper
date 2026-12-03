@@ -1,7 +1,7 @@
 # ADR-0029: Aviso de datos y defensa contra instrucciones inyectadas
 
 - Fecha: 2026-12-03
-- Estado: Aceptada (TASK-039; textos del aviso pendientes de revisión de Juan Diego). Amplía ADR-0021 (modos de permisos) y ADR-0010/ADR-0024 (aviso de DeepSeek).
+- Estado: Aceptada (TASK-039; textos del aviso aprobados por Juan Diego). Amplía ADR-0021 (modos de permisos) y ADR-0010/ADR-0024 (aviso de DeepSeek).
 
 ## Contexto
 
