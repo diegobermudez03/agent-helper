@@ -304,7 +304,7 @@ function effectBody(e) {
       folderContents(e),
       e.entry_kind === 'file' && h('p', { class: 'muted small' }, bytes(e.bytes)),
       e.entry_kind === 'symlink' && h('p', { class: 'muted small' }, `Se borra solo el enlace, no lo que apunta (${e.link}).`),
-      h('p', { class: 'small caution', name: 'caution' }, 'Se borra para siempre: no va a la papelera.'))
+      h('p', { class: 'small caution', name: 'caution' }, 'Va a la papelera del sistema cuando se puede, y al terminar la tarea podrás deshacerlo desde aquí.'))
   }
   if (e.kind === 'move') {
     return kids(
@@ -363,7 +363,7 @@ function approvalCard(run, a) {
     h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
     h('pre', { class: 'wrap', name: 'folder' }, c.dir),
     h('pre', { class: 'wrap', name: 'command' }, c.command),
-    h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso. Apruébalo solo si entiendes lo que hace.'),
+    h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.'),
     h('div', { class: 'row grow' }, btn('approve', 'Ejecutar', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
     status) : h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
     h('h2', {}, (p.create ? 'Crear ' : 'Cambiar ') + p.path, h('span', { class: 'badge' }, `+${p.added} −${p.removed}`)),
@@ -464,7 +464,7 @@ function stepsBlock(run, isActive) {
 
 function renderChat() {
   const v = view
-  const key = JSON.stringify([v.chatId, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message]])
+  const key = JSON.stringify([v.chatId, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message], undoVersion])
   if (key === lastChatKey) return
   lastChatKey = key
   const box = $('#chat')
@@ -491,9 +491,118 @@ function renderChat() {
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
       r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del proyecto actualizada.'),
-      r.memory_proposal && memoryCard(r))
+      r.memory_proposal && memoryCard(r),
+      !isActive && undoBlock(r))
   }))
   if (atBottom) scroller.scrollTop = scroller.scrollHeight
+}
+
+// ---- Deshacer los cambios de una tarea (TASK-038, ADR-0028) -------------------
+// El panel habla directo con el motor: no es parte del envío de mensajes.
+
+const FILE_TOOLS = new Set(['apply_patch', 'delete_path', 'move_path'])
+const undoState = new Map() // runId → {phase: 'loading'|'preview'|'working'|'error', preview, error, result}
+let undoVersion = 0
+const setUndo = (runId, st) => {
+  if (st) undoState.set(runId, st)
+  else undoState.delete(runId)
+  undoVersion++
+  lastChatKey = ''
+  renderChat()
+}
+const changedFiles = (r) => r.actions.some((a) => FILE_TOOLS.has(a.tool) && a.state === 'done' && a.status === 'ok')
+
+// Qué hace deshacer con cada cambio, en palabras.
+function undoText(it) {
+  const name = it.kind === 'dir' ? 'la carpeta ' : ''
+  switch (it.op) {
+    case 'patch': return `Volver ${it.path} a como estaba`
+    case 'create': return `Quitar ${it.path}, que creó la tarea`
+    case 'delete': return `Recuperar ${name}${it.path}`
+    case 'move': return `Devolver ${name}${it.to} a ${it.path}`
+  }
+  return it.path
+}
+const UNDO_REASON = {
+  changed: 'cambió después de la tarea',
+  missing: 'ya no está',
+  occupied: 'ahora hay otra cosa con ese nombre',
+  no_copy: 'no hay copia guardada',
+  too_large: 'era demasiado grande para guardar una copia',
+  special: 'tenía archivos especiales que no se pueden copiar',
+}
+function undoNote(it) {
+  if (it.state === 'conflict') return UNDO_REASON[it.reason] ?? it.reason
+  if (it.state === 'lost') return 'no se puede: ' + (UNDO_REASON[it.reason] ?? it.reason) + (it.in_trash ? '; búscalo en la papelera del sistema' : '')
+  if (it.state === 'done') return 'ya está como antes'
+  if (it.state === 'failed') return 'falló: ' + it.error
+  if (it.state === 'skipped') return 'no se intentó'
+  return ''
+}
+
+function undoBlock(r) {
+  if (!['completed', 'failed', 'cancelled'].includes(r.state)) return null
+  if (r.undone_at) {
+    const u = r.undo
+    const detail = u ? ` (${plural(u.undone, 'cambio revertido', 'cambios revertidos')}${u.lost ? `, ${u.lost} sin copia` : ''})` : ''
+    return h('p', { class: 'state', name: 'undone' }, `Deshiciste los cambios de archivos de esta tarea${detail}.`)
+  }
+  if (!changedFiles(r)) return null
+  const st = undoState.get(r.id)
+  const load = async () => {
+    setUndo(r.id, { phase: 'loading' })
+    try {
+      setUndo(r.id, { phase: 'preview', preview: await rpc('runs.undo_preview', { run_id: r.id }) })
+    } catch (err) {
+      setUndo(r.id, { phase: 'error', error: 'No pude revisar los cambios: ' + err.message })
+    }
+  }
+  if (!st) return h('div', { class: 'row' }, btn('undo', 'Deshacer los cambios de esta tarea', load, 'link'))
+  if (st.phase === 'loading') return h('p', { class: 'muted small', name: 'undo-loading' }, 'Revisando los cambios…')
+  if (st.phase === 'error' && !st.preview) {
+    return h('div', { class: 'card', name: 'undo-card' }, h('p', { class: 'err small', name: 'undo-error' }, st.error),
+      h('div', { class: 'row grow' }, btn('undo-retry', 'Reintentar', load), btn('undo-close', 'Cerrar', () => setUndo(r.id, null))))
+  }
+  const pre = st.preview
+  const items = st.result?.items ?? pre.items
+  const go = (force) => async () => {
+    setUndo(r.id, { ...st, phase: 'working', error: '' })
+    try {
+      const res = await rpc('runs.undo', { run_id: r.id, force })
+      // Si quedó completo, la vista del chat ya trae undone_at.
+      setUndo(r.id, res.complete ? null : { phase: 'error', preview: pre, result: res, error: 'No se pudo deshacer todo. Revisa la lista y vuelve a intentarlo.' })
+    } catch (err) {
+      if (err.code === 'conflict') {
+        try {
+          return setUndo(r.id, { phase: 'preview', preview: await rpc('runs.undo_preview', { run_id: r.id }), error: 'Algo cambió mientras tanto; revisa la lista.' })
+        } catch {}
+      }
+      setUndo(r.id, { ...st, phase: 'error', error: err.message })
+    }
+  }
+  const blocked = { running: 'La tarea sigue en curso.', undone: 'Los cambios de esta tarea ya se deshicieron.', nothing: 'No queda nada que deshacer: los archivos ya están como antes de la tarea.' }[pre.blocked]
+  const working = st.phase === 'working'
+  return h('div', { class: 'card', name: 'undo-card', 'data-conflicts': pre.conflicts },
+    h('h2', {}, 'Deshacer los cambios de esta tarea'),
+    !!items.length && h('ul', { class: 'small', name: 'undo-items' }, items.map((it) =>
+      h('li', { 'data-op': it.op, 'data-state': it.state, class: it.state === 'conflict' || it.state === 'failed' ? 'caution' : it.state === 'lost' || it.state === 'done' ? 'muted' : '' },
+        undoText(it), undoNote(it) && ` — ${undoNote(it)}`))),
+    blocked && h('p', { class: 'muted small', name: 'undo-blocked' }, blocked),
+    pre.commands > 0 && h('p', { class: 'small caution', name: 'undo-commands' },
+      pre.commands === 1 ? 'Lo que hizo el comando de terminal de esta tarea no se deshace.' : `Lo que hicieron los ${pre.commands} comandos de terminal de esta tarea no se deshace.`),
+    pre.external > 0 && h('p', { class: 'small caution', name: 'undo-external' },
+      `Tampoco se deshace lo enviado fuera de tu equipo (${plural(pre.external, 'petición o conector', 'peticiones o conectores')}).`),
+    pre.can_undo && pre.conflicts > 0 && h('p', { class: 'small caution', name: 'undo-conflicts' },
+      pre.conflicts === 1 ? 'Un archivo cambió después de la tarea. Si deshaces de todos modos, lo que tiene ahora va a la papelera.'
+        : `${pre.conflicts} archivos cambiaron después de la tarea. Si deshaces de todos modos, lo que tienen ahora va a la papelera.`),
+    st.error && h('p', { class: 'err small', name: 'undo-error' }, st.error),
+    !working && h('div', { class: 'row grow' },
+      pre.can_undo && !st.result && (pre.conflicts > 0
+        ? btn('undo-force', 'Deshacer de todos modos', go(true), 'primary')
+        : btn('undo-confirm', 'Deshacer', go(false), 'primary')),
+      st.result && btn('undo-retry', 'Revisar otra vez', load),
+      btn('undo-close', 'Cerrar', () => setUndo(r.id, null))),
+    working && h('p', { class: 'muted small', name: 'undo-working' }, 'Deshaciendo…'))
 }
 
 // ---- Estado y compositor ------------------------------------------------------
@@ -843,7 +952,7 @@ function renderHistory() {
   if (showing !== 'history') return
   const project = view?.projects.find((p) => p.id === history.projectId) ?? null
   const detailKey = [...runDetails].map(([id, v]) => [id, Array.isArray(v) ? v.length : v])
-  const key = JSON.stringify([project?.id, history.runs.map((r) => [r.id, r.state, r.changes_applied, r.changes_denied, r.actions]), history.total, view?.chatId, history.error, detailKey])
+  const key = JSON.stringify([project?.id, history.runs.map((r) => [r.id, r.state, r.changes_applied, r.changes_denied, r.actions, r.undone_at]), history.total, view?.chatId, history.error, detailKey])
   if (key === lastHistKey) return
   lastHistKey = key
   const box = $('#view-history')
@@ -877,7 +986,7 @@ function renderHistory() {
       h('div', { class: 'goal', title: r.goal }, short(r.goal, 120)),
       h('div', { class: 'muted small' },
         [providerLabel(r.provider), RUN_STATE[r.state] ?? r.state, when(r.created_at), r.chat_id === view?.chatId ? 'este chat' : ''].filter(Boolean).join(' · ')),
-      h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : ''),
+      h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : '', r.undone_at ? ' · cambios deshechos' : ''),
       toggle, list)
   })
   box.replaceChildren(

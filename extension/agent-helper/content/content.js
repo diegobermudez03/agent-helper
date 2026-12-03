@@ -719,6 +719,7 @@
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
         handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0 })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
+        undone_at: r.undone_at ?? 0, undo: r.undo ?? null,
       }
     })
   }

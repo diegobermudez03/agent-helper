@@ -1,0 +1,6 @@
+[
+  "Voy a actualizar las notas.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"notas.txt\", \"base_version\": \"efb21065e9232265\", \"edits\": [{\"old_text\": \"notas\", \"new_text\": \"notas cambiadas\"}]}}, {\"tool\": \"apply_patch\", \"args\": {\"path\": \"informe/resumen.md\", \"base_version\": \"new\", \"content\": \"# Resumen\\n\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"delete_path\", \"args\": {\"path\": \"viejo.txt\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"echo listo > hecho.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: cambi\\u00e9 las notas, cre\\u00e9 el resumen, borr\\u00e9 viejo.txt y anot\\u00e9 que termin\\u00e9.\", \"memory\": \"Goal: ordenar\\nState: hecho\"}\n```"
+]

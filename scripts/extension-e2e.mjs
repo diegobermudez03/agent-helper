@@ -14,6 +14,7 @@
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
 //   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
+//   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -47,6 +48,9 @@
 //    tarjeta "¿Se ejecutó?" en el panel.
 // 10. Borrar y mover (TASK-028): el panel muestra qué se borra y adónde se
 //    mueve; aprobado, se borra; rechazado, no se mueve.
+// 13. Deshacer (TASK-038): cambio, archivo nuevo, borrado y comando
+//    aprobados; al terminar, deshacer la tarea desde el panel (con un
+//    archivo cambiado después) devuelve los archivos y deja lo del comando.
 // 12. Documentos (TASK-029): la IA lee un PDF con read_file (el motor saca
 //    el texto en un proceso hijo) y escribe un resumen en .md, aprobado en
 //    el panel.
@@ -615,8 +619,8 @@ try {
     await userSends(p, V.a, 'efectos paso 1', 0)
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'delete'`), 'efectos: el panel muestra el borrado por aprobar')
     const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { h: c.querySelector('h2').textContent, target: c.querySelector('[name=target]').textContent, caution: c.querySelector('[name=caution]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
-    check(card.h.startsWith('Borrar viejo.txt') && card.target === 'viejo.txt' && card.caution?.includes('para siempre') && card.approve === 'Borrar',
-      `efectos: la tarjeta dice qué se borra y que es para siempre (${J(card)})`)
+    check(card.h.startsWith('Borrar viejo.txt') && card.target === 'viejo.txt' && card.caution?.includes('papelera') && card.caution?.includes('deshacerlo') && card.approve === 'Borrar',
+      `efectos: la tarjeta dice qué se borra y que se puede deshacer (${J(card)})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'efectos: el indicador de la página avisa que hay que aprobar en el panel')
     await q.shot('16-borrar')
     await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
@@ -636,6 +640,74 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'efectos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('delete_path viejo.txt: aprobado y hecho') && steps.includes('move_path notas.txt → docs/notas.txt: rechazado'), `efectos: los pasos muestran hecho y rechazado (${steps})`)
+    await q.close()
+    await p.close()
+  }
+
+  // Deshacer (TASK-038, ADR-0028): se aprueban un cambio, un archivo nuevo,
+  // un borrado y un comando; al terminar, "Deshacer los cambios de esta
+  // tarea" muestra la lista, avisa que el comando no se deshace y que un
+  // archivo cambió después, y con "Deshacer de todos modos" los archivos
+  // vuelven (el motor de prueba no usa la papelera: AGENTD_TRASH=off).
+  if (!only || only === 'undo') {
+    const dir = folder('proj-undo')
+    writeFileSync(join(dir, 'viejo.txt'), 'ya no sirve\n')
+    writeFileSync(join(dir, 'notas.txt'), 'notas\n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=undo&conv=undo1', 'deshacer')
+    const q = await openPanel(p.tabId, 'deshacer', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'deshacer: modo manual')
+    }
+    await newProject(q, 'Deshacer', dir, 'deshacer')
+    const runId = await panelSends(q, 'Ordena las notas', 'deshacer')
+    const approve = async (kind, what) => {
+      const sel = kind ? `${Q('[name=approval]')}?.dataset.kind === ${J(kind)}` : `!${Q('[name=approval]')}?.dataset.kind`
+      check(await q.until(`${ds('phase')} === 'approval' && ${sel} && ${Q('[name=approval] h2')}?.textContent.includes(${J(what)})`), `deshacer: ${what} espera su aprobación`)
+      await q.click(Q('[name=approval] [name=approve]'))
+      await q.until(`!${Q('[name=approval] h2')}?.textContent.includes(${J(what)})`)
+    }
+    await userSends(p, V.a, 'deshacer paso 1', 0)
+    await approve('', 'notas.txt')
+    await approve('', 'informe/resumen.md')
+    await userSends(p, V.a, 'deshacer paso 2', 1)
+    await approve('delete', 'viejo.txt')
+    await userSends(p, V.a, 'deshacer paso 3', 2)
+    await approve('command', 'comando')
+    await userSends(p, V.a, 'deshacer paso 4', 3)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'deshacer: la tarea termina')
+    check(readFileSync(join(dir, 'notas.txt'), 'utf8') === 'notas cambiadas\n' && !existsSync(join(dir, 'viejo.txt')) &&
+      existsSync(join(dir, 'informe', 'resumen.md')) && existsSync(join(dir, 'hecho.txt')), 'deshacer: la tarea cambió, creó, borró y ejecutó')
+    // El usuario edita el resumen después de la tarea.
+    writeFileSync(join(dir, 'informe', 'resumen.md'), 'lo edité yo\n')
+    const undoBtn = `${cycle(runId)}?.querySelector('[name=undo]')`
+    check(await q.until(`!!${undoBtn}`), 'deshacer: el ciclo terminado ofrece deshacer sus cambios')
+    await q.ev(`${undoBtn}.click()`)
+    await sleep(800)
+    check(!(await q.ev(`!!${cycle(runId)}.querySelector('[name=undo-card]')`)), 'deshacer: un clic de script no abre nada')
+    await q.click(undoBtn)
+    const cardSel = `${cycle(runId)}?.querySelector('[name=undo-card]')`
+    check(await q.until(`!!${cardSel}?.querySelector('[name=undo-items]')`), 'deshacer: el panel muestra lo que se va a revertir')
+    const card = await q.ev(`(() => { const c = ${cardSel}; return { items: [...c.querySelectorAll('[name=undo-items] li')].map((li) => li.dataset.op + ':' + li.dataset.state + ':' + li.textContent),
+      commands: c.querySelector('[name=undo-commands]')?.textContent ?? '', conflicts: c.querySelector('[name=undo-conflicts]')?.textContent ?? '',
+      force: !!c.querySelector('[name=undo-force]'), confirm: !!c.querySelector('[name=undo-confirm]') } })()`)
+    check(card.items.length === 3 && card.items[0].startsWith('delete:ready:Recuperar viejo.txt') && card.items[1].startsWith('create:conflict:Quitar informe/resumen.md') &&
+      card.items[1].includes('cambió después') && card.items[2].startsWith('patch:ready:Volver notas.txt'), `deshacer: la lista dice qué vuelve y qué cambió después (${J(card.items)})`)
+    check(card.commands.includes('el comando de terminal') && card.commands.includes('no se deshace'), `deshacer: recuerda que el comando no se deshace (${card.commands})`)
+    check(card.conflicts.includes('cambió después') && card.force && !card.confirm, 'deshacer: con un archivo cambiado pide confirmar "de todos modos"')
+    await q.shot('25-deshacer')
+    check(readFileSync(join(dir, 'informe', 'resumen.md'), 'utf8') === 'lo edité yo\n' && !existsSync(join(dir, 'viejo.txt')), 'deshacer: revisar no cambia nada')
+    await q.click(`${cardSel}.querySelector('[name=undo-force]')`)
+    check(await q.until(`!!${cycle(runId)}?.querySelector('[name=undone]')`, 20000), 'deshacer: el ciclo queda marcado como deshecho')
+    check(readFileSync(join(dir, 'notas.txt'), 'utf8') === 'notas\n' && readFileSync(join(dir, 'viejo.txt'), 'utf8') === 'ya no sirve\n' &&
+      !existsSync(join(dir, 'informe')), 'deshacer: los archivos vuelven a como estaban')
+    check(existsSync(join(dir, 'hecho.txt')), 'deshacer: lo que hizo el comando se queda')
+    const done = await q.ev(`${cycle(runId)}.querySelector('[name=undone]').textContent`)
+    check(done.includes('3 cambios revertidos') && !(await q.ev(`!!${undoBtn}`)), `deshacer: el panel lo dice y ya no ofrece deshacer (${done})`)
+    await q.shot('26-deshecho')
     await q.close()
     await p.close()
   }
