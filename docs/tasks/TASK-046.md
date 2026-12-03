@@ -15,7 +15,7 @@ Que una persona con Windows instale la versión de prueba como hoy se hace en ma
 - Instalación por usuario (sin administrador): binarios en `%LOCALAPPDATA%`, registro del host en HKCU, entorno incluido (TASK-031).
 - Archivos descargados de internet (Mark of the Web) y SmartScreen sin firma Authenticode: documentar el aviso y quitarlo con `Unblock-File` donde corresponda; la firma es la decisión D7.
 - Prueba de instalación limpia sin tocar el equipo real (usuario de prueba o `USERPROFILE`/`LOCALAPPDATA` falsos), equivalente a `kit-e2e.mjs`.
-- Criterios pendientes de Windows de TASK-031 y TASK-038.
+- Criterios pendientes de Windows de TASK-031 y TASK-038. De TASK-038 (ADR-0028): `delete_path` manda a la Papelera de reciclaje (`internal/trash/trash_windows.go`, `SHFileOperationW` con `FOF_ALLOWUNDO`, escrito sin probar), deshacer restaura desde la copia del motor, y una carpeta con enlaces simbólicos sin permiso para crearlos se borra sin copia ("no se puede") en vez de fallar. Probar con `AGENTD_TEST_REAL_TRASH=1 go test -run RealTrash ./internal/trash/` y `E2E_ONLY=undo`.
 
 ## Criterios de aceptación
 
