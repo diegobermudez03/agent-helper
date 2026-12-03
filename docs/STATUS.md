@@ -46,6 +46,7 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
+| TASK-037 | Adjuntar archivos desde el panel (F3) | Pendiente | — |
 
 ## Tarea activa
 
