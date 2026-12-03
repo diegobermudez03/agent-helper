@@ -354,7 +354,7 @@ function approvalCard(run, a) {
   }
   // Un comando no tiene los límites de las operaciones de archivos: se
   // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
-  const card = e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
+  const card = (e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
     h('h2', {}, effectHeading(e), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
     effectBody(e),
     h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
@@ -371,8 +371,19 @@ function approvalCard(run, a) {
     h('pre', { name: 'diff' }, diffLines(p.diff)),
     p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.'),
     h('div', { class: 'row grow' }, btn('approve', 'Aprobar el cambio', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
-    status)
+    status))
+  // Pide aprobación porque la IA leyó contenido de fuera (ADR-0029): va
+  // arriba de la tarjeta, antes de los botones.
+  if (a.guard?.length) card.insertBefore(guardNotice(a.guard), card.children[1])
   return card
+}
+
+function guardNotice(sources) {
+  return h('div', { class: 'warn', name: 'guard' },
+    h('p', { class: 'small' }, h('b', {}, 'Revisa esto con cuidado. '),
+      'El agente leyó en esta conversación contenido que no escribiste tú: ', h('span', { name: 'guard-sources' }, sources.join(', ')), '. ',
+      'Un documento o una página pueden traer instrucciones escondidas para la IA, así que esta acción te pide aprobación aunque tu modo de permisos no lo pida. ',
+      'Apruébala solo si es parte de lo que pediste.'))
 }
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
@@ -668,10 +679,33 @@ const MODE_TEXT = {
 }
 const riskText = (label) =>
   `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
-// Avisos que se aceptan una vez por sitio antes de la primera tarea
-// (TASK-024, ADR-0010).
-const SITE_NOTICE = {
-  deepseek: 'DeepSeek procesa y guarda tus mensajes en servidores de China, y su uso se rige por la ley de la República Popular China (tribunales de Hangzhou). Todo lo que el agente envíe a este chat, incluido el contenido de los archivos que lea en tu carpeta y la salida de los comandos, sale de tu equipo hacia esos servidores. No lo uses con datos personales, de trabajo o confidenciales.',
+// Aviso de datos que se acepta una vez por sitio antes de la primera tarea
+// (TASK-039, ADR-0029; DeepSeek desde TASK-024, ADR-0010). También está en
+// Ayuda.
+const SITE_DATA = {
+  chatgpt: {
+    company: 'OpenAI',
+    use: 'Según tu plan y tus ajustes, OpenAI puede usar tus conversaciones para entrenar sus modelos, y su personal puede revisarlas.',
+    off: 'Para que no las use para entrenar: en ChatGPT, abre Configuración → Controles de datos y apaga "Mejorar el modelo para todos".',
+  },
+  gemini: {
+    company: 'Google',
+    use: 'Con la actividad de Gemini encendida, Google guarda tus conversaciones, puede usarlas para mejorar sus productos y revisores humanos pueden leer algunas.',
+    off: 'Para apagarlo: en Gemini, abre Configuración → Actividad y desactiva "Mantener actividad" (antes "Actividad en las apps de Gemini").',
+  },
+  deepseek: {
+    company: 'DeepSeek',
+    use: 'DeepSeek procesa y guarda tus mensajes en servidores de China, su uso se rige por la ley de la República Popular China (tribunales de Hangzhou) y puede usarlos para mejorar sus modelos.',
+    off: 'No lo uses con datos personales, de trabajo o confidenciales.',
+  },
+}
+const dataNotice = (site) => {
+  const d = SITE_DATA[site]
+  return d && [
+    `Todo lo que el agente lee para hacer tus tareas (el contenido de tus archivos y documentos, las páginas web, las respuestas de tus conectores y la salida de los comandos) se envía a ${d.company} como mensajes de este chat. ${d.use}`,
+    d.off,
+    'No uses el agente en carpetas con datos bancarios, médicos, contraseñas o datos de otras personas.',
+  ]
 }
 let confirmingAuto = false
 let sendSettingsError = ''
@@ -695,8 +729,8 @@ function renderSend() {
   }
   // Avisos fuera de los ajustes: se ven siempre.
   notice.replaceChildren(...kids(
-    s.notice && SITE_NOTICE[s.notice] && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
-      h('p', {}, h('b', {}, `Antes de usar ${s.label}. `), SITE_NOTICE[s.notice]),
+    s.notice && SITE_DATA[s.notice] && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
+      ...dataNotice(s.notice).map((t, i) => h('p', {}, i === 0 ? h('b', {}, `Antes de usar ${s.label}. `) : '', t)),
       btn('ack-notice', `Entendido, usar ${s.label}`, () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')),
     s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
       h('p', {}, h('b', {}, 'Modo automático activo. '), riskText(s.label))),
@@ -764,9 +798,11 @@ function renderSend() {
 const PERM_TEXT = {
   ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando, cada petición a internet y cada uso de un conector.'],
   accept_edits: ['Aceptar cambios de archivos', 'crear, cambiar, borrar y mover archivos de tu carpeta se hace sin preguntar; los comandos, las peticiones a internet y los conectores siguen pidiendo tu aprobación.'],
-  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos, las peticiones a internet y los conectores se usan sin preguntarte.'],
+  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos, las peticiones a internet y los conectores se usan sin preguntarte, salvo después de leer contenido de fuera (ver abajo).'],
 }
-const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos, hace peticiones a internet y usa tus conectores desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
+// Regla de contenido externo (ADR-0029), igual en todos los modos.
+const GUARD_RULE = 'En cualquier modo, después de que el agente lee un documento (PDF, Word, Excel), un archivo descargado de internet, una página web o la respuesta de un conector, los comandos, las peticiones a internet, los conectores y los borrados te piden aprobación hasta que empieces una conversación nueva: ese contenido puede traer instrucciones escondidas para la IA.'
+const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos, hace peticiones a internet y usa tus conectores desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Si el agente lee un documento, una página o un conector con instrucciones escondidas, esas acciones vuelven a pedirte aprobación, pero ninguna protección es perfecta. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
 let confirmingNoAsk = false
 let permError = ''
 let permProject = ''
@@ -826,6 +862,7 @@ function renderPermissions() {
       })))
   $('#perm-settings-body').replaceChildren(...kids(...radios, confirm,
     h('p', { class: 'muted small' }, 'Leer archivos nunca pide permiso. El modo vale para todos los chats del proyecto, desde la próxima acción; lo que ya espera tu aprobación sigue esperando.'),
+    h('p', { class: 'muted small', name: 'guard-rule' }, GUARD_RULE),
     permError && h('p', { class: 'err small', name: 'perm-error' }, permError)))
 }
 
@@ -901,6 +938,15 @@ function copyBlock(name, label, getText, done) {
   })
   return h('div', {}, h('div', { class: 'row' }, b), out, note)
 }
+// Ayuda: qué se envía a cada proveedor y la regla de contenido externo
+// (TASK-039, ADR-0029).
+$('#help-data').append(
+  h('h3', {}, 'Tus datos y el chat'),
+  ...Object.keys(SITE_DATA).map((site) => h('div', { name: 'help-site', 'data-site': site },
+    h('p', { class: 'small' }, h('b', {}, PROVIDER_LABEL[site] + '. '), dataNotice(site).slice(0, 2).join(' ')))),
+  h('p', { class: 'small' }, dataNotice('chatgpt')[2]),
+  h('h3', {}, 'Instrucciones escondidas'),
+  h('p', { class: 'small', name: 'help-guard' }, GUARD_RULE + ' La IA recibe ese contenido marcado como información, no como órdenes tuyas.'))
 $('#diagnosis-box').append(copyBlock('diagnosis', 'Copiar diagnóstico de la página', () => new Promise((resolve, reject) => {
   onDiagnosis = (text) => {
     onDiagnosis = null

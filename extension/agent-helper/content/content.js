@@ -85,10 +85,12 @@
   const OPEN_WAIT_MS = 8000 // tras navegar, cuánto esperar a que cargue la conversación nueva
   const OPEN_TRIES = 3
   const PREVIEW_CHARS = 20000 // texto del mensaje que se muestra en el panel
-  // Sitios que piden aceptar un aviso antes de la primera tarea (TASK-024,
-  // ADR-0010): DeepSeek procesa los datos en China, bajo ley china. Se
-  // acepta una vez por sitio (sendPrefs[site].noticeAckAt).
-  const SITE_NOTICE = new Set(['deepseek'])
+  // Aviso de datos que se acepta una vez por sitio antes de la primera tarea
+  // (sendPrefs[site].noticeAckAt): lo que lee el agente se envía al
+  // proveedor, que puede usarlo para entrenar (TASK-039, ADR-0029); en
+  // DeepSeek, además, los datos van a China, bajo ley china (TASK-024,
+  // ADR-0010).
+  const SITE_NOTICE = new Set(['chatgpt', 'gemini', 'deepseek'])
   const noticePending = (site) => SITE_NOTICE.has(site) && !sendPrefs[site]?.noticeAckAt
   let sendPrefs = {}
   let started = false // el estado de la pestaña ya se leyó
@@ -711,7 +713,7 @@
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
         error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, effect: a.effect ?? null,
-        auto_approved: !!a.auto_approved,
+        auto_approved: !!a.auto_approved, external: clip(a.external, 200), guard: (a.guard ?? []).map((g) => clip(g, 200)),
       }))
       const proposal = r.memory_proposal ?? ''
       return {

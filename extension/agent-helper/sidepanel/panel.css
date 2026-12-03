@@ -81,6 +81,9 @@ li.run ul li{font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all}
 #send-notice:empty{display:none}
 .warn{margin:8px 12px 0;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-size:12px}
 .warn p{margin:0}
+.warn p+p{margin-top:6px}
+.card .warn{margin:8px 0}
+#help h3{font-size:12px;margin:10px 0 4px}
 #send-settings-body{display:grid;gap:6px;margin-top:6px}
 #send-settings-body input[type=number]{width:72px}
 .pending pre{white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;background:var(--code);padding:6px 8px;border-radius:6px;margin:4px 0 0;font:11px/1.4 ui-monospace,Menlo,monospace}
