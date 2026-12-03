@@ -16,6 +16,7 @@
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
+//   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -66,7 +67,8 @@
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
 //    aprueba en el panel con el servidor, la herramienta y los datos.
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync, appendFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -720,6 +722,44 @@ try {
     const done = await q.ev(`${cycle(runId)}.querySelector('[name=undone]').textContent`)
     check(done.includes('3 cambios revertidos') && !(await q.ev(`!!${undoBtn}`)), `deshacer: el panel lo dice y ya no ofrece deshacer (${done})`)
     await q.shot('26-deshecho')
+    await q.close()
+    await p.close()
+  }
+
+  // Versiones e informe para soporte (TASK-041, ADR-0030): el panel muestra
+  // las versiones sin aviso (register-host.sh fija la de la extensión) y
+  // copia un informe sin rutas personales, texto de mensajes ni secretos.
+  if (!only || only === 'support') {
+    const extVersion = JSON.parse(readFileSync(join(extDir, 'manifest.json'), 'utf8')).version
+    const goal = 'Resume el extracto bancario de mi tía Rosa'
+    const dir = folder('proj-support')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&conv=support1', 'soporte')
+    const q = await openPanel(p.tabId, 'soporte', { newWindow: true })
+    await newProject(q, 'Soporte', dir, 'soporte')
+    await panelSends(q, goal, 'soporte')
+    // Un error que copió una ruta personal y el pedido de la tarea.
+    appendFileSync(join(engineDir, 'agentd.log'), `agentd: 2026/12/03 10:00:00 run x stopped: open ${join(homedir(), 'Documents', 'Rosa', 'extracto.pdf')}: permission denied\n` +
+      `agentd: 2026/12/03 10:00:01 run y failed: ${goal}\n`)
+
+    check(await q.until(`${Q('#versions')}?.textContent.startsWith(${J('Extensión ' + extVersion + ' · motor 0.1.0-dev+')})`),
+      `soporte: Ayuda muestra las versiones (${await q.ev(`${Q('#versions')}?.textContent`)})`)
+    check((await q.ev(ds('versionWarning'))) === '' && (await q.ev(`${Q('#version-notice')}.classList.contains('hidden')`)), 'soporte: extensión e instalación coinciden, sin aviso')
+    await cdp('Browser.grantPermissions', { origin: `chrome-extension://${expectedId}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
+    await q.click(Q('[name=copy-support-report]'))
+    check(await q.until(`!!${Q('[name=support-report]')}?.value`), 'soporte: el informe se genera desde el panel')
+    const rep = await q.ev(`${Q('[name=support-report]')}.value`)
+    const note = await q.ev(`${Q('[name=support-report-note]')}.textContent`)
+    const clip = await q.ev(`navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`)
+    check(note.startsWith('Copiado') && clip === rep, `soporte: el informe queda en el portapapeles (${note.slice(0, 40)}; ${clip.slice(0, 40)})`)
+    for (const want of ['Informe de Agent Helper para soporte', `Extensión: ${extVersion} (la instalación trae la ${extVersion})`, 'Motor en marcha: 0.1.0-dev+',
+      'Actualización pendiente: no', 'Esquema de la base: ', 'awaiting_', '== Página ==', '"variant": "chatgpt-testid"',
+      '== Errores recientes: agentd.log ==', 'open <ruta>: permission denied', 'run y failed: <texto>', '== Errores recientes: agentd-host.log =='])
+      check(rep.includes(want), `soporte: el informe trae ${J(want)}`)
+    for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
+      check(!rep.includes(leak), `soporte: el informe no trae ${J(leak)}`)
+    await q.shot('27-informe')
     await q.close()
     await p.close()
   }

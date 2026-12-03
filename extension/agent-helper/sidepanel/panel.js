@@ -955,6 +955,139 @@ $('#diagnosis-box').append(copyBlock('diagnosis', 'Copiar diagnóstico de la pá
   cmd('diagnose').then((err) => err && reject(new Error(err)))
 }), 'No incluye el texto de tus conversaciones.'))
 
+// ---- Versiones e informe para soporte (TASK-041, ADR-0030) ---------------------
+
+const EXT_VERSION = chrome.runtime.getManifest().version
+let hostInfo = null
+let hostInfoError = null
+
+// Compara versiones x.y.z (lo que siga a un guion o un + no cuenta).
+function cmpVersion(a, b) {
+  const parts = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => Number(n) || 0)
+  const [x, y] = [parts(a), parts(b)]
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0)
+    if (d) return Math.sign(d)
+  }
+  return 0
+}
+
+// Aviso de versiones: [clave para pruebas, texto]. La instalación (kit o
+// register-host.sh) dice qué extensión trae; si la cargada en Chrome es otra,
+// hay que recargarla o reinstalar. Sin servidor propio: se compara con lo
+// instalado en el equipo.
+function versionWarning() {
+  if (hostInfoError?.code === 'protocol_mismatch')
+    return ['incompatible', 'Esta extensión y el motor instalado no son compatibles. Vuelve a ejecutar el instalador de Agent Helper y recarga la extensión en chrome://extensions.']
+  const want = hostInfo?.extension
+  if (want && cmpVersion(EXT_VERSION, want) < 0)
+    return ['newer-extension', `Hay una versión nueva de la extensión en tu equipo (${want}; la cargada es la ${EXT_VERSION}). Abre chrome://extensions y pulsa el botón de recargar de Agent Helper.`]
+  if (want && cmpVersion(EXT_VERSION, want) > 0)
+    return ['older-engine', `Esta extensión (${EXT_VERSION}) es más nueva que la instalación de Agent Helper, que trae la ${want}. Vuelve a ejecutar el instalador.`]
+  return ['', '']
+}
+
+function renderVersions() {
+  const [key, text] = versionWarning()
+  body.dataset.versionWarning = key
+  const notice = $('#version-notice')
+  notice.textContent = text
+  notice.classList.toggle('hidden', !text)
+  const i = hostInfo
+  const parts = [`Extensión ${EXT_VERSION}`]
+  if (i) {
+    parts.push(`motor ${i.engine} (protocolo ${i.protocol})`)
+    if (i.installed && i.installed !== i.engine) parts.push(`instalado ${i.installed}`)
+  } else if (hostInfoError) parts.push(`motor no disponible (${hostInfoError.message})`)
+  $('#versions').textContent = parts.join(' · ') + '.' +
+    (i?.update_pending ? ` El motor se actualizará a la ${i.installed} cuando termine la tarea en curso.` : '')
+}
+
+async function refreshInfo() {
+  try {
+    hostInfo = await rpc('host.info')
+    hostInfoError = null
+  } catch (err) {
+    hostInfoError = { code: err.code, message: err.message }
+  }
+  renderVersions()
+}
+refreshInfo()
+setInterval(refreshInfo, 5 * 60_000)
+$('#help').addEventListener('toggle', () => $('#help').open && refreshInfo())
+
+// Diagnóstico de la página para el informe; null si la pestaña no responde.
+function pageDiagnosis() {
+  if (!port) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const done = (v) => {
+      clearTimeout(timer)
+      onDiagnosis = null
+      resolve(v)
+    }
+    const timer = setTimeout(() => done(null), 3000)
+    onDiagnosis = (text) => done(text)
+    cmd('diagnose').then((err) => err && done(null))
+  })
+}
+
+const DURATION = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min` : `${s} s`)
+const yesNo = (b) => (b ? 'sí' : 'no')
+
+// El informe: versiones, sistema, estado del motor, errores recientes de sus
+// registros (el motor ya los limpia) y la forma de la página. Nunca el texto
+// de las conversaciones, el contenido de los archivos, rutas ni secretos.
+async function supportReport() {
+  const [rep, info, page] = await Promise.all([
+    rpc('support.report').catch((err) => ({ error: err.message })),
+    rpc('host.info').catch((err) => ({ error: err.message })),
+    pageDiagnosis(),
+  ])
+  const ua = navigator.userAgent
+  const chromeVersion = navigator.userAgentData?.brands?.find((b) => b.brand === 'Google Chrome')?.version ?? ua.match(/Chrome\/([\d.]+)/)?.[1] ?? '?'
+  const L = [
+    'Informe de Agent Helper para soporte',
+    `Generado: ${new Date().toISOString()}`,
+    'No incluye el texto de tus conversaciones, el contenido de tus archivos, tus rutas ni tus claves.',
+    '',
+    '== Versiones ==',
+    `Extensión: ${EXT_VERSION}${rep.extension ? ` (la instalación trae la ${rep.extension})` : ''}`,
+  ]
+  if (info.error) L.push(`Host: no disponible (${info.error})`)
+  else L.push(`Host: ${info.host}`, `Motor en marcha: ${info.engine} (protocolo ${info.protocol})`, `Motor instalado: ${info.installed || '?'}`,
+    `Actualización pendiente: ${yesNo(info.update_pending)}${info.restarted ? ' (el host reinició el motor para actualizarlo)' : ''}`)
+  L.push('', '== Sistema ==',
+    `Navegador: Chrome ${chromeVersion}, ${navigator.userAgentData?.platform ?? navigator.platform}, idioma ${navigator.language}`)
+  if (rep.error) L.push('', '== Motor ==', `No respondió: ${rep.error}`)
+  else {
+    L.push(`Sistema: ${rep.os}${rep.os_version ? ' ' + rep.os_version : ''} (${rep.arch}), ${rep.go}`,
+      '', '== Motor ==',
+      `En marcha desde hace: ${DURATION(rep.uptime_sec)}`,
+      `Esquema de la base: ${rep.schema}`,
+      `Proyectos: ${rep.projects}, chats: ${rep.chats}`,
+      `Ejecuciones: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'ninguna'}; avanzando ahora: ${rep.active}`,
+      `Reinicio pendiente: ${yesNo(rep.restart_pending)}`,
+      `Conectores: ${rep.mcp_servers} (${rep.mcp_enabled} encendidos, ${rep.mcp_running} en marcha)`,
+      `Llavero: ${rep.keyring}; papelera: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`)
+  }
+  L.push('', '== Página ==')
+  if (!port) L.push('Sin pestaña de chat conectada.')
+  else {
+    const d = body.dataset
+    L.push(`Estado: página ${d.page ?? '?'}, variante ${d.variant || '?'}, fase ${d.phase ?? '?'}, ejecución ${d.runState || 'ninguna'}`)
+    L.push(page ?? 'La página no respondió al diagnóstico.')
+  }
+  for (const log of rep.logs ?? []) {
+    L.push('', `== Errores recientes: ${log.file} ==`)
+    if (log.error) L.push(`No se pudo leer: ${log.error}`)
+    L.push(...(log.lines.length ? log.lines : ['(ninguno)']))
+  }
+  // Última red: correos que la página pudiera mostrar en un atributo.
+  return L.join('\n').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<correo>') + '\n'
+}
+$('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
+  'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))
+
 // ---- Historial del proyecto --------------------------------------------------
 
 let showing = 'chat'

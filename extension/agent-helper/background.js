@@ -36,16 +36,18 @@ const ALLOWED = new Set([
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo',
   'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test',
+  'host.info', 'support.report',
 ])
 // Configurar un servidor MCP es decidir qué programa ejecuta el motor: solo
 // el panel (página de la extensión) puede hacerlo, nunca un script de
 // contenido, que corre dentro de la página del proveedor (ADR-0022).
 // Deshacer los cambios de una tarea (ADR-0028) también es una decisión del
 // usuario en el panel: la página del proveedor no la puede pedir.
-const PANEL_ONLY = new Set(['mcp.save', 'mcp.remove', 'mcp.test', 'runs.undo_preview', 'runs.undo'])
+// Las versiones y el informe para soporte (TASK-041) también son del panel.
+const PANEL_ONLY = new Set(['mcp.save', 'mcp.remove', 'mcp.test', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list'])
+const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report'])
 
 let port = null
 let ready = null // Promise del hello del puerto actual
