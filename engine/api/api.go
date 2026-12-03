@@ -342,6 +342,14 @@ type Run struct {
 	// que llegó a su límite) o user (lo pidió el usuario).
 	NewConversation bool   `json:"new_conversation,omitempty"`
 	HandoffReason   string `json:"handoff_reason,omitempty"`
+	// NotesRequest: PendingPrompt pide a la IA, en la conversación que se
+	// cierra, notas para la siguiente (traspaso por tamaño, ADR-0026). Va
+	// en la misma conversación; el traspaso viene después.
+	NotesRequest bool `json:"notes_request,omitempty"`
+	// ConversationBudget es el tamaño de conversación del sitio con el que
+	// el motor pasa a una nueva (0 = sin tope), según el plan que indicó la
+	// extensión al empezar el ciclo (StartRunParams.PaidPlan).
+	ConversationBudget int `json:"conversation_budget,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
@@ -366,6 +374,10 @@ type StartRunParams struct {
 	// MaxSteps sube o baja el límite de mensajes del modelo en el ciclo
 	// (0 = el del motor, 100 por defecto; máximo 500).
 	MaxSteps int `json:"max_steps,omitempty"`
+	// PaidPlan: el usuario usa un plan de pago del sitio, con más contexto;
+	// las conversaciones crecen más antes de pasar a una nueva (ADR-0026).
+	// Se ignora en sitios sin plan de pago y en modelos que no son chats web.
+	PaidPlan bool `json:"paid_plan,omitempty"`
 }
 
 // MessageTooLongParams son los parámetros de runs.message_too_long. Step es
@@ -391,7 +403,10 @@ type Handoff struct {
 	Conversation int    `json:"conversation"`
 	Reason       string `json:"reason"`
 	PrevBytes    int    `json:"prev_bytes"`
-	At           int64  `json:"at"`
+	// NotesBytes es el tamaño de las notas que escribió la IA para la
+	// conversación nueva (0 = el traspaso no las llevó; ADR-0026).
+	NotesBytes int   `json:"notes_bytes,omitempty"`
+	At         int64 `json:"at"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).

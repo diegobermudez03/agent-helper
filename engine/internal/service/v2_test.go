@@ -195,3 +195,38 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 		t.Fatalf("chat = %+v", chats.Chats[0])
 	}
 }
+
+// TASK-034: con paid_plan, el ciclo usa el tamaño de conversación del plan
+// de pago del sitio (ChatGPT y Gemini); sin él, el del plan gratuito. Un
+// sitio sin plan de pago (DeepSeek) y los modelos que no son chats web lo
+// ignoran.
+func TestPaidPlanConversationBudget(t *testing.T) {
+	h := newHarness(t, 0)
+	for _, c := range []struct {
+		provider   string
+		paid       bool
+		wantBudget int
+	}{
+		{"assisted:chatgpt", false, 64000},
+		{"assisted:chatgpt", true, 128000},
+		{"assisted:gemini", true, 320000},
+		{"assisted:deepseek", true, 160000},
+		{"script:patch", true, 0},
+	} {
+		_, chat := h.chat(c.provider)
+		var r api.Run
+		h.must(api.MethodRunsStart, api.StartRunParams{ChatID: chat.ID, Goal: "lista la carpeta", PaidPlan: c.paid}, &r)
+		if r.ConversationBudget != c.wantBudget {
+			t.Errorf("%s (pago %v): tope %d, se esperaba %d", c.provider, c.paid, r.ConversationBudget, c.wantBudget)
+		}
+		h.must(api.MethodRunsCancel, api.RunParams{RunID: r.ID}, nil)
+	}
+	// El tope del motor de desarrollo manda sobre el plan.
+	h.svc.cfg.Providers.ConversationOverride = 9000
+	_, chat := h.chat("assisted:gemini")
+	var r api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: chat.ID, Goal: "x", PaidPlan: true}, &r)
+	if r.ConversationBudget != 9000 {
+		t.Fatalf("override: %d", r.ConversationBudget)
+	}
+}

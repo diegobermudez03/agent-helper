@@ -522,6 +522,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 	if r.NewConversation() {
 		out.NewConversation, out.HandoffReason = true, r.HandoffReason
 	}
+	out.NotesRequest, out.ConversationBudget = r.NotesRequest(), r.ConversationBudget
 	if r.State == store.RunAwaitingReply {
 		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
 	}
@@ -575,7 +576,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	// ciclo).
 	// Si la conversación del proveedor ya llegó a su tope, el ciclo empieza
 	// en una nueva (ADR-0023), con todo lo que lleva un primer ciclo.
-	budget := s.cfg.Providers.ConversationBytes(c.Transport)
+	budget := s.cfg.Providers.ConversationBytes(c.Transport, p.PaidPlan)
 	handoff := ""
 	if budget > 0 && len(prev) > 0 && c.ConversationBytes >= budget {
 		handoff = run.HandoffBudget
@@ -647,7 +648,7 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	out := api.RunDetail{Run: s.runOut(r), Actions: make([]api.Action, 0, len(acts))}
 	for _, h := range hs {
 		out.Handoffs = append(out.Handoffs, api.Handoff{Step: h.Step, Conversation: h.Conversation, Reason: h.Reason,
-			PrevBytes: h.PrevBytes, At: h.At.UnixMilli()})
+			PrevBytes: h.PrevBytes, NotesBytes: h.NotesBytes, At: h.At.UnixMilli()})
 	}
 	for _, st := range steps {
 		if st.Kind == store.StepContractError {

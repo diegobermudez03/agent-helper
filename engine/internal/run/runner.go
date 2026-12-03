@@ -151,6 +151,9 @@ const (
 	EventApprovalNeeded EventKind = "approval_needed"
 	// EventAutoApproved: el modo de permisos del proyecto aprobó la acción.
 	EventAutoApproved EventKind = "auto_approved"
+	// EventMemoryReminder: la respuesta final no trajo "memory" tras cambiar
+	// archivos y el motor se lo recordó a la IA (ADR-0026).
+	EventMemoryReminder EventKind = "memory_reminder"
 )
 
 // NeedsApproval dice si una acción de la clase c espera la aprobación del
@@ -333,6 +336,11 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 			return run, err
 		}
 	}
+	if !env.Tools.Has(ProjectHistoryTool) {
+		if err := env.Tools.Register(r.historyDef(run)); err != nil {
+			return run, err
+		}
+	}
 	m := r.cfg.Model
 	if r.cfg.ModelFor != nil {
 		if m, err = r.cfg.ModelFor(ctx, run); err != nil {
@@ -401,7 +409,9 @@ func (r *Runner) Reply(ctx context.Context, runID string, step int, text string)
 // MinMessageBytes) y la deja en running para que el siguiente Resume arme el
 // texto otra vez, recortando los resultados. Devuelve el tope nuevo. El
 // primer mensaje del ciclo no se puede partir: falla con ErrWrongState, como
-// cuando el tope ya está en el mínimo.
+// cuando el tope ya está en el mínimo. Si el texto rechazado pedía notas a la
+// IA (ADR-0026), la conversación ya no admite más: el tope no cambia y el
+// texto pasa a ser el traspaso, sin notas.
 func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (int, error) {
 	run, err := r.cfg.Store.GetRun(ctx, runID)
 	if err != nil {
@@ -412,6 +422,19 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 	}
 	if run.StepCount == 0 {
 		return 0, fmt.Errorf("%w: the first message of a cycle cannot be split; shorten the request", ErrWrongState)
+	}
+	if run.NotesRequest() {
+		expect := run.State
+		run.NotesStep, run.HandoffStep, run.HandoffReason, run.PendingPrompt = -1, step, HandoffBudget, ""
+		run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (the chat rejected the notes request; continuing without notes)", step+1)
+		if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
+			if _, changed := store.AsStateChanged(err); changed {
+				return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
+			}
+			return 0, err
+		}
+		r.emit(Event{Kind: EventState, Run: run})
+		return run.MaxMessageBytes, nil
 	}
 	cur := len(run.PendingPrompt)
 	if run.MaxMessageBytes > 0 {
@@ -438,9 +461,10 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 // nueva del chat web, con un traspaso (ADR-0023): la extensión lo pide cuando
 // el chat avisa que la conversación llegó a su límite o cuando el usuario
 // quiere seguir en otra. Deja la ejecución en running para que el siguiente
-// Resume arme el texto del traspaso. Falla con ErrWrongState si la ejecución
-// no espera la respuesta de ese paso, si ya la recibió o si ese texto ya iba
-// a una conversación nueva.
+// Resume arme el texto del traspaso. Si el texto pendiente pedía notas a la
+// IA (ADR-0026), se deja de pedirlas: el traspaso sale sin ellas. Falla con
+// ErrWrongState si la ejecución no espera la respuesta de ese paso, si ya la
+// recibió o si ese texto ya iba a una conversación nueva.
 func (r *Runner) NewConversation(ctx context.Context, runID string, step int, reason string) error {
 	if !ValidHandoffReason(reason) {
 		return fmt.Errorf("run: unknown handoff reason %q", reason)
@@ -456,6 +480,9 @@ func (r *Runner) NewConversation(ctx context.Context, runID string, step int, re
 		return fmt.Errorf("%w: the pending text already opens a new conversation", ErrWrongState)
 	}
 	expect := run.State
+	if run.NotesRequest() {
+		run.NotesStep = -1
+	}
 	run.HandoffStep, run.HandoffReason, run.PendingPrompt = step, reason, ""
 	run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (%s)", step+1, reason)
 	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
@@ -797,6 +824,9 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 		}
 		return d.pause(ReasonModelError, err.Error())
 	}
+	if d.run.NotesRequest() {
+		return d.takeNotes(resp)
+	}
 
 	var turn protocol.ModelTurn
 	var raw string
@@ -840,12 +870,27 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	next.Retries = 0
 	d.r.emit(Event{Kind: EventModelTurn, Run: d.run, Text: raw})
 	if turn.Type == protocol.TurnFinal {
-		next.State, next.FinalText, next.Reason = store.RunCompleted, turn.Text, ""
+		// "memory" vacío no borra la memoria: es "sin cambios" (ADR-0026).
 		var memory *string
 		if turn.Memory != nil {
-			m := strings.TrimSpace(*turn.Memory)
-			memory = &m
+			if m := strings.TrimSpace(*turn.Memory); m != "" {
+				memory = &m
+			}
 		}
+		if memory == nil {
+			reminder, err := d.memoryReminder(acts)
+			if err != nil {
+				return err
+			}
+			if reminder != "" {
+				if err := d.appendStep(&next, &store.Step{Kind: store.StepMemoryReminder, Raw: raw, Feedback: reminder}, nil); err != nil {
+					return err
+				}
+				d.r.emit(Event{Kind: EventMemoryReminder, Run: d.run, Text: reminder})
+				return nil
+			}
+		}
+		next.State, next.FinalText, next.Reason = store.RunCompleted, turn.Text, ""
 		if err := d.appendFinal(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, memory); err != nil {
 			return err
 		}
@@ -921,9 +966,12 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, Tools: defs,
 		RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
 	if d.run.NewConversation() && d.run.StepCount > 0 {
-		if req.Handoff, err = d.handoffText(acts); err != nil {
+		if req.Handoff, err = d.handoffText(acts, steps); err != nil {
 			return model.Request{}, 0, err
 		}
+	}
+	if d.run.NotesRequest() {
+		req.NotesRequest = notesRequestText()
 	}
 	first := d.run.Goal
 	context := d.run.Context
@@ -938,15 +986,34 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 		first += "\n\n" + context
 	}
 	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: first})
-	for _, st := range steps {
+	// Tras una petición de notas, lo que respondió el motor a la respuesta
+	// anterior (resultados o corrección) va después de las notas: es lo nuevo
+	// que lleva el traspaso.
+	var deferred *model.Message
+	for i, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
+		var follow *model.Message
 		switch st.Kind {
-		case store.StepContractError:
-			req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: st.Feedback})
+		case store.StepContractError, store.StepMemoryReminder:
+			follow = &model.Message{Role: model.RoleUser, Content: st.Feedback}
 		case store.StepTurn:
 			results := byStep[st.N]
-			req.Messages = append(req.Messages, model.Message{Role: model.RoleTool, Content: mustJSON(results), Results: results})
+			follow = &model.Message{Role: model.RoleTool, Content: mustJSON(results), Results: results}
+		case store.StepNotes:
+			if deferred != nil {
+				req.Messages = append(req.Messages, *deferred)
+				deferred = nil
+			}
 		}
+		if follow == nil {
+			continue
+		}
+		if i+1 < len(steps) && steps[i+1].Kind == store.StepNotes {
+			req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: notesRequestText()})
+			deferred = follow
+			continue
+		}
+		req.Messages = append(req.Messages, *follow)
 	}
 	size := len(req.System)
 	for _, m := range req.Messages {

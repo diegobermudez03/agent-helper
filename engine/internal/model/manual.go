@@ -55,7 +55,8 @@ const replyAsk = "Reply with exactly one JSON object inside a ```json code block
 // corrección), porque el chat web ya guarda la conversación: hay que seguir
 // en el mismo chat. Si hay MaxMessageBytes, los resultados se recortan para
 // caber (ver fitResults). Con Handoff, el mensaje va a una conversación
-// nueva: lleva las instrucciones y el traspaso antes de lo nuevo.
+// nueva: lleva las instrucciones y el traspaso antes de lo nuevo. Con
+// NotesRequest, el mensaje es solo esa petición (ADR-0026).
 func ManualPrompt(req Request) string {
 	last := -1
 	for i, m := range req.Messages {
@@ -67,6 +68,10 @@ func ManualPrompt(req Request) string {
 	if req.RunID != "" {
 		b.WriteString(protocol.Marker(req.RunID, max(req.Step, 1)))
 		b.WriteString("\n")
+	}
+	if req.NotesRequest != "" && last >= 0 {
+		b.WriteString(req.NotesRequest)
+		return b.String()
 	}
 	if last < 0 {
 		system := req.WebSystem

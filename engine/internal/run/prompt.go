@@ -71,7 +71,7 @@ func WebSystemPrompt(defs []tools.Definition) string {
 	b.WriteString(`{"type":"final","text":"<answer for the user>","memory":"<updated project memory>"}` + "\n\n")
 	b.WriteString("Messages are scarce (the chat limits them), so:\n")
 	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob).\n", protocol.MaxCallsPerTurn)
-	b.WriteString(`- "memory" holds the project's notes across chats and assistants: goal, decisions, current state, next steps. When something worth keeping changed, send the complete updated text (short; the old text is replaced); otherwise omit it. It goes only in the final reply.
+	b.WriteString(`- "memory" holds the project's notes across chats and assistants; it goes only in the final reply. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed): the complete updated text, which replaces the old one, with the sections Goal, State, Decisions and Next steps, in under about 3000 characters.
 - Paths are relative to the working folder. Read a file before patching it and copy old_text exactly.
 - run_command runs any terminal command in the user's shell (run, test, debug, install, git, curl…); the folder where one ends is where the next starts. For files, prefer the file tools: the user sees a clear change.
 - The user approves every write and every command before it runs. If one is rejected, do not repeat it unchanged.
@@ -91,7 +91,7 @@ func WebSystemPrompt(defs []tools.Definition) string {
 // en un ciclo anterior: no se repiten (gastan contexto), solo se recuerda el
 // formato.
 func WebCycleReminder() string {
-	return "New cycle in this conversation, same protocol as before: reply with one JSON object in a ```json block, \"tool_calls\" or \"final\" (with \"memory\" if the project notes changed).\n"
+	return "New cycle in this conversation, same protocol as before: reply with one JSON object in a ```json block, \"tool_calls\" or \"final\" (with \"memory\" whenever the project changed).\n"
 }
 
 // hasMCP indica si el motor ofrece herramientas de servidores MCP

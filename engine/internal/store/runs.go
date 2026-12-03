@@ -143,14 +143,33 @@ type Run struct {
 	// nueva con el traspaso (-1 = ninguno); HandoffReason dice por qué.
 	HandoffStep   int
 	HandoffReason string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	FinishedAt    time.Time // cero si no terminó
+	// NotesStep es el StepCount cuyo texto pendiente pide a la IA notas para
+	// la conversación siguiente, en la que se cierra (-1 = ninguno;
+	// ADR-0026). HandoffNotes son las notas que escribió.
+	NotesStep    int
+	HandoffNotes string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	FinishedAt   time.Time // cero si no terminó
 }
 
 // NewConversation indica si el texto pendiente del paso actual va a una
 // conversación nueva del proveedor.
 func (r Run) NewConversation() bool { return r.HandoffStep >= 0 && r.HandoffStep == r.StepCount }
+
+// NotesRequest indica si el texto pendiente del paso actual pide a la IA
+// notas para la conversación siguiente (ADR-0026).
+func (r Run) NotesRequest() bool { return r.NotesStep >= 0 && r.NotesStep == r.StepCount }
+
+// NotesForHandoff son las notas de la IA que lleva el traspaso del paso
+// actual: las que escribió justo antes, en la conversación que se cierra.
+// Vacío si el traspaso no las tiene.
+func (r Run) NotesForHandoff() string {
+	if !r.NewConversation() || r.NotesStep < 0 || r.NotesStep != r.HandoffStep-1 {
+		return ""
+	}
+	return r.HandoffNotes
+}
 
 // RunEvent es una transición registrada.
 type RunEvent struct {
@@ -351,7 +370,7 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	r := Run{
 		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
 		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
-		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason,
+		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason, NotesStep: -1,
 		CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
 	}
 	if n.HandoffReason != "" {
@@ -413,7 +432,7 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 
 const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
 	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
-	created_at, updated_at, finished_at`
+	notes_step, handoff_notes, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
@@ -422,7 +441,7 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
 		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
-		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &created, &updated, &finished)
+		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.NotesStep, &r.HandoffNotes, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -488,9 +507,10 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 	}
 	res, err := tx.q.ExecContext(ctx, `UPDATE runs SET state = ?, reason = ?, step_count = ?, retries = ?, active_ms = ?,
 		final_text = ?, pending_prompt = ?, reply = ?, max_message_bytes = ?, memory_saved_rev = ?, memory_proposal = ?,
-		handoff_step = ?, handoff_reason = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		handoff_step = ?, handoff_reason = ?, notes_step = ?, handoff_notes = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
 		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply,
-		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, r.HandoffStep, r.HandoffReason, now, finished, r.ID, expect)
+		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, r.HandoffStep, r.HandoffReason, r.NotesStep, r.HandoffNotes,
+		now, finished, r.ID, expect)
 	if err != nil {
 		return err
 	}
@@ -521,7 +541,7 @@ var ErrReplyRejected = errors.New("reply rejected")
 // de la conversación del proveedor del chat. Si el texto era un traspaso
 // (Run.NewConversation), la conversación nueva ya existe: el chat pasa a
 // ella, su tamaño empieza en este intercambio y el traspaso queda
-// registrado.
+// registrado (con el tamaño de las notas de la IA, si las llevó).
 func (s *Store) SetReply(ctx context.Context, runID string, step int, reply string) error {
 	return s.Update(ctx, func(tx *Tx) error {
 		res, err := tx.q.ExecContext(ctx, `UPDATE runs SET reply = ?, updated_at = ?
@@ -566,8 +586,8 @@ func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) e
 	if _, err := tx.q.ExecContext(ctx, `UPDATE chats SET conversation = ?, conversation_bytes = ? WHERE id = ?`, conv+1, n, r.ChatID); err != nil {
 		return err
 	}
-	_, err = tx.q.ExecContext(ctx, `INSERT INTO handoffs (chat_id, run_id, step, conversation, reason, prev_bytes, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, r.ChatID, r.ID, r.StepCount, conv+1, r.HandoffReason, prev, tx.s.ms())
+	_, err = tx.q.ExecContext(ctx, `INSERT INTO handoffs (chat_id, run_id, step, conversation, reason, prev_bytes, notes_bytes, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.ChatID, r.ID, r.StepCount, conv+1, r.HandoffReason, prev, len(r.NotesForHandoff()), tx.s.ms())
 	return err
 }
 
@@ -578,12 +598,13 @@ type Handoff struct {
 	Conversation int // número de la conversación nueva
 	Reason       string
 	PrevBytes    int // tamaño de la conversación anterior
+	NotesBytes   int // tamaño de las notas de la IA que llevó (0 = sin notas)
 	At           time.Time
 }
 
 // Handoffs devuelve los traspasos de una ejecución en orden.
 func (s *Store) Handoffs(ctx context.Context, runID string) ([]Handoff, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT step, conversation, reason, prev_bytes, created_at FROM handoffs WHERE run_id = ? ORDER BY id`, runID)
+	rows, err := s.db.QueryContext(ctx, `SELECT step, conversation, reason, prev_bytes, notes_bytes, created_at FROM handoffs WHERE run_id = ? ORDER BY id`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -592,7 +613,7 @@ func (s *Store) Handoffs(ctx context.Context, runID string) ([]Handoff, error) {
 	for rows.Next() {
 		var h Handoff
 		var at int64
-		if err := rows.Scan(&h.Step, &h.Conversation, &h.Reason, &h.PrevBytes, &at); err != nil {
+		if err := rows.Scan(&h.Step, &h.Conversation, &h.Reason, &h.PrevBytes, &h.NotesBytes, &at); err != nil {
 			return nil, err
 		}
 		h.At = time.UnixMilli(at)

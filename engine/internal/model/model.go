@@ -57,6 +57,11 @@ type Request struct {
 	// lleva además las instrucciones completas (WebSystem) y lo nuevo desde
 	// la última respuesta del modelo.
 	Handoff string
+	// NotesRequest no vacío: el mensaje pide a la IA notas para la
+	// conversación siguiente, en la que se cierra (ADR-0026). Es el texto
+	// completo de la petición; lo nuevo desde la última respuesta del
+	// modelo (resultados o corrección) no va aquí sino en el traspaso.
+	NotesRequest string
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

@@ -289,7 +289,8 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	stdin := "Sure, I will fix it.\n\nEND\n" + // inválida: sin JSON
 		"Reading first:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"main.go\"}}]}\n```\nEND\n" +
 		string(patch) + "\nEND\n" +
-		`{"type":"final","text":"Fixed add."}` + "\nEND\n"
+		`{"type":"final","text":"Fixed add."}` + "\nEND\n" + // sin memoria tras cambiar main.go: recordatorio
+		`{"type":"final","text":"Fixed add.","memory":"Goal: add suma\nState: arreglado"}` + "\nEND\n"
 
 	r := cli(t, stdin, "run", "--db", db, "--project", project, "--model", "manual", "--approve", "yes", "fix add")
 	if r.code != 0 {
@@ -301,6 +302,7 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
 		"Your last reply did not follow the protocol: reply contains no JSON object",
 		"Results of your tool calls", "Fixed add.",
+		`it changed files (main.go) and your final reply has no "memory"`,
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.out)

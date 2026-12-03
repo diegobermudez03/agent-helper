@@ -150,6 +150,12 @@ export interface Handoff {
     "conversation": number;
     "reason": string;
     "prev_bytes": number;
+
+    /**
+     * NotesBytes es el tamaño de las notas que escribió la IA para la
+     * conversación nueva (0 = el traspaso no las llevó; ADR-0026).
+     */
+    "notes_bytes"?: number;
     "at": number;
 }
 
@@ -323,6 +329,20 @@ export interface Run {
      */
     "new_conversation"?: boolean;
     "handoff_reason"?: string;
+
+    /**
+     * NotesRequest: PendingPrompt pide a la IA, en la conversación que se
+     * cierra, notas para la siguiente (traspaso por tamaño, ADR-0026). Va
+     * en la misma conversación; el traspaso viene después.
+     */
+    "notes_request"?: boolean;
+
+    /**
+     * ConversationBudget es el tamaño de conversación del sitio con el que
+     * el motor pasa a una nueva (0 = sin tope), según el plan que indicó la
+     * extensión al empezar el ciclo (StartRunParams.PaidPlan).
+     */
+    "conversation_budget"?: number;
 }
 
 /**

@@ -15,6 +15,12 @@ const (
 	StepTurn          StepKind = "turn"           // tool_calls válido
 	StepFinal         StepKind = "final"          // respuesta final
 	StepContractError StepKind = "contract_error" // no cumplió el contrato
+	// StepNotes: respuesta a la petición de notas para la conversación
+	// siguiente (traspaso por tamaño, ADR-0026).
+	StepNotes StepKind = "notes"
+	// StepMemoryReminder: respuesta final sin "memory" tras cambiar archivos;
+	// Feedback es el recordatorio que se le envió (ADR-0026).
+	StepMemoryReminder StepKind = "memory_reminder"
 )
 
 // Step es una respuesta del modelo ya registrada. N empieza en 1.
@@ -23,7 +29,7 @@ type Step struct {
 	N         int
 	Kind      StepKind
 	Raw       string
-	Feedback  string // corrección enviada al modelo si Kind es contract_error
+	Feedback  string // corrección o recordatorio enviado al modelo (contract_error, memory_reminder)
 	CreatedAt time.Time
 }
 

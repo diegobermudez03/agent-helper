@@ -71,7 +71,7 @@ func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory,
 		return b.String(), withMemory, nil
 	}
 	if len(runs) > summaryRuns {
-		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first:\n", len(runs), summaryRuns)
+		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first (project_history lists them all):\n", len(runs), summaryRuns)
 		runs = runs[len(runs)-summaryRuns:]
 	} else {
 		b.WriteString("Earlier tasks, oldest first:\n")

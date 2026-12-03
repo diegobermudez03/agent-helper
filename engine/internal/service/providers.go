@@ -53,17 +53,23 @@ const (
 //
 // conversation es el tamaño de una conversación (texto enviado y recibido)
 // con el que el motor sigue en una nueva con un traspaso (ADR-0023), antes de
-// que el sitio olvide el principio (las instrucciones) o la rechace. Tampoco
-// se publica: ChatGPT gratis, contexto pequeño y sin cifra oficial; Gemini
-// gratis, ~32k tokens; DeepSeek, contexto largo. Se miden en TASK-025.
+// que el sitio olvide el principio (las instrucciones) o la rechace. Ninguno
+// está medido (TASK-025): ChatGPT gratis, ~16-27k tokens según la fuente;
+// Gemini gratis, ~32k tokens; DeepSeek, ~128k tokens. paidConversation es el
+// de un plan de pago del sitio (ADR-0026): ChatGPT Plus, ~32-54k tokens;
+// Google AI Plus, 128k (Pro y Ultra, 1M). 0 = el sitio no tiene plan de pago
+// para el chat web. Con ~3-4 bytes por token y margen para lo que el sitio
+// añade (instrucciones propias, razonamiento), cada tope queda bastante por
+// debajo del contexto.
 var assistedSites = []struct {
-	name, label  string
-	maxMessage   int
-	conversation int
+	name, label      string
+	maxMessage       int
+	conversation     int
+	paidConversation int
 }{
-	{"chatgpt", "ChatGPT", 24000, 64000},
-	{"gemini", "Gemini", 16000, 64000},
-	{"deepseek", "DeepSeek", 24000, 160000},
+	{"chatgpt", "ChatGPT", 24000, 64000, 128000},
+	{"gemini", "Gemini", 16000, 64000, 320000},
+	{"deepseek", "DeepSeek", 24000, 160000, 0},
 }
 
 // MaxMessageBytes es el tope de cada mensaje para el proveedor (0 = sin
@@ -83,9 +89,9 @@ func (p *Providers) MaxMessageBytes(spec string) int {
 
 // ConversationBytes es el tamaño de conversación del proveedor con el que el
 // motor pasa a una nueva (0 = nunca: modelos locales y simulados reciben el
-// historial completo en cada llamada). ConversationOverride lo reemplaza para
-// los chats web.
-func (p *Providers) ConversationBytes(spec string) int {
+// historial completo en cada llamada). paid pide el del plan de pago del
+// sitio, si lo tiene. ConversationOverride lo reemplaza para los chats web.
+func (p *Providers) ConversationBytes(spec string, paid bool) int {
 	kind, name, _ := strings.Cut(spec, ":")
 	if kind != kindAssisted {
 		return 0
@@ -94,6 +100,9 @@ func (p *Providers) ConversationBytes(spec string) int {
 		if s.name == name {
 			if p.ConversationOverride > 0 {
 				return p.ConversationOverride
+			}
+			if paid && s.paidConversation > 0 {
+				return s.paidConversation
 			}
 			return s.conversation
 		}

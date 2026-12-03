@@ -412,3 +412,78 @@ func TestMigrationFromV7AddsConversations(t *testing.T) {
 		t.Fatalf("stored = %+v", got)
 	}
 }
+
+// TASK-034: una base del esquema 8 con datos pasa al 9. La tabla steps se
+// reconstruye para admitir los pasos notes y memory_reminder sin perder los
+// pasos ni las acciones que los referencian; la ejecución queda sin petición
+// de notas. Un traspaso con notas de la IA registra su tamaño.
+func TestMigrationFromV8AddsHandoffNotes(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 8, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 70000)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, conversation_budget, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_reply', 1, 'send this', '/w/billing', 64000, 1, 1)`,
+		`INSERT INTO steps (run_id, n, kind, raw, created_at) VALUES ('run_a', 1, 'turn', '{"type":"tool_calls"}', 1)`,
+		`INSERT INTO actions (id, run_id, step, idx, tool, args, state, result, created_at, updated_at)
+			VALUES ('act_a', 'run_a', 1, 0, 'read_file', '{}', 'done', '{}', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	steps, err := s.Steps(ctx, "run_a")
+	if err != nil || len(steps) != 1 || steps[0].Kind != StepTurn || steps[0].Raw != `{"type":"tool_calls"}` {
+		t.Fatalf("steps = %+v, %v", steps, err)
+	}
+	acts, err := s.Actions(ctx, "run_a")
+	if err != nil || len(acts) != 1 || acts[0].ID != "act_a" {
+		t.Fatalf("actions = %+v, %v", acts, err)
+	}
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.NotesStep != -1 || r.HandoffNotes != "" || r.NotesRequest() || r.NotesForHandoff() != "" {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	// El paso 2 pide las notas y la respuesta es un paso notes.
+	if err := s.SetReply(ctx, "run_a", 1, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = s.GetRun(ctx, "run_a")
+	r.State, r.Reply, r.NotesStep = RunRunning, "", 1
+	if err := s.SaveRun(ctx, &r, RunAwaitingReply); err != nil || !r.NotesRequest() {
+		t.Fatalf("save: %v (%+v)", err, r)
+	}
+	next := r
+	next.StepCount, next.HandoffNotes, next.HandoffStep, next.HandoffReason = 2, "- falta b.go", 2, "budget"
+	if err := s.Update(ctx, func(tx *Tx) error {
+		return tx.AppendStep(ctx, &next, RunRunning, &Step{Kind: StepNotes, Raw: "notas"}, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if next.NotesForHandoff() != "- falta b.go" {
+		t.Fatalf("notas del traspaso = %q", next.NotesForHandoff())
+	}
+	// El traspaso con notas llega a la conversación nueva.
+	next.State, next.PendingPrompt = RunAwaitingReply, "handoff"
+	if err := s.SaveRun(ctx, &next, RunRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReply(ctx, "run_a", 2, "sigo"); err != nil {
+		t.Fatal(err)
+	}
+	hs, err := s.Handoffs(ctx, "run_a")
+	if err != nil || len(hs) != 1 || hs[0].NotesBytes != len("- falta b.go") || hs[0].Step != 2 {
+		t.Fatalf("handoffs = %+v, %v", hs, err)
+	}
+	if err := s.Update(ctx, func(tx *Tx) error {
+		n := next
+		n.Reply, n.StepCount = "", 3
+		return tx.AppendStep(ctx, &n, RunAwaitingReply, &Step{Kind: StepMemoryReminder, Raw: "{}", Feedback: "send memory"}, nil)
+	}); err != nil {
+		t.Fatalf("memory_reminder: %v", err)
+	}
+	if v, _ := s.SchemaVersion(ctx); v != 9 {
+		t.Fatalf("schema = %d", v)
+	}
+}
