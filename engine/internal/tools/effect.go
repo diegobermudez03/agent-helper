@@ -85,3 +85,24 @@ func (e typedEffect[A, P]) Status(ctx context.Context, raw json.RawMessage) (Eff
 // ErrNeedsApproval es lo que devuelve el Run de una herramienta con Effect si
 // alguien la ejecuta directamente, sin pasar por la propuesta.
 var ErrNeedsApproval = errors.New("this action needs the user's approval and there is no approval channel; describe it to the user instead")
+
+// ActionRef identifica la acción que se está ejecutando. El bucle la pone en
+// el contexto de Execute (y de apply_patch) para que una herramienta guarde
+// lo necesario para deshacerla junto a esa acción (ADR-0028).
+type ActionRef struct {
+	RunID    string
+	ActionID string
+}
+
+type actionKey struct{}
+
+// WithAction devuelve ctx con la acción ref.
+func WithAction(ctx context.Context, ref ActionRef) context.Context {
+	return context.WithValue(ctx, actionKey{}, ref)
+}
+
+// ActionFrom devuelve la acción del contexto, si la hay.
+func ActionFrom(ctx context.Context) (ActionRef, bool) {
+	ref, ok := ctx.Value(actionKey{}).(ActionRef)
+	return ref, ok && ref.RunID != "" && ref.ActionID != ""
+}

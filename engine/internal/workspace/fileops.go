@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
@@ -309,16 +310,39 @@ func (w *Workspace) Delete(ctx context.Context, p *DeletePlan) (tools.Output, er
 	if err := ctx.Err(); err != nil {
 		return tools.Output{}, err
 	}
-	if t.info.IsDir() {
-		err = r.r.RemoveAll(osPath(t.rel))
-	} else {
-		err = r.r.Remove(osPath(t.rel))
+	slot := w.undoSlot(ctx)
+	var rec *UndoRecord
+	if slot != "" {
+		rec = &UndoRecord{Op: UndoDelete, Root: r.name, Path: p.Path, Rel: t.rel, Kind: p.Kind, Bytes: p.Bytes,
+			Fingerprint: p.Fingerprint, At: time.Now()}
+		if err := beginUndo(slot); err != nil {
+			return tools.Output{}, undoErr(p.Path, err)
+		}
+		sum, err := w.saveCopy(ctx, slot, r, t.rel, rec)
+		if err != nil {
+			return tools.Output{}, undoErr(p.Path, err)
+		}
+		if rec.Kind == EntryFile {
+			rec.Before = sum
+		}
+		if err := writeUndoRecord(slot, rec); err != nil {
+			return tools.Output{}, undoErr(p.Path, err)
+		}
 	}
+	trashed, err := w.trashOrRemove(ctx, r, t.rel, t.info.IsDir())
 	if err != nil {
 		return tools.Output{}, ioErr(p.Path, err)
 	}
 	syncDir(r.r, path.Dir(t.rel))
-	return tools.Output{Text: fmt.Sprintf("Deleted %s %s%s.\n", kindNoun(p.Kind), p.Path, detail(p.Tree))}, nil
+	where := ""
+	if trashed {
+		where = " It went to the system trash."
+		if rec != nil {
+			rec.Trashed = true
+			writeUndoRecord(slot, rec) // si falla, deshacer usa igual la copia
+		}
+	}
+	return tools.Output{Text: fmt.Sprintf("Deleted %s %s%s.%s\n", kindNoun(p.Kind), p.Path, detail(p.Tree), where)}, nil
 }
 
 // DeleteStatus dice, tras un corte, si el borrado ocurrió.
@@ -431,6 +455,17 @@ func (w *Workspace) Move(ctx context.Context, p *MovePlan) (tools.Output, error)
 	}
 	if err := ctx.Err(); err != nil {
 		return tools.Output{}, err
+	}
+	if slot := w.undoSlot(ctx); slot != "" {
+		rec := &UndoRecord{Op: UndoMove, Root: r.name, Path: p.From, Rel: from.rel, To: p.To, ToRel: to, Kind: p.Kind, Bytes: p.Bytes,
+			CreatedDirs: missingDirs(r, to), At: time.Now()}
+		err := beginUndo(slot)
+		if err == nil {
+			err = writeUndoRecord(slot, rec)
+		}
+		if err != nil {
+			return tools.Output{}, undoErr(p.From, err)
+		}
 	}
 	if dir := path.Dir(to); dir != "." {
 		if err := r.r.MkdirAll(osPath(dir), newDirPerm); err != nil {

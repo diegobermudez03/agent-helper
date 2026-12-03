@@ -1204,7 +1204,7 @@ func (d *driver) runEffect(ctx context.Context, a *store.Action, e tools.Effect)
 	if err := d.r.crashPoint("effect_started"); err != nil {
 		return err
 	}
-	out, err := e.Execute(ctx, json.RawMessage(a.Proposal))
+	out, err := e.Execute(d.withAction(ctx, a), json.RawMessage(a.Proposal))
 	if cerr := d.r.crashPoint("effect_executed"); cerr != nil {
 		return cerr
 	}
@@ -1305,13 +1305,19 @@ func (d *driver) runCommand(ctx context.Context, a *store.Action) error {
 	return d.done(a, d.okResult(*a, out))
 }
 
+// withAction marca ctx con la acción, para que la herramienta guarde junto a
+// ella lo necesario para deshacerla (ADR-0028).
+func (d *driver) withAction(ctx context.Context, a *store.Action) context.Context {
+	return tools.WithAction(ctx, tools.ActionRef{RunID: d.run.ID, ActionID: a.ID})
+}
+
 // apply escribe una propuesta aprobada; la acción ya está en started.
 func (d *driver) apply(ctx context.Context, a *store.Action, p *workspace.Proposal) error {
 	d.r.emit(Event{Kind: EventActionStarted, Run: d.run, Action: a})
 	if err := d.r.crashPoint("patch_started"); err != nil {
 		return err
 	}
-	version, err := d.env.Patcher.ApplyPatch(ctx, p)
+	version, err := d.env.Patcher.ApplyPatch(d.withAction(ctx, a), p)
 	if cerr := d.r.crashPoint("patch_applied"); cerr != nil {
 		return cerr
 	}

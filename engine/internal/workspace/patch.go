@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/diff"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
@@ -216,6 +217,11 @@ func (w *Workspace) ApplyPatch(ctx context.Context, p *Proposal) (string, error)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if slot := w.undoSlot(ctx); slot != "" {
+		if err := w.recordPatch(ctx, slot, r, t, p); err != nil {
+			return "", err
+		}
+	}
 	if p.Create {
 		if dir := path.Dir(t.rel); dir != "." {
 			if err := r.r.MkdirAll(osPath(dir), newDirPerm); err != nil {
@@ -227,6 +233,33 @@ func (w *Workspace) ApplyPatch(ctx context.Context, p *Proposal) (string, error)
 		return "", err
 	}
 	return p.NewVersion, nil
+}
+
+// recordPatch guarda, antes de escribir, lo necesario para deshacer el
+// parche: la copia del archivo anterior o, si se crea, las carpetas que
+// faltan (ADR-0028).
+func (w *Workspace) recordPatch(ctx context.Context, slot string, r *root, t target, p *Proposal) error {
+	if err := beginUndo(slot); err != nil {
+		return undoErr(p.Path, err)
+	}
+	rec := &UndoRecord{Op: UndoPatch, Root: r.name, Path: p.Path, Rel: t.rel, Before: p.BaseVersion, After: p.NewVersion,
+		Kind: EntryFile, At: time.Now()}
+	if p.Create {
+		rec.Op, rec.Before, rec.CreatedDirs = UndoCreate, "", missingDirs(r, t.rel)
+	} else {
+		rec.Bytes = t.info.Size()
+		sum, err := w.saveCopy(ctx, slot, r, t.rel, rec)
+		if err != nil {
+			return undoErr(p.Path, err)
+		}
+		if rec.Saved && sum != p.BaseVersion {
+			return errf(KindStale, p.Path, "the file changed after the patch was proposed; read it again and redo the patch")
+		}
+	}
+	if err := writeUndoRecord(slot, rec); err != nil {
+		return undoErr(p.Path, err)
+	}
+	return nil
 }
 
 // writeAtomic escribe data en un temporal de la misma carpeta y lo mueve a

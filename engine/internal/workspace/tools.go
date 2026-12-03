@@ -77,7 +77,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name: "delete_path",
-			Description: "Delete a file, a symbolic link (not its target) or a folder. The user sees what will be deleted before it happens; deletion is permanent. " +
+			Description: "Delete a file, a symbolic link (not its target) or a folder. The user sees what will be deleted before it happens; it goes to the system trash when possible. " +
 				"A folder with content needs recursive true. Secrets and git's own data (.git) cannot be deleted.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":      pathSchema("File or folder to delete, relative to the project root."),

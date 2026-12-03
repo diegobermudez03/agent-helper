@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
+	"github.com/diegobermudez03/agent-helper/engine/internal/trash"
 )
 
 // Límites por llamada, verificados en el motor. Son constantes a propósito:
@@ -132,6 +133,16 @@ type Options struct {
 	// Extract saca el texto de PDF, DOCX y XLSX para read_file (ADR-0025).
 	// nil = doctext.InProcess (pruebas); el motor pasa doctext.Subprocess.
 	Extract doctext.Extractor
+	// UndoDir es donde se guarda, antes de cada cambio de apply_patch,
+	// delete_path y move_path, lo necesario para deshacerlo (ADR-0028).
+	// Vacío = sin copias (pruebas y CLI).
+	UndoDir string
+	// MaxUndoBytes es el tope de la copia por acción (0 =
+	// DefaultMaxUndoBytes).
+	MaxUndoBytes int64
+	// Trash manda a la papelera del sistema lo que borra delete_path (y lo
+	// que pisa un "deshacer de todos modos"). nil = se borra.
+	Trash trash.Func
 }
 
 type root struct {
@@ -154,6 +165,10 @@ type Workspace struct {
 	extract     doctext.Extractor
 	extractTime time.Duration
 	docs        docCache
+	// undoDir, maxUndoBytes y trash: ver Options.
+	undoDir      string
+	maxUndoBytes int64
+	trash        trash.Func
 }
 
 var rootNamePattern = func(s string) bool {
@@ -182,7 +197,10 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 		skip = DefaultSkipDirs
 	}
 	w := &Workspace{secrets: secrets, skipDirs: slices.Clone(skip), approve: opts.ApprovePatch, searchTime: MaxSearchDuration,
-		extract: opts.Extract, extractTime: MaxExtractDuration}
+		extract: opts.Extract, extractTime: MaxExtractDuration, undoDir: opts.UndoDir, maxUndoBytes: opts.MaxUndoBytes, trash: opts.Trash}
+	if w.maxUndoBytes <= 0 {
+		w.maxUndoBytes = DefaultMaxUndoBytes
+	}
 	if w.extract == nil {
 		w.extract = doctext.InProcess
 	}
