@@ -46,7 +46,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 | TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
-| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y Node para MCP (F3; antes "crear Word y Excel", ADR-0027) | Pendiente | 042 |
+| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | En curso (falta la prueba real, Juan Diego) | 042 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
@@ -62,10 +62,19 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (equipo Windows) | Pendiente | 043 |
 | TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
 | TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
+| TASK-047 | Node incluido para servidores MCP de `npx` (F3) | Pendiente | 031 |
 
 ## Tarea activa
 
-Ninguna. TASK-042 quedó hecha: `engine/internal/hostenv` describe el equipo (sistema, shell, utilidades presentes y ausentes, sin rutas) en las instrucciones del primer mensaje de cada conversación. TASK-041 quedó hecha en macOS (ADR-0030, extensión 0.14.0):
+TASK-031, implementada y probada con un `uv` simulado (ADR-0031, extensión 0.15.0). Falta la prueba con el `uv` real, que la sesión no puede ejecutar:
+
+- La instalación (kit y `register-host.sh`) deja `uv` y `uvx` junto a `agentd` (versión y hashes en `kit/uv-release.txt`, `scripts/fetch-uv.sh`).
+- Al arrancar, el motor prepara en segundo plano un Python 3.13 propio con openpyxl, XlsxWriter, xlrd, python-docx, python-pptx, pypdf, reportlab, Pillow, matplotlib, pandas y NumPy (~70 MB la primera vez) en `<datos>/pyenv`.
+- `run_command` y los servidores MCP ven primero `python3`, `python`, `pip`, `uv` y `uvx` del entorno; sin entorno, `python3` explica qué pasa en vez de abrir el diálogo de macOS. La IA lo sabe por las instrucciones del primer mensaje.
+- Panel → Ayuda → Python: estado, paso de la preparación y Preparar/Reintentar/Reparar. Desinstalar lo borra.
+- Node para `npx` se separó a TASK-047.
+
+TASK-042 quedó hecha: `engine/internal/hostenv` describe el equipo (sistema, shell, utilidades presentes y ausentes, sin rutas) en las instrucciones del primer mensaje de cada conversación. TASK-041 quedó hecha en macOS (ADR-0030, extensión 0.14.0):
 
 - El host compara el motor que corre con el binario instalado (`agentd --version`) en cada contacto. Si difieren, el motor se cierra enseguida si no hay una tarea en marcha y el host lanza el instalado; con una tarea, se cierra solo al terminarla.
 - `register-host.sh` sella cada compilación con una versión distinta, mueve los binarios al final y cierra el motor; el instalador del kit también lo cierra al final.
@@ -86,8 +95,10 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS: ejecutar TASK-031 (entorno de trabajo incluido; debe añadir su Python a `hostenv`) en una sesión nueva. Orden sugerido después: TASK-037, TASK-040, TASK-033, TASK-035, TASK-036, TASK-032.
+Juan Diego: prueba real de TASK-031 (ver "Para Juan Diego"). En macOS, mientras tanto, en una sesión nueva: TASK-037. Orden sugerido después: TASK-040, TASK-047, TASK-033, TASK-035, TASK-036, TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
-Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión 0.14.0 en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), un Word y un Excel reales, el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego (cierra TASK-031): 1) `scripts/register-host.sh` (descarga `uv` junto al motor y cierra el motor viejo) y recargar la extensión 0.15.0; 2) `cd engine && AGENTD_TEST_REAL_UV="$HOME/Library/Application Support/agent-helper-dev/bin/uv" AGENTD_TEST_KEEP=$HOME/Desktop go test -run RealUV -v -timeout 30m ./internal/pyenv/` y abrir `gastos.xlsx` y `resumen.docx` del Escritorio en Numbers/Pages; 3) en el panel, Ayuda → Python hasta "Listo", y en un chat nuevo pedir "edita la celda B3 de gastos.xlsx a 350 y crea un Word con un título y una tabla"; 4) un conector MCP con `uvx mcp-server-time` desde el panel. Pegar la salida del paso 2 en la siguiente sesión.
+
+Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.15.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), un Word y un Excel reales, el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

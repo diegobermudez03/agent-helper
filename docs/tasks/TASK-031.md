@@ -1,35 +1,44 @@
-# TASK-031: Entorno de trabajo incluido (Python con bibliotecas, y Node para MCP)
+# TASK-031: Entorno de trabajo incluido (Python con bibliotecas, y uvx para MCP)
 
-- Estado: Pendiente
+- Estado: En curso (implementado y probado con un `uv` simulado; falta la prueba real con el `uv` de verdad, que corre Juan Diego)
 - Fase: F3
 - Depende de: TASK-042
 - Modelo sugerido: Opus, esfuerzo medio (distribución, rutas y licencias en dos sistemas)
 
 ## Objetivo
 
-ADR-0027: que la IA pueda hacer en un equipo sin nada instalado lo que haría Claude Code en el de un desarrollador: editar celdas de un Excel, crear un Word con formato, hacer un gráfico, convertir formatos, con scripts. Y que los servidores MCP de Python (`uvx`) y de Node (`npx`) funcionen sin que el usuario instale nada.
+ADR-0027: que la IA pueda hacer en un equipo sin nada instalado lo que haría Claude Code en el de un desarrollador: editar celdas de un Excel, crear un Word con formato, hacer un gráfico, convertir formatos, con scripts. Y que los servidores MCP de Python (`uvx`) funcionen sin que el usuario instale nada. Node para `npx` pasó a TASK-047 (2026-12-03).
 
 Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herramientas propias para crear Word y Excel. La IA lo hará con el entorno incluido.
 
 ## Alcance
 
-- `uv` en el kit para macOS (arm64, x86_64) y Windows (x86_64, arm64), con su licencia.
-- El motor prepara, la primera vez que haga falta (o al instalar, si se decide así en el ADR), un Python propio con un conjunto fijo de bibliotecas (mínimo `openpyxl`, `python-docx`, `pypdf`, `pillow`; evaluar `matplotlib`, `pandas`, `fpdf2`/`reportlab` por tamaño y licencia) en su carpeta de datos. Versiones fijadas (lockfile) para que sea reproducible.
-- `run_command` antepone ese entorno al `PATH` (macOS: shell con perfil; Windows: PowerShell) sin romper el Python del usuario si lo tiene: decidir en el ADR si el comando se llama `python3`/`python` o un nombre propio, y cómo se le dice a la IA (TASK-042).
-- Los servidores MCP se lanzan con el mismo `PATH` (ADR-0022): `uvx` disponible. Segundo paso: Node portátil para `npx`, mismo patrón.
-- Panel: estado del entorno (no preparado, descargando con progreso, listo, error) y botón para repararlo. Sin red, error claro para la IA y el usuario.
+- `uv` en el kit para macOS (universal) con su licencia; versión y hashes de las cuatro plataformas en `kit/uv-release.txt` (Windows lo empaqueta TASK-046).
+- El motor prepara al arrancar, en segundo plano, un Python 3.13 propio con un conjunto fijo de bibliotecas en su carpeta de datos, con versiones y hashes fijados (ADR-0031).
+- `run_command` y los servidores MCP ven primero `<pyenv>/bin` (`python3`, `python`, `pip`, `pip3`, `uv`, `uvx`), después del perfil de la shell, sin tocar el Python del usuario.
+- Panel: estado del entorno y botón para preparar, reintentar o reparar. Sin red, error claro para la IA y el usuario.
 - Actualizar el entorno con la versión del motor; desinstalar lo borra.
 
 ## Criterios de aceptación
 
-- [ ] Pruebas del motor (con un `uv` y un índice de paquetes simulados o en caché local): prepara el entorno, `run_command` usa ese Python, un fallo de red da un error claro, el entorno de otra versión se rehace.
-- [ ] Prueba real en macOS: en un usuario o `HOME` limpio sin Python ni Node, la IA edita una celda de un `.xlsx` y crea un `.docx` con un título y una tabla; los archivos se abren en Numbers/Pages o Excel/Word.
-- [ ] Un servidor MCP de Python (`uvx`) arranca desde el panel en ese equipo limpio.
-- [ ] Lo mismo en Windows (si TASK-043 ya está; si no, queda como criterio de TASK-046).
-- [ ] ADR con el tamaño de la descarga, las licencias y la decisión del nombre del comando; kit/LEEME actualizado.
+- [x] Pruebas del motor (con un `uv` simulado): prepara el entorno, `run_command` usa ese Python, un fallo de red da un error claro, el entorno de otra versión se rehace.
+- [ ] Prueba real en macOS: en un `HOME` limpio sin Python ni Node, se edita una celda de un `.xlsx` y se crea un `.docx` con un título y una tabla; los archivos se abren en Numbers/Pages o Excel/Word. Preparado como `TestRealUV` (Juan Diego; el guard de la sesión no deja ejecutar el `uv` descargado). Además, con el motor real tras `register-host.sh`, pedir a la IA en el chat lo mismo.
+- [ ] Un servidor MCP de Python (`uvx`, p. ej. `uvx mcp-server-time`) arranca desde el panel en ese equipo (Juan Diego).
+- [ ] Lo mismo en Windows: queda en TASK-043 (`PATH` de PowerShell, guiones `.cmd`) y TASK-046 (kit).
+- [x] ADR con el tamaño de la descarga, las licencias y la decisión del nombre del comando (ADR-0031); kit/LEEME actualizado.
 
 ## Evidencia
 
+2026-12-03 (macOS 26.1 arm64):
+
+- `cd engine && go test -race ./...` en verde; `go vet ./...` y `gofmt -l .` limpios. Nuevas: `internal/pyenv` (preparar y reutilizar, sin red y reparar, reparar un entorno listo, otro fallo no es de red, otra versión se rehace con el anterior en uso, interrupción, guiones ejecutados de verdad con rutas con espacios y comillas, lockfile con hashes), `command` (`TestPathFirstAfterProfile`: un `.zprofile` que reescribe el `PATH` no lo mueve), `mcp` (`TestPathFirstFindsServer`, con shell y sin ella), `hostenv` (los tres estados en la descripción), `service` (`TestBundledPythonOverAPI`: sin red `python3` avisa, `uvx` y las variables de uv llegan al comando, `env.repair` lo deja listo y el comando usa el Python incluido; informe para soporte con el estado).
+- `GOOS=windows go vet ./internal/pyenv/` limpio (el de `internal/mcp` falla por `syscall.Kill` en una prueba anterior: TASK-043).
+- `node scripts/pyenv-lock.mjs --check`: lockfile al día, 23 paquetes con wheels para Python 3.13 en las cuatro plataformas; bibliotecas 48,6 MB (macOS arm64), 46,5 (Intel), 51,9 (Windows x64), 44,4 (Windows arm64).
+- `scripts/fetch-uv.sh --universal` y sin bandera: descarga, hash y `lipo` correctos (uv universal de 68 MB, `x86_64 arm64`).
+- `E2E_ONLY=pyenv node scripts/extension-e2e.mjs`: 24/24 en Chrome real (Ayuda muestra "Listo: Python 3.13.9 con openpyxl…", sin red el aviso y "Reintentar" con el detalle, reintentar con red lo deja listo, las instrucciones describen el Python incluido, el comando aprobado usa el `python3` y el `uvx` incluidos).
+- Batería completa `node scripts/extension-e2e.mjs` en verde (704 comprobaciones, todos los motores de prueba con el `uv` simulado). `E2E_ONLY=support` en verde; `node scripts/kit-e2e.mjs` en verde (uv y uvx instalados sin cuarentena, licencias en el kit, desinstalar borra el Python incluido).
+
 ## Notas
 
-- Licencias: `uv` MIT/Apache-2.0; `openpyxl` MIT; `python-docx` MIT; `pypdf` BSD-3; `pillow` HPND (MIT-like). Confirmar cada una al elegir versiones.
+- Licencias: ver ADR-0031 (todas permisivas; `fpdf2` descartado por LGPL).
+- `extension-e2e.mjs` espera ahora a que el service worker tenga sus APIs antes de usarlo: fallaba a veces al arrancar con "chrome is not defined".
