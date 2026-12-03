@@ -42,3 +42,8 @@ ADR-0016 hace del panel lateral de Chrome (`chrome.sidePanel`) el chat del produ
 - La prueba de punta a punta abre el panel como pestaña (`panel.html?tab=<id>`): Chrome headless no muestra paneles laterales y `chrome.sidePanel.open` exige un gesto en la barra del navegador. Que el panel quede activado para la pestaña se comprueba con `sidePanel.getOptions`. La apertura con el ícono se revisa a mano.
 - El kit de validación incluye `sidepanel/`; `LEEME.txt` explica el ícono.
 - TASK-021 (modos de envío) añade al panel la aprobación de cada mensaje y el envío por la extensión sobre esta misma vista y estas órdenes.
+
+## Nota (2026-12-02): respuesta final con formato
+
+La respuesta final se muestra con formato Markdown (`sidepanel/markdown.js`: títulos, listas, tablas, código, citas, negrita, cursiva y enlaces). El texto viene del chat del proveedor, así que el renderizador arma todo con nodos del DOM y texto, nunca con `innerHTML`; los enlaces solo pueden ser http, https o mailto y se abren en otra pestaña. No se usa una biblioteca externa: MV3 no permite cargar código remoto, y un renderizador propio y pequeño es más fácil de revisar. Extensión 0.10.0.
+

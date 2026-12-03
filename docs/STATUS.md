@@ -42,10 +42,12 @@ F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de env
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
 | TASK-031 | Crear documentos Word y Excel (F3) | Pendiente | 029 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
+| TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
+| TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Pendiente | 022 |
 
 ## Tarea activa
 
-Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. La prueba manual en Gemini dejó dos arreglos: el lector de PDF (copiado a `engine/internal/pdf`) ahora lee las fuentes Type 3 de los PDF impresos por navegadores, y la extensión 0.9.1 ya no vacía el panel al terminar un ciclo en Gemini. Próxima: TASK-031.
+Ninguna. TASK-029 quedó hecha (ADR-0025): `read_file` y `read_files` devuelven el texto de PDF, Word y Excel, extraído en un proceso hijo del motor con límites y plazo. La prueba manual en Gemini dejó dos arreglos: el lector de PDF (copiado a `engine/internal/pdf`) ahora lee las fuentes Type 3 de los PDF impresos por navegadores, y la extensión ya no vacía el panel al terminar un ciclo en Gemini. La extensión 0.10.0 muestra la respuesta final con formato Markdown. Pedidos de Juan Diego tras la prueba: TASK-033 (buscar dentro de documentos) y TASK-034 (traspaso con notas de la IA, memoria exigida, historial bajo demanda, conversaciones más largas en planes de pago). Próxima: TASK-034.
 
 ## Bloqueos
 
@@ -61,6 +63,6 @@ Ninguno.
 
 ## Próxima acción
 
-Ejecutar TASK-031 (crear documentos Word y Excel) en una sesión nueva.
+Ejecutar TASK-034 (contexto entre conversaciones) en una sesión nueva; luego TASK-033 y TASK-031.
 
-Para Juan Diego, cuando quiera (no bloquea): volver a probar la tesis en Gemini con los dos arreglos (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.9.1 en `chrome://extensions`; chat nuevo), y un Word y un Excel reales; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): volver a probar la tesis en Gemini con los dos arreglos (ejecutar `scripts/register-host.sh`, **esperar a que termine** y luego `pkill -TERM -f "agentd serve"`; recargar la extensión 0.10.0 en `chrome://extensions`; chat nuevo), y un Word y un Excel reales; la prueba de "Seguir en una conversación nueva" y del conector MCP `everything` en ChatGPT (TASK-022, TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.

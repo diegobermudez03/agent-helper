@@ -479,7 +479,7 @@ function renderChat() {
     const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command || a.effect))
     const unknown = r.actions.filter((a) => a.state === 'indeterminate')
     let end = null
-    if (r.final_text) end = h('div', { class: 'bubble final', name: 'final' }, r.final_text)
+    if (r.final_text) end = h('div', { class: 'bubble final md', name: 'final' }, renderMarkdown(r.final_text))
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
     else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
     return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state },

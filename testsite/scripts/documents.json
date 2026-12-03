@@ -1,5 +1,5 @@
 [
   "Voy a leer la guía en PDF.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_file\", \"args\": {\"path\": \"guia.pdf\"}}]}\n```",
   "Ya la leí. Escribo el resumen.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"resumen.md\", \"base_version\": \"new\", \"content\": \"# Resumen de la gu\\u00eda\\n\\n- La c\\u00e9lula es la unidad b\\u00e1sica de la vida.\\n- La mitocondria produce energ\\u00eda.\\n\"}}]}\n```",
-  "```json\n{\"type\": \"final\", \"text\": \"Listo: escrib\\u00ed resumen.md con las ideas de la gu\\u00eda.\"}\n```"
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: escrib\\u00ed **resumen.md** con las ideas de la gu\\u00eda.\\n\\n### Ideas principales\\n- La *c\\u00e9lula* es la unidad b\\u00e1sica.\\n- La mitocondria produce `ATP`.\\n  - Anidada: energ\\u00eda\\n\\n| Tema | P\\u00e1gina |\\n|---|---|\\n| C\\u00e9lula | 1 |\\n| Mitocondria | 2 |\\n\\n```\\nl\\u00ednea de c\\u00f3digo <b>no</b>\\n```\\n\\nEsto no es HTML: <img src=x onerror=alert(1)> y [enlace raro](javascript:alert(1)) y [gu\\u00eda](https://example.org/guia).\"}\n```"
 ]

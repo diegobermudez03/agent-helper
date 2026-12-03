@@ -103,9 +103,11 @@ window.FakeChat = function FakeChat(ui) {
 }
 
 // Renderiza Markdown mínimo: bloques ``` como <pre><code>, el resto texto.
+// Como en un chat real, las cercas solo cuentan al principio de una línea
+// (un ``` dentro del JSON de una respuesta no cierra el bloque).
 window.renderMarkdown = function renderMarkdown(text, h) {
   const out = []
-  const re = /```(\w*)\n([\s\S]*?)(```|$)/g
+  const re = /^```(\w*)\n([\s\S]*?)(?:^```[ \t]*$|(?![\s\S]))/gm
   let last = 0, m
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(h.p(text.slice(last, m.index)))

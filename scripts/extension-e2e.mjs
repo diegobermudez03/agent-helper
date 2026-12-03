@@ -668,10 +668,20 @@ try {
     const third = await userSends(p, V.a, 'documentos paso 3', 2)
     check(third.includes('resumen.md'), 'documentos: el resultado del parche llega al chat')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'documentos: la tarea termina')
-    const md = existsSync(join(dir, 'resumen.md')) ? readFileSync(join(dir, 'resumen.md'), 'utf8') : ''
-    check(md.startsWith('# Resumen de la gu\u00eda') && md.includes('mitocondria'), 'documentos: resumen.md escrito tras aprobar')
+    const mdFile = existsSync(join(dir, 'resumen.md')) ? readFileSync(join(dir, 'resumen.md'), 'utf8') : ''
+    check(mdFile.startsWith('# Resumen de la gu\u00eda') && mdFile.includes('mitocondria'), 'documentos: resumen.md escrito tras aprobar')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('read_file guia.pdf: hecho'), `documentos: los pasos muestran la lectura del PDF (${steps})`)
+    const md = await q.ev(`(() => { const f = ${cycle(runId)}.querySelector('[name=final]'); return {
+      strong: f.querySelector('strong')?.textContent, h: f.querySelector('h5')?.textContent, items: f.querySelectorAll(':scope > ul > li').length,
+      nested: f.querySelector('ul ul li')?.textContent, em: f.querySelector('em')?.textContent, code: f.querySelector('p code, li code')?.textContent,
+      cells: [...f.querySelectorAll('td')].map((c) => c.textContent).join(','), pre: f.querySelector('pre code')?.textContent,
+      img: !!f.querySelector('img, b, script'), links: [...f.querySelectorAll('a')].map((a) => a.getAttribute('href')),
+      raw: f.textContent.includes('###') || f.textContent.includes('**'), text: f.textContent } })()`)
+    check(md.strong === 'resumen.md' && md.h === 'Ideas principales' && md.items === 2 && md.nested === 'Anidada: energía' && md.em === 'célula' && md.code === 'ATP' &&
+      md.cells === 'Célula,1,Mitocondria,2' && md.pre === 'línea de código <b>no</b>' && !md.raw, `documentos: la respuesta final se ve con formato Markdown (${J(md)})`)
+    check(!md.img && md.text.includes('<img src=x onerror=alert(1)>') && J(md.links) === J(['https://example.org/guia']),
+      `documentos: el HTML del chat se muestra como texto y solo hay enlaces http(s) (${J(md.links)})`)
     await q.shot('18-documentos')
     await q.close()
     await p.close()
