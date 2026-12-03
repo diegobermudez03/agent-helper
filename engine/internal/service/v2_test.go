@@ -26,6 +26,9 @@ func TestCyclesInOneChatOverSocket(t *testing.T) {
 		!strings.Contains(first, "Project memory:\nUsa pnpm.\n") || d.Run.ShortIntro || d.Run.MaxMessageBytes != 24000 {
 		t.Fatalf("primer ciclo (short %v, max %d):\n%s", d.Run.ShortIntro, d.Run.MaxMessageBytes, first)
 	}
+	if !strings.Contains(first, "The user's computer: ") || strings.Contains(first, h.home) {
+		t.Fatalf("el primer mensaje debe describir el equipo, sin rutas personales:\n%s", first)
+	}
 	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"paths":["main.go"]}},{"tool":"list_dir","args":{"depth":2}}]}`+"\n```", api.RunAwaitingReply)
 	if len(d.Actions) != 2 || d.Actions[0].Status != "ok" || d.Actions[1].Status != "ok" {
 		t.Fatalf("acciones: %+v", d.Actions)

@@ -305,3 +305,15 @@ func TestWebPromptMentionsMCPOnlyWhenOffered(t *testing.T) {
 		t.Fatal("con herramientas MCP debería mencionarlas")
 	}
 }
+
+func TestWebPromptIncludesHostEnvBeforeTools(t *testing.T) {
+	defs := []tools.Definition{{Name: "list_dir", Description: "x", Params: &tools.Schema{Type: "object"}}}
+	if strings.Contains(WebSystemPromptEnv(defs, ""), "The user's computer") {
+		t.Fatal("sin descripción no debería haber sección")
+	}
+	p := WebSystemPromptEnv(defs, "The user's computer: macOS 15.1.\n")
+	i, j := strings.Index(p, "The user's computer: macOS 15.1."), strings.Index(p, "Tools (args")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("la descripción debe ir antes de las herramientas:\n%s", p)
+	}
+}

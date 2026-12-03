@@ -1275,8 +1275,8 @@ try {
     check(log1.length === 7 && log1.every((e) => e.via === 'synthetic'),
       `traspaso c: siete envíos de la extensión (cinco respuestas y dos rechazos por conversación llena) (${log1.length})`)
     check(handoffMsgs.length === 2 && handoffMsgs.every((e) => e.text.includes('reached its limit') && e.text.includes('Revisa el proyecto entero') &&
-      e.text.includes('agent-helper protocol v2') && /\[agent-helper:2 run=\w+ step=[35]\]/.test(e.text)),
-      'traspaso c: los dos mensajes a conversaciones nuevas llevan instrucciones, el mensaje del usuario y lo hecho')
+      e.text.includes('agent-helper protocol v2') && e.text.includes("The user's computer: ") && /\[agent-helper:2 run=\w+ step=[35]\]/.test(e.text)),
+      'traspaso c: los dos mensajes a conversaciones nuevas llevan instrucciones (con la descripción del equipo), el mensaje del usuario y lo hecho')
     const conv = await p.ev(`new URLSearchParams(location.search).get('conv')`)
     check(conv !== 'ho1' && conv.startsWith('n'), `traspaso c: la pestaña muestra otra conversación del sitio (${conv})`)
     const d1 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r1)} })`)

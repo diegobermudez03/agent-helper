@@ -1,6 +1,6 @@
 # TASK-042: Describir el equipo a la IA en el protocolo
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F3
 - Depende de: —
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -17,9 +17,18 @@ ADR-0027: que la IA sepa qué tiene el equipo antes de elegir un comando, para n
 
 ## Criterios de aceptación
 
-- [ ] Pruebas: la descripción se arma con un entorno simulado (presentes/ausentes) en macOS y Windows; no lleva rutas de la carpeta personal; no lanza diálogos.
-- [ ] E2E: el primer mensaje al chat incluye la descripción.
+- [x] Pruebas: la descripción se arma con un entorno simulado (presentes/ausentes) en macOS y Windows; no lleva rutas de la carpeta personal; no lanza diálogos.
+- [x] E2E: el primer mensaje al chat incluye la descripción.
 
 ## Evidencia
 
+- Paquete nuevo `engine/internal/hostenv`: `Detect(Probe)` con sonda inyectable (sistema, versión, shell, utilidades de una lista fija); `Describe()` arma 2-3 líneas. En macOS, `git` y `python3` de `/usr/bin` cuentan como ausentes si `xcode-select -p` falla (no se ejecutan). La shell se reduce a su nombre; sin rutas.
+- Cableado: `run.Config.HostEnv` → `WebSystemPromptEnv` (antes de las herramientas); el servicio detecta una vez por arranque (`service/hostenv.go`).
+- `cd engine && go test -race ./...`, `go vet ./...` y `gofmt -l .` en verde. Pruebas: `hostenv` (macOS con y sin herramientas de desarrollo, Windows, sin rutas), `run` (la descripción va antes de las herramientas) y `service` (el primer mensaje de la API la lleva y no lleva la carpeta personal).
+- `E2E_ONLY=handoff node scripts/extension-e2e.mjs`: passed; los mensajes a conversaciones nuevas incluyen "The user's computer: ".
+
 ## Notas
+
+- El Python incluido y sus bibliotecas (TASK-031) aún no existen: `hostenv` no los lista. TASK-031 debe añadirlos a `Info`/`Describe` (campo nuevo en `Probe`).
+- Windows: la detección compila y se prueba con sonda simulada; la prueba real queda en TASK-043/045.
+- Cambia el prompt del protocolo v2: llega a un chat abierto solo con `fresh_conversation` (ADR-0018).

@@ -65,7 +65,11 @@ Rules:
 // un bloque ```json porque el chat muestra Markdown: fuera de un bloque de
 // código, guiones bajos o asteriscos de los argumentos se mostrarían como
 // formato y el texto leído de la página ya no sería el JSON original.
-func WebSystemPrompt(defs []tools.Definition) string {
+func WebSystemPrompt(defs []tools.Definition) string { return WebSystemPromptEnv(defs, "") }
+
+// WebSystemPromptEnv es WebSystemPrompt con la descripción del equipo del
+// usuario (hostenv, TASK-042) antes de las herramientas.
+func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
 	var b strings.Builder
 	b.WriteString("You are a coding agent working on the user's computer through a local engine (agent-helper protocol v2). You cannot see the files: you act only by calling tools; the engine runs them and sends the results in the next message.\n\n")
 	b.WriteString("Each user message opens a cycle: call tools until the task is done, then close the cycle with one final reply. Every reply is exactly one JSON object inside a ```json code block, with no other text, in one of two forms:\n")
@@ -82,6 +86,9 @@ func WebSystemPrompt(defs []tools.Definition) string {
 `)
 	if hasMCP(defs) {
 		b.WriteString("- Outside services and apps the user connected (MCP servers) are reached with mcp_list and mcp_call. When the task needs something the other tools cannot do, check mcp_list before saying it cannot be done.\n")
+	}
+	if hostEnv != "" {
+		b.WriteString("\n" + hostEnv)
 	}
 	b.WriteString("\nTools (args; * = required):\n")
 	for _, d := range defs {

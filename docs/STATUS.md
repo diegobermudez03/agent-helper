@@ -4,7 +4,7 @@ Actualizado: 2026-12-03
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas) y TASK-041 (actualizaciones e informe para soporte) quedaron hechas.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte) y TASK-042 (descripción del equipo a la IA) quedaron hechas.
 
 Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
 
@@ -57,7 +57,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-039 | Aviso de datos y defensa contra instrucciones inyectadas (antes de 017) | Hecha | — |
 | TASK-040 | Seguir en otro proveedor al llegar al límite y contador de mensajes | Pendiente | 034 |
 | TASK-041 | Actualizaciones del motor y la extensión, e informe para soporte (antes de 017) | Hecha (Windows en 043 y 044) | — |
-| TASK-042 | Describir el equipo a la IA en el protocolo | Pendiente | — |
+| TASK-042 | Describir el equipo a la IA en el protocolo | Hecha (Windows en 043/045) | — |
 | TASK-043 | Windows: núcleo del motor (equipo Windows) | Pendiente | — |
 | TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (equipo Windows) | Pendiente | 043 |
 | TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
@@ -65,7 +65,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna. TASK-041 quedó hecha en macOS (ADR-0030, extensión 0.14.0):
+Ninguna. TASK-042 quedó hecha: `engine/internal/hostenv` describe el equipo (sistema, shell, utilidades presentes y ausentes, sin rutas) en las instrucciones del primer mensaje de cada conversación. TASK-041 quedó hecha en macOS (ADR-0030, extensión 0.14.0):
 
 - El host compara el motor que corre con el binario instalado (`agentd --version`) en cada contacto. Si difieren, el motor se cierra enseguida si no hay una tarea en marcha y el host lanza el instalado; con una tarea, se cierra solo al terminarla.
 - `register-host.sh` sella cada compilación con una versión distinta, mueve los binarios al final y cierra el motor; el instalador del kit también lo cierra al final.
@@ -86,7 +86,7 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS: ejecutar TASK-042 (describir el equipo a la IA) en una sesión nueva. Orden sugerido después: TASK-031, TASK-037, TASK-040, TASK-033, TASK-035, TASK-036, TASK-032.
+En macOS: ejecutar TASK-031 (entorno de trabajo incluido; debe añadir su Python a `hostenv`) en una sesión nueva. Orden sugerido después: TASK-037, TASK-040, TASK-033, TASK-035, TASK-036, TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 

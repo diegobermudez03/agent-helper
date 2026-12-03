@@ -156,6 +156,7 @@ func New(cfg Config) *Service {
 		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
+		HostEnv:  hostEnvText(),
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
 			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
 			if err != nil {

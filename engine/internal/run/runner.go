@@ -134,6 +134,9 @@ type Config struct {
 	// anteriores) que lleva el traspaso a una conversación nueva del chat
 	// web (ADR-0023). nil = el contexto con que empezó la ejecución.
 	HandoffContext func(ctx context.Context, r store.Run) (string, error)
+	// HostEnv devuelve la descripción del equipo para las instrucciones del
+	// chat web (TASK-042). nil o "" = sin descripción.
+	HostEnv func() string
 	// OnEvent recibe el progreso. Puede ser nil. Se llama de forma síncrona.
 	OnEvent func(Event)
 	Now     func() time.Time
@@ -962,7 +965,11 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 		byStep[a.Step] = append(byStep[a.Step], *res)
 	}
 	defs := d.env.Tools.Definitions()
-	web := WebSystemPrompt(defs)
+	hostEnv := ""
+	if d.r.cfg.HostEnv != nil {
+		hostEnv = d.r.cfg.HostEnv()
+	}
+	web := WebSystemPromptEnv(defs, hostEnv)
 	if d.run.Intro == store.IntroShort && !d.run.NewConversation() {
 		web = WebCycleReminder()
 	}
