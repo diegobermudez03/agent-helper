@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -26,6 +27,8 @@ const (
 	CodeUnsupported = "unsupported"
 	// CodeBusy: ya hay un diálogo de carpetas abierto.
 	CodeBusy = "busy"
+	// CodeNotAllowed: el método existe pero no se atiende desde Chrome.
+	CodeNotAllowed = "not_allowed"
 )
 
 // MethodPickFolder lo atiende el propio host, sin pasar por el motor: abre el
@@ -34,6 +37,11 @@ const (
 // abierto el host sigue reenviando el resto de peticiones; la respuesta llega
 // cuando el usuario elige o cancela.
 const MethodPickFolder = "host.pick_folder"
+
+// MethodInfo lo atiende el host: devuelve lo mismo que el saludo (versiones
+// del motor, del host y de la instalación) con el estado actual. También
+// vuelve a comparar la versión del motor con la instalada (TASK-041).
+const MethodInfo = "host.info"
 
 // PickFolderParams son los parámetros de host.pick_folder. Prompt es el
 // texto del diálogo.
@@ -79,10 +87,29 @@ type Host struct {
 	// PickTimeout cierra el diálogo si el usuario no responde (10 min por
 	// defecto).
 	PickTimeout time.Duration
+	// Installed devuelve la versión del motor instalado (el binario que el
+	// host lanzaría). Si el motor que corre es de otra versión, el host le
+	// pide cerrarse para que arranque el instalado (TASK-041, ADR-0030). nil:
+	// no se compara.
+	Installed func() (string, error)
+	// Extension es la versión de la extensión que trae la instalación.
+	Extension string
+	// CheckEvery es cada cuánto se vuelve a comparar mientras el puerto sigue
+	// abierto (1 min por defecto). RestartTimeout es cuánto se espera a que
+	// responda el motor nuevo (15 s por defecto).
+	CheckEvery     time.Duration
+	RestartTimeout time.Duration
 
 	greeted bool
 	name    string
 	client  *ipc.Client
+
+	// Comparación de versiones (solo el bucle de Serve).
+	lastCheck time.Time
+	installed string
+	pending   bool // el motor se cerrará al terminar sus tareas
+	restarted bool // este host reinició el motor
+	launched  bool
 
 	wmu     sync.Mutex // serializa las escrituras a Chrome
 	picking bool       // solo lo toca el bucle de Serve y la goroutine del diálogo, bajo wmu
@@ -96,6 +123,15 @@ type HelloResult struct {
 	Host string `json:"host"`
 	// Launched dice si el host tuvo que lanzar el motor.
 	Launched bool `json:"launched"`
+	// Installed es la versión del motor instalado; Extension, la de la
+	// extensión que trae la instalación (vacías si no se conocen).
+	Installed string `json:"installed,omitempty"`
+	Extension string `json:"extension,omitempty"`
+	// UpdatePending: el motor que corre es de otra versión y se cerrará al
+	// terminar la tarea en marcha. Restarted: este host lo reinició para
+	// que arrancara el instalado.
+	UpdatePending bool `json:"update_pending,omitempty"`
+	Restarted     bool `json:"restarted,omitempty"`
 }
 
 // Serve atiende mensajes de in y responde en out hasta que Chrome cierre
@@ -222,7 +258,29 @@ func (h *Host) handle(ctx context.Context, msg []byte) ipc.Response {
 	if !h.greeted {
 		return errResp(req.ID, ipc.CodeHelloRequired, `the first request must be "hello"`)
 	}
+	switch req.Method {
+	case MethodInfo:
+		if h.client == nil {
+			if _, rerr := h.connect(ctx); rerr != nil {
+				return ipc.Response{ID: req.ID, Error: rerr}
+			}
+		} else {
+			h.checkVersion(ctx)
+		}
+		if h.client == nil {
+			return errResp(req.ID, CodeEngineUnavailable, "the engine is restarting; try again")
+		}
+		return okResp(req.ID, h.info())
+	case api.MethodEngineShutdown:
+		// Cerrar el motor lo decide el host, no una página.
+		return errResp(req.ID, CodeNotAllowed, req.Method+" is not available through the host")
+	}
 	return h.forward(ctx, req)
+}
+
+func (h *Host) info() HelloResult {
+	return HelloResult{HelloResult: h.client.Hello, Host: h.Version, Launched: h.launched, Installed: h.installed,
+		Extension: h.Extension, UpdatePending: h.pending, Restarted: h.restarted}
 }
 
 func (h *Host) hello(ctx context.Context, req ipc.Request) ipc.Response {
@@ -235,12 +293,16 @@ func (h *Host) hello(ctx context.Context, req ipc.Request) ipc.Response {
 			"the extension speaks protocol %d and the installed engine speaks %d: update the one that is behind", p.Protocol, ipc.ProtocolVersion))
 	}
 	h.name = fmt.Sprintf("%s via agentd-host/%s %s", p.Client, h.Version, h.Origin)
-	st, rerr := h.connect(ctx)
+	_, rerr := h.connect(ctx)
 	if rerr != nil {
 		return ipc.Response{ID: req.ID, Error: rerr}
 	}
+	if h.client == nil {
+		// El motor se reinició y el nuevo no respondió a tiempo.
+		return errResp(req.ID, CodeEngineUnavailable, "the engine is restarting to update; try again")
+	}
 	h.greeted = true
-	return okResp(req.ID, HelloResult{HelloResult: h.client.Hello, Host: h.Version, Launched: st.Launched})
+	return okResp(req.ID, h.info())
 }
 
 // connect abre la conexión con el motor (lanzándolo si hace falta).
@@ -254,8 +316,78 @@ func (h *Host) connect(ctx context.Context) (enginelink.Status, *ipc.Error) {
 		}
 		return st, &ipc.Error{Code: CodeEngineUnavailable, Message: err.Error()}
 	}
-	h.client = c
+	h.client, h.launched = c, st.Launched
+	h.checkVersion(ctx)
 	return st, nil
+}
+
+// checkVersion compara el motor conectado con el instalado. Si difieren, le
+// pide cerrarse (engine.shutdown): sin tareas en marcha se cierra ya y el
+// host lanza el instalado; con tareas, se cierra solo al terminar y el host
+// lo relanza en la siguiente petición.
+func (h *Host) checkVersion(ctx context.Context) {
+	if h.Installed == nil || h.client == nil {
+		return
+	}
+	h.lastCheck = time.Now()
+	inst, err := h.Installed()
+	if err != nil {
+		h.logf("installed engine version: %v", err)
+		return
+	}
+	h.installed = inst
+	running := h.client.Hello.Engine
+	if inst == "" || inst == running {
+		h.pending = false
+		return
+	}
+	var res api.EngineShutdownResult
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = h.client.Call(cctx, api.MethodEngineShutdown, api.EngineShutdownParams{Version: inst}, &res)
+	cancel()
+	var ie *ipc.Error
+	switch {
+	case errors.As(err, &ie):
+		// Un motor anterior a TASK-041 no sabe cerrarse a pedido.
+		h.logf("engine %s does not stop for the installed %s: %v", running, inst, err)
+		return
+	case err != nil:
+		// Se cortó la conexión: el motor se está yendo de todos modos.
+		res.Stopping = true
+	}
+	if !res.Stopping {
+		if !h.pending {
+			h.logf("engine %s will stop for the installed %s when its tasks finish", running, inst)
+		}
+		h.pending = true
+		return
+	}
+	old := h.client.Hello.PID
+	h.client.Close()
+	h.client = nil
+	h.pending = false
+	h.logf("engine %s (pid %d) stopped for the installed %s", running, old, inst)
+	timeout := h.RestartTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		c, st, err := h.Connect(ctx, h.name)
+		if err == nil && c.Hello.PID != old {
+			h.client, h.restarted, h.launched = c, true, st.Launched
+			h.logf("engine %s (pid %d) started", c.Hello.Engine, c.Hello.PID)
+			return
+		}
+		if err == nil {
+			c.Close() // todavía respondió el viejo
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			h.logf("the engine did not come back after stopping: %v", err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (h *Host) forward(ctx context.Context, req ipc.Request) ipc.Response {
@@ -264,6 +396,11 @@ func (h *Host) forward(ctx context.Context, req ipc.Request) ipc.Response {
 		if _, rerr := h.connect(ctx); rerr != nil {
 			return ipc.Response{ID: req.ID, Error: rerr}
 		}
+	} else if every := h.checkEvery(); time.Since(h.lastCheck) >= every {
+		h.checkVersion(ctx)
+	}
+	if h.client == nil {
+		return errResp(req.ID, CodeEngineUnavailable, "the engine is restarting to update; try again")
 	}
 	timeout := h.CallTimeout
 	if timeout <= 0 {
@@ -309,6 +446,13 @@ func (h *Host) write(out io.Writer, r ipc.Response) error {
 		return fmt.Errorf("write to chrome: %w", err)
 	}
 	return nil
+}
+
+func (h *Host) checkEvery() time.Duration {
+	if h.CheckEvery > 0 {
+		return h.CheckEvery
+	}
+	return time.Minute
 }
 
 func (h *Host) logf(format string, args ...any) {

@@ -29,7 +29,7 @@ import (
 )
 
 // LogName es el registro del host dentro del directorio del motor.
-const LogName = "agentd-host.log"
+const LogName = ipc.HostLogName
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
@@ -71,6 +71,15 @@ func main() {
 		Version:    version.Engine,
 		Logf:       logger.Printf,
 		PickFolder: pickFolder,
+		Extension:  version.Extension,
+		// El motor instalado es el que el host lanzaría (TASK-041).
+		Installed: func() (string, error) {
+			bin, err := enginelink.FindAgentd(cfg.Agentd)
+			if err != nil {
+				return "", err
+			}
+			return enginelink.InstalledVersion(bin)
+		},
 		Connect: func(ctx context.Context, client string) (*ipc.Client, enginelink.Status, error) {
 			c := cfg
 			c.Client = client

@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -203,4 +205,59 @@ func launch(bin, dir string) (int, <-chan error, string, error) {
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	return cmd.Process.Pid, exited, logPath, nil
+}
+
+// installed guarda la última versión leída de cada binario, mientras no
+// cambie su tamaño ni su fecha.
+var installed struct {
+	sync.Mutex
+	m map[string]installedEntry
+}
+
+type installedEntry struct {
+	size    int64
+	mod     time.Time
+	version string
+}
+
+// InstalledVersion devuelve la versión del binario del motor en bin (lo que
+// imprime "agentd --version"). El resultado se guarda mientras el archivo no
+// cambie, así que se puede llamar en cada contacto (TASK-041).
+func InstalledVersion(bin string) (string, error) {
+	info, err := os.Stat(bin)
+	if err != nil {
+		return "", err
+	}
+	installed.Lock()
+	e, ok := installed.m[bin]
+	installed.Unlock()
+	if ok && e.size == info.Size() && e.mod.Equal(info.ModTime()) {
+		return e.version, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "--version").Output()
+	if err != nil {
+		return "", fmt.Errorf("%s --version: %w", bin, err)
+	}
+	v, err := parseVersion(string(out))
+	if err != nil {
+		return "", err
+	}
+	installed.Lock()
+	if installed.m == nil {
+		installed.m = map[string]installedEntry{}
+	}
+	installed.m[bin] = installedEntry{size: info.Size(), mod: info.ModTime(), version: v}
+	installed.Unlock()
+	return v, nil
+}
+
+// parseVersion lee "agentd <versión> (protocol N)".
+func parseVersion(out string) (string, error) {
+	f := strings.Fields(out)
+	if len(f) < 2 || f[0] != "agentd" {
+		return "", fmt.Errorf("unexpected agentd --version output %q", strings.TrimSpace(out))
+	}
+	return f[1], nil
 }

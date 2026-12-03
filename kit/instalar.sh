@@ -42,13 +42,14 @@ if [ ! -d "/Applications/Google Chrome.app" ] && [ ! -d "$HOME/Applications/Goog
   echo "Aviso: no encontré Google Chrome en Aplicaciones. Hace falta para usar Agent Helper." >&2
 fi
 
-# Un motor de una instalación anterior seguiría corriendo con el binario
-# viejo: se detiene y el host lanza el nuevo cuando Chrome lo necesite.
-pkill -TERM -f "$BIN/agentd serve" 2>/dev/null || true
-
+# Los binarios se copian con otro nombre y se mueven: un motor que esté
+# corriendo sigue con su archivo hasta cerrarse.
 mkdir -p "$BIN"
-cp "$KIT/bin/agentd" "$KIT/bin/agentd-host" "$BIN/"
-chmod 0755 "$BIN/agentd" "$BIN/agentd-host"
+for b in agentd agentd-host; do
+  cp "$KIT/bin/$b" "$BIN/.$b.new"
+  chmod 0755 "$BIN/.$b.new"
+  mv -f "$BIN/.$b.new" "$BIN/$b"
+done
 
 mkdir -p "$WORK"
 rm -rf "$WORK/extension"
@@ -83,6 +84,12 @@ if ! "$BIN/agentd-host" --version >/dev/null 2>&1; then
   echo "El host quedó copiado pero no arranca en este Mac. Revisa Ajustes del Sistema > Privacidad y seguridad." >&2
   exit 1
 fi
+
+# Un motor de una instalación anterior seguiría corriendo con el binario
+# viejo: se cierra al final (sus tareas siguen guardadas) y el host lanza el
+# nuevo cuando Chrome lo necesite. Si no se cerrara, el host lo reinicia en
+# cuanto no tenga una tarea en marcha.
+pkill -TERM -f "$BIN/agentd serve" 2>/dev/null || true
 
 cat <<EOF
 Listo. Agent Helper $(cat "$KIT/VERSION" 2>/dev/null || echo "") quedó instalado.

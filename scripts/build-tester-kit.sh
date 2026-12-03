@@ -34,7 +34,10 @@ mkdir -p "$kit/bin" "$kit/extension"
 # el resultado se firma ad hoc: Apple silicon no ejecuta binarios sin firma.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-ldflags="-s -w -X github.com/diegobermudez03/agent-helper/engine/internal/version.Engine=$version"
+# El motor sabe qué extensión trae su kit: la extensión avisa si la que está
+# cargada en Chrome es otra (TASK-041).
+ext_version=$(jq -r .version "$ROOT/extension/agent-helper/manifest.json")
+ldflags="-s -w -X github.com/diegobermudez03/agent-helper/engine/internal/version.Engine=$version -X github.com/diegobermudez03/agent-helper/engine/internal/version.Extension=$ext_version"
 for arch in arm64 amd64; do
   mkdir -p "$tmp/$arch"
   (cd "$ROOT/engine" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$ldflags" -o "$tmp/$arch/" ./cmd/agentd ./cmd/agentd-host)
