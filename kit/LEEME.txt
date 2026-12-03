@@ -9,11 +9,16 @@ muestra el cambio y espera a que lo apruebes.
 Necesitas: un Mac (Apple silicon o Intel), Google Chrome y una cuenta de
 ChatGPT, Gemini o DeepSeek (sirve la gratuita).
 
-Esta versión es de prueba: no está firmada por Apple. Edita archivos de
-texto (.txt, .md, .csv) y también lee PDF, Word (.docx) y Excel (.xlsx),
-aunque todavía no los modifica. Un PDF escaneado (fotos de páginas) no se
-puede leer, ni los formatos antiguos .doc y .xls: guárdalos como PDF, .docx
-o .xlsx.
+Esta versión es de prueba: no está firmada por Apple. Lee y edita archivos
+de texto (.txt, .md, .csv), lee PDF, Word (.docx) y Excel (.xlsx), y con
+permiso para ejecutar comandos la IA también crea y modifica Word, Excel,
+PowerPoint y PDF, y hace gráficos. Un PDF escaneado (fotos de páginas) no se
+puede leer, ni el formato antiguo .doc.
+
+La primera vez que arranca, Agent Helper descarga un Python propio con
+bibliotecas para documentos (unos 70 MB, necesita internet). No toca ningún
+Python que ya tengas. El estado se ve en el panel, en Ayuda > Python; si
+falló (por ejemplo, sin internet), ahí está el botón "Reintentar".
 
 
 INSTALAR
@@ -28,6 +33,7 @@ No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
   ~/AgentHelper/extension   la extensión que cargas en Chrome
   ~/AgentHelper/practica    archivos de ejemplo para probar
   ~/Library/Application Support/AgentHelper   el programa
+  ~/Library/Application Support/agent-helper  tus proyectos y el Python incluido
 
 
 USAR
@@ -79,6 +85,16 @@ llegó a hacerse; si no sabes, responde "No se hizo".
 
 DESINSTALAR
 -----------
-  bash desinstalar.sh                 quita el programa, deja tus datos
+  bash desinstalar.sh                 quita el programa y el Python incluido,
+                                      deja tus datos
   bash desinstalar.sh --borrar-datos  quita también proyectos e historial
 Después quita la extensión en chrome://extensions.
+
+
+LICENCIAS
+---------
+Agent Helper incluye uv (Astral, licencias MIT y Apache 2.0, en la carpeta
+licencias). Python (licencia PSF) y las bibliotecas que descarga (openpyxl,
+XlsxWriter, xlrd, python-docx, python-pptx, lxml, pypdf, reportlab, Pillow,
+matplotlib, pandas, NumPy y sus dependencias; licencias MIT, BSD, Apache 2.0,
+PSF o equivalentes) vienen de python.org/PyPI con sus propias licencias.

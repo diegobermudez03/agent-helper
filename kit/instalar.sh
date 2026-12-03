@@ -3,7 +3,9 @@
 #
 #   bash instalar.sh [--reiniciar-practica]
 #
-# - Copia el motor y el host a ~/Library/Application Support/AgentHelper/bin.
+# - Copia el motor, el host y uv a ~/Library/Application Support/AgentHelper/bin.
+#   La primera vez que arranca, el motor descarga con uv un Python propio con
+#   bibliotecas de documentos (~70 MB) en su carpeta de datos.
 # - Registra el host para Google Chrome (solo la extensión de Agent Helper).
 # - Copia la extensión a ~/AgentHelper/extension para cargarla en Chrome.
 # - Copia los archivos de práctica a ~/AgentHelper/practica. Si ya existen,
@@ -32,7 +34,7 @@ if [ "$(uname)" != Darwin ]; then
   echo "Este kit solo funciona en macOS." >&2
   exit 1
 fi
-for f in bin/agentd bin/agentd-host extension/manifest.json practica; do
+for f in bin/agentd bin/agentd-host bin/uv bin/uvx extension/manifest.json practica; do
   if [ ! -e "$KIT/$f" ]; then
     echo "Falta $f junto a instalar.sh: descomprime el kit completo y vuelve a intentarlo." >&2
     exit 1
@@ -45,7 +47,7 @@ fi
 # Los binarios se copian con otro nombre y se mueven: un motor que esté
 # corriendo sigue con su archivo hasta cerrarse.
 mkdir -p "$BIN"
-for b in agentd agentd-host; do
+for b in agentd agentd-host uv uvx; do
   cp "$KIT/bin/$b" "$BIN/.$b.new"
   chmod 0755 "$BIN/.$b.new"
   mv -f "$BIN/.$b.new" "$BIN/$b"
@@ -102,4 +104,8 @@ Falta cargar la extensión en Chrome (una sola vez):
      (en el diálogo, Cmd+Shift+H va a tu carpeta personal; ahí está AgentHelper).
   3. Abre chatgpt.com, gemini.google.com o chat.deepseek.com y pulsa el ícono de Agent Helper.
 Si Chrome ya tenía la extensión cargada, pulsa el botón de recargar de su tarjeta.
+
+La primera vez, Agent Helper descarga Python y bibliotecas para documentos
+(unos 70 MB) para que la IA pueda crear y editar Word, Excel y PDF. Lo ves en
+el panel: Ayuda > Python.
 EOF

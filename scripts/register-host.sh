@@ -20,10 +20,16 @@
 # Sin --extension-id se autorizan las dos extensiones de desarrollo:
 # extension/agent-helper y extension/host-test (ids fijos por su "key").
 # Con --engine-dir el manifiesto apunta a un envoltorio que fija
-# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory, AGENTD_TRASH=off), para no tocar
-# el motor, la base, el llavero ni la papelera reales. Con --picker el
+# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory, AGENTD_TRASH=off, AGENTD_UV=off),
+# para no tocar el motor, la base, el llavero ni la papelera reales. Con --picker el
 # envoltorio fija AGENT_HELPER_PICKER: el host usa ese comando en lugar del
 # diálogo de carpetas del sistema (pruebas).
+#
+# Junto a los binarios deja uv y uvx (kit/uv-release.txt, con scripts/fetch-uv.sh):
+# el motor prepara con ellos el Python incluido en su carpeta de datos la
+# primera vez (TASK-031, ADR-0031; descarga ~70 MB). Sin red, sigue sin uv.
+# Un motor de prueba (--engine-dir) no lo usa (AGENTD_UV=off), salvo que el
+# entorno de Chrome traiga otro AGENTD_UV (un uv simulado en las pruebas).
 #
 # Cada registro compila una versión distinta (0.1.0-dev+<commit>.<fecha>) y,
 # al final, cierra el motor que use estos binarios: el siguiente contacto de
@@ -91,6 +97,11 @@ build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 (cd "$ROOT/engine" && CGO_ENABLED=0 go build -ldflags "-X $pkg.Engine=$version -X $pkg.Extension=$ext_version" -o "$build/" ./cmd/agentd ./cmd/agentd-host)
 mv -f "$build/agentd" "$build/agentd-host" "$OUT/"
+want_uv=$(awk '$1 == "version" { print $2 }' "$ROOT/kit/uv-release.txt")
+# Un motor de prueba no usa el uv instalado: no hace falta descargarlo.
+if [ -z "$engine_dir" ] && { [ ! -x "$OUT/uv" ] || [ "$(cat "$OUT/uv.version" 2>/dev/null)" != "$want_uv" ]; }; then
+  "$ROOT/scripts/fetch-uv.sh" "$OUT" || echo "warning: could not get uv $want_uv; the engine runs without the bundled Python" >&2
+fi
 
 path=$OUT/agentd-host
 if [ -n "$engine_dir$picker" ]; then
@@ -101,8 +112,9 @@ if [ -n "$engine_dir$picker" ]; then
   {
     printf '#!/bin/sh\n'
     # Un motor de prueba guarda los secretos de MCP en memoria (nunca en el
-    # llavero real) y no usa la papelera del sistema.
-    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\n' "$engine_dir"
+    # llavero real), no usa la papelera del sistema ni descarga el Python
+    # incluido.
+    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\nexport AGENTD_UV="${AGENTD_UV:-off}"\n' "$engine_dir"
     [ -n "$picker" ] && printf 'export AGENT_HELPER_PICKER=%q\n' "$picker"
     printf 'exec %q "$@"\n' "$OUT/agentd-host"
   } > "$path"

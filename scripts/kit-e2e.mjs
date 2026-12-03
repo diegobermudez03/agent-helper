@@ -36,7 +36,10 @@ mkdirSync(home)
 let failed = false
 const check = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed = true }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
-const env = { ...process.env, HOME: home }
+// AGENTD_UV=off: el motor instalado no descarga el Python incluido en la
+// prueba (eso lo prueba Juan Diego a mano, TASK-031); sí se comprueba que uv
+// queda instalado.
+const env = { ...process.env, HOME: home, AGENTD_UV: 'off' }
 const sh = (file, args = []) => execFileSync('bash', [file, ...args], { env, encoding: 'utf8' })
 const quarantined = (p) => { try { execFileSync('xattr', ['-p', 'com.apple.quarantine', p], { stdio: 'ignore' }); return true } catch { return false } }
 const engineRunning = () => { try { execFileSync('pgrep', ['-f', `${binDir}/agentd serve`], { stdio: 'ignore' }); return true } catch { return false } }
@@ -62,6 +65,8 @@ try {
   check(manifest.path === join(binDir, 'agentd-host'), 'host manifest points to the installed host')
   check(JSON.stringify(manifest.allowed_origins) === JSON.stringify([`chrome-extension://${expectedId}/`]), 'only the Agent Helper extension may use the host')
   check(!quarantined(join(binDir, 'agentd-host')) && !quarantined(join(binDir, 'agentd')), 'installed binaries are not quarantined')
+  check(['uv', 'uvx'].every((b) => existsSync(join(binDir, b)) && !quarantined(join(binDir, b))), 'uv and uvx installed next to the engine, not quarantined')
+  check(existsSync(join(kit, 'licencias/uv-LICENSE-MIT')) && existsSync(join(kit, 'licencias/uv-LICENSE-APACHE')), 'kit carries the uv licenses')
   check(!quarantined(join(work, 'extension/manifest.json')), 'installed extension is not quarantined')
   check(existsSync(join(work, 'practica/gastos-noviembre.csv')), 'practice files copied')
   const extManifest = JSON.parse(readFileSync(join(work, 'extension/manifest.json'), 'utf8'))
@@ -134,7 +139,9 @@ try {
   check(readdirSync(work).filter((f) => f.startsWith('practica-anterior-')).length === 1, 'a plain reinstall leaves the practice folder alone')
 
   // Desinstalar sin y con datos.
+  mkdirSync(join(engineDir, 'pyenv', 'envs'), { recursive: true })
   sh(join(kit, 'desinstalar.sh'))
+  check(!existsSync(join(engineDir, 'pyenv')), 'uninstall removes the bundled Python')
   check(!existsSync(manifestPath) && !existsSync(binDir) && !existsSync(join(work, 'extension')), 'uninstall removes host, binaries and extension copy')
   check(existsSync(engineDir) && existsSync(join(work, 'practica')), 'uninstall keeps data by default')
   sh(join(kit, 'desinstalar.sh'), ['--borrar-datos'])

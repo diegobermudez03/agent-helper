@@ -1,0 +1,9 @@
+# uv que trae la instalación (TASK-031, ADR-0031). scripts/fetch-uv.sh lo
+# descarga de GitHub y comprueba cada archivo con su sha256. Para subir de
+# versión: cambia la versión y los cuatro hashes (los publica cada release en
+# <archivo>.sha256), y prueba el entorno de punta a punta.
+version 0.13.10
+aarch64-apple-darwin.tar.gz e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d
+x86_64-apple-darwin.tar.gz 153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4
+x86_64-pc-windows-msvc.zip 297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683
+aarch64-pc-windows-msvc.zip f223bcd3fa010174ffeeb885cc1d5334bb81388640c65baa5b8b42b47017337e

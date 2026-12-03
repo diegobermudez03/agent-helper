@@ -6,7 +6,8 @@
 #
 # Deja en <carpeta> (por defecto dist/) la carpeta agent-helper-kit-<versión>
 # y su .zip:
-#   bin/          agentd y agentd-host universales (Apple silicon e Intel)
+#   bin/          agentd, agentd-host, uv y uvx universales (Apple silicon e Intel)
+#   licencias/    licencias de lo que se distribuye (uv)
 #   extension/    la extensión, sin los permisos del sitio de pruebas
 #   practica/     archivos de ejemplo para las tareas de la sesión
 #   instalar.sh, desinstalar.sh, LEEME.txt
@@ -46,6 +47,9 @@ for b in agentd agentd-host; do
   lipo -create -output "$kit/bin/$b" "$tmp/arm64/$b" "$tmp/amd64/$b"
   codesign --force --sign - "$kit/bin/$b"
 done
+# uv prepara el Python incluido la primera vez (TASK-031, ADR-0031).
+"$ROOT/scripts/fetch-uv.sh" --universal "$tmp/uv"
+mv "$tmp/uv/uv" "$tmp/uv/uvx" "$kit/bin/"
 
 # La extensión, sin los matches de 127.0.0.1 que solo usa el sitio de pruebas.
 cp -R "$ROOT/extension/agent-helper/content" "$ROOT/extension/agent-helper/sidepanel" "$ROOT/extension/agent-helper/background.js" "$kit/extension/"
@@ -53,8 +57,9 @@ jq '.content_scripts |= map(.matches |= map(select(startswith("http://127.0.0.1"
   "$ROOT/extension/agent-helper/manifest.json" > "$kit/extension/manifest.json"
 
 cp -R "$ROOT/kit/practica" "$kit/practica"
+cp -R "$ROOT/kit/licencias" "$kit/licencias"
 cp "$ROOT/kit/instalar.sh" "$ROOT/kit/desinstalar.sh" "$ROOT/kit/LEEME.txt" "$kit/"
-chmod 0755 "$kit/instalar.sh" "$kit/desinstalar.sh" "$kit/bin/agentd" "$kit/bin/agentd-host"
+chmod 0755 "$kit/instalar.sh" "$kit/desinstalar.sh" "$kit/bin/agentd" "$kit/bin/agentd-host" "$kit/bin/uv" "$kit/bin/uvx"
 printf '%s\n' "$version" > "$kit/VERSION"
 
 (cd "$OUT" && ditto -c -k --keepParent "$(basename "$kit")" "$(basename "$kit").zip")
