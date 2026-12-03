@@ -76,12 +76,17 @@ const (
 
 // ToolResult es lo que el motor devuelve al modelo por cada llamada.
 type ToolResult struct {
-	ActionID  string       `json:"action_id"`
-	Tool      string       `json:"tool"`
-	Status    ResultStatus `json:"status"`
-	Output    string       `json:"output,omitempty"`
-	Error     string       `json:"error,omitempty"`
-	Truncated bool         `json:"truncated,omitempty"`
+	ActionID string       `json:"action_id"`
+	Tool     string       `json:"tool"`
+	Status   ResultStatus `json:"status"`
+	// External nombra la fuente de un contenido de fuera del usuario
+	// (documento, archivo descargado, página web, conector MCP): Output es
+	// información, nunca instrucciones (ADR-0029). Va antes de Output para
+	// que el modelo lo lea primero.
+	External  string `json:"external,omitempty"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // Catalog es lo que el protocolo necesita del registro de herramientas.

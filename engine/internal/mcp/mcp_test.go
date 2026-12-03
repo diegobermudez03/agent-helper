@@ -221,8 +221,8 @@ func TestProtocolTools(t *testing.T) {
 	}
 	out, err = reg.Execute(ctx, ListTool, json.RawMessage(`{"server":"NOTES"}`))
 	if err != nil || !strings.Contains(out.Text, "- echo {text*: string}: Echo the text back. [read-only]") ||
-		!strings.Contains(out.Text, "Server instructions: Test server") {
-		t.Fatalf("list server = %q, %v", out.Text, err)
+		!strings.Contains(out.Text, "Server instructions: Test server") || out.External != "MCP notes" {
+		t.Fatalf("list server = %+v, %v", out, err)
 	}
 	out, err = reg.Execute(ctx, ListTool, json.RawMessage(`{"server":"notes","tool":"write_note"}`))
 	if err != nil || !strings.Contains(out.Text, `"required":["path","text"]`) {
@@ -268,7 +268,7 @@ func TestProtocolTools(t *testing.T) {
 		t.Fatalf("status = %s", st)
 	}
 	res, err := def.Effect.Execute(ctx, raw)
-	if err != nil || !strings.Contains(res.Text, "wrote 4 bytes") {
+	if err != nil || !strings.Contains(res.Text, "wrote 4 bytes") || res.External != "MCP notes/write_note" {
 		t.Fatalf("execute = %+v, %v", res, err)
 	}
 	if b, _ := os.ReadFile(note); string(b) != "hola" {
@@ -283,7 +283,9 @@ func TestProtocolTools(t *testing.T) {
 	// Error de la herramienta.
 	plan, _ = def.Effect.Prepare(ctx, json.RawMessage(`{"server":"notes","tool":"fail"}`))
 	raw, _ = json.Marshal(plan)
-	if _, err := def.Effect.Execute(ctx, raw); err == nil || !strings.Contains(err.Error(), "reported an error: something broke") {
+	var ext *tools.ExternalError
+	if _, err := def.Effect.Execute(ctx, raw); err == nil || !strings.Contains(err.Error(), "reported an error: something broke") ||
+		!errors.As(err, &ext) || ext.Source != "MCP notes/fail" {
 		t.Fatalf("fail = %v", err)
 	}
 	// Tiempo agotado.

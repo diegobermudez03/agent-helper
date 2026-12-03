@@ -126,6 +126,8 @@ type searcher struct {
 	skipDocs     int // PDF, Word y Excel: se leen con read_file (ADR-0025)
 	skipLarge    int
 	stopReason   string
+	// external: archivos descargados con coincidencias (ADR-0029).
+	external []string
 }
 
 func (s *searcher) walk(r *root, dir string) error {
@@ -278,6 +280,9 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 		if !matched {
 			matched = true
 			s.filesMatched++
+			if s.w.downloadedFile(r, rel) {
+				s.external = append(s.external, shown)
+			}
 		}
 	}
 	return nil
@@ -341,5 +346,5 @@ func (s *searcher) output() tools.Output {
 	if s.stopReason != "" {
 		fmt.Fprintf(&b, "[truncated: stopped after %s; narrow the query, path or glob]\n", s.stopReason)
 	}
-	return tools.Output{Text: b.String(), Truncated: s.stopReason != ""}
+	return tools.Output{Text: b.String(), Truncated: s.stopReason != "", External: joinExternal(s.external)}
 }

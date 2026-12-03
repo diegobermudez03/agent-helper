@@ -155,7 +155,7 @@ func (m *Manager) list(ctx context.Context, a ListArgs) (tools.Output, error) {
 		if !ok {
 			return tools.Output{}, errf("the server %q has no tool %q (tools: %s)", s.Name, a.Tool, toolNames(ts, maxToolNames))
 		}
-		return tools.Output{Text: describeTool(s.Name, t)}, nil
+		return tools.Output{Text: describeTool(s.Name, t), External: Source(s.Name, "")}, nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tools of %s", s.Name)
@@ -172,7 +172,17 @@ func (m *Manager) list(ctx context.Context, a ListArgs) (tools.Output, error) {
 	for _, t := range ts {
 		fmt.Fprintf(&b, "- %s %s: %s%s\n", t.Name, Signature(t.InputSchema), clip(oneLine(t.Description), maxListDesc), hint(t))
 	}
-	return tools.Output{Text: b.String()}, nil
+	// Las descripciones e instrucciones las escribe el servidor (ADR-0029).
+	return tools.Output{Text: b.String(), External: Source(s.Name, "")}, nil
+}
+
+// Source nombra un servidor MCP (y una herramienta suya) como fuente de
+// contenido externo (ADR-0029).
+func Source(server, tool string) string {
+	if tool == "" {
+		return "MCP " + server
+	}
+	return "MCP " + server + "/" + tool
 }
 
 func (m *Manager) listServers(ctx context.Context) (tools.Output, error) {
@@ -345,12 +355,13 @@ func (m *Manager) Execute(ctx context.Context, p *CallPlan) (tools.Output, error
 		if text == "" {
 			text = "(no details)"
 		}
-		return tools.Output{}, errf("the tool %s/%s reported an error: %s", p.Server, p.Tool, text)
+		return tools.Output{}, &tools.ExternalError{Source: Source(p.Server, p.Tool),
+			Err: errf("the tool %s/%s reported an error: %s", p.Server, p.Tool, text)}
 	}
 	if text == "" {
 		text = "(the tool returned no content)"
 	}
-	return tools.Output{Text: text}, nil
+	return tools.Output{Text: text, External: Source(p.Server, p.Tool)}, nil
 }
 
 // status: tras un corte, repetir una herramienta que el servidor declara de

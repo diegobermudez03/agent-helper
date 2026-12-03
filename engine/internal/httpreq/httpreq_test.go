@@ -50,6 +50,9 @@ func TestRequestAndResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if out.External != srv.URL+"/items?x=1" {
+		t.Fatalf("external = %q", out.External)
+	}
 	if got.method != "POST" || got.ua != "agent-helper/test" || got.ctype != "application/json" || got.auth != "Bearer t" || got.body != `{"a":1}` || got.cookie != "" {
 		t.Fatalf("server saw %+v", got)
 	}

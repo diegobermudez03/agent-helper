@@ -33,6 +33,21 @@ type Definition struct {
 	// bucle de ejecución prepara el plan, lo decide con el modo de permisos y
 	// lo ejecuta (ADR-0021). Implica SideEffects. Run no se usa en ese camino.
 	Effect Effect `json:"-"`
+	// Guard hace que la herramienta pida aprobación, en cualquier modo de
+	// permisos, si la IA ya leyó contenido externo en la conversación
+	// (ADR-0029). Comandos, red y MCP lo tienen siempre (ver Guarded).
+	Guard bool `json:"-"`
+}
+
+// Guarded indica si la herramienta pide aprobación tras leer contenido
+// externo: las de comando, red y MCP (pueden sacar datos o hacer cualquier
+// cosa) y las que declaran Guard.
+func (d Definition) Guarded() bool {
+	switch d.PermissionClass() {
+	case ClassCommand, ClassNetwork, ClassMCP:
+		return true
+	}
+	return d.Guard
 }
 
 // Class clasifica una herramienta para los modos de permisos (ADR-0021).
@@ -59,10 +74,28 @@ func (d Definition) PermissionClass() Class {
 
 // Output es el resultado de una herramienta. Truncated indica que el motor
 // recortó la salida por sus límites; Text explica cómo continuar.
+//
+// External no vacío dice que Text trae contenido de fuera del usuario (un
+// documento, un archivo descargado, una página web, un conector MCP) y
+// nombra la fuente: puede traer instrucciones inyectadas. El modelo lo recibe
+// marcado como datos y el bucle pide aprobación para las acciones de riesgo
+// que vengan después (ADR-0029).
 type Output struct {
 	Text      string
 	Truncated bool
+	External  string
 }
+
+// ExternalError es un error cuyo texto trae contenido externo (p. ej. el
+// mensaje de error de un servidor MCP): el resultado se marca como
+// Output.External (ADR-0029).
+type ExternalError struct {
+	Source string
+	Err    error
+}
+
+func (e *ExternalError) Error() string { return e.Err.Error() }
+func (e *ExternalError) Unwrap() error { return e.Err }
 
 // Handler ejecuta una herramienta con argumentos JSON ya validados.
 type Handler func(ctx context.Context, args json.RawMessage) (Output, error)

@@ -137,7 +137,7 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	} else if doc.Cut != "" && lastShown == total {
 		fmt.Fprintf(&out, "[document cut: %s]\n", doc.Cut)
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: shown}, nil
 }
 
 func units(doc *doctext.Doc) string {

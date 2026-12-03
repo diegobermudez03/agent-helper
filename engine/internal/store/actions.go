@@ -66,8 +66,12 @@ type Action struct {
 	// AutoApproved: el motor la aprobó por el modo de permisos del proyecto
 	// (ADR-0021), sin pasar por awaiting_approval.
 	AutoApproved bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Guard: JSON con las fuentes externas leídas en la conversación cuando
+	// se propuso la acción; no vacío = pidió aprobación por eso aunque el
+	// modo de permisos no lo exigiera (ADR-0029).
+	Guard     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // AppendStep registra una respuesta del modelo con sus acciones (en estado
@@ -111,12 +115,12 @@ func (s *Store) Steps(ctx context.Context, runID string) ([]Step, error) {
 	return out, rows.Err()
 }
 
-const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), auto_approved, created_at, updated_at`
+const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), auto_approved, guard, created_at, updated_at`
 
 func scanAction(row interface{ Scan(...any) error }) (Action, error) {
 	var a Action
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &a.AutoApproved, &created, &updated)
+	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &a.AutoApproved, &a.Guard, &created, &updated)
 	a.CreatedAt, a.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	return a, err
 }
@@ -153,7 +157,7 @@ func (tx *Tx) GetAction(ctx context.Context, id string) (Action, error) {
 	return a, err
 }
 
-// SaveAction guarda estado, propuesta, resultado y AutoApproved de a si el estado guardado
+// SaveAction guarda estado, propuesta, resultado, AutoApproved y Guard de a si el estado guardado
 // sigue siendo expect.
 func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	return s.direct().SaveAction(ctx, a, expect)
@@ -162,8 +166,8 @@ func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) e
 // SaveAction es la versión transaccional de Store.SaveAction.
 func (tx *Tx) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	now := tx.s.ms()
-	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), auto_approved = ?, updated_at = ?
-		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, a.AutoApproved, now, a.ID, expect)
+	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), auto_approved = ?, guard = ?, updated_at = ?
+		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, a.AutoApproved, a.Guard, now, a.ID, expect)
 	if err != nil {
 		return err
 	}

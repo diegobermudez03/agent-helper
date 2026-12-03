@@ -389,6 +389,9 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 	}
 	for _, act := range aw {
 		what := "apply this change"
+		if g := run.GuardSources(act); len(g) > 0 {
+			fmt.Fprintf(a.stdout, "\n! asking because the AI read outside content in this conversation (%s): check that this is what you asked for\n", strings.Join(g, ", "))
+		}
 		if cp, err := run.CommandPlanOf(act); err == nil {
 			fmt.Fprintf(a.stdout, "\nproposed command in %s:\n$ %s\n", cp.Dir, cp.Command)
 			what = "run this command"

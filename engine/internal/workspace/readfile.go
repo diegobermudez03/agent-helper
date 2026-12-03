@@ -119,6 +119,10 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	if total == 0 {
 		return tools.Output{Text: fmt.Sprintf("%s (empty file, version %s)\n", shown, version)}, nil
 	}
+	external := ""
+	if w.downloadedFile(t.root, t.rel) {
+		external = shown
+	}
 	if start > total {
 		return tools.Output{}, errf(KindInvalid, shown, "start_line %d is past the end of the file (%d lines)", start, total)
 	}
@@ -130,7 +134,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	if truncated {
 		fmt.Fprintf(&out, "[truncated: showing lines %d-%d of %d; continue with start_line=%d]\n", start, lastShown, total, lastShown+1)
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: external}, nil
 }
 
 // readLine lee una línea sin el salto final (ni "\r"). Si supera

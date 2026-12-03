@@ -519,7 +519,41 @@ func TestMigrationFromV9AddsUndo(t *testing.T) {
 	if _, err := s.MarkUndone(ctx, "run_live", "{}"); err == nil {
 		t.Fatal("a running task was marked undone")
 	}
-	if v, _ := s.SchemaVersion(ctx); v != 10 {
+	if v, _ := s.SchemaVersion(ctx); v < 10 {
+		t.Fatalf("schema = %d", v)
+	}
+}
+
+// TASK-039: una base del esquema 10 pasa al 11 con las acciones sin guarda;
+// la guarda se guarda y se lee con la acción.
+func TestMigrationFromV10AddsGuard(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 10, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 0)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, workdir, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'running', 1, '/w/billing', 1, 1)`,
+		`INSERT INTO steps (run_id, n, kind, raw, created_at) VALUES ('run_a', 1, 'turn', '{}', 1)`,
+		`INSERT INTO actions (id, run_id, step, idx, tool, args, state, created_at, updated_at)
+			VALUES ('act_a', 'run_a', 1, 0, 'run_command', '{}', 'pending', 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a, err := s.GetAction(ctx, "act_a")
+	if err != nil || a.Guard != "" {
+		t.Fatalf("action = %+v, %v", a, err)
+	}
+	a.Guard, a.State, a.Proposal = `["informe.pdf"]`, ActionAwaitingApproval, `{}`
+	if err := s.SaveAction(ctx, &a, ActionPending); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = s.GetAction(ctx, "act_a"); err != nil || a.Guard != `["informe.pdf"]` {
+		t.Fatalf("saved = %+v, %v", a, err)
+	}
+	if v, _ := s.SchemaVersion(ctx); v != 11 {
 		t.Fatalf("schema = %d", v)
 	}
 }

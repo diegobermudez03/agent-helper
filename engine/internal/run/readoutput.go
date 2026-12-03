@@ -77,7 +77,7 @@ func (r *Runner) readOutput(ctx context.Context, runID string, a readOutputArgs)
 	out := text[start:end]
 	if end < len(text) {
 		out += fmt.Sprintf("\n[bytes %d-%d of %d; continue with read_output {\"action_id\":\"%s\",\"offset\":%d}]", start, end, len(text), a.ActionID, end)
-		return tools.Output{Text: out, Truncated: true}, nil
+		return tools.Output{Text: out, Truncated: true, External: res.External}, nil
 	}
-	return tools.Output{Text: out}, nil
+	return tools.Output{Text: out, External: res.External}, nil
 }

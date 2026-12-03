@@ -85,6 +85,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			}},
 			Effect: tools.TypedEffect(w.ProposeDelete, w.Delete, w.DeleteStatus),
 			Class:  tools.ClassFileChange,
+			// Borrar se aprueba a mano tras leer contenido externo (ADR-0029).
+			Guard: true,
 		},
 		{
 			Name: "move_path",

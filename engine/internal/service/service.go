@@ -685,7 +685,7 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 
 func actionOut(a store.Action) api.Action {
 	out := api.Action{ID: a.ID, Step: a.Step, Idx: a.Idx, Tool: a.Tool, Args: clip(a.Args, maxViewArgs, "…"), State: string(a.State),
-		AutoApproved: a.AutoApproved}
+		AutoApproved: a.AutoApproved, Guard: run.GuardSources(a)}
 	if a.Result != "" {
 		var res protocol.ToolResult
 		if json.Unmarshal([]byte(a.Result), &res) == nil {
@@ -693,6 +693,7 @@ func actionOut(a store.Action) api.Action {
 			out.Output = clip(res.Output, maxViewOutput, "\n[…]")
 			out.Error = clip(res.Error, maxViewOutput, "…")
 			out.Truncated = res.Truncated || len(res.Output) > maxViewOutput
+			out.External = res.External
 		}
 	}
 	if a.Tool == run.CommandTool {

@@ -14,10 +14,14 @@ var DefaultSecretPatterns = []string{
 	".env", ".env.*", "*.env",
 	"!.env.example", "!.env.sample", "!.env.template", "!.env.dist",
 	// Llaves y almacenes de certificados.
-	"*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.kdbx",
-	"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+	"*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.ppk",
+	"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk",
+	// Gestores de contraseñas, llaveros y carteras (revisado en TASK-039).
+	"*.kdbx", "*.kdb", "*.1pux", "*.opvault", "*.keychain", "*.keychain-db", "wallet.dat",
+	// Perfiles de VPN (suelen llevar la llave dentro).
+	"*.ovpn",
 	// Carpetas de credenciales.
-	".ssh", ".aws", ".gnupg", ".azure", ".kube",
+	".ssh", ".aws", ".gnupg", ".azure", ".kube", ".docker", ".password-store",
 	// Archivos de credenciales de herramientas.
 	".netrc", ".npmrc", ".pypirc", ".pgpass", ".htpasswd", ".git-credentials",
 	"credentials.json", "*.tfstate", "*.tfstate.backup",
@@ -29,8 +33,10 @@ var DefaultSecretPatterns = []string{
 // credenciales de casi todas las herramientas: ~/.ssh, ~/.config, ~/.aws,
 // historiales de la terminal, perfiles de Firefox en Linux…), ~/Library en
 // macOS (llaveros, perfiles y cookies de los navegadores, correo, mensajes) y
-// ~/AppData en Windows. Más abajo, los proyectos del usuario siguen visibles.
-var HomeSecretPatterns = []string{"/.*", "/Library", "/AppData"}
+// ~/AppData en Windows y el registro del usuario de Windows (NTUSER.DAT y
+// sus registros, en la raíz de la carpeta personal). Más abajo, los
+// proyectos del usuario siguen visibles.
+var HomeSecretPatterns = []string{"/.*", "/Library", "/AppData", "/NTUSER.DAT*", "/ntuser.ini"}
 
 // forbiddenRootPatterns son las zonas de la carpeta personal que no pueden ser
 // la raíz de trabajo ni aunque el usuario las elija: guardan llaves y

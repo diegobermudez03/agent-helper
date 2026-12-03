@@ -335,7 +335,8 @@ func format(p *Plan, resp *http.Response, body []byte, total int64, complete boo
 			fmt.Fprintf(&out, "[body truncated: showing the first %d of %s. Ask for less (a Range header or API paging), or save it with curl via run_command]\n", len(text), size)
 		}
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated}
+	// La respuesta de un sitio es contenido externo (ADR-0029).
+	return tools.Output{Text: out.String(), Truncated: truncated, External: p.URL}
 }
 
 // isText decide si el cuerpo se puede mostrar como texto.

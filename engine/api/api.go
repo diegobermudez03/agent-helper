@@ -576,6 +576,12 @@ type Action struct {
 	// AutoApproved: se ejecutó sin preguntar por el modo de permisos del
 	// proyecto.
 	AutoApproved bool `json:"auto_approved,omitempty"`
+	// External nombra la fuente cuando el resultado trae contenido externo
+	// (documento, archivo descargado, página web, conector MCP; ADR-0029).
+	External string `json:"external,omitempty"`
+	// Guard: la acción pide aprobación porque la IA ya había leído contenido
+	// externo en la conversación; son esas fuentes (ADR-0029).
+	Guard []string `json:"guard,omitempty"`
 }
 
 // RunDetail responde a runs.get.

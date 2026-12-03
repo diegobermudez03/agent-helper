@@ -34,7 +34,7 @@ func (w *Workspace) ReadFiles(ctx context.Context, a ReadFilesArgs) (tools.Outpu
 	}
 	var out strings.Builder
 	truncated := false
-	var skipped []string
+	var skipped, external []string
 	for i, p := range a.Paths {
 		if err := ctx.Err(); err != nil {
 			return tools.Output{}, err
@@ -59,10 +59,13 @@ func (w *Workspace) ReadFiles(ctx context.Context, a ReadFilesArgs) (tools.Outpu
 			continue
 		}
 		out.WriteString(part)
+		if err == nil && res.External != "" {
+			external = append(external, res.External)
+		}
 	}
 	if len(skipped) > 0 {
 		fmt.Fprintf(&out, "[not read, output limit of %d bytes reached: %s; read them in another call]\n", MaxReadFilesBytes, strings.Join(skipped, ", "))
 		truncated = true
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: joinExternal(external)}, nil
 }

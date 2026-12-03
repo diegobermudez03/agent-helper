@@ -667,6 +667,9 @@ type driver struct {
 	limits Limits
 	bg     context.Context // para persistir aunque ctx se cancele
 	mark   time.Time       // inicio del tramo activo sin contabilizar
+	// prior: fuentes externas de las ejecuciones anteriores de la misma
+	// conversación (guard.go); nil hasta calcularlas.
+	prior *[]string
 }
 
 // stop indica que el driver debe devolver d.run al llamador.
@@ -1158,7 +1161,13 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 		a.Proposal = ""
 		return err
 	}
-	if !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
+	// Tras leer contenido externo, las acciones de riesgo se aprueban a mano
+	// en cualquier modo (ADR-0029).
+	if a.Guard, err = d.guardFor(a, all); err != nil {
+		a.Proposal = ""
+		return err
+	}
+	if a.Guard == "" && !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
 		a.AutoApproved = true
 		if err := d.setAction(a, store.ActionApproved); err != nil {
 			a.Proposal, a.AutoApproved = "", false
@@ -1168,7 +1177,7 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 		return d.exec(ctx, a, all)
 	}
 	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
-		a.Proposal = ""
+		a.Proposal, a.Guard = "", ""
 		return err
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
@@ -1396,7 +1405,11 @@ func (d *driver) okResult(a store.Action, out tools.Output) protocol.ToolResult 
 		text = clip(text, d.limits.MaxToolOutputBytes, fmt.Sprintf("\n[output truncated: results are limited to %d bytes per call; request a smaller range]", d.limits.MaxToolOutputBytes))
 		truncated = true
 	}
-	return protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: text, Truncated: truncated}
+	res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: text, Truncated: truncated}
+	if out.External != "" {
+		res.External = clip(out.External, maxExternalLabel, "…")
+	}
+	return res
 }
 
 func errorResult(a store.Action, err error) protocol.ToolResult {
@@ -1404,7 +1417,12 @@ func errorResult(a store.Action, err error) protocol.ToolResult {
 	if workspace.IsDenied(err) {
 		status = protocol.ResultDenied
 	}
-	return protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: status, Error: err.Error()}
+	res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: status, Error: err.Error()}
+	var ext *tools.ExternalError
+	if errors.As(err, &ext) {
+		res.External = clip(ext.Source, maxExternalLabel, "…")
+	}
+	return res
 }
 
 func decodeResult(a store.Action) *protocol.ToolResult {

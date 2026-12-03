@@ -29,6 +29,18 @@ export interface Action {
      * proyecto.
      */
     "auto_approved"?: boolean;
+
+    /**
+     * External nombra la fuente cuando el resultado trae contenido externo
+     * (documento, archivo descargado, página web, conector MCP; ADR-0029).
+     */
+    "external"?: string;
+
+    /**
+     * Guard: la acción pide aprobación porque la IA ya había leído contenido
+     * externo en la conversación; son esas fuentes (ADR-0029).
+     */
+    "guard"?: string[] | null;
 }
 
 /**
