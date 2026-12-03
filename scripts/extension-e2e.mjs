@@ -17,6 +17,7 @@
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
+//   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -62,6 +63,9 @@
 //    escondida y el comando que pide después queda en el panel por aprobar,
 //    con la fuente; rechazado, no se ejecuta. El resto de escenarios empieza
 //    con el aviso de ChatGPT y Gemini ya aceptado.
+// 15. Python incluido (TASK-031): con un uv simulado (el motor de prueba lo
+//    recibe por AGENTD_UV), Ayuda muestra el entorno listo; sin red, el error
+//    y Reintentar; un comando de la IA usa el python3 y el uvx incluidos.
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
 //    panel pegando su configuración (el token pasa a secreto y no vuelve al
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
@@ -90,6 +94,24 @@ const picker = join(base, 'pick.sh')
 writeFileSync(picker, `#!/bin/sh\n[ -f '${nextPick}' ] || exit 1\ncat '${nextPick}'\nrm -f '${nextPick}'\n`)
 chmodSync(picker, 0o755)
 
+// uv simulado (TASK-031): prepara al instante un "Python" que responde
+// "bundled python"; con el archivo uv-offline, falla como sin red.
+const uvOffline = join(base, 'uv-offline')
+const fakeUV = join(base, 'fake-uv', 'uv')
+mkdirSync(join(base, 'fake-uv'))
+writeFileSync(fakeUV, `#!/bin/sh
+case "$1" in
+python) [ -f '${uvOffline}' ] && { echo 'error: Failed to download cpython: dns error: failed to lookup address information' >&2; exit 1; }; exit 0 ;;
+venv) for d; do :; done; mkdir -p "$d/bin"
+  printf '#!/bin/sh\ncase "$*" in *python_version*) echo 3.13.9 ;; *) echo "bundled python: $*" ;; esac\n' > "$d/bin/python"
+  chmod 755 "$d/bin/python"; exit 0 ;;
+esac
+exit 0
+`)
+writeFileSync(join(base, 'fake-uv', 'uvx'), '#!/bin/sh\necho "bundled uvx $*"\n')
+chmodSync(fakeUV, 0o755)
+chmodSync(join(base, 'fake-uv', 'uvx'), 0o755)
+
 execFileSync(join(root, 'scripts/register-host.sh'),
   ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker], { stdio: 'inherit' })
 
@@ -97,7 +119,7 @@ const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', Strin
 const chrome = spawn(chromeBin, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
-], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+], { env: { ...process.env, AGENTD_UV: fakeUV }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
 
 let buf = '', nextId = 0
 const contexts = [] // contextos de ejecución (Runtime.enable), p. ej. el del script de contenido
@@ -289,6 +311,13 @@ try {
     const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sw)
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed')
     return r.result.value
+  }
+  // Recién adjuntado, el service worker puede no tener aún sus APIs
+  // ("chrome is not defined"): se espera a que las tenga.
+  for (let i = 0; i < 50; i++) {
+    const r = await cdp('Runtime.evaluate', { expression: `typeof chrome !== 'undefined' && !!chrome.storage`, returnByValue: true }, sw)
+    if (r.result?.value === true) break
+    await sleep(100)
   }
 
   // El aviso de datos de ChatGPT y Gemini (TASK-039) se da por aceptado: lo
@@ -760,6 +789,42 @@ try {
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!rep.includes(leak), `soporte: el informe no trae ${J(leak)}`)
     await q.shot('27-informe')
+    await q.close()
+    await p.close()
+  }
+
+  // Python incluido (TASK-031, ADR-0031), con el uv simulado.
+  if (!only || only === 'pyenv') {
+    const dir = folder('proj-pyenv')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=pyenv&conv=py1', 'python')
+    const q = await openPanel(p.tabId, 'python', { newWindow: true })
+    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
+    const text = `${Q('[name=pyenv-text]')}?.textContent ?? ''`
+    check(await q.until(`${ds('pyenv')} === 'ready' && (${text}).startsWith('Listo: Python 3.13.9 con openpyxl')`), `python: Ayuda muestra el entorno listo (${await q.ev(text)})`)
+    writeFileSync(uvOffline, '')
+    await q.click(Q('[name=pyenv-repair]'))
+    check(await q.until(`${ds('pyenv')} === 'error' && (${text}).includes('no hay conexión a internet')`), `python: sin red, el panel lo dice (${await q.ev(text)})`)
+    check((await q.ev(`${Q('[name=pyenv-repair]')}?.textContent`)) === 'Reintentar' && (await q.ev(`${Q('[name=pyenv-detail]')}?.textContent ?? ''`)).includes('dns error'), 'python: botón Reintentar y detalle del error')
+    await q.shot('28-python-sin-red')
+    rmSync(uvOffline)
+    await q.click(Q('[name=pyenv-repair]'))
+    check(await q.until(`${ds('pyenv')} === 'ready'`), 'python: Reintentar con red lo deja listo')
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'python: modo manual')
+    }
+    await newProject(q, 'Python', dir, 'python')
+    const runId = await panelSends(q, 'Calcula 6 por 7 con Python', 'python')
+    const first = await userSends(p, V.a, 'python paso 1', 0)
+    check(first.includes('python3 and python run Python 3.13.9 included with Agent Helper') && first.includes('openpyxl, xlsxwriter'), 'python: las instrucciones describen el Python incluido y sus bibliotecas')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'python: el comando espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const second = await userSends(p, V.a, 'python paso 2', 1)
+    check(second.includes('bundled python: -c print(6*7)') && second.includes('bundled uvx --version'), 'python: el comando usa el python3 y el uvx incluidos')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'python: la tarea termina')
     await q.close()
     await p.close()
   }

@@ -1068,7 +1068,8 @@ async function supportReport() {
       `Ejecuciones: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'ninguna'}; avanzando ahora: ${rep.active}`,
       `Reinicio pendiente: ${yesNo(rep.restart_pending)}`,
       `Conectores: ${rep.mcp_servers} (${rep.mcp_enabled} encendidos, ${rep.mcp_running} en marcha)`,
-      `Llavero: ${rep.keyring}; papelera: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`)
+      `Llavero: ${rep.keyring}; papelera: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`,
+      `Python incluido: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`)
   }
   L.push('', '== Página ==')
   if (!port) L.push('Sin pestaña de chat conectada.')
@@ -1085,6 +1086,76 @@ async function supportReport() {
   // Última red: correos que la página pudiera mostrar en un atributo.
   return L.join('\n').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<correo>') + '\n'
 }
+// ---- Python incluido (TASK-031, ADR-0031) -------------------------------------
+
+const PYENV_PHASE = {
+  python: 'descargando Python',
+  venv: 'creando el entorno',
+  packages: 'descargando e instalando las bibliotecas',
+  check: 'comprobando las bibliotecas',
+}
+let pyenv = null
+let pyenvError = ''
+let pyenvTimer = null
+
+function renderPyenv() {
+  const box = $('#pyenv-box')
+  const st = pyenv
+  body.dataset.pyenv = st?.state ?? ''
+  let text = ''
+  let action = ''
+  let detail = ''
+  if (!st) text = pyenvError ? `El motor no respondió (${pyenvError}).` : 'Consultando…'
+  else if (st.state === 'unavailable') text = 'Esta instalación no trae el Python incluido.'
+  else if (st.state === 'missing') {
+    text = 'Aún no se ha preparado.'
+    action = 'Preparar'
+  } else if (st.state === 'preparing') {
+    text = `Preparando: paso ${st.step} de ${st.steps}, ${PYENV_PHASE[st.phase] ?? st.phase}. La primera vez descarga unos 70 MB y tarda unos minutos.`
+    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Python ${st.version}).`
+  } else if (st.state === 'ready') {
+    text = `Listo: Python ${st.version} con ${st.libraries.join(', ')}. La IA lo usa en sus comandos para crear y editar Word, Excel, PowerPoint y PDF, y para hacer gráficos.`
+    action = 'Reparar'
+  } else if (st.state === 'error') {
+    text = st.network
+      ? 'No se pudo descargar el Python incluido: parece que no hay conexión a internet. Conéctate y pulsa Reintentar.'
+      : 'No se pudo preparar el Python incluido. Pulsa Reintentar; si vuelve a fallar, copia el informe para soporte.'
+    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Python ${st.version}).`
+    action = 'Reintentar'
+    detail = [st.error, st.detail].filter(Boolean).join('\n')
+  }
+  box.replaceChildren(
+    h('p', { class: 'small', name: 'pyenv-text' }, text),
+    detail && h('details', { class: 'small' }, h('summary', {}, 'Detalle'), h('pre', { class: 'small', name: 'pyenv-detail' }, detail)),
+    action && h('div', { class: 'row' }, btn('pyenv-repair', action, repairPyenv)),
+  )
+  clearTimeout(pyenvTimer)
+  if (st?.state === 'preparing') pyenvTimer = setTimeout(refreshPyenv, 2000)
+}
+
+async function refreshPyenv() {
+  try {
+    pyenv = (await rpc('env.status')).python
+    pyenvError = ''
+  } catch (err) {
+    pyenv = null
+    pyenvError = err.message
+  }
+  renderPyenv()
+}
+
+async function repairPyenv() {
+  try {
+    pyenv = (await rpc('env.repair')).python
+    pyenvError = ''
+  } catch (err) {
+    pyenvError = err.message
+  }
+  renderPyenv()
+}
+refreshPyenv()
+$('#help').addEventListener('toggle', () => $('#help').open && refreshPyenv())
+
 $('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
   'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))
 

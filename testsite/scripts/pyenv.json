@@ -1,0 +1,4 @@
+[
+  "Uso el Python incluido.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"python3 -c 'print(6*7)'; uvx --version\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: el Python incluido respondió.\"}\n```"
+]
