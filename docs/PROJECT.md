@@ -70,6 +70,7 @@ El motor decide toda autorización; modelo, páginas, archivos y MCP solo propon
 - Terminal: cualquier comando por la shell del usuario, con timeout, muerte del árbol de procesos y salida acotada. Un comando no tiene límites de raíz: lo protege el modo de permisos (ADR-0021).
 - HTTP y MCP: mostrar destino y efecto antes de ejecutar, según el modo de permisos.
 - Modos de permisos por proyecto, decididos en el motor: Preguntar (por defecto: cambios, comandos, red y MCP se aprueban), Aceptar cambios de archivos, Sin preguntar (con aviso). Las lecturas propias no piden aprobación (ADR-0021).
+- Contenido externo (documentos, archivos descargados, web, conectores) llega a la IA marcado como datos; desde que la IA lo lee en una conversación, comandos, red, MCP y borrados piden aprobación en cualquier modo. Cada sitio muestra antes de la primera tarea qué datos se envían al proveedor y cómo apagar el entrenamiento (ADR-0029).
 - Terceros: confirmar mensajes, eventos con invitados y cambios a documentos compartidos.
 - Límites por ejecución de pasos, tiempo, tamaño de salida y archivos, verificados en el motor.
 

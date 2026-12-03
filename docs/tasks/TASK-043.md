@@ -23,6 +23,7 @@ ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la 
 - [ ] En Windows: `cd engine && go test -race ./... && go vet ./...` en verde (las pruebas que dependen del IPC pueden quedar para TASK-044, marcadas).
 - [ ] Pruebas nuevas de escapes propios de Windows (8.3, flujos alternativos, uniones, mayúsculas en secretos).
 - [ ] Prueba de que cancelar un `run_command` con hijos (`powershell` que lanza otro proceso) no deja procesos.
+- [ ] Marca de descarga (ADR-0029): un archivo con `Zone.Identifier` `ZoneId=3` cuenta como externo en `read_file` y `search_files` (`downloadmark_windows.go`, escrito sin probar); uno sin el flujo, no.
 - [ ] CLAUDE.md con una sección "Verificación en Windows" y aprendizajes.
 - [ ] ADR de las decisiones de Windows (shell, procesos, rutas).
 
