@@ -53,6 +53,10 @@ Modelo sugerido por tarea: Opus con esfuerzo medio para arquitectura, seguridad,
 - Trabajo directo en `main` mientras sea un proyecto de una persona. Ramas solo para experimentos que puedan descartarse.
 - Nunca commitear secretos, `.env`, bases locales ni datos personales en fixtures.
 
+## Plataformas
+
+macOS y Windows son plataformas de primera (ADR-0027). Toda función nueva se diseña para los dos: rutas con `filepath`, nada de `/tmp` ni `/bin/sh` fijos en código o pruebas, y lo que dependa del sistema en archivos con sufijo (`_unix.go`, `_windows.go`, `_darwin.go`). Si una tarea solo se puede probar en un sistema, su ficha deja el criterio del otro pendiente en la ficha de Windows (TASK-043 a TASK-046) que lo cierra. Los comandos de verificación de abajo son de macOS hasta que TASK-043 y TASK-045 añadan los de Windows. Los aprendizajes de TCC, `osascript`, `security` y cuarentena son solo de macOS.
+
 ## Verificación
 
 Comandos de verificación por componente (se completan a medida que existan):

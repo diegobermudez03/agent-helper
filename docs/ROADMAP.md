@@ -52,15 +52,29 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
 - Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); buscar dentro de ellos (TASK-033); crear Word y Excel (TASK-031).
 - Contexto entre conversaciones escrito por la IA, historial bajo demanda y conversaciones más largas en planes de pago (TASK-034, ADR-0026; **Hecha** el 2026-12-03).
+- Entorno de trabajo incluido (`uv`, Python con bibliotecas, Node para MCP) y descripción del equipo para la IA (TASK-031, TASK-042, ADR-0027).
+- Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038), aviso de datos y defensa contra instrucciones inyectadas (TASK-039), actualizaciones e informe para soporte (TASK-041).
+- Seguir en otro proveedor al llegar al límite del plan gratuito (TASK-040); adjuntar archivos desde el panel (TASK-037).
 - MCP por HTTP con OAuth + PKCE y un conector autenticado (TASK-035); catálogo de conectores en el panel (TASK-036). El cliente stdio llegó en F2 (TASK-023).
 - Exportación e importación de proyectos (TASK-032).
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
 
 Hito: primera demostración completa del profesor (PDF → guía → otro chat → exportar).
 
+## F3-W. Windows (en paralelo, desde un equipo Windows)
+
+ADR-0027: Windows es plataforma de primera. Hoy el motor no compila para Windows.
+
+- Núcleo del motor: compilar, procesos con Job Objects, PowerShell, rutas y secretos propios de Windows (TASK-043).
+- Canal del motor, host de Native Messaging en el registro, diálogos y Administrador de credenciales (TASK-044).
+- Pruebas de punta a punta y scripts de desarrollo portables (TASK-045).
+- Kit de prueba e instalador por usuario, SmartScreen y Mark of the Web (TASK-046).
+
+Hito: la misma demostración de F3 en un Windows real, y la batería de la extensión en verde en los dos sistemas.
+
 ## F4. Primera versión pública (semanas 9–14)
 
-- Windows (named pipes con ACL, instalador, llavero para los secretos de MCP).
+- Windows: pasó a F3-W (ADR-0027).
 - Backend de cuentas: Firebase Auth, Cloud Run, Firestore; prueba de 14 días, licencias Ed25519, activación y recuperación.
 - Paddle: checkout, webhooks idempotentes, reembolsos, cambio de pasarela.
 - Términos, privacidad, release reproducible (versión, checksums, changelog, rollback).
@@ -83,3 +97,4 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
 | D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |
+| D7 | Certificado de firma de código para Windows (Authenticode) | Juan Diego | Instalador de Windows sin aviso de SmartScreen (F4) | Más adelante |
