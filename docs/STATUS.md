@@ -4,7 +4,7 @@ Actualizado: 2026-12-03
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel) y TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes) quedaron hechas.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes) y TASK-047 (Node incluido para MCP de `npx`) quedaron hechas.
 
 Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
 
@@ -62,11 +62,18 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (equipo Windows) | Pendiente | 043 |
 | TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
 | TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
-| TASK-047 | Node incluido para servidores MCP de `npx` (F3) | Pendiente | 031 |
+| TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (prueba real: Juan Diego; Windows en 043/046) | 031 |
 
 ## Tarea activa
 
-Ninguna. TASK-047 es la siguiente.
+Ninguna. TASK-033 es la siguiente.
+
+TASK-047 quedó hecha en macOS (ADR-0035, extensión 0.18.0):
+
+- Después de preparar Python, el motor descarga Node.js 26.14.0 LTS de nodejs.org (31 MB, sha256 fijado en `engine/internal/nodeenv/node-release.txt`) a `<datos>/nodeenv` (~160 MB en disco). Solo en una instalación con `uv` al lado; los motores de prueba no descargan nada.
+- `node`, `npm` y `npx` van primero en el `PATH` de `run_command` y de los servidores MCP, con la caché de npm y `npm install -g` dentro de la carpeta del motor; un conector `npx -y …` arranca sin Node en el equipo. Mientras no está, avisan en vez de caer en otro Node.
+- Panel → Ayuda → Node.js: estado, MB descargados y Preparar/Reintentar/Reparar. La IA lo sabe por las instrucciones del primer mensaje. Desinstalar lo borra.
+- Falta la prueba con nodejs.org de verdad y `server-everything` (Juan Diego, ver la ficha).
 
 TASK-040 quedó hecha (ADR-0034, extensión 0.17.0, base en el esquema 13):
 
@@ -114,8 +121,8 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS, en una sesión nueva: TASK-047. Orden sugerido después: TASK-033, TASK-035, TASK-036, TASK-032.
+En macOS, en una sesión nueva: TASK-033. Orden sugerido después: TASK-035, TASK-036, TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
-Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.17.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.18.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Con eso, Ayuda → Node.js debe pasar a "Listo: Node.js 26.14.0" tras Python; luego `AGENTD_TEST_REAL_NODE=1 go test -run RealNode -v ./internal/nodeenv/` y el conector `npx -y @modelcontextprotocol/server-everything` desde Conectores → Probar (TASK-047). Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
