@@ -1,7 +1,7 @@
 # ADR-0023: Varias conversaciones del proveedor por chat lógico
 
 - Fecha: 2026-12-02
-- Estado: Aceptada (TASK-022). Detalla "Varias sesiones por chat lógico" de ADR-0016 sobre el protocolo v2 (ADR-0018) y el panel lateral (ADR-0019). ADR-0026 la actualiza: el traspaso por tamaño lleva notas que la IA escribe antes, en la conversación que se cierra (un mensaje más), y el tope depende del plan del usuario.
+- Estado: Aceptada (TASK-022). Detalla "Varias sesiones por chat lógico" de ADR-0016 sobre el protocolo v2 (ADR-0018) y el panel lateral (ADR-0019). ADR-0026 la actualiza: el traspaso por tamaño lleva notas que la IA escribe antes, en la conversación que se cierra (un mensaje más), y el tope depende del plan del usuario. ADR-0034 la amplía: un traspaso puede seguir la tarea en otro sitio (motivo `switch`), y el chat cambia de proveedor cuando ese sitio responde.
 
 ## Contexto
 
