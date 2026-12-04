@@ -2,7 +2,7 @@
 // Cada variante pasa sus funciones de dibujo; los selectores son solo suyos.
 window.FakeChat = function FakeChat(ui) {
   const q = new URLSearchParams(location.search)
-  const state = q.get('state') || 'ready'
+  let state = q.get('state') || 'ready'
   const chunkMs = Number(q.get('chunk') || 40)
   // ?maxlen=<n>: rechaza los mensajes más largos con un error, como un chat
   // real (TASK-019). El mensaje rechazado no consume respuesta del guion.
@@ -28,10 +28,21 @@ window.FakeChat = function FakeChat(ui) {
   // mismo guion). La cuenta es por guion: otro guion en la misma página
   // empieza por su primera respuesta.
   const sharedCount = q.get('shared_count') === '1'
+  // ?count_key=<nombre>: las respuestas del guion siguen entre conversaciones
+  // y variantes que compartan el nombre (una tarea que pasa de /c/ a /g/,
+  // TASK-040).
+  const countName = q.get('count_key')
+  // ?limit_after=<variante>:<n>: en esa variante, tras n respuestas (contadas
+  // entre conversaciones, por count_key o guion) aparece el aviso de límite
+  // de uso y el cuadro se bloquea, como en un plan gratuito (TASK-040).
+  const [limitVariant, limitN] = (q.get('limit_after') ?? '').split(':')
+  const limitAfter = limitVariant === ui.name ? Number(limitN) || 0 : 0
+  const limitKey = 'fakechat:limit:' + ui.name + ':' + (countName ?? q.get('script') ?? '')
+  if (limitAfter && Number(localStorage.getItem(limitKey) || 0) >= limitAfter) state = 'limit'
   let key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
   let store = conv ? localStorage : sessionStorage
-  const countKey = sharedCount ? 'fakechat:' + location.pathname + ':shared:' + (q.get('script') ?? '') : key
-  const countStore = sharedCount ? localStorage : store
+  const countKey = countName ? 'fakechat:count:' + countName : sharedCount ? 'fakechat:' + location.pathname + ':shared:' + (q.get('script') ?? '') : key
+  const countStore = sharedCount || countName ? localStorage : store
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
   const save = () => conv && store.setItem(key + ':msgs', JSON.stringify(saved))
   let replies = []
@@ -68,6 +79,14 @@ window.FakeChat = function FakeChat(ui) {
     save()
     busy = false
     ui.setBusy(false)
+    if (limitAfter) {
+      const used = Number(localStorage.getItem(limitKey) || 0) + 1
+      localStorage.setItem(limitKey, String(used))
+      if (used >= limitAfter) {
+        state = 'limit'
+        ui.mount('limit', submit)
+      }
+    }
   }
 
   async function submit(via) {

@@ -21,6 +21,9 @@
 // ?convmax=<n> admite n mensajes por conversación y luego avisa que llegó a su
 // límite (TASK-022); ?shared_count=1 hace que el guion siga de una
 // conversación a otra.
+// ?limit_after=<variante>:<n> muestra el aviso de límite de uso en esa
+// variante tras n respuestas y ?count_key=<nombre> hace que el guion siga
+// entre variantes (una tarea que pasa de un sitio a otro, TASK-040).
 import { createServer } from 'node:http'
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'

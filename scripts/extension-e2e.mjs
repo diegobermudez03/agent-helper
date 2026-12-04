@@ -12,6 +12,7 @@
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación (con notas de la IA y plan de pago)
 //   E2E_ONLY=notes node scripts/extension-e2e.mjs         # solo el traspaso por tamaño con notas de la IA y el plan de pago
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
+//   E2E_ONLY=switch node scripts/extension-e2e.mjs        # solo seguir en Gemini una tarea que llegó al límite en ChatGPT (~30 s)
 //   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
@@ -158,6 +159,13 @@ const ds = (name) => `document.body.dataset.${name}`
 
 async function open(url, { width, newWindow } = {}) {
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank', newWindow: !!newWindow })
+  const page = await attach(targetId, { width })
+  await page.goto(url)
+  return page
+}
+
+// Se engancha a una pestaña que ya existe (p. ej. una que abrió la extensión).
+async function attach(targetId, { width } = {}) {
   const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
   await cdp('Page.enable', {}, sessionId)
   if (width) await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId)
@@ -192,7 +200,6 @@ async function open(url, { width, newWindow } = {}) {
       writeFileSync(join(process.env.E2E_SHOTS, name + '.png'), Buffer.from(data, 'base64'))
     },
   }
-  await page.goto(url)
   return page
 }
 
@@ -394,7 +401,7 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`), `${name}: la tarea termina y el panel queda listo para otro mensaje`)
     check((await q.ev(`${cycle(runId)}.querySelector('[name=final]')?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${name}: el panel muestra la respuesta final como mensaje`)
     const steps = await q.ev(`(() => { const d = ${cycle(runId)}.querySelector('details[name=steps]'); return { open: d.open, summary: d.querySelector('summary').textContent, text: d.textContent } })()`)
-    check(!steps.open && steps.summary === 'Procesamiento: 2 pasos, 2 acciones' && steps.text.includes('apply_patch notes.txt (+1 −0): aprobado y aplicado'),
+    check(!steps.open && steps.summary === 'Procesamiento: 2 pasos, 2 acciones · 3 mensajes del chat' && steps.text.includes('apply_patch notes.txt (+1 −0): aprobado y aplicado'),
       `${name}: los pasos quedan plegados bajo la respuesta (${steps.summary})`)
     check(!/undefined|null|NaN/.test(await q.ev(`document.body.innerText`)), `${name}: el panel no muestra "undefined", "null" ni "NaN"`)
     check(existsSync(join(dir, 'notes.txt')) && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', `${name}: notes.txt escrito tras aprobar`)
@@ -1526,6 +1533,89 @@ try {
     await qn.close()
     await pn.close()
   }
+  // Seguir en otro sitio (TASK-040, ADR-0034): ChatGPT (variante C) llega a
+  // su límite de uso tras la primera respuesta; el usuario pulsa "Seguir en
+  // Gemini" y la tarea sigue en una pestaña nueva de Gemini (variante G), en
+  // su modo de envío (aprobar y enviar), hasta terminar en el mismo chat del
+  // motor.
+  if (!only || only === 'switch') {
+    const dir = folder('proj-switch')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    // El contador de mensajes empieza vacío: los escenarios anteriores también cuentan.
+    await swEval(`chrome.storage.local.remove('usage')`)
+    const p = await openChat('/c/?chunk=5&accept_synthetic=1&script=switch&count_key=sw1&limit_after=c:1&conv=sw1', 'cambio')
+    const q = await openPanel(p.tabId, 'cambio', { newWindow: true })
+    await newProject(q, 'Cambio de chat', dir, 'cambio')
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+    await q.click(Q('[data-mode=approve] input'))
+    check(await q.until(`${summary}.startsWith('Envío: Aprobar y enviar')`), 'cambio: ChatGPT en aprobar y enviar')
+    const r = await panelSends(q, 'Revisa el proyecto', 'cambio')
+    check(await q.until(`${ds('phase')} === 'limit' && ${Q('[name=switch-site][data-site=gemini]')} && ${Q('[name=switch-site][data-site=deepseek]')}`, 20000),
+      'cambio: ChatGPT llega a su límite a mitad de la tarea y el panel ofrece seguir en Gemini o DeepSeek')
+    check((await logOf()).length === 1, 'cambio: un mensaje llegó a ChatGPT')
+    const tabsBefore = (await cdp('Target.getTargets')).targetInfos.filter((t) => t.type === 'page').length
+    await q.ev(`${Q('[name=switch-site][data-site=gemini]')}.click()`)
+    await sleep(800)
+    check((await q.ev(ds('phase'))) === 'limit' && (await cdp('Target.getTargets')).targetInfos.filter((t) => t.type === 'page').length === tabsBefore,
+      'cambio: un clic de script no cambia de chat')
+    await q.click(Q('[name=switch-site][data-site=gemini]'))
+    let gt = null
+    for (let t = 0; t < 10000 && !gt; t += 200) {
+      gt = (await cdp('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && x.url.includes('/g/?') && x.url.includes('count_key=sw1'))
+      if (!gt) await sleep(200)
+    }
+    if (!check(!!gt, 'cambio: se abre una pestaña de Gemini')) {
+      console.log('  panel:', J(await q.ev(`document.querySelector('#status')?.innerText`)), J((await cdp('Target.getTargets')).targetInfos.map((x) => x.url)))
+      throw new Error('sin pestaña de Gemini')
+    }
+    const g = await attach(gt.targetId)
+    check(await g.until(`${attr('variant')} === 'gemini-web' && !!${attr('tabId')}`), 'cambio: la extensión reconoce la pestaña de Gemini')
+    g.tabId = Number(await g.ev(attr('tabId')))
+    check(await q.until(`${ds('phase')} === 'idle' && ${Q('#send-hint')}.textContent.includes('La tarea sigue en Gemini')`), 'cambio: la pestaña de ChatGPT suelta la tarea y dice dónde sigue')
+    const qg = await openPanel(g.tabId, 'cambio Gemini', { newWindow: true })
+    check(await qg.until(`${ds('runId')} === ${J(r)} && ${ds('phase')} === 'approve_send' && ${Q('[name=pending] summary')}?.textContent.includes('una conversación nueva')`, 20000),
+      'cambio: Gemini se queda con la tarea y pide aprobar el traspaso (su modo de envío)')
+    const ho = await qg.ev(`${Q('[name=pending-text]')}.textContent`)
+    check(/^\[agent-helper:2 run=\w+ step=2\]/.test(ho) && ho.includes('started in another AI chat (chatgpt), which could not go on') &&
+      ho.includes('agent-helper protocol v2') && ho.includes('Revisa el proyecto') && ho.includes('The results of your last calls (step 1) follow.') && ho.includes('Proyecto de prueba'),
+      'cambio: el traspaso lleva las instrucciones, el mensaje del usuario, lo hecho y los resultados pendientes')
+    check((await logOf()).length === 1, 'cambio: nada se envió a Gemini sin aprobar')
+    await qg.click(Q('[name=approve-send]'))
+    check(await qg.until(`${ds('phase')} === 'approve_send' && !${Q('[name=pending] summary')}?.textContent.includes('una conversación nueva')`, 20000), 'cambio: el paso siguiente sigue en Gemini')
+    await qg.click(Q('[name=approve-send]'))
+    check(await qg.until(`${cycle(r)}?.dataset.state === 'completed'`, 20000), 'cambio: la tarea termina en Gemini')
+    check((await qg.ev(`${cycle(r)}.querySelector('[name=final]')?.textContent`)) === 'Terminé en Gemini la revisión que empezó en ChatGPT.', 'cambio: respuesta final en el panel de Gemini')
+    const lg = await logOf()
+    check(lg.length === 3 && lg[0].variant === 'c' && lg[1].variant === 'g' && lg[2].variant === 'g' && lg.every((e) => e.via === 'synthetic'),
+      `cambio: un mensaje en ChatGPT y dos en Gemini, todos enviados por la extensión (${lg.map((e) => e.variant).join(',')})`)
+    const d = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(r)} })`)
+    check(J((d.handoffs ?? []).map((x) => [x.step, x.conversation, x.reason, x.provider, x.from_provider])) === J([[1, 2, 'switch', 'assisted:gemini', 'assisted:chatgpt']]),
+      `cambio: el motor registra el paso de ChatGPT a Gemini (${J(d.handoffs)})`)
+    const cs = await swEval(`self.agentHelper.rpc('chats.list', { project_id: ${J(d.run.project_id)} })`)
+    check(cs.chats.length === 1 && cs.chats[0].id === d.run.chat_id && cs.chats[0].provider === 'assisted:gemini',
+      `cambio: un solo chat lógico, que ahora usa Gemini (${J(cs.chats.map((c) => c.provider))})`)
+    if (!check(await qg.until(`${cycle(r)}.querySelector('[name=handoff][data-reason=switch]')?.textContent.includes('Siguió en Gemini (antes en ChatGPT)')`),
+      'cambio: el panel muestra el paso a Gemini en los pasos'))
+      console.log('  pasos:', J(await qg.ev(`${cycle(r)}.querySelector('[name=steps]')?.innerHTML`)))
+    check((await qg.ev(`${cycle(r)}.dataset.messages`)) === '3', 'cambio: la tarea usó tres mensajes de chat')
+    const usage = await swEval(`chrome.storage.local.get('usage').then((x) => x.usage)`)
+    check(usage?.chatgpt?.at?.length === 1 && usage?.gemini?.at?.length === 2 && usage.chatgpt.limitAt > 0 && !usage.gemini.limitAt,
+      `cambio: mensajes contados por sitio y límite de ChatGPT registrado (${J({ c: usage?.chatgpt?.at?.length, g: usage?.gemini?.at?.length })})`)
+    check(await qg.until(`${Q('[name=usage]')}.dataset.count === '2' && ${Q('[name=usage]')}.dataset.near === 'no'`), 'cambio: el panel de Gemini cuenta sus dos mensajes')
+    check(await q.until(`${Q('[name=usage]')}.dataset.near === 'yes' && ${Q('[name=usage]')}.textContent.includes('ChatGPT: 1 mensaje del agente en las últimas 5 h (el plan gratis admite unos 10)') &&
+      ${Q('[name=usage]')}.textContent.includes('Llegó a su límite') && ${Q('[name=usage]')}.textContent.includes('Gemini o DeepSeek')`),
+      'cambio: el panel de ChatGPT avisa que llegó a su límite y ofrece los otros chats')
+    check(await q.until(`${cycle(r)}?.querySelector('[name=final]')?.textContent === 'Terminé en Gemini la revisión que empezó en ChatGPT.' && !${Q('#send-hint')}.textContent.includes('sigue en Gemini')`),
+      'cambio: la pestaña de ChatGPT muestra cómo terminó la tarea')
+    await q.shot('23-cambio-chatgpt')
+    await qg.shot('24-cambio-gemini')
+    await qg.close()
+    await q.close()
+    await g.close()
+    await p.close()
+  }
+
   // Gemini y DeepSeek (TASK-024): variantes G y D del sitio de pruebas, que
   // imitan la estructura de cada sitio. Estados de la página, aviso de
   // DeepSeek, una tarea completa en "aprobar y enviar" (el modo por defecto,

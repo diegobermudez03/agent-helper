@@ -16,6 +16,11 @@
 //   {type: 'rpc', method, params}     → {result} | {error: {code, message}}
 //   {type: 'tab:get'}                 → estado de su pestaña
 //   {type: 'tab:set', value}          → reemplaza ese estado (null lo borra)
+//   {type: 'tab:open', url, value}    → abre una pestaña junto a la suya con
+//                                       ese estado (seguir la tarea en otro
+//                                       sitio, TASK-040) → {tabId}
+//   {type: 'usage:add', site}         → cuenta un mensaje del agente al sitio
+//   {type: 'usage:limit', site}       → el sitio mostró su límite de uso
 // El panel lateral solo pide {type: 'rpc'}; el resto lo habla con el script
 // de contenido de su pestaña por un puerto (chrome.tabs.connect).
 
@@ -155,6 +160,33 @@ async function checkAttachments(params) {
   if (!list.every((p) => typeof p === 'string' && picked.has(p))) throw rpcError('not_allowed', 'attached files must be chosen in the side panel')
 }
 
+// Sitios donde se puede abrir una pestaña para seguir una tarea (TASK-040).
+const OPEN_ORIGINS = new Set(['https://chatgpt.com', 'https://gemini.google.com', 'https://chat.deepseek.com'])
+
+// Mensajes del agente por sitio (TASK-040), en chrome.storage.local:
+// usage[site] = {at: [marcas de tiempo], limitAt}. Se guardan las de las
+// últimas 24 h (la ventana más larga de SITE_QUOTA). Solo el service worker
+// escribe, para que dos pestañas no se pisen.
+const USAGE_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
+const USAGE_KEEP_MS = 24 * 3600_000
+let usageChain = Promise.resolve()
+function recordUsage(site, limit) {
+  if (!USAGE_SITES.has(site)) return Promise.resolve()
+  usageChain = usageChain.then(async () => {
+    const all = (await chrome.storage.local.get('usage')).usage ?? {}
+    const now = Date.now()
+    const u = all[site] ?? {}
+    const at = (u.at ?? []).filter((t) => now - t < USAGE_KEEP_MS)
+    if (limit) {
+      // Una vez por aparición: el ciclo de la página lo ve cada 0,6 s.
+      if (u.limitAt && now - u.limitAt < 60_000) return
+      all[site] = { at, limitAt: now }
+    } else all[site] = { at: [...at, now].slice(-500), limitAt: u.limitAt ?? 0 }
+    await chrome.storage.local.set({ usage: all })
+  }).catch(() => {})
+  return usageChain
+}
+
 const PANEL_PAGE = 'sidepanel/panel.html'
 const isPanel = (sender) => !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(PANEL_PAGE))
 
@@ -181,6 +213,24 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return { result }
       case 'tab:get':
         return { value: (await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)] ?? null }
+      case 'tab:open': {
+        // Solo a un chat conocido: el sitio de destino lo decide la extensión.
+        const url = new URL(String(msg.url ?? ''))
+        if (!OPEN_ORIGINS.has(url.origin) && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) throw rpcError('not_allowed', 'unknown chat site')
+        const t = await chrome.tabs.create({ url: url.href, windowId: sender.tab.windowId, index: sender.tab.index + 1, openerTabId: tabId, active: true })
+        // El estado se guarda antes de que cargue su script de contenido.
+        await chrome.storage.session.set({ [tabKey(t.id)]: msg.value ?? null })
+        // Su panel lateral: abrirlo pide un gesto del usuario, que aquí ya se
+        // consumió; si Chrome no lo abre, el indicador de la página pide
+        // abrirlo con el ícono.
+        await chrome.sidePanel.setOptions({ tabId: t.id, path: `${PANEL_PAGE}?tab=${t.id}`, enabled: true }).catch(() => {})
+        chrome.sidePanel.open({ tabId: t.id }).catch(() => {})
+        return { tabId: t.id }
+      }
+      case 'usage:add':
+      case 'usage:limit':
+        await recordUsage(String(msg.site ?? ''), msg.type === 'usage:limit')
+        return {}
       case 'tab:set':
         if (msg.value == null) await chrome.storage.session.remove(tabKey(tabId))
         else await chrome.storage.session.set({ [tabKey(tabId)]: msg.value })

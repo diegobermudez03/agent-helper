@@ -1,0 +1,5 @@
+[
+  "Empiezo por el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"paths\": [\"README.md\"]}}]}\n```",
+  "Sigo aquí, con lo que me pasaste.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Terminé en Gemini la revisión que empezó en ChatGPT.\"}\n```"
+]

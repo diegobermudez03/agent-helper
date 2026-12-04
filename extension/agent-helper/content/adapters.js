@@ -287,10 +287,24 @@ const deepseekWeb = {
   },
 }
 
+// origin: dónde se abre el sitio para seguir en él una tarea de otro
+// (TASK-040). testPath: su variante en el sitio de pruebas.
 const ADAPTERS = {
-  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
-  gemini: { provider: 'assisted:gemini', label: 'Gemini', variants: [geminiWeb], newConversation: '/app' },
-  deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb], newConversation: '/' },
+  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns], origin: 'https://chatgpt.com', testPath: '/c/' },
+  gemini: { provider: 'assisted:gemini', label: 'Gemini', variants: [geminiWeb], newConversation: '/app', origin: 'https://gemini.google.com', testPath: '/g/' },
+  deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb], newConversation: '/', origin: 'https://chat.deepseek.com', testPath: '/d/' },
+}
+
+// Cupo estimado de mensajes por sitio (TASK-040): ningún sitio publica cifras
+// estables. windowH es la ventana en la que se cuentan los mensajes del
+// agente; free, cuántos admite el plan gratuito con el modelo principal (null
+// = sin cifra conocida: el aviso sale solo tras ver el límite). ChatGPT gratis:
+// ~10 mensajes cada 5 h (2026-12, sin medir: TASK-025). Con plan de pago no
+// se estima.
+const SITE_QUOTA = {
+  chatgpt: { windowH: 5, free: 10 },
+  gemini: { windowH: 24, free: null },
+  deepseek: { windowH: 24, free: null },
 }
 
 // Sitio por dirección. 127.0.0.1 es el sitio de pruebas (testsite/): /g/
@@ -356,6 +370,24 @@ function conversationKey() {
 // Dirección de una conversación nueva del sitio (TASK-022): en ChatGPT y
 // DeepSeek, la raíz; en Gemini, /app; en el sitio de pruebas, la misma página con otro conv. Devuelve
 // {url, key}: key es lo que dirá conversationKey() al llegar.
+// Dirección de una conversación nueva de otro sitio, para seguir ahí una
+// tarea (TASK-040). En el sitio de pruebas, la variante de ese sitio con los
+// mismos parámetros y otra conversación. Devuelve {url, key} como
+// newConversationTarget (key es lo que dirá conversationKey() al llegar).
+function siteTarget(site) {
+  const a = ADAPTERS[site]
+  if (!a) return null
+  if (location.hostname === '127.0.0.1') {
+    const q = new URLSearchParams(location.search)
+    const conv = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
+    q.set('conv', conv)
+    q.delete('state')
+    return { url: location.origin + a.testPath + '?' + q, key: a.testPath + '?' + conv }
+  }
+  const path = a.newConversation ?? '/'
+  return { url: a.origin + path, key: path }
+}
+
 function newConversationTarget() {
   if (location.hostname === '127.0.0.1') {
     const q = new URLSearchParams(location.search)
@@ -533,4 +565,4 @@ const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
 // crecer más la conversación antes de pasar a otra. DeepSeek no lo tiene.
 const PAID_SITES = new Set(['chatgpt', 'gemini'])
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES }
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, siteTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES, SITE_QUOTA }

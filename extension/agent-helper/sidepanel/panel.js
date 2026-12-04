@@ -440,9 +440,14 @@ const HANDOFF_WHY = {
   user: 'lo pediste tú',
 }
 const handoffLine = (x) =>
-  h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason, 'data-notes': x.notes_bytes > 0 ? 'yes' : 'no' },
-    `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason})` +
-    (x.notes_bytes > 0 ? ', con notas que la IA escribió antes de pasar' : '') + '. Para ti es el mismo chat.')
+  h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason, 'data-notes': x.notes_bytes > 0 ? 'yes' : 'no', 'data-provider': x.provider ?? '' },
+    x.reason === 'switch'
+      // Otro sitio (TASK-040).
+      ? (x.provider
+        ? `Siguió en ${providerLabel(x.provider)}${x.from_provider ? ` (antes en ${providerLabel(x.from_provider)})` : ''}, en una conversación nueva. Para ti es el mismo chat.`
+        : 'Siguió en una conversación nueva del chat. Para ti es el mismo chat.')
+      : `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason})` +
+        (x.notes_bytes > 0 ? ', con notas que la IA escribió antes de pasar' : '') + '. Para ti es el mismo chat.')
 
 function stepsBlock(run, isActive) {
   const bySteps = new Map()
@@ -463,9 +468,9 @@ function stepsBlock(run, isActive) {
   ].sort((a, b) => a[0] - b[0]).map((x) => x[1])
   const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive
   const d = h('details', { class: 'steps', name: 'steps', open },
-    h('summary', {}, steps.length
+    h('summary', {}, (steps.length
       ? `Procesamiento: ${plural(steps.length, 'paso', 'pasos')}, ${plural(run.actions.length, 'acción', 'acciones')}`
-      : 'Procesamiento'),
+      : 'Procesamiento') + (run.step_count > 0 ? ` · ${plural(run.step_count, 'mensaje', 'mensajes')} del chat` : '')),
     items.length ? h('ol', {}, items) : h('p', { class: 'muted small' }, 'Aún sin acciones.'))
   // Solo cuenta lo que eligió el usuario (el evento toggle salta también al
   // crear el elemento abierto).
@@ -494,7 +499,8 @@ function renderChat() {
     if (r.final_text) end = h('div', { class: 'bubble final md', name: 'final' }, renderMarkdown(r.final_text))
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
     else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
-    return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state },
+    // data-messages: respuestas del chat que usó la tarea (TASK-040).
+    return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state, 'data-messages': r.step_count },
       h('div', { class: 'bubble user', name: 'goal' }, r.goal,
         r.attachments?.length ? h('div', { class: 'chips', name: 'goal-attachments' }, r.attachments.map((a) => h('span', { class: 'chip', title: a }, a.split('/').pop()))) : null),
       stepsBlock(r, isActive),
@@ -625,7 +631,7 @@ const secondsLeft = (at) => String(Math.max(1, Math.ceil((at - Date.now()) / 100
 
 function renderStatus() {
   const a = view.active
-  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.notesRequest, a.canNewConversation])
+  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.notesRequest, a.canNewConversation, a.switchTo])
   if (key === lastStatusKey) return
   lastStatusKey = key
   const box = $('#status')
@@ -662,7 +668,15 @@ function renderStatus() {
       a.canInsert && btn('insert', 'Insertar el mensaje', async () => report(await cmd('insert')), 'primary'),
       a.canResume && btn('resume', 'Reintentar', async () => report(await cmd('resume')), 'primary'),
       a.canNewConversation && once('new-conversation', 'Seguir en una conversación nueva', 'newConversation', { runId: a.runId }),
-      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel'))))))
+      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel')))),
+    // Seguir la tarea en otro chat (TASK-040): abre una pestaña de ese sitio.
+    a.switchTo?.length > 0 && h('div', { class: 'row', name: 'switch-sites' },
+      h('span', { class: 'muted small' }, a.phase === 'limit' ? 'Sigue la tarea en otro chat:' : 'O síguela en otro chat:'),
+      ...a.switchTo.map((x) => {
+        const b = once('switch-site', `Seguir en ${x.label}`, 'switchSite', { runId: a.runId, site: x.site })
+        b.dataset.site = x.site
+        return b
+      }))))
 }
 
 // La cuenta regresiva corre en el panel: la vista solo trae la hora de envío.
@@ -874,10 +888,28 @@ const summaryBox = summaryRow.querySelector('input')
 let summaryTouched = false
 summaryBox.addEventListener('change', () => (summaryTouched = true))
 
+// Mensajes del agente al sitio en su ventana y aviso de cupo (TASK-040).
+function usageText(u) {
+  if (!u) return ''
+  const win = u.windowH === 24 ? 'las últimas 24 h' : `las últimas ${u.windowH} h`
+  let t = `${u.label}: ${plural(u.count, 'mensaje', 'mensajes')} del agente en ${win}`
+  if (u.quota) t += ` (el plan gratis admite unos ${u.quota})`
+  t += '.'
+  const others = u.others.join(' o ')
+  if (u.limitAt) t += ` Llegó a su límite de uso a las ${new Date(u.limitAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: mientras tanto puedes seguir tus tareas en ${others}.`
+  else if (u.near) t += ` Está cerca de su límite: una tarea larga puede quedarse a medias, y si llega, podrás seguirla en ${others}.`
+  return t
+}
+
 function renderComposer() {
   const v = view
   sendBtn.disabled = !v.canSend || sending
   $('#send-hint').textContent = v.sendBlocked
+  const usage = $('#usage-hint')
+  usage.textContent = usageText(v.usage)
+  usage.classList.toggle('warn-text', !!v.usage?.near)
+  usage.dataset.count = v.usage?.count ?? ''
+  usage.dataset.near = v.usage?.near ? 'yes' : 'no'
   summaryRow.classList.toggle('hidden', !v.offerSummary)
   if (v.offerSummary) {
     summaryRow.querySelector('span').textContent = `Contarle a este chat lo hecho antes en el proyecto (${plural(v.offerSummary, 'tarea', 'tareas')})`

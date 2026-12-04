@@ -17,6 +17,7 @@ main{flex:1;overflow:auto;padding:10px 12px;min-height:0}
 footer{border-top:1px solid var(--line);padding:8px 12px 10px;display:grid;gap:6px;max-height:40vh;overflow:auto}
 .hidden{display:none!important}
 .muted{color:var(--muted)}.small{font-size:12px}.err{color:var(--bad)}
+.warn-text{color:var(--warn)}
 p{margin:0}
 label{color:var(--muted);font-size:12px}
 select,input,textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}

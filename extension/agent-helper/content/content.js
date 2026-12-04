@@ -43,6 +43,18 @@
 // hasta que el usuario pida volver a probar. Sin camuflaje: un clic de DOM y
 // nada más.
 //
+// Seguir en otro sitio (TASK-040, ADR-0034): cuando el chat llega a su límite
+// de uso (o el texto del paso no llegó al chat), el panel ofrece "Seguir en
+// Gemini/ChatGPT/DeepSeek". La extensión pide al motor un traspaso para ese
+// sitio (runs.new_conversation {reason: switch, provider}) y abre una pestaña
+// suya con el estado ya puesto (tab:open): la ejecución pasa a esa pestaña,
+// que abre su conversación como cualquier traspaso y envía según el modo de
+// envío de su sitio. Esta pestaña la suelta (movedTo). Un ciclo empezado
+// desde un sitio distinto del del chat también cambia de sitio
+// (runs.start {provider}). Los mensajes del agente se cuentan por sitio
+// (usage:add) para mostrar cuántos van en la ventana del sitio y avisar al
+// empezar si está cerca de su cupo estimado (SITE_QUOTA).
+//
 // Plan de pago por sitio (TASK-034, ADR-0026): sendPrefs[site].paid (solo
 // PAID_SITES) va en runs.start como paid_plan; el motor deja crecer más la
 // conversación antes de pasar a otra. Antes de un traspaso por tamaño, el
@@ -82,6 +94,11 @@
   // Fases en las que el usuario puede pedir seguir en una conversación nueva:
   // el texto del paso no llegó al chat, o el chat dio error.
   const NEW_CONV_PHASES = new Set(['approve_send', 'prompt_inserted', 'countdown', 'send_stopped', 'composer_busy', 'reinsert', 'insert_failed', 'chat_error'])
+  // Fases en las que se ofrece seguir la tarea en otro sitio (TASK-040): el
+  // chat llegó a su límite o dio error, no se pudo escribir el mensaje o
+  // abrir la conversación nueva, la tarea ya iba a otro sitio que no se abrió
+  // o espera el aviso de datos de este. No en cada envío: sería ruido.
+  const SWITCH_PHASES = new Set(['limit', 'chat_error', 'insert_failed', 'handoff_failed', 'switch_elsewhere', 'site_notice'])
   const OPEN_WAIT_MS = 8000 // tras navegar, cuánto esperar a que cargue la conversación nueva
   const OPEN_TRIES = 3
   const PREVIEW_CHARS = 20000 // texto del mensaje que se muestra en el panel
@@ -93,6 +110,7 @@
   const SITE_NOTICE = new Set(['chatgpt', 'gemini', 'deepseek'])
   const noticePending = (site) => SITE_NOTICE.has(site) && !sendPrefs[site]?.noticeAckAt
   let sendPrefs = {}
+  let usage = {} // usage[site] = {at, limitAt}, lo escribe el service worker
   let started = false // el estado de la pestaña ya se leyó
 
   // Preferencias efectivas de un sitio. `effective` es el modo que se aplica:
@@ -116,10 +134,28 @@
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.sendPrefs) return
+    if (area !== 'local') return
+    if (changes.usage) usage = changes.usage.newValue ?? {}
+    if (!changes.sendPrefs) return
     sendPrefs = changes.sendPrefs.newValue ?? {}
     if (started) tick()
   })
+
+  // Mensajes del agente al sitio en su ventana y si está cerca de su cupo
+  // estimado (TASK-040). Con plan de pago no se estima cupo.
+  function usageOf(site) {
+    const q = SITE_QUOTA[site]
+    if (!q) return null
+    const now = Date.now()
+    const win = q.windowH * 3600_000
+    const u = usage[site] ?? {}
+    const count = (u.at ?? []).filter((t) => now - t < win).length
+    const quota = prefsFor(site).paid ? null : q.free
+    const limitAt = u.limitAt && now - u.limitAt < win ? u.limitAt : 0
+    return { count, windowH: q.windowH, quota, limitAt, near: !!limitAt || (quota != null && count >= Math.ceil(quota * 0.8)) }
+  }
+  // Otros sitios donde seguir una tarea.
+  const otherSites = (site) => Object.entries(ADAPTERS).filter(([s]) => s !== site).map(([s, a]) => ({ site: s, label: a.label }))
 
   async function rpc(method, params) {
     const r = await send({ type: 'rpc', method, params })
@@ -155,7 +191,7 @@
   const PAGE_WAIT = {
     ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',
     logged_out: 'Inicia sesión en el chat para continuar.',
-    limit: 'El chat llegó a su límite de uso. Continúa cuando vuelva a estar disponible.',
+    limit: 'El chat llegó a su límite de uso. Sigue la tarea en otro chat o continúa cuando vuelva a estar disponible.',
     streaming: 'Espera a que el chat termine de responder.',
     error: 'El chat mostró un error. Reinténtalo en el chat.',
     not_ready: 'Abre una conversación del chat para continuar.',
@@ -385,7 +421,9 @@
     // conversación, o ChatGPT desmontó los mensajes viejos), se envían
     // completas otra vez: cuesta texto, no mensajes.
     const fresh = !pageMarkers(page.variant).length
-    const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh, paid_plan: prefsFor(page.site).paid }
+    // provider: si la tarea anterior siguió en otro sitio, el motor pasa el
+    // chat a este en una conversación nueva (TASK-040).
+    const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh, paid_plan: prefsFor(page.site).paid, provider: page.adapter.provider }
     // Archivos elegidos en el panel (ADR-0033): el service worker solo deja
     // pasar rutas que el usuario eligió en el diálogo del sistema.
     if (Array.isArray(attachments) && attachments.length) params.attachments = attachments.map(String)
@@ -423,8 +461,20 @@
   async function awaitingReply(page, run) {
     const step = run.step_count
     if (run.reply_delivered || tab.deliveredStep === step) return ['delivered', 'Leyendo la respuesta del chat…']
-    if (!page.variant || page.state === 'not_ready' || page.state === 'logged_out' || page.state === 'limit')
+    // El texto va a otro sitio (TASK-040) y esta pestaña aún lo tiene: la
+    // pestaña de ese sitio no se abrió.
+    if (run.handoff_provider && run.handoff_provider !== page.adapter?.provider) {
+      const to = Object.values(ADAPTERS).find((a) => a.provider === run.handoff_provider)?.label ?? run.handoff_provider
+      return ['switch_elsewhere', `La tarea sigue en ${to}, pero no se abrió su pestaña. Pulsa "Seguir en ${to}" para abrirla.`]
+    }
+    if (!page.variant || page.state === 'not_ready' || page.state === 'logged_out')
       return ['waiting_page', PAGE_WAIT[page.state]]
+    // Límite de uso (TASK-040): no se escribe ni se envía nada, pero una
+    // respuesta que ya llegó se lee (el aviso suele aparecer justo después).
+    if (page.state === 'limit' && tab.insertedStep !== step) return ['limit', PAGE_WAIT.limit]
+    // La tarea llegó de otro sitio y el aviso de datos de este aún no se
+    // aceptó: no se escribe nada hasta aceptarlo.
+    if (tab.insertedStep !== step && noticePending(page.site)) return ['site_notice', `Lee el aviso sobre ${page.adapter.label} en el panel y acéptalo para seguir la tarea aquí.`]
     const v = page.variant
     if (tab.insertedStep !== step) {
       if (run.new_conversation) {
@@ -445,6 +495,7 @@
     const users = v.messages('user')
     const sentKey = lastUserKey(v)
     if (!sentKey || sentKey === tab.baseUserKey) {
+      if (page.state === 'limit') return ['limit', PAGE_WAIT.limit]
       // Aún no se envió. Si el usuario borró el texto (o recargó la página),
       // ofrecer escribirlo otra vez.
       if (insertRequested && page.state === 'ready' && insert(page, run)) {
@@ -463,6 +514,7 @@
     const lastUser = users.at(-1)
     const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
+      if (page.state === 'limit') return ['limit', PAGE_WAIT.limit]
       if (page.state === 'too_long') return messageTooLong(v, run)
       if (page.state === 'conv_full') {
         if (!run.new_conversation) return requestNewConversation(run, 'provider')
@@ -490,6 +542,7 @@
     }
     tab = { ...tab, deliveredStep: step }
     await saveTab()
+    send({ type: 'usage:add', site: page.site }).catch(() => {})
     return ['delivered', 'Leyendo la respuesta del chat…']
   }
 
@@ -579,6 +632,43 @@
     tab = { ...tab, insertedStep: null, approvedStep: step === 0 ? 0 : null, clicked: null, handoff: null, hold: false }
     await saveTab()
     return ['new_conversation', 'Preparo el traspaso a una conversación nueva…']
+  }
+
+  // Sigue la tarea en otro sitio (TASK-040): el motor arma un traspaso para
+  // ese sitio y la extensión abre una pestaña suya que se queda con la
+  // ejecución. Esta pestaña la suelta.
+  async function switchSite(run, site) {
+    const a = ADAPTERS[site]
+    const target = siteTarget(site)
+    if (!a || !target || site === inspectPage().site) return 'Elige otro chat.'
+    const step = run.step_count
+    // Si el sitio ya era el destino (la pestaña no se abrió), basta abrirla.
+    if (run.handoff_provider !== a.provider || !run.new_conversation) {
+      try {
+        await rpc('runs.new_conversation', { run_id: run.id, step, reason: 'switch', provider: a.provider, paid_plan: prefsFor(site).paid })
+      } catch (err) {
+        if (err.code === 'wrong_state') return 'La tarea ya no espera ese mensaje; inténtalo otra vez en un momento.'
+        throw err
+      }
+    }
+    // Estado de la pestaña nueva: la ejecución, con la conversación que se
+    // abre para el traspaso. El primer mensaje del ciclo lo escribió el
+    // usuario; el traspaso de un paso posterior se aprueba en "aprobar y
+    // enviar", como cualquier mensaje.
+    const value = {
+      chatId: tab.chatId, projectId: tab.projectId, conv: target.key, runId: run.id,
+      approvedStep: step === 0 ? 0 : null, handoff: { runId: run.id, step, key: target.key, from: null, tries: 1, at: Date.now() },
+    }
+    const r = await send({ type: 'tab:open', url: target.url, value })
+    if (!r || r.error) {
+      runError = `No pude abrir ${a.label}: ` + (r?.error?.message ?? 'sin respuesta')
+      return runError
+    }
+    tab = { ...idleTab(), movedTo: { runId: run.id, site, label: a.label } }
+    active = null
+    runError = ''
+    await saveTab()
+    return null
   }
 
   async function rejectSite(page, why) {
@@ -683,6 +773,8 @@
       // El texto pide a la IA notas antes de pasar a otra conversación.
       notesRequest: !!run.notes_request,
       canNewConversation: run.state === 'awaiting_reply' && !run.new_conversation && !run.reply_delivered && NEW_CONV_PHASES.has(phase) && opts.canNewConversation !== false,
+      // Otros sitios donde seguir la tarea (TASK-040).
+      switchTo: run.state === 'awaiting_reply' && !run.reply_delivered && SWITCH_PHASES.has(phase) ? otherSites(page.site) : [],
       // El mensaje que se va a enviar, para revisarlo en el panel.
       pending: SHOW_PENDING.has(phase) ? clip(run.pending_prompt ?? '', PREVIEW_CHARS) : '',
       pendingChars: SHOW_PENDING.has(phase) ? (run.pending_prompt ?? '').length : 0,
@@ -722,7 +814,7 @@
       return {
         id: r.id, goal: r.goal, attachments: r.attachments ?? [], state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
-        handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0 })),
+        handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0, provider: x.provider ?? '', from_provider: x.from_provider ?? '' })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
         undone_at: r.undone_at ?? 0, undo: r.undo ?? null,
       }
@@ -732,13 +824,18 @@
   function buildView(page) {
     const pageInfo = { state: page.state, variant: page.variant?.name ?? '', label: page.adapter?.label ?? '' }
     const ready = page.state === 'ready'
+    // La tarea que siguió en otro sitio, mientras no termine (TASK-040).
+    const movedRun = tab?.movedTo && details.get(tab.movedTo.runId)?.run
+    const moved = tab?.movedTo && !(movedRun && FINISHED.has(movedRun.state)) ? tab.movedTo.label : ''
     let sendBlocked = ''
     if (!projectId()) sendBlocked = 'Elige o crea un proyecto para empezar.'
     else if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
+    else if (moved) sendBlocked = `La tarea sigue en ${moved}, en otra pestaña. Cuando termine puedes escribir aquí.`
     else if (noticePending(page.site)) sendBlocked = `Lee el aviso sobre ${page.adapter?.label ?? page.site} y acéptalo para empezar.`
     else if (!ready && page.state !== 'conv_full') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const firstInChat = !tab?.chatId
     const others = earlier.projectId === projectId() ? earlier.total : 0
+    const use = page.site ? usageOf(page.site) : null
     return {
       tabId,
       page: pageInfo,
@@ -760,6 +857,10 @@
       sendBlocked,
       // Contarle a un chat nuevo lo hecho antes en el proyecto.
       offerSummary: firstInChat && others > 0 ? others : 0,
+      moved,
+      // Mensajes del agente a este sitio en su ventana, y aviso si está cerca
+      // de su cupo estimado (TASK-040).
+      usage: use && page.adapter ? { ...use, label: page.adapter.label, others: use.near ? otherSites(page.site).map((x) => x.label) : [] } : null,
       send: sendView(page),
       error: engineError,
     }
@@ -797,7 +898,7 @@
       else if (active.phase === 'approve_send') msg = 'aprueba el envío del mensaje en el panel lateral.'
       else if (active.phase === 'countdown') msg = `envío al chat en ${Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000))} s (puedes detenerlo en el panel).`
       else msg = active.message
-      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate', 'handoff_failed'].includes(active.phase) ? 'act' : ''
+      tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate', 'handoff_failed', 'limit', 'site_notice', 'switch_elsewhere'].includes(active.phase) ? 'act' : ''
     } else if (page.state === 'ui_unrecognized') {
       msg = 'no reconozco esta página.'
       tone = 'bad'
@@ -905,6 +1006,11 @@
         await requestNewConversation(run, 'user')
         return null
       }
+      case 'switchSite': {
+        const run = details.get(tab?.runId)?.run
+        if (!run || m.runId !== run.id || !active?.switchTo?.some((x) => x.site === m.site)) return 'Ahora no se puede seguir la tarea en otro chat.'
+        return switchSite(run, String(m.site))
+      }
       case 'cancel':
         if (tab?.runId) await rpc('runs.cancel', { run_id: tab.runId })
         return null
@@ -966,6 +1072,7 @@
 
   let timer = null
   let queued = false
+  let limitSentAt = 0
   function tick() {
     if (queued) return
     queued = true
@@ -975,6 +1082,10 @@
       try {
         indicator.ensureAttached()
         const page = inspectPage()
+        if (page.state === 'limit' && Date.now() - limitSentAt > 30_000) {
+          limitSentAt = Date.now()
+          send({ type: 'usage:limit', site: page.site }).catch(() => {})
+        }
         await refreshProjects()
         await followConversation(page)
         if (tab?.runId) await withRun(page)
@@ -991,10 +1102,11 @@
     })
   }
 
-  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get('sendPrefs')]).then(([hello, r, prefs]) => {
+  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get(['sendPrefs', 'usage'])]).then(([hello, r, prefs]) => {
     tabId = hello?.tabId ?? null
     tab = r?.value ?? null
     sendPrefs = prefs.sendPrefs ?? {}
+    usage = prefs.usage ?? {}
     started = true
     tick()
   })
