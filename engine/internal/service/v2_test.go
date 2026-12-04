@@ -233,3 +233,121 @@ func TestPaidPlanConversationBudget(t *testing.T) {
 		t.Fatalf("override: %d", r.ConversationBudget)
 	}
 }
+
+// TASK-040 por el socket: la tarea sigue en otro chat web. El texto pendiente
+// pasa a ser un traspaso para el sitio nuevo, con sus topes; el chat cambia
+// de proveedor cuando ese sitio responde. Un ciclo empezado desde el sitio de
+// antes vuelve a él en una conversación nueva.
+func TestSwitchProviderOverSocket(t *testing.T) {
+	h := newHarness(t, 0)
+	p, c := h.chat("assisted:chatgpt")
+	var det api.ProjectDetail
+	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
+	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 1200)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := h.startRun(c.ID, "revisa big.txt")
+	d := h.waitState(r.ID, api.RunAwaitingReply)
+	d = h.reply(d, `{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"big.txt"}}]}`, api.RunAwaitingReply)
+	// ChatGPT rechazó un mensaje por largo: su tope bajó.
+	h.must(api.MethodRunsMessageTooLong, api.MessageTooLongParams{RunID: r.ID, Step: 1}, nil)
+	d = h.waitState(r.ID, api.RunAwaitingReply)
+	if d.Run.MaxMessageBytes >= 24000 {
+		t.Fatalf("tope tras el rechazo: %d", d.Run.MaxMessageBytes)
+	}
+
+	for _, bad := range []api.NewConversationParams{
+		{RunID: r.ID, Step: 1, Reason: "switch"},
+		{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:chatgpt"},
+		{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:claude"},
+		{RunID: r.ID, Step: 1, Reason: "switch", Provider: "script:patch"},
+		{RunID: r.ID, Step: 1, Reason: "user", Provider: "assisted:gemini"},
+	} {
+		if err := h.call(api.MethodRunsNewConversation, bad, nil); code(err) != api.CodeInvalid {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	if err := h.call(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r.ID, Step: 0, Reason: "switch", Provider: "assisted:gemini"}, nil); code(err) != api.CodeWrongState {
+		t.Fatalf("otro paso: %v", err)
+	}
+
+	waitNew := func(prev string) api.RunDetail {
+		t.Helper()
+		var x api.RunDetail
+		for range 200 {
+			x = h.waitState(r.ID, api.RunAwaitingReply)
+			if x.Run.PendingPrompt != prev {
+				return x
+			}
+		}
+		t.Fatal("el texto pendiente no cambió")
+		return x
+	}
+	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:deepseek"}, nil)
+	d2 := waitNew(d.Run.PendingPrompt)
+	if !d2.Run.NewConversation || d2.Run.HandoffReason != "switch" || d2.Run.HandoffProvider != "assisted:deepseek" || d2.Run.MaxMessageBytes != 24000 || d2.Run.ConversationBudget != 160000 {
+		t.Fatalf("a DeepSeek: %+v", d2.Run)
+	}
+	// Ya es un traspaso, y aun así se puede elegir otro sitio (con plan de pago).
+	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:gemini", PaidPlan: true}, nil)
+	d3 := waitNew(d2.Run.PendingPrompt)
+	pp := d3.Run.PendingPrompt
+	if d3.Run.HandoffProvider != "assisted:gemini" || d3.Run.MaxMessageBytes != 16000 || d3.Run.ConversationBudget != 320000 || len(pp) > 16000 {
+		t.Fatalf("a Gemini (%d bytes): %+v", len(pp), d3.Run)
+	}
+	if !strings.HasPrefix(pp, protocol.Marker(r.ID, 2)) || !strings.Contains(pp, "Tools (args") ||
+		!strings.Contains(pp, "started in another AI chat (chatgpt), which could not go on") || !strings.Contains(pp, "revisa big.txt") ||
+		!strings.Contains(pp, "Usa pnpm.") || !strings.Contains(pp, "The results of your last calls (step 1) follow.") || !strings.Contains(pp, "0123456789abcde") {
+		t.Fatalf("traspaso a Gemini:\n%s", pp)
+	}
+	var chats api.ChatsResult
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if chats.Chats[0].Provider != "assisted:chatgpt" {
+		t.Fatalf("el chat cambia de proveedor antes de que Gemini responda: %+v", chats.Chats[0])
+	}
+	d3 = h.reply(d3, `{"type":"final","text":"big.txt revisado.","memory":"Usa pnpm."}`, api.RunCompleted)
+	if len(d3.Handoffs) != 1 || d3.Handoffs[0].Reason != "switch" || d3.Handoffs[0].Provider != "assisted:gemini" ||
+		d3.Handoffs[0].FromProvider != "assisted:chatgpt" || d3.Handoffs[0].Step != 1 || d3.Handoffs[0].Conversation != 2 {
+		t.Fatalf("traspasos = %+v", d3.Handoffs)
+	}
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if len(chats.Chats) != 1 || chats.Chats[0].Provider != "assisted:gemini" || chats.Chats[0].Conversation != 2 {
+		t.Fatalf("chat tras el cambio = %+v", chats.Chats)
+	}
+
+	// El ciclo siguiente desde Gemini sigue en su conversación.
+	var r2 api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "y el README", Provider: "assisted:gemini"}, &r2)
+	if r2.NewConversation || !r2.ShortIntro || r2.MaxMessageBytes != 16000 {
+		t.Fatalf("ciclo en Gemini: %+v", r2)
+	}
+	h.must(api.MethodRunsCancel, api.RunParams{RunID: r2.ID}, nil)
+	// Desde ChatGPT otra vez: conversación nueva de ChatGPT con todo.
+	var r3 api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "vuelvo a ChatGPT", Provider: "assisted:chatgpt"}, &r3)
+	d4 := h.waitState(r3.ID, api.RunAwaitingReply)
+	if !d4.Run.NewConversation || d4.Run.HandoffReason != "switch" || d4.Run.HandoffProvider != "assisted:chatgpt" || d4.Run.ShortIntro ||
+		d4.Run.MaxMessageBytes != 24000 || !strings.Contains(d4.Run.PendingPrompt, "Tools (args") || !strings.Contains(d4.Run.PendingPrompt, "1. Task: revisa big.txt") {
+		t.Fatalf("vuelta a ChatGPT (%+v):\n%s", d4.Run, d4.Run.PendingPrompt)
+	}
+	// Antes de que ChatGPT responda, el usuario vuelve a Gemini: el texto va
+	// a una conversación nueva del sitio del chat, sin cambiar de proveedor.
+	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r3.ID, Step: 0, Reason: "switch", Provider: "assisted:gemini"}, nil)
+	d5 := h.waitState(r3.ID, api.RunAwaitingReply)
+	for range 200 {
+		if d5.Run.HandoffProvider == "assisted:gemini" {
+			break
+		}
+		d5 = h.waitState(r3.ID, api.RunAwaitingReply)
+	}
+	d5 = h.reply(d5, `{"type":"final","text":"ok"}`, api.RunCompleted)
+	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	if chats.Chats[0].Provider != "assisted:gemini" || chats.Chats[0].Conversation != 3 || len(d5.Handoffs) != 1 || d5.Handoffs[0].Provider != "" {
+		t.Fatalf("chat = %+v, traspasos = %+v", chats.Chats[0], d5.Handoffs)
+	}
+	// Un modelo que no es un chat web no tiene a dónde pasar.
+	_, sc := h.chat("script:patch")
+	if err := h.call(api.MethodRunsStart, api.StartRunParams{ChatID: sc.ID, Goal: "x", Provider: "assisted:gemini"}, nil); code(err) != api.CodeInvalid {
+		t.Fatalf("simulado: %v", err)
+	}
+}

@@ -168,6 +168,13 @@ export interface Handoff {
      * conversación nueva (0 = el traspaso no las llevó; ADR-0026).
      */
     "notes_bytes"?: number;
+
+    /**
+     * Provider y FromProvider: en un cambio de chat web (Reason switch), a
+     * cuál pasó la tarea y de cuál venía.
+     */
+    "provider"?: string;
+    "from_provider"?: string;
     "at": number;
 }
 
@@ -344,10 +351,12 @@ export interface Run {
      * NewConversation: PendingPrompt (o el texto que se está armando) va a
      * una conversación nueva del sitio, con un traspaso. HandoffReason:
      * budget (la conversación creció demasiado), provider (el chat avisó
-     * que llegó a su límite) o user (lo pidió el usuario).
+     * que llegó a su límite), user (lo pidió el usuario) o switch (la tarea
+     * sigue en otro chat web, HandoffProvider; TASK-040, ADR-0034).
      */
     "new_conversation"?: boolean;
     "handoff_reason"?: string;
+    "handoff_provider"?: string;
 
     /**
      * NotesRequest: PendingPrompt pide a la IA, en la conversación que se

@@ -578,7 +578,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 	}
 	out.Goal, out.Attachments = attachmentsOf(r.Goal)
 	if r.NewConversation() {
-		out.NewConversation, out.HandoffReason = true, r.HandoffReason
+		out.NewConversation, out.HandoffReason, out.HandoffProvider = true, r.HandoffReason, r.SwitchProvider()
 	}
 	out.NotesRequest, out.ConversationBudget = r.NotesRequest(), r.ConversationBudget
 	if !r.UndoneAt.IsZero() {
@@ -641,9 +641,29 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	// ciclo).
 	// Si la conversación del proveedor ya llegó a su tope, el ciclo empieza
 	// en una nueva (ADR-0023), con todo lo que lleva un primer ciclo.
-	budget := s.cfg.Providers.ConversationBytes(c.Transport, p.PaidPlan)
+	// El usuario escribe desde otro chat web que el del chat (TASK-040): la
+	// tarea anterior siguió en otro sitio, o vuelve al de antes. El ciclo
+	// empieza en una conversación nueva de ese sitio.
+	transport, switchTo := c.Transport, ""
+	if p.Provider != "" && p.Provider != c.Transport {
+		if err := s.checkSwitch(c, p.Provider, false); err != nil {
+			return api.Run{}, err
+		}
+		transport = p.Provider
+		if len(prev) == 0 {
+			// Un chat sin ciclos no tiene conversación que traspasar.
+			if err := s.cfg.Store.SetChatTransport(ctx, c.ID, transport); err != nil {
+				return api.Run{}, err
+			}
+		} else {
+			switchTo = transport
+		}
+	}
+	budget := s.cfg.Providers.ConversationBytes(transport, p.PaidPlan)
 	handoff := ""
-	if budget > 0 && len(prev) > 0 && c.ConversationBytes >= budget {
+	if switchTo != "" {
+		handoff = run.HandoffSwitch
+	} else if budget > 0 && len(prev) > 0 && c.ConversationBytes >= budget {
 		handoff = run.HandoffBudget
 	}
 	intro, seen := store.IntroFull, int64(-1)
@@ -666,7 +686,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if p.MaxSteps != 0 {
 		limits.MaxSteps = p.MaxSteps
 	}
-	maxMsg := s.cfg.Providers.MaxMessageBytes(c.Transport)
+	maxMsg := s.cfg.Providers.MaxMessageBytes(transport)
 	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {
 		// El resumen de las tareas anteriores no cabe con el mensaje: el
 		// traspaso lleva solo la memoria.
@@ -694,7 +714,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	s.pruneUndo()
 	base := pr.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
-		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff})
+		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo})
 	if err != nil {
 		unattach()
 		if strings.Contains(err.Error(), "out of range") {
@@ -726,7 +746,7 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	out := api.RunDetail{Run: s.runOut(r), Actions: make([]api.Action, 0, len(acts))}
 	for _, h := range hs {
 		out.Handoffs = append(out.Handoffs, api.Handoff{Step: h.Step, Conversation: h.Conversation, Reason: h.Reason,
-			PrevBytes: h.PrevBytes, NotesBytes: h.NotesBytes, At: h.At.UnixMilli()})
+			PrevBytes: h.PrevBytes, NotesBytes: h.NotesBytes, Provider: h.Provider, FromProvider: h.FromProvider, At: h.At.UnixMilli()})
 	}
 	for _, st := range steps {
 		if st.Kind == store.StepContractError {
@@ -880,14 +900,63 @@ func (s *Service) messageTooLong(ctx context.Context, p api.MessageTooLongParams
 }
 
 func (s *Service) newConversation(ctx context.Context, p api.NewConversationParams) (api.Run, error) {
+	if p.Reason == run.HandoffSwitch {
+		return s.switchProvider(ctx, p)
+	}
 	if p.Reason != run.HandoffProvider && p.Reason != run.HandoffUser {
-		return api.Run{}, invalid("reason must be %q or %q", run.HandoffProvider, run.HandoffUser)
+		return api.Run{}, invalid("reason must be %q, %q or %q", run.HandoffProvider, run.HandoffUser, run.HandoffSwitch)
+	}
+	if p.Provider != "" {
+		return api.Run{}, invalid("provider goes only with reason %q", run.HandoffSwitch)
 	}
 	if err := s.runner.NewConversation(ctx, p.RunID, p.Step, p.Reason); err != nil {
 		return api.Run{}, err
 	}
 	s.cfg.Logf("run %s: the next message goes to a new conversation (%s)", p.RunID, p.Reason)
 	return s.continueRun(ctx, p.RunID)
+}
+
+// switchProvider sigue una tarea en otro chat web (TASK-040, ADR-0034).
+func (s *Service) switchProvider(ctx context.Context, p api.NewConversationParams) (api.Run, error) {
+	r, err := s.cfg.Store.GetRun(ctx, p.RunID)
+	if err != nil {
+		return api.Run{}, err
+	}
+	c, err := s.cfg.Store.GetChat(ctx, r.ChatID)
+	if err != nil {
+		return api.Run{}, err
+	}
+	// Volver al sitio del chat antes de que el otro responda deshace el
+	// cambio: el texto va a una conversación nueva del sitio de siempre.
+	if err := s.checkSwitch(c, p.Provider, r.SwitchProvider() != ""); err != nil {
+		return api.Run{}, err
+	}
+	sw := run.Switch{Provider: p.Provider, MaxMessageBytes: s.cfg.Providers.MaxMessageBytes(p.Provider),
+		ConversationBudget: s.cfg.Providers.ConversationBytes(p.Provider, p.PaidPlan)}
+	if err := s.runner.SwitchProvider(ctx, p.RunID, p.Step, sw); err != nil {
+		return api.Run{}, err
+	}
+	s.cfg.Logf("run %s: the task continues in another chat (%s)", p.RunID, p.Provider)
+	return s.continueRun(ctx, p.RunID)
+}
+
+// checkSwitch valida el chat web al que pasa un chat: otro sitio con sesión
+// asistida, desde un chat que también lo es (un modelo local o simulado no
+// tiene a dónde pasar). sameOK admite el sitio del propio chat.
+func (s *Service) checkSwitch(c store.Chat, to string, sameOK bool) error {
+	if kind, _, _ := strings.Cut(to, ":"); kind != kindAssisted {
+		return invalid("a task can only continue in another web chat (assisted:<site>), not %q", to)
+	}
+	if err := s.cfg.Providers.Check(to); err != nil {
+		return invalid("%v", err)
+	}
+	if kind, _, _ := strings.Cut(c.Transport, ":"); kind != kindAssisted {
+		return invalid("chat %s uses %s, which is not a web chat", c.ID, c.Transport)
+	}
+	if to == c.Transport && !sameOK {
+		return invalid("the chat already uses %s; ask for a new conversation instead", to)
+	}
+	return nil
 }
 
 func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) {

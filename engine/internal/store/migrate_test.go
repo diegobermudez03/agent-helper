@@ -571,7 +571,7 @@ func TestMigrationFromV11AddsAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 12 {
+	if v, _ := s.SchemaVersion(ctx); v < 12 {
 		t.Fatalf("schema = %d", v)
 	}
 	list, err := s.ListAttachments(ctx, "prj_a")
@@ -601,5 +601,66 @@ func TestMigrationFromV11AddsAttachments(t *testing.T) {
 	}
 	if list, _ = s.ListAttachments(ctx, "prj_a"); len(list) != 1 || list[0].Name != "tesis-2.pdf" {
 		t.Fatalf("after remove = %+v", list)
+	}
+}
+
+// TASK-040: una base del esquema 12 pasa al 13. Los traspasos y ejecuciones
+// de antes no cambian de proveedor; un traspaso "switch" pasa el chat al
+// otro sitio cuando ese sitio responde y lo registra.
+func TestMigrationFromV12AddsProviderSwitch(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 12, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 500)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, conversation_budget, handoff_step, handoff_reason, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_reply', 1, 'send this', '/w/billing', 64000, -1, '', 1, 1)`,
+		`INSERT INTO handoffs (chat_id, run_id, step, conversation, reason, prev_bytes, notes_bytes, created_at) VALUES ('chat_a', 'run_a', 0, 1, 'budget', 9, 0, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.HandoffProvider != "" || r.SwitchProvider() != "" {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	hs, err := s.Handoffs(ctx, "run_a")
+	if err != nil || len(hs) != 1 || hs[0].Provider != "" || hs[0].FromProvider != "" {
+		t.Fatalf("handoffs = %+v, %v", hs, err)
+	}
+	// El texto del paso 1 pasa a Gemini con sus topes.
+	r.State, r.PendingPrompt = RunRunning, ""
+	r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.MaxMessageBytes, r.ConversationBudget = 1, HandoffSwitch, "assisted:gemini", 16000, 320000
+	if err := s.SaveRun(ctx, &r, RunAwaitingReply); err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.PendingPrompt = RunAwaitingReply, "handoff"
+	if err := s.SaveRun(ctx, &r, RunRunning); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetRun(ctx, "run_a"); got.SwitchProvider() != "assisted:gemini" || got.ConversationBudget != 320000 || got.MaxMessageBytes != 16000 {
+		t.Fatalf("stored = %+v", got)
+	}
+	if c, _ := s.GetChat(ctx, "chat_a"); c.Transport != "assisted:chatgpt" {
+		t.Fatalf("el chat cambió antes de la respuesta: %+v", c)
+	}
+	if err := s.SetReply(ctx, "run_a", 1, "sigo"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.GetChat(ctx, "chat_a")
+	hs, _ = s.Handoffs(ctx, "run_a")
+	if c.Transport != "assisted:gemini" || c.Conversation != 2 || len(hs) != 2 || hs[1].Reason != HandoffSwitch ||
+		hs[1].Provider != "assisted:gemini" || hs[1].FromProvider != "assisted:chatgpt" || hs[1].PrevBytes != 500 {
+		t.Fatalf("chat = %+v, handoffs = %+v", c, hs)
+	}
+	if err := s.SetChatTransport(ctx, "chat_a", "assisted:deepseek"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetChatTransport(ctx, "chat_x", "assisted:deepseek"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("chat desconocido: %v", err)
+	}
+	if v, _ := s.SchemaVersion(ctx); v < 13 {
+		t.Fatalf("schema = %d", v)
 	}
 }

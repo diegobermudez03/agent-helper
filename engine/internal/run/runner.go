@@ -224,8 +224,10 @@ type StartRequest struct {
 	// el que el motor pasa a una nueva con un traspaso (0 = nunca).
 	ConversationBudget int
 	// HandoffReason no vacío: el primer mensaje abre una conversación nueva
-	// del proveedor (ver HandoffBudget y compañía).
-	HandoffReason string
+	// del proveedor (ver HandoffBudget y compañía). Con HandoffSwitch,
+	// HandoffProvider es el proveedor al que pasa el chat.
+	HandoffReason   string
+	HandoffProvider string
 }
 
 // Motivos de un traspaso a una conversación nueva (ADR-0023).
@@ -236,11 +238,15 @@ const (
 	HandoffProvider = "provider"
 	// HandoffUser: el usuario pidió seguir en una conversación nueva.
 	HandoffUser = "user"
+	// HandoffSwitch: el usuario siguió la tarea en otro chat web (otro
+	// proveedor), p. ej. porque el de antes llegó a su límite de uso
+	// (TASK-040, ADR-0034).
+	HandoffSwitch = store.HandoffSwitch
 )
 
 // ValidHandoffReason indica si r es un motivo conocido.
 func ValidHandoffReason(r string) bool {
-	return r == HandoffBudget || r == HandoffProvider || r == HandoffUser
+	return r == HandoffBudget || r == HandoffProvider || r == HandoffUser || r == HandoffSwitch
 }
 
 // MinMessageBytes es el tope más bajo al que se puede reducir el tamaño de
@@ -271,13 +277,16 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 	if req.HandoffReason != "" && !ValidHandoffReason(req.HandoffReason) {
 		return store.Run{}, fmt.Errorf("run: unknown handoff reason %q", req.HandoffReason)
 	}
+	if (req.HandoffReason == HandoffSwitch) != (req.HandoffProvider != "") {
+		return store.Run{}, errors.New("run: a provider switch needs the new provider, and only a switch takes one")
+	}
 	if req.MaxMessageBytes != 0 && req.MaxMessageBytes < MinMessageBytes {
 		return store.Run{}, fmt.Errorf("run: max message size %d is below %d", req.MaxMessageBytes, MinMessageBytes)
 	}
 	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
 		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
 		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
-		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason})
+		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -469,9 +478,41 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 // ErrWrongState si la ejecución no espera la respuesta de ese paso, si ya la
 // recibió o si ese texto ya iba a una conversación nueva.
 func (r *Runner) NewConversation(ctx context.Context, runID string, step int, reason string) error {
-	if !ValidHandoffReason(reason) {
+	if !ValidHandoffReason(reason) || reason == HandoffSwitch {
 		return fmt.Errorf("run: unknown handoff reason %q", reason)
 	}
+	return r.handoff(ctx, runID, step, reason, nil)
+}
+
+// Switch son los datos del chat web al que pasa una tarea (TASK-040).
+type Switch struct {
+	// Provider es el proveedor nuevo ("assisted:<sitio>").
+	Provider string
+	// MaxMessageBytes y ConversationBudget son los topes de ese sitio: los
+	// del anterior (y lo que bajaron sus rechazos por largo) no valen ahí.
+	MaxMessageBytes    int
+	ConversationBudget int
+}
+
+// SwitchProvider sigue la tarea en otro chat web (TASK-040, ADR-0034): el
+// texto pendiente del paso step pasa a ser un traspaso a una conversación
+// nueva de sw.Provider, con los topes de ese sitio. El chat cambia de
+// proveedor cuando el chat nuevo responde al traspaso. A diferencia de
+// NewConversation, vale aunque el texto ya fuera un traspaso (p. ej. el sitio
+// llegó a su límite mientras se abría la conversación nueva). El motivo de
+// un traspaso que se reemplaza se pierde: el texto nuevo explica el cambio de
+// chat.
+func (r *Runner) SwitchProvider(ctx context.Context, runID string, step int, sw Switch) error {
+	if sw.Provider == "" {
+		return errors.New("run: a provider switch needs the new provider")
+	}
+	if sw.MaxMessageBytes != 0 && sw.MaxMessageBytes < MinMessageBytes {
+		return fmt.Errorf("run: max message size %d is below %d", sw.MaxMessageBytes, MinMessageBytes)
+	}
+	return r.handoff(ctx, runID, step, HandoffSwitch, &sw)
+}
+
+func (r *Runner) handoff(ctx context.Context, runID string, step int, reason string, sw *Switch) error {
 	run, err := r.cfg.Store.GetRun(ctx, runID)
 	if err != nil {
 		return err
@@ -479,15 +520,19 @@ func (r *Runner) NewConversation(ctx context.Context, runID string, step int, re
 	if run.State != store.RunAwaitingReply || run.StepCount != step || run.Reply != "" {
 		return fmt.Errorf("%w: run %s is not waiting for the reply to step %d", ErrWrongState, runID, step)
 	}
-	if run.NewConversation() {
+	if sw == nil && run.NewConversation() {
 		return fmt.Errorf("%w: the pending text already opens a new conversation", ErrWrongState)
 	}
 	expect := run.State
 	if run.NotesRequest() {
 		run.NotesStep = -1
 	}
-	run.HandoffStep, run.HandoffReason, run.PendingPrompt = step, reason, ""
+	run.HandoffStep, run.HandoffReason, run.HandoffProvider, run.PendingPrompt = step, reason, "", ""
 	run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (%s)", step+1, reason)
+	if sw != nil {
+		run.HandoffProvider, run.MaxMessageBytes, run.ConversationBudget = sw.Provider, sw.MaxMessageBytes, sw.ConversationBudget
+		run.Reason = fmt.Sprintf("new_conversation: step %d (%s to %s)", step+1, reason, sw.Provider)
+	}
 	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
 		if _, changed := store.AsStateChanged(err); changed {
 			return fmt.Errorf("%w: %v", ErrWrongState, err)

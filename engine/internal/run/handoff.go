@@ -148,7 +148,18 @@ func (d *driver) handoffText(acts []store.Action, steps []store.Step) (string, e
 	if why == "" {
 		why = "the previous conversation cannot continue"
 	}
-	fmt.Fprintf(&b, "This conversation continues a task that started in another conversation with you (%s). You have not seen it: the engine kept everything, and this is where the task stands.\n\n", why)
+	if r.SwitchProvider() != "" {
+		// Otro chat web (TASK-040): la conversación anterior era de otro
+		// asistente, en otro sitio. El chat del motor aún es el de antes:
+		// cambia cuando este chat responde.
+		from := "another AI chat"
+		if c, err := d.st.GetChat(d.bg, r.ChatID); err == nil && c.Transport != r.HandoffProvider {
+			from = fmt.Sprintf("another AI chat (%s)", providerName(c.Transport))
+		}
+		fmt.Fprintf(&b, "This conversation continues a task that started in %s, which could not go on (usually because it reached its usage limit), so the user moved the task here. You have not seen that conversation: the engine kept everything, and this is where the task stands.\n\n", from)
+	} else {
+		fmt.Fprintf(&b, "This conversation continues a task that started in another conversation with you (%s). You have not seen it: the engine kept everything, and this is where the task stands.\n\n", why)
+	}
 	b.WriteString("The user's message, which opened the task:\n")
 	b.WriteString(clip(r.Goal, handoffGoalBytes, "\n[message truncated]"))
 	b.WriteString("\n")

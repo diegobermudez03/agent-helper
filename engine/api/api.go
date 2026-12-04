@@ -79,6 +79,7 @@ const (
 	// MethodRunsNewConversation: el texto pendiente debe ir a una
 	// conversación nueva del chat (el chat avisó que la actual llegó a su
 	// límite, o el usuario lo pidió). El motor arma un traspaso (ADR-0023).
+	// Con reason switch, la tarea sigue en otro chat web (ADR-0034).
 	MethodRunsNewConversation = "runs.new_conversation"
 	// MethodRunsUndoPreview dice qué se revertiría al deshacer los cambios
 	// de archivos de una tarea terminada, sin cambiar nada (ADR-0028).
@@ -426,9 +427,11 @@ type Run struct {
 	// NewConversation: PendingPrompt (o el texto que se está armando) va a
 	// una conversación nueva del sitio, con un traspaso. HandoffReason:
 	// budget (la conversación creció demasiado), provider (el chat avisó
-	// que llegó a su límite) o user (lo pidió el usuario).
+	// que llegó a su límite), user (lo pidió el usuario) o switch (la tarea
+	// sigue en otro chat web, HandoffProvider; TASK-040, ADR-0034).
 	NewConversation bool   `json:"new_conversation,omitempty"`
 	HandoffReason   string `json:"handoff_reason,omitempty"`
+	HandoffProvider string `json:"handoff_provider,omitempty"`
 	// NotesRequest: PendingPrompt pide a la IA, en la conversación que se
 	// cierra, notas para la siguiente (traspaso por tamaño, ADR-0026). Va
 	// en la misma conversación; el traspaso viene después.
@@ -532,6 +535,12 @@ type StartRunParams struct {
 	// las conversaciones crecen más antes de pasar a una nueva (ADR-0026).
 	// Se ignora en sitios sin plan de pago y en modelos que no son chats web.
 	PaidPlan bool `json:"paid_plan,omitempty"`
+	// Provider es el chat web desde el que el usuario escribe
+	// ("assisted:<sitio>"; vacío = el del chat). Si no es el del chat (la
+	// tarea anterior siguió en otro sitio, TASK-040), el ciclo empieza en
+	// una conversación nueva de ese sitio, con todo lo de un primer ciclo, y
+	// el chat pasa a ese proveedor cuando el sitio responde.
+	Provider string `json:"provider,omitempty"`
 }
 
 // MessageTooLongParams son los parámetros de runs.message_too_long. Step es
@@ -542,11 +551,20 @@ type MessageTooLongParams struct {
 }
 
 // NewConversationParams son los parámetros de runs.new_conversation. Step es
-// el Run.StepCount leído con PendingPrompt; Reason es provider o user.
+// el Run.StepCount leído con PendingPrompt; Reason es provider, user o
+// switch.
+//
+// Con switch (TASK-040, ADR-0034) la tarea sigue en otro chat web: Provider
+// ("assisted:<sitio>", distinto del del chat) recibe el traspaso, con los
+// topes de ese sitio (PaidPlan: el usuario paga su plan). Vale aunque el
+// texto ya fuera un traspaso. El chat pasa a ese proveedor cuando el sitio
+// responde.
 type NewConversationParams struct {
-	RunID  string `json:"run_id"`
-	Step   int    `json:"step"`
-	Reason string `json:"reason"`
+	RunID    string `json:"run_id"`
+	Step     int    `json:"step"`
+	Reason   string `json:"reason"`
+	Provider string `json:"provider,omitempty"`
+	PaidPlan bool   `json:"paid_plan,omitempty"`
 }
 
 // Handoff es un traspaso a una conversación nueva que llegó a hacerse.
@@ -559,8 +577,12 @@ type Handoff struct {
 	PrevBytes    int    `json:"prev_bytes"`
 	// NotesBytes es el tamaño de las notas que escribió la IA para la
 	// conversación nueva (0 = el traspaso no las llevó; ADR-0026).
-	NotesBytes int   `json:"notes_bytes,omitempty"`
-	At         int64 `json:"at"`
+	NotesBytes int `json:"notes_bytes,omitempty"`
+	// Provider y FromProvider: en un cambio de chat web (Reason switch), a
+	// cuál pasó la tarea y de cuál venía.
+	Provider     string `json:"provider,omitempty"`
+	FromProvider string `json:"from_provider,omitempty"`
+	At           int64  `json:"at"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).
