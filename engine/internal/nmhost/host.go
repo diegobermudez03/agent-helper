@@ -38,6 +38,11 @@ const (
 // cuando el usuario elige o cancela.
 const MethodPickFolder = "host.pick_folder"
 
+// MethodPickFiles abre el diálogo de archivos del sistema, con selección
+// múltiple, y devuelve las rutas elegidas (adjuntos del panel, ADR-0033). Se
+// atiende como host.pick_folder y comparte con él el diálogo: uno a la vez.
+const MethodPickFiles = "host.pick_files"
+
 // MethodInfo lo atiende el host: devuelve lo mismo que el saludo (versiones
 // del motor, del host y de la instalación) con el estado actual. También
 // vuelve a comparar la versión del motor con la instalada (TASK-041).
@@ -55,6 +60,20 @@ type PickFolderResult struct {
 	Path      string `json:"path,omitempty"`
 	Cancelled bool   `json:"cancelled,omitempty"`
 }
+
+// PickFilesResult responde a host.pick_files: las rutas absolutas elegidas,
+// o Cancelled.
+type PickFilesResult struct {
+	Paths     []string `json:"paths,omitempty"`
+	Cancelled bool     `json:"cancelled,omitempty"`
+}
+
+// FilesPicker abre el diálogo de archivos (selección múltiple) y devuelve
+// las rutas elegidas, ErrPickCancelled o ErrPickUnsupported.
+type FilesPicker func(ctx context.Context, prompt string) ([]string, error)
+
+// MaxPickedFiles es el tope de archivos que devuelve host.pick_files.
+const MaxPickedFiles = 50
 
 // Errores de un FolderPicker.
 var (
@@ -84,6 +103,8 @@ type Host struct {
 	Logf func(format string, args ...any)
 	// PickFolder atiende host.pick_folder (nil: unsupported).
 	PickFolder FolderPicker
+	// PickFiles atiende host.pick_files (nil: unsupported).
+	PickFiles FilesPicker
 	// PickTimeout cierra el diálogo si el usuario no responde (10 min por
 	// defecto).
 	PickTimeout time.Duration
@@ -173,10 +194,10 @@ func (h *Host) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 }
 
-// pickRequest reconoce host.pick_folder después del saludo.
+// pickRequest reconoce host.pick_folder y host.pick_files después del saludo.
 func (h *Host) pickRequest(msg []byte) (ipc.Request, bool) {
 	var req ipc.Request
-	if !h.greeted || json.Unmarshal(msg, &req) != nil || req.Method != MethodPickFolder {
+	if !h.greeted || json.Unmarshal(msg, &req) != nil || (req.Method != MethodPickFolder && req.Method != MethodPickFiles) {
 		return req, false
 	}
 	return req, true
@@ -188,10 +209,11 @@ func (h *Host) startPick(ctx context.Context, out io.Writer, req ipc.Request) er
 	var p PickFolderParams
 	if len(req.Params) > 0 && string(req.Params) != "null" {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return h.write(out, errResp(req.ID, ipc.CodeBadRequest, "host.pick_folder takes {prompt}"))
+			return h.write(out, errResp(req.ID, ipc.CodeBadRequest, req.Method+" takes {prompt}"))
 		}
 	}
-	if h.PickFolder == nil {
+	files := req.Method == MethodPickFiles
+	if (!files && h.PickFolder == nil) || (files && h.PickFiles == nil) {
 		return h.write(out, errResp(req.ID, CodeUnsupported, ErrPickUnsupported.Error()))
 	}
 	h.wmu.Lock()
@@ -199,7 +221,7 @@ func (h *Host) startPick(ctx context.Context, out io.Writer, req ipc.Request) er
 	h.picking = true
 	h.wmu.Unlock()
 	if busy {
-		return h.write(out, errResp(req.ID, CodeBusy, "a folder dialog is already open"))
+		return h.write(out, errResp(req.ID, CodeBusy, "a file or folder dialog is already open"))
 	}
 	timeout := h.PickTimeout
 	if timeout <= 0 {
@@ -210,7 +232,12 @@ func (h *Host) startPick(ctx context.Context, out io.Writer, req ipc.Request) er
 		defer h.picks.Done()
 		pctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		resp := h.pick(pctx, req.ID, p.Prompt)
+		var resp ipc.Response
+		if files {
+			resp = h.pickFiles(pctx, req.ID, p.Prompt)
+		} else {
+			resp = h.pick(pctx, req.ID, p.Prompt)
+		}
 		h.wmu.Lock()
 		h.picking = false
 		h.wmu.Unlock()
@@ -242,6 +269,33 @@ func (h *Host) pick(ctx context.Context, id uint64, prompt string) ipc.Response 
 		return errResp(id, ipc.CodeInternal, "the folder dialog did not return an absolute path")
 	}
 	return okResp(id, PickFolderResult{Path: filepath.Clean(path)})
+}
+
+func (h *Host) pickFiles(ctx context.Context, id uint64, prompt string) ipc.Response {
+	paths, err := h.PickFiles(ctx, prompt)
+	switch {
+	case errors.Is(err, ErrPickCancelled) || (err == nil && len(paths) == 0):
+		return okResp(id, PickFilesResult{Cancelled: true})
+	case errors.Is(err, ErrPickUnsupported):
+		return errResp(id, CodeUnsupported, err.Error())
+	case err != nil && ctx.Err() != nil:
+		return errResp(id, ipc.CodeInternal, "the file dialog was closed: "+ctx.Err().Error())
+	case err != nil:
+		h.logf("pick files: %v", err)
+		return errResp(id, ipc.CodeInternal, "could not open the file dialog: "+err.Error())
+	}
+	if len(paths) > MaxPickedFiles {
+		paths = paths[:MaxPickedFiles]
+	}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			h.logf("pick files: the dialog returned a relative path")
+			return errResp(id, ipc.CodeInternal, "the file dialog did not return absolute paths")
+		}
+		out = append(out, filepath.Clean(p))
+	}
+	return okResp(id, PickFilesResult{Paths: out})
 }
 
 func (h *Host) handle(ctx context.Context, msg []byte) ipc.Response {

@@ -71,6 +71,7 @@ func main() {
 		Version:    version.Engine,
 		Logf:       logger.Printf,
 		PickFolder: pickFolder,
+		PickFiles:  pickFiles,
 		Extension:  version.Extension,
 		// El motor instalado es el que el host lanzaría (TASK-041).
 		Installed: func() (string, error) {

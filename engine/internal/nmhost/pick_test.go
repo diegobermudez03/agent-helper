@@ -159,3 +159,60 @@ func TestPickFolderClosesWithThePort(t *testing.T) {
 		t.Fatalf("closed by %v", err)
 	}
 }
+
+// host.pick_files comparte el diálogo con host.pick_folder: devuelve varias
+// rutas limpias, una lista vacía es una cancelación y no se abren dos
+// diálogos a la vez.
+func TestPickFiles(t *testing.T) {
+	dir := engineDir(t)
+	startEngine(t, dir, ipc.ProtocolVersion)
+	f := newFakePicker()
+	files := make(chan []string, 1)
+	c := runHost(t, dir, func(h *Host) {
+		h.PickFolder = f.pick
+		h.PickFiles = func(ctx context.Context, prompt string) ([]string, error) {
+			f.opened <- prompt
+			select {
+			case p := <-files:
+				if p == nil {
+					return nil, ErrPickCancelled
+				}
+				return p, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	})
+	c.hello()
+	id := c.send(MethodPickFiles, PickFolderParams{Prompt: "Adjuntar"})
+	if got := <-f.opened; got != "Adjuntar" {
+		t.Fatalf("prompt = %q", got)
+	}
+	if r := c.call(MethodPickFolder, nil); code(r) != CodeBusy {
+		t.Fatalf("folder dialog while choosing files: %+v", r)
+	}
+	files <- []string{"/Users/x/Downloads/tesis.pdf", "/Users/x/a/../b.txt"}
+	r := c.recv()
+	var res PickFilesResult
+	if r.ID != id || r.Error != nil || json.Unmarshal(r.Result, &res) != nil {
+		t.Fatalf("response %+v", r)
+	}
+	if len(res.Paths) != 2 || res.Paths[0] != "/Users/x/Downloads/tesis.pdf" || res.Paths[1] != "/Users/x/b.txt" {
+		t.Fatalf("paths = %v", res.Paths)
+	}
+	for _, answer := range [][]string{nil, {"relativa.txt"}} {
+		id := c.send(MethodPickFiles, nil)
+		<-f.opened
+		files <- answer
+		r := c.recv()
+		res = PickFilesResult{}
+		switch {
+		case r.ID != id:
+			t.Fatalf("%v: id %d", answer, r.ID)
+		case answer == nil && (r.Error != nil || json.Unmarshal(r.Result, &res) != nil || !res.Cancelled):
+			t.Fatalf("cancel: %+v", r)
+		case answer != nil && code(r) != ipc.CodeInternal:
+			t.Fatalf("relative: %+v", r)
+		}
+	}
+}

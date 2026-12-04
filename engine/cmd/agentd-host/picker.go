@@ -32,6 +32,74 @@ var chooseFolder = []string{
 	"end run",
 }
 
+// chooseFiles es el AppleScript del diálogo de archivos, con selección
+// múltiple: una ruta por línea.
+var chooseFiles = []string{
+	"on run argv",
+	"activate",
+	"try",
+	"set picked to choose file with prompt (item 1 of argv) with multiple selections allowed",
+	"on error number -128",
+	`return ""`,
+	"end try",
+	`set out to ""`,
+	"repeat with f in picked",
+	"set out to out & POSIX path of f & linefeed",
+	"end repeat",
+	"return out",
+	"end run",
+}
+
+// pickFiles abre el diálogo de archivos del sistema (host.pick_files). El
+// comando de PickerEnv recibe "--files" y el texto, y escribe una ruta por
+// línea.
+func pickFiles(ctx context.Context, prompt string) ([]string, error) {
+	if prompt == "" {
+		prompt = "Choose files for Agent Helper"
+	}
+	if cmd := os.Getenv(PickerEnv); cmd != "" {
+		return runPickerLines(exec.CommandContext(ctx, cmd, "--files", prompt))
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		args := []string{}
+		for _, l := range chooseFiles {
+			args = append(args, "-e", l)
+		}
+		return runPickerLines(exec.CommandContext(ctx, "/usr/bin/osascript", append(args, prompt)...))
+	case "linux":
+		if p, err := exec.LookPath("zenity"); err == nil {
+			return runPickerLines(exec.CommandContext(ctx, p, "--file-selection", "--multiple", "--separator=\n", "--title", prompt))
+		}
+		if p, err := exec.LookPath("kdialog"); err == nil {
+			return runPickerLines(exec.CommandContext(ctx, p, "--getopenfilename", ".", "--multiple", "--separate-output", "--title", prompt))
+		}
+	}
+	return nil, nmhost.ErrPickUnsupported
+}
+
+// runPickerLines corre un diálogo de varios archivos: una ruta por línea
+// (las vacías se ignoran). Sin rutas (estado 0 o 1) es una cancelación.
+func runPickerLines(cmd *exec.Cmd) ([]string, error) {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	var paths []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if l = strings.TrimRight(l, "\r"); strings.TrimSpace(l) != "" {
+			paths = append(paths, l)
+		}
+	}
+	var exit *exec.ExitError
+	switch {
+	case len(paths) == 0 && (err == nil || errors.As(err, &exit) && exit.ExitCode() == 1):
+		return nil, nmhost.ErrPickCancelled
+	case err != nil:
+		return nil, fmt.Errorf("%s: %v: %s", cmd.Path, err, strings.TrimSpace(stderr.String()))
+	}
+	return paths, nil
+}
+
 // pickFolder abre el diálogo de carpetas del sistema (host.pick_folder).
 func pickFolder(ctx context.Context, prompt string) (string, error) {
 	if prompt == "" {
