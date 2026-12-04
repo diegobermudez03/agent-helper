@@ -1,7 +1,7 @@
 # ADR-0013: Host de Native Messaging entre la extensión y el motor
 
 - Fecha: 2026-11-29
-- Estado: Aceptada (TASK-012)
+- Estado: Aceptada (TASK-012). En macOS el motor ya no se lanza con `setsid` sino como trabajo de launchd (ADR-0032).
 
 ## Contexto
 

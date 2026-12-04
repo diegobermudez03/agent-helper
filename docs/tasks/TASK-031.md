@@ -1,6 +1,6 @@
 # TASK-031: Entorno de trabajo incluido (Python con bibliotecas, y uvx para MCP)
 
-- Estado: En curso (implementado y probado con un `uv` simulado; falta la prueba real con el `uv` de verdad, que corre Juan Diego)
+- Estado: En curso (implementado y probado con un `uv` simulado; la primera prueba real falló por la cuarentena de Chrome, ya corregida en ADR-0032; falta repetir la prueba real, Juan Diego)
 - Fase: F3
 - Depende de: TASK-042
 - Modelo sugerido: Opus, esfuerzo medio (distribución, rutas y licencias en dos sistemas)
@@ -37,6 +37,12 @@ Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herram
 - `scripts/fetch-uv.sh --universal` y sin bandera: descarga, hash y `lipo` correctos (uv universal de 68 MB, `x86_64 arm64`).
 - `E2E_ONLY=pyenv node scripts/extension-e2e.mjs`: 24/24 en Chrome real (Ayuda muestra "Listo: Python 3.13.9 con openpyxl…", sin red el aviso y "Reintentar" con el detalle, reintentar con red lo deja listo, las instrucciones describen el Python incluido, el comando aprobado usa el `python3` y el `uvx` incluidos).
 - Batería completa `node scripts/extension-e2e.mjs` en verde (704 comprobaciones, todos los motores de prueba con el `uv` simulado). `E2E_ONLY=support` en verde; `node scripts/kit-e2e.mjs` en verde (uv y uvx instalados sin cuarentena, licencias en el kit, desinstalar borra el Python incluido).
+
+2026-12-03, primera prueba real de Juan Diego (motor real tras `register-host.sh`): Ayuda → Python mostró "No se pudo preparar": `Querying Python at …/cpython-3.13.18-macos-aarch64-none/bin/python3.13 failed with exit status signal: 9 (SIGKILL)`. Causa: todo lo que escribía el motor (lanzado desde el host de Chrome) llevaba `com.apple.quarantine …;Chrome;` y macOS mata un binario firmado ad hoc con esa marca. Corrección (ADR-0032): en macOS el motor se lanza como trabajo de launchd y no hereda la marca; el Python incluido quita la marca de su carpeta tras cada paso de `uv` (arregla también el Python ya descargado). Evidencia:
+
+- Reproducido en Chrome headless (`host-e2e.mjs`): el hijo directo del host escribe con la marca; un proceso lanzado por `launchctl` desde el mismo host, sin ella.
+- `cd engine && go test -race ./...`, `go vet ./...` y `gofmt -l .` en verde; `desktop`: `go test -race .` en verde. Nuevas: `enginelink` corre sus pruebas con launchd y con el lanzamiento directo (el motor de launchd tiene como padre a launchd; el directo, al cliente), plist válido con `plutil` (rutas con espacios, `&`, `<`), un motor que falla bajo launchd da su código de salida enseguida; `pyenv` (`TestClearsQuarantine`: un Python con la marca se limpia antes del paso del entorno).
+- `node scripts/host-e2e.mjs` en Chrome real: el host lanza por launchd ("launched via launchd" en su registro) y la base del motor no tiene la marca. `node scripts/kit-e2e.mjs`: igual con el kit en cuarentena, y desinstalar descarga el trabajo de launchd.
 
 ## Notas
 

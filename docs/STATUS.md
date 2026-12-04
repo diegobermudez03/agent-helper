@@ -46,7 +46,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 | TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
-| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | En curso (falta la prueba real, Juan Diego) | 042 |
+| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | En curso (la prueba real falló por la cuarentena de Chrome, corregido en ADR-0032; repetirla, Juan Diego) | 042 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
@@ -66,7 +66,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-TASK-031, implementada y probada con un `uv` simulado (ADR-0031, extensión 0.15.0). Falta la prueba con el `uv` real, que la sesión no puede ejecutar:
+TASK-031, implementada y probada con un `uv` simulado (ADR-0031, extensión 0.15.0). La primera prueba real de Juan Diego falló: macOS mataba (SIGKILL) el Python descargado porque todo lo que escribía el motor, lanzado desde Chrome, heredaba su marca de cuarentena. Corregido en ADR-0032: en macOS el motor corre como trabajo de launchd y el Python incluido quita la marca de su carpeta. Falta repetir la prueba real, que la sesión no puede ejecutar:
 
 - La instalación (kit y `register-host.sh`) deja `uv` y `uvx` junto a `agentd` (versión y hashes en `kit/uv-release.txt`, `scripts/fetch-uv.sh`).
 - Al arrancar, el motor prepara en segundo plano un Python 3.13 propio con openpyxl, XlsxWriter, xlrd, python-docx, python-pptx, pypdf, reportlab, Pillow, matplotlib, pandas y NumPy (~70 MB la primera vez) en `<datos>/pyenv`.
@@ -99,6 +99,6 @@ Juan Diego: prueba real de TASK-031 (ver "Para Juan Diego"). En macOS, mientras 
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
-Para Juan Diego (cierra TASK-031): 1) `scripts/register-host.sh` (descarga `uv` junto al motor y cierra el motor viejo) y recargar la extensión 0.15.0; 2) `cd engine && AGENTD_TEST_REAL_UV="$HOME/Library/Application Support/agent-helper-dev/bin/uv" AGENTD_TEST_KEEP=$HOME/Desktop go test -run RealUV -v -timeout 30m ./internal/pyenv/` y abrir `gastos.xlsx` y `resumen.docx` del Escritorio en Numbers/Pages; 3) en el panel, Ayuda → Python hasta "Listo", y en un chat nuevo pedir "edita la celda B3 de gastos.xlsx a 350 y crea un Word con un título y una tabla"; 4) un conector MCP con `uvx mcp-server-time` desde el panel. Pegar la salida del paso 2 en la siguiente sesión.
+Para Juan Diego (cierra TASK-031): 1) `scripts/register-host.sh` (cierra el motor viejo; el siguiente se lanza por launchd) y, en el panel, Ayuda → Python → Reintentar (debe llegar a "Listo"; si macOS pide permiso a nombre de `agentd` para una carpeta, aceptarlo); 2) `cd engine && AGENTD_TEST_REAL_UV="$HOME/Library/Application Support/agent-helper-dev/bin/uv" AGENTD_TEST_KEEP=$HOME/Desktop go test -run RealUV -v -timeout 30m ./internal/pyenv/` y abrir `gastos.xlsx` y `resumen.docx` del Escritorio en Numbers/Pages; 3) en un chat nuevo pedir "edita la celda B3 de gastos.xlsx a 350 y crea un Word con un título y una tabla"; 4) un conector MCP con `uvx mcp-server-time` desde el panel. Pegar la salida del paso 2 en la siguiente sesión.
 
 Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.15.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), un Word y un Excel reales, el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
