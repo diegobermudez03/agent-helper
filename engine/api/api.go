@@ -54,16 +54,25 @@ const (
 	// MethodProjectsHistory devuelve las ejecuciones del proyecto de todos
 	// sus chats y proveedores, de la más nueva a la más vieja.
 	MethodProjectsHistory = "projects.history"
-	MethodChatsList       = "chats.list"
-	MethodChatsCreate     = "chats.create"
-	MethodRunsList        = "runs.list"
-	MethodRunsStart       = "runs.start"
-	MethodRunsGet         = "runs.get"
-	MethodRunsDecide      = "runs.decide"
-	MethodRunsResolve     = "runs.resolve"
-	MethodRunsCancel      = "runs.cancel"
-	MethodRunsResume      = "runs.resume"
-	MethodRunsReply       = "runs.reply"
+	// MethodProjectsCheckFiles comprueba archivos elegidos en el panel antes
+	// de adjuntarlos a un mensaje (ADR-0033). No autoriza nada.
+	MethodProjectsCheckFiles = "projects.check_files"
+	// MethodProjectsAttachments lista los archivos de fuera de la carpeta
+	// adjuntados al proyecto (ADR-0033).
+	MethodProjectsAttachments = "projects.attachments"
+	// MethodProjectsDetach quita un adjunto del proyecto y con él el permiso
+	// de la IA sobre ese archivo.
+	MethodProjectsDetach = "projects.detach"
+	MethodChatsList      = "chats.list"
+	MethodChatsCreate    = "chats.create"
+	MethodRunsList       = "runs.list"
+	MethodRunsStart      = "runs.start"
+	MethodRunsGet        = "runs.get"
+	MethodRunsDecide     = "runs.decide"
+	MethodRunsResolve    = "runs.resolve"
+	MethodRunsCancel     = "runs.cancel"
+	MethodRunsResume     = "runs.resume"
+	MethodRunsReply      = "runs.reply"
 	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
 	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
 	MethodRunsMessageTooLong = "runs.message_too_long"
@@ -267,6 +276,56 @@ type SummaryResult struct {
 	Text string `json:"text"`
 }
 
+// CheckFilesParams son los parámetros de projects.check_files: rutas
+// absolutas que devolvió el diálogo de archivos.
+type CheckFilesParams struct {
+	ProjectID string   `json:"project_id"`
+	Paths     []string `json:"paths"`
+}
+
+// FileCheck es un archivo elegido para adjuntar; Path es la ruta tal como se
+// pidió (la que hay que mandar a runs.start). Error no vacío (en español,
+// para el usuario): no se puede adjuntar. Si no, Shown es la ruta con la que
+// lo verá la IA: relativa si está dentro de la carpeta del proyecto
+// (InProject) o "@attached/<nombre>" si está fuera.
+type FileCheck struct {
+	Path      string `json:"path"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind,omitempty"`
+	Size      int64  `json:"size"`
+	InProject bool   `json:"in_project,omitempty"`
+	Shown     string `json:"shown,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// CheckFilesResult responde a projects.check_files, en el orden pedido.
+type CheckFilesResult struct {
+	Files []FileCheck `json:"files"`
+}
+
+// Attachment es un archivo de fuera de la carpeta adjuntado al proyecto.
+// Missing: el archivo ya no está (la IA recibe not_found si lo pide).
+type Attachment struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Shown     string `json:"shown"`
+	Path      string `json:"path"`
+	Size      int64  `json:"size"`
+	Missing   bool   `json:"missing,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// AttachmentsResult responde a projects.attachments.
+type AttachmentsResult struct {
+	Attachments []Attachment `json:"attachments"`
+}
+
+// DetachParams son los parámetros de projects.detach.
+type DetachParams struct {
+	ProjectID    string `json:"project_id"`
+	AttachmentID int64  `json:"attachment_id"`
+}
+
 // HistoryParams son los parámetros de projects.history. Limit acota cuántas
 // ejecuciones se devuelven (0 = 50, máximo 200).
 type HistoryParams struct {
@@ -322,7 +381,11 @@ type Run struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"project_id"`
 	ChatID    string `json:"chat_id"`
-	Goal      string `json:"goal"`
+	// Goal es el mensaje del usuario, sin la lista de adjuntos que el motor
+	// le añadió para la IA; esa lista va en Attachments (rutas como las ve
+	// la IA).
+	Goal        string   `json:"goal"`
+	Attachments []string `json:"attachments,omitempty"`
 	// Workdir es la carpeta donde trabaja la ejecución, fijada al crearla.
 	Workdir    string `json:"workdir,omitempty"`
 	State      string `json:"state"`
@@ -452,10 +515,16 @@ type RunsResult struct {
 // solo si cambió desde lo que el chat vio. Con WithSummary, el primer ciclo
 // lleva además el resumen de las tareas anteriores del proyecto.
 type StartRunParams struct {
-	ChatID            string `json:"chat_id"`
-	Goal              string `json:"goal"`
-	WithSummary       bool   `json:"with_summary,omitempty"`
-	FreshConversation bool   `json:"fresh_conversation,omitempty"`
+	ChatID      string `json:"chat_id"`
+	Goal        string `json:"goal"`
+	WithSummary bool   `json:"with_summary,omitempty"`
+	// Attachments son rutas absolutas de archivos elegidos en el panel
+	// (ADR-0033, máximo 10). Los de fuera de la carpeta del proyecto quedan
+	// autorizados (solo ese archivo) para las tareas del proyecto; el mensaje
+	// a la IA lleva la referencia de cada uno. Si uno no se puede adjuntar,
+	// runs.start falla sin empezar nada.
+	Attachments       []string `json:"attachments,omitempty"`
+	FreshConversation bool     `json:"fresh_conversation,omitempty"`
 	// MaxSteps sube o baja el límite de mensajes del modelo en el ciclo
 	// (0 = el del motor, 100 por defecto; máximo 500).
 	MaxSteps int `json:"max_steps,omitempty"`

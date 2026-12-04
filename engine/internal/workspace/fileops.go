@@ -108,6 +108,9 @@ func (w *Workspace) entry(p string) (*root, target, error) {
 	if r == nil || rel == "." {
 		return nil, target{}, errf(KindInvalid, p, "is the project root; name something inside it")
 	}
+	if r.only != "" {
+		return nil, target{}, errAttachedOp(r)
+	}
 	if w.secret(r, rel) {
 		return nil, target{}, errf(KindSecret, w.display(r, rel), "excluded by the secrets list")
 	}
@@ -395,6 +398,9 @@ func (w *Workspace) moveTarget(r *root, from target, to string) (string, bool, e
 	}
 	if tr == nil || rel == "." {
 		return "", false, errf(KindInvalid, to, "is the project root; give the full new path, including the name")
+	}
+	if tr.only != "" {
+		return "", false, errAttachedOp(tr)
 	}
 	if tr != r {
 		return "", false, errf(KindInvalid, to, "is in another root; moving between roots is not supported")

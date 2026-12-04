@@ -553,7 +553,53 @@ func TestMigrationFromV10AddsGuard(t *testing.T) {
 	if a, err = s.GetAction(ctx, "act_a"); err != nil || a.Guard != `["informe.pdf"]` {
 		t.Fatalf("saved = %+v, %v", a, err)
 	}
-	if v, _ := s.SchemaVersion(ctx); v != 11 {
+	if v, _ := s.SchemaVersion(ctx); v < 11 {
 		t.Fatalf("schema = %d", v)
+	}
+}
+
+// TASK-037: una base del esquema 11 pasa al 12 con la tabla de adjuntos
+// vacía; los adjuntos se guardan por proyecto, con nombres únicos.
+func TestMigrationFromV11AddsAttachments(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 11, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_b', 'otro', '/w/otro', '', 0, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, _ := s.SchemaVersion(ctx); v != 12 {
+		t.Fatalf("schema = %d", v)
+	}
+	list, err := s.ListAttachments(ctx, "prj_a")
+	if err != nil || len(list) != 0 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	a1, err := s.AddAttachment(ctx, "prj_a", "/u/Downloads/tesis.pdf")
+	if err != nil || a1.Name != "tesis.pdf" {
+		t.Fatalf("a1 = %+v, %v", a1, err)
+	}
+	a2, err := s.AddAttachment(ctx, "prj_a", "/u/Desktop/tesis.pdf")
+	if err != nil || a2.Name != "tesis-2.pdf" {
+		t.Fatalf("a2 = %+v, %v", a2, err)
+	}
+	again, err := s.AddAttachment(ctx, "prj_a", "/u/Downloads/tesis.pdf")
+	if err != nil || again.ID != a1.ID {
+		t.Fatalf("again = %+v, %v", again, err)
+	}
+	if b, err := s.AddAttachment(ctx, "prj_b", "/u/Downloads/tesis.pdf"); err != nil || b.Name != "tesis.pdf" {
+		t.Fatalf("other project = %+v, %v", b, err)
+	}
+	if err := s.RemoveAttachment(ctx, "prj_b", a1.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("remove from another project: %v", err)
+	}
+	if err := s.RemoveAttachment(ctx, "prj_a", a1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = s.ListAttachments(ctx, "prj_a"); len(list) != 1 || list[0].Name != "tesis-2.pdf" {
+		t.Fatalf("after remove = %+v", list)
 	}
 }

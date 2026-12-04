@@ -157,7 +157,7 @@ func New(cfg Config) *Service {
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, cfg.PyEnv),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, cfg.PyEnv, attachedFor(cfg.Store)),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 		HostEnv:  hostEnvText(cfg.PyEnv),
@@ -273,6 +273,9 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodProjectsSetMemory:   handle(s.setMemory),
 		api.MethodProjectsSummary:     handle(s.summary),
 		api.MethodProjectsHistory:     handle(s.history),
+		api.MethodProjectsCheckFiles:  handle(s.checkFiles),
+		api.MethodProjectsAttachments: handle(s.attachments),
+		api.MethodProjectsDetach:      handle(s.detach),
 		api.MethodChatsList:           handle(s.chats),
 		api.MethodChatsCreate:         handle(s.createChat),
 		api.MethodRunsList:            handle(s.runs),
@@ -566,13 +569,14 @@ func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.C
 func (s *Service) runOut(r store.Run) api.Run {
 	driving, derr := s.driver(r.ID)
 	out := api.Run{
-		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Goal: r.Goal, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
+		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
 		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
 		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal,
 	}
+	out.Goal, out.Attachments = attachmentsOf(r.Goal)
 	if r.NewConversation() {
 		out.NewConversation, out.HandoffReason = true, r.HandoffReason
 	}
@@ -676,11 +680,23 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
 		return api.Run{}, invalid("the message and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or the project memory", size, maxMsg)
 	}
+	attachBlock, unattach, err := s.attachFiles(ctx, pr, p.Attachments)
+	if err != nil {
+		return api.Run{}, err
+	}
+	if attachBlock != "" {
+		goal += "\n\n" + attachBlock
+		if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
+			unattach()
+			return api.Run{}, invalid("the message, the attached files list and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or attach fewer files", size, maxMsg)
+		}
+	}
 	s.pruneUndo()
 	base := pr.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
 		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff})
 	if err != nil {
+		unattach()
 		if strings.Contains(err.Error(), "out of range") {
 			return api.Run{}, invalid("%v", err)
 		}
@@ -892,7 +908,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract, nil, nil)
+	return openEnv(dataDir, "", nil, extract, nil, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -901,9 +917,12 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
 // papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
-// incluido py (nil = ninguno; ADR-0031).
-func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, py *pyenv.Env) func(context.Context, store.Run) (*run.Env, error) {
-	return func(_ context.Context, r store.Run) (*run.Env, error) {
+// incluido py (nil = ninguno; ADR-0031). attached da los archivos de fuera de
+// la carpeta adjuntados al proyecto (nil = ninguno; ADR-0033): la IA los ve
+// como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
+func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, py *pyenv.Env,
+	attached func(context.Context, string) ([]store.Attachment, error)) func(context.Context, store.Run) (*run.Env, error) {
+	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
 		}
@@ -914,8 +933,20 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 		if err := workspace.CheckRoot(r.Workdir, h); err != nil {
 			return nil, err
 		}
+		var files []workspace.Attached
+		var vars []string
+		if attached != nil {
+			list, err := attached(ctx, r.ProjectID)
+			if err != nil {
+				return nil, err
+			}
+			for _, a := range list {
+				files = append(files, workspace.Attached{Name: a.Name, Path: a.Path})
+				vars = append(vars, attachEnv(a.ID)+"="+a.Path)
+			}
+		}
 		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}},
-			workspace.Options{Home: home, Extract: extract, UndoDir: undoDir(dataDir), Trash: bin})
+			workspace.Options{Home: home, Extract: extract, UndoDir: undoDir(dataDir), Trash: bin, Attached: files})
 		if err != nil {
 			return nil, err
 		}
@@ -928,6 +959,12 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 		if dir := py.BinDir(); dir != "" {
 			cc.PathFirst = []string{dir}
 			cc.Env = append(os.Environ(), py.Vars()...)
+		}
+		if len(vars) > 0 {
+			if cc.Env == nil {
+				cc.Env = os.Environ()
+			}
+			cc.Env = append(cc.Env, vars...)
 		}
 		cmds, err := command.New(cc)
 		if err == nil {

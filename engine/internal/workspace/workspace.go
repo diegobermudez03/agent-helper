@@ -143,6 +143,9 @@ type Options struct {
 	// Trash manda a la papelera del sistema lo que borra delete_path (y lo
 	// que pisa un "deshacer de todos modos"). nil = se borra.
 	Trash trash.Func
+	// Attached son los archivos de fuera de la carpeta que el usuario adjuntó
+	// al proyecto (ADR-0033); la IA los ve como "@attached/<nombre>".
+	Attached []Attached
 }
 
 type root struct {
@@ -150,11 +153,17 @@ type root struct {
 	abs   string // ruta absoluta de la raíz, para fijar el cwd de un proceso
 	r     *os.Root
 	extra *Denylist // secretos propios de esta raíz (carpeta personal), o nil
+	// only y shown: raíz de un adjunto (attach.go). only es el único nombre
+	// accesible dentro de la carpeta y shown, la ruta que ve la IA. r es nil
+	// si la carpeta ya no se pudo abrir.
+	only  string
+	shown string
 }
 
 // Workspace agrupa las raíces autorizadas. Es seguro para uso concurrente.
 type Workspace struct {
 	roots    []*root
+	attached []*root // adjuntos de fuera de las raíces (attach.go)
 	secrets  *Denylist
 	skipDirs []string
 	approve  ApproveFunc
@@ -245,6 +254,10 @@ func New(specs []RootSpec, opts Options) (*Workspace, error) {
 		}
 		w.roots = append(w.roots, rt)
 	}
+	if err := w.openAttached(opts.Attached); err != nil {
+		w.Close()
+		return nil, err
+	}
 	return w, nil
 }
 
@@ -253,6 +266,11 @@ func (w *Workspace) Close() error {
 	var errs []error
 	for _, r := range w.roots {
 		errs = append(errs, r.r.Close())
+	}
+	for _, r := range w.attached {
+		if r.r != nil {
+			errs = append(errs, r.r.Close())
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -274,6 +292,9 @@ type target struct {
 
 // display devuelve la ruta tal como la ve el modelo.
 func (w *Workspace) display(r *root, rel string) string {
+	if r.only != "" {
+		return r.shown
+	}
 	if w.multi() {
 		if rel == "" {
 			return r.name
@@ -316,6 +337,9 @@ func (w *Workspace) locate(p string) (*root, string, error) {
 	c, err := clean(p)
 	if err != nil {
 		return nil, "", err
+	}
+	if c == AttachPrefix || strings.HasPrefix(c, AttachPrefix+"/") {
+		return w.locateAttached(p, c)
 	}
 	if !w.multi() {
 		return w.roots[0], c, nil
@@ -403,6 +427,9 @@ func (w *Workspace) resolve(r *root, rel string) (target, error) {
 		pending = append(splitPath(link), pending...)
 	}
 	real := path.Join(resolved...)
+	if r.only != "" && real != "" && real != r.only {
+		return target{}, errf(KindOutsideRoot, shown, "now points to a file the user did not attach")
+	}
 	if real != "" && w.secret(r, real) {
 		return target{}, errf(KindSecret, shown, "links to a file excluded by the secrets list")
 	}

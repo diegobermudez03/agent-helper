@@ -108,8 +108,16 @@ func (s *Service) undoWorkspace(r store.Run) (*workspace.Workspace, error) {
 	if err := workspace.CheckRoot(r.Workdir, s.cfg.Home); err != nil {
 		return nil, invalid("%v", err)
 	}
+	list, err := s.cfg.Store.ListAttachments(context.Background(), r.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	var files []workspace.Attached
+	for _, a := range list {
+		files = append(files, workspace.Attached{Name: a.Name, Path: a.Path})
+	}
 	return workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}},
-		workspace.Options{Home: s.cfg.Home, UndoDir: undoDir(s.cfg.DataDir), Trash: s.cfg.Trash})
+		workspace.Options{Home: s.cfg.Home, UndoDir: undoDir(s.cfg.DataDir), Trash: s.cfg.Trash, Attached: files})
 }
 
 func undoItems(items []workspace.UndoItem) []api.UndoItem {

@@ -144,12 +144,7 @@ func (w *Workspace) undoItem(runID string, s UndoStep) (UndoItem, *UndoRecord, *
 		it.State, it.Reason = UndoDone, ""
 		return it, nil, nil
 	}
-	var r *root
-	for _, x := range w.roots {
-		if x.name == rec.Root {
-			r = x
-		}
-	}
+	r := w.rootByName(rec.Root)
 	if r == nil {
 		return it, nil, nil
 	}
