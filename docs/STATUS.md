@@ -4,7 +4,7 @@ Actualizado: 2026-12-03
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte) y TASK-042 (descripción del equipo a la IA) quedaron hechas.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA) y TASK-037 (adjuntar archivos desde el panel) quedaron hechas.
 
 Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
 
@@ -52,7 +52,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
-| TASK-037 | Adjuntar archivos desde el panel (F3) | Pendiente | — |
+| TASK-037 | Adjuntar archivos desde el panel (F3, ADR-0033) | Hecha en macOS (Windows en 044/045) | — |
 | TASK-038 | Deshacer los cambios de una tarea y borrar a la papelera (antes de 017) | Hecha (Windows en 046) | — |
 | TASK-039 | Aviso de datos y defensa contra instrucciones inyectadas (antes de 017) | Hecha | — |
 | TASK-040 | Seguir en otro proveedor al llegar al límite y contador de mensajes | Pendiente | 034 |
@@ -66,7 +66,16 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna. TASK-037 es la siguiente.
+Ninguna. TASK-040 es la siguiente.
+
+TASK-037 quedó hecha en macOS (ADR-0033, extensión 0.16.0, base en el esquema 12):
+
+- "Adjuntar archivo…" junto al cuadro del panel abre el diálogo de archivos del sistema desde el host (`host.pick_files`, selección múltiple). Las fichas muestran nombre, tamaño y si el archivo está fuera de la carpeta; se quitan antes de enviar. Hasta 10 por mensaje.
+- Al enviar, el motor autoriza **solo ese archivo** (no su carpeta) para las tareas del proyecto. La IA lo ve como `@attached/<nombre>`: lo lee libremente y lo cambia con `apply_patch` con aprobación y deshacer, como cualquier cambio; no lo borra ni lo mueve. `run_command` recibe su ruta real en `$ATTACHED_<id>`. Los de dentro de la carpeta van con su ruta relativa.
+- Se rechazan los secretos, las zonas sensibles de la carpeta personal (salvo iCloud Drive y CloudStorage) y los enlaces simbólicos.
+- El mensaje al chat lleva una lista en inglés con la ruta que ve la IA, el tipo y el tamaño, nunca la ruta real. El panel muestra los adjuntos como fichas bajo el mensaje.
+- Permisos → "Archivos de fuera de la carpeta" lista los adjuntos del proyecto con "Quitar".
+- Solo el panel puede elegir y adjuntar: el service worker rechaza en `runs.start` rutas que no salieron del diálogo.
 
 TASK-031 quedó hecha en macOS (ADR-0031 y ADR-0032, extensión 0.15.0), con la prueba real de Juan Diego:
 
@@ -98,8 +107,8 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS, en una sesión nueva: TASK-037. Orden sugerido después: TASK-040, TASK-047, TASK-033, TASK-035, TASK-036, TASK-032.
+En macOS, en una sesión nueva: TASK-040. Orden sugerido después: TASK-047, TASK-033, TASK-035, TASK-036, TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
-Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.15.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.16.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
