@@ -381,6 +381,13 @@ func (e *Env) build(ctx context.Context) (string, error) {
 		e.setPhase(phase)
 		out, err := e.cfg.Run(ctx, e.cfg.UV, args, env)
 		if err == nil {
+			// Lo que uv acaba de escribir (o un Python de un intento anterior)
+			// no puede llevar la marca de cuarentena: macOS lo mataría.
+			if n, qerr := clearQuarantine(e.cfg.Dir); qerr != nil {
+				e.cfg.Logf("pyenv: cannot clear the quarantine mark: %v", qerr)
+			} else if n > 0 {
+				e.cfg.Logf("pyenv: cleared the quarantine mark from %d files", n)
+			}
 			return nil
 		}
 		return failed(ctx, phase, out, err)
