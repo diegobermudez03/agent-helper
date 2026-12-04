@@ -32,7 +32,9 @@ func engineDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	return filepath.Join(base, "engine")
+	dir := filepath.Join(base, "engine")
+	t.Cleanup(func() { unloadJob(dir) })
+	return dir
 }
 
 func stopEngine(t *testing.T, pid int, sock string) {
@@ -56,10 +58,16 @@ func stopEngine(t *testing.T, pid int, sock string) {
 
 func TestLaunchesThenReuses(t *testing.T) {
 	bin := buildAgentd(t)
+	for _, launcher := range launchers {
+		t.Run("launcher="+launcher, func(t *testing.T) { testLaunchesThenReuses(t, bin, launcher) })
+	}
+}
+
+func testLaunchesThenReuses(t *testing.T, bin, launcher string) {
 	dir := engineDir(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cfg := Config{Dir: dir, Agentd: bin, Client: "test"}
+	cfg := Config{Dir: dir, Agentd: bin, Client: "test", Launcher: launcher}
 
 	c1, s1, err := Connect(ctx, cfg)
 	if err != nil {
@@ -70,6 +78,7 @@ func TestLaunchesThenReuses(t *testing.T) {
 		t.Errorf("first connect = %+v", s1)
 	}
 	t.Cleanup(func() { stopEngine(t, s1.PID, s1.Socket) })
+	checkLaunched(t, launcher, s1)
 
 	info, err := os.Lstat(s1.Socket)
 	if err != nil || info.Mode().Perm() != 0o600 {
@@ -95,10 +104,16 @@ func TestLaunchesThenReuses(t *testing.T) {
 
 func TestConcurrentConnectsShareOneEngine(t *testing.T) {
 	bin := buildAgentd(t)
+	for _, launcher := range launchers {
+		t.Run("launcher="+launcher, func(t *testing.T) { testConcurrentConnects(t, bin, launcher) })
+	}
+}
+
+func testConcurrentConnects(t *testing.T, bin, launcher string) {
 	dir := engineDir(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cfg := Config{Dir: dir, Agentd: bin, Client: "test"}
+	cfg := Config{Dir: dir, Agentd: bin, Client: "test", Launcher: launcher}
 
 	type res struct {
 		s   Status
@@ -141,10 +156,12 @@ func TestConcurrentConnectsShareOneEngine(t *testing.T) {
 }
 
 func TestMissingAgentd(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_, _, err := Connect(ctx, Config{Dir: engineDir(t), Agentd: "/nonexistent/agentd"})
-	if err == nil || !strings.Contains(err.Error(), "start /nonexistent/agentd") {
-		t.Fatalf("err = %v", err)
+	for _, launcher := range launchers {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, _, err := Connect(ctx, Config{Dir: engineDir(t), Agentd: "/nonexistent/agentd", Launcher: launcher})
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "start /nonexistent/agentd") {
+			t.Fatalf("launcher %q: err = %v", launcher, err)
+		}
 	}
 }

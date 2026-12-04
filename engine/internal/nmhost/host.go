@@ -317,6 +317,9 @@ func (h *Host) connect(ctx context.Context) (enginelink.Status, *ipc.Error) {
 		return st, &ipc.Error{Code: CodeEngineUnavailable, Message: err.Error()}
 	}
 	h.client, h.launched = c, st.Launched
+	if st.Launched {
+		h.logf("engine %s (pid %d) launched via %s", c.Hello.Engine, c.Hello.PID, st.Via)
+	}
 	h.checkVersion(ctx)
 	return st, nil
 }
@@ -376,7 +379,7 @@ func (h *Host) checkVersion(ctx context.Context) {
 		c, st, err := h.Connect(ctx, h.name)
 		if err == nil && c.Hello.PID != old {
 			h.client, h.restarted, h.launched = c, true, st.Launched
-			h.logf("engine %s (pid %d) started", c.Hello.Engine, c.Hello.PID)
+			h.logf("engine %s (pid %d) started via %s", c.Hello.Engine, c.Hello.PID, st.Via)
 			return
 		}
 		if err == nil {

@@ -3,8 +3,10 @@
 // que responda el saludo del protocolo. Lo usan la consola de escritorio y el
 // host de Native Messaging de Chrome (agentd-host).
 //
-// El motor no es hijo del cliente: corre en su propia sesión (setsid) y sigue
-// vivo al cerrarse quien lo lanzó, porque lo comparten varios clientes.
+// El motor no es hijo del cliente: en macOS es un trabajo de launchd
+// (ADR-0032; así no hereda la cuarentena de Chrome) y en los demás sistemas
+// corre en su propia sesión (setsid). Sigue vivo al cerrarse quien lo lanzó,
+// porque lo comparten varios clientes.
 package enginelink
 
 import (
@@ -34,6 +36,10 @@ type Config struct {
 	Client string
 	// StartTimeout es cuánto se espera a que un motor recién lanzado responda.
 	StartTimeout time.Duration
+	// Launcher elige cómo se lanza el motor: vacío es el de la plataforma
+	// (launchd en macOS, ADR-0032), "direct" un proceso propio en su sesión.
+	// La variable AGENTD_LAUNCHER lo cambia si está vacío.
+	Launcher string
 }
 
 // Status describe el motor conectado.
@@ -46,6 +52,9 @@ type Status struct {
 	Launched bool `json:"launched"`
 	// Agentd es el binario lanzado; vacío si el motor ya corría.
 	Agentd string `json:"agentd,omitempty"`
+	// Via dice cómo se lanzó ("launchd" o "direct", con el motivo si launchd
+	// falló); vacío si el motor ya corría.
+	Via string `json:"via,omitempty"`
 }
 
 // Connect devuelve un cliente ya saludado con el motor, lanzándolo si hace
@@ -71,7 +80,7 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 	if err != nil {
 		return nil, Status{}, err
 	}
-	pid, exited, logPath, err := launch(bin, cfg.Dir)
+	l, err := start(bin, cfg.Dir, cfg.Launcher)
 	if err != nil {
 		return nil, Status{}, err
 	}
@@ -82,15 +91,27 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 	for {
 		c, err := dial(wait, sock, cfg.Client)
 		if err == nil {
-			if c.Hello.PID == pid {
-				return c, status(c, sock, true, bin), nil
+			if l.job != nil {
+				// launchd no lanza un segundo trabajo con la misma etiqueta:
+				// el que responde es el nuestro si su PID es el del trabajo.
+				if !l.job.launched(c.Hello.PID) {
+					return c, status(c, sock, false, ""), nil
+				}
+				st := status(c, sock, true, bin)
+				st.Via = l.via
+				return c, st, nil
+			}
+			if c.Hello.PID == l.pid {
+				st := status(c, sock, true, bin)
+				st.Via = l.via
+				return c, st, nil
 			}
 			// Respondió un motor que lanzó otro cliente a la vez. El nuestro
 			// tiene que salir con "ya corre"; se espera para no dejarlo suelto.
-			if exited != nil {
-				if err := settle(wait, exited, pid); err != nil {
+			if l.exited != nil {
+				if err := settle(wait, l.exited, l.pid); err != nil {
 					c.Close()
-					return nil, Status{}, fmt.Errorf("%w; see %s", err, logPath)
+					return nil, Status{}, fmt.Errorf("%w; see %s", err, l.logPath)
 				}
 			}
 			return c, status(c, sock, false, ""), nil
@@ -99,17 +120,22 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 			return nil, Status{}, fmt.Errorf("the running engine is incompatible with this client: %w", err)
 		}
 		select {
-		case werr := <-exited:
+		case werr := <-l.exited:
 			// Salir con "ya corre" es una carrera con otro cliente que lo lanzó
 			// a la vez: se sigue esperando a ese motor.
 			var ee *exec.ExitError
 			if !(errors.As(werr, &ee) && ee.ExitCode() == exitRunning) {
-				return nil, Status{}, fmt.Errorf("agentd exited before answering (%v); see %s", werr, logPath)
+				return nil, Status{}, fmt.Errorf("agentd exited before answering (%v); see %s", werr, l.logPath)
 			}
-			exited = nil
+			l.exited = nil
 		case <-wait.Done():
-			return nil, Status{}, fmt.Errorf("agentd did not answer within %s: %v; see %s", cfg.StartTimeout, err, logPath)
+			return nil, Status{}, fmt.Errorf("agentd did not answer within %s: %v; see %s", cfg.StartTimeout, err, l.logPath)
 		case <-tick.C:
+			if l.job != nil {
+				if err := l.job.poll(); err != nil {
+					return nil, Status{}, fmt.Errorf("%w; see %s", err, l.logPath)
+				}
+			}
 		}
 	}
 }
@@ -130,6 +156,9 @@ func (cfg *Config) defaults() error {
 	}
 	if cfg.Client == "" {
 		cfg.Client = "client"
+	}
+	if cfg.Launcher == "" {
+		cfg.Launcher = os.Getenv("AGENTD_LAUNCHER")
 	}
 	if cfg.StartTimeout <= 0 {
 		cfg.StartTimeout = 10 * time.Second
@@ -181,17 +210,27 @@ func FindAgentd(explicit string) (string, error) {
 	return "", errors.New("agentd not found next to this program, in $AGENTD_PATH or in PATH")
 }
 
-// launch arranca "agentd serve" en su propia sesión, con la salida en
+// launch es un motor recién lanzado: un proceso propio (pid y exited) o un
+// trabajo de launchd (job).
+type launch struct {
+	pid     int
+	exited  <-chan error
+	job     *job
+	via     string
+	logPath string
+}
+
+// launchDirect arranca "agentd serve" en su propia sesión, con la salida en
 // <dir>/agentd.log. El canal recibe el resultado de Wait cuando el proceso
 // termina, para no dejar zombis.
-func launch(bin, dir string) (int, <-chan error, string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return 0, nil, "", err
+func launchDirect(bin, dir string) (*launch, error) {
+	logPath, err := prepareDir(dir)
+	if err != nil {
+		return nil, err
 	}
-	logPath := filepath.Join(dir, ipc.LogName)
 	logf, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return 0, nil, "", err
+		return nil, err
 	}
 	cmd := exec.Command(bin, "serve", "--dir", dir)
 	cmd.Stdout = logf
@@ -200,11 +239,19 @@ func launch(bin, dir string) (int, <-chan error, string, error) {
 	err = cmd.Start()
 	logf.Close()
 	if err != nil {
-		return 0, nil, "", fmt.Errorf("start %s: %w", bin, err)
+		return nil, fmt.Errorf("start %s: %w", bin, err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	return cmd.Process.Pid, exited, logPath, nil
+	return &launch{pid: cmd.Process.Pid, exited: exited, via: "direct", logPath: logPath}, nil
+}
+
+// prepareDir crea el directorio del motor y devuelve la ruta de su registro.
+func prepareDir(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, ipc.LogName), nil
 }
 
 // installed guarda la última versión leída de cada binario, mientras no
