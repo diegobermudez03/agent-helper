@@ -1,6 +1,6 @@
 # TASK-040: Seguir en otro proveedor al llegar al límite y contador de mensajes
 
-- Estado: Hecha (2026-12-03; el sitio real lo prueba Juan Diego)
+- Estado: Hecha (2026-12-03; probada por Juan Diego en Chrome real)
 - Fase: F3
 - Depende de: TASK-034
 - Modelo sugerido: Opus, esfuerzo medio
@@ -31,5 +31,6 @@ El cupo del plan gratuito es el cuello de botella real (ChatGPT gratis: ~10 mens
 
 ## Notas
 
-- Sin probar en los sitios reales: que Chrome abra el panel lateral de la pestaña nueva (sin gesto puede no abrirse; el indicador de la página lo pide) y los avisos de límite de Gemini y DeepSeek (por palabras, ADR-0024). Lo prueba Juan Diego.
+- 2026-12-03: Juan Diego probó el cambio de chat en Chrome real y funcionó.
+- Siguen sin confirmar en los sitios reales: que Chrome abra el panel lateral de la pestaña nueva (sin gesto puede no abrirse; el indicador de la página lo pide) y los avisos de límite de Gemini y DeepSeek (por palabras, ADR-0024). Lo prueba Juan Diego.
 - Cupo estimado solo para ChatGPT gratis (10 cada 5 h): se ajusta con TASK-025.
