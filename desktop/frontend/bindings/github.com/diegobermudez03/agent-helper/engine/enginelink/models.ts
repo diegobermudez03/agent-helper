@@ -19,4 +19,10 @@ export interface Status {
      * Agentd es el binario lanzado; vacío si el motor ya corría.
      */
     "agentd"?: string;
+
+    /**
+     * Via dice cómo se lanzó ("launchd" o "direct", con el motivo si launchd
+     * falló); vacío si el motor ya corría.
+     */
+    "via"?: string;
 }

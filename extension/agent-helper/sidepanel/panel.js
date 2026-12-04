@@ -495,7 +495,8 @@ function renderChat() {
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
     else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
     return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state },
-      h('div', { class: 'bubble user', name: 'goal' }, r.goal),
+      h('div', { class: 'bubble user', name: 'goal' }, r.goal,
+        r.attachments?.length ? h('div', { class: 'chips', name: 'goal-attachments' }, r.attachments.map((a) => h('span', { class: 'chip', title: a }, a.split('/').pop()))) : null),
       stepsBlock(r, isActive),
       isActive && waiting.map((a) => approvalCard(r, a)),
       isActive && unknown.map((a) => resolveCard(r, a)),
@@ -889,13 +890,16 @@ async function sendMessage() {
   if (!view?.canSend || sending || !message.value.trim()) return
   sending = true
   sendBtn.disabled = true
-  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked })
+  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked, attachments: attached.map((a) => a.path) })
   sending = false
   $('#send-error').textContent = err ?? ''
   $('#send-error').classList.toggle('hidden', !err)
   if (!err) {
     message.value = ''
     summaryTouched = false
+    if (attached.some((a) => !a.in_project)) projectFiles.stale = true
+    attachError('')
+    setAttached([])
   }
   if (view) renderComposer()
 }
@@ -905,6 +909,125 @@ message.addEventListener('keydown', (e) => {
   e.preventDefault()
   sendMessage()
 })
+
+// ---- Archivos adjuntos (TASK-037, ADR-0033) -----------------------------------
+// "Adjuntar archivo…" abre el diálogo de archivos del sistema desde el host
+// (host.pick_files) y el motor comprueba cada archivo (projects.check_files)
+// sin autorizar nada. Las fichas se pueden quitar antes de enviar. Al enviar,
+// runs.start autoriza los de fuera de la carpeta del proyecto, solo ese
+// archivo, y la lista del proyecto (en Permisos) permite quitarlos después.
+
+const MAX_ATTACH = 10
+let attached = [] // [{path, name, kind, size, in_project, shown}]
+let attachProject = ''
+let attachBusy = false
+const attachBtn = $('[name=attach]')
+
+function setAttached(list) {
+  attached = list
+  renderAttachments()
+}
+
+function attachError(text) {
+  $('#attach-error').textContent = text
+  $('#attach-error').classList.toggle('hidden', !text)
+}
+
+function renderAttachments() {
+  const pid = view?.projectId ?? ''
+  if (pid !== attachProject) {
+    // La ruta con que la IA ve cada archivo depende de la carpeta del proyecto.
+    attachProject = pid
+    attached = []
+    attachError('')
+  }
+  attachBtn.disabled = !pid || attachBusy || sending
+  attachBtn.textContent = attachBusy ? 'Elige los archivos en la ventana…' : 'Adjuntar archivo…'
+  attachBtn.title = pid ? 'La IA podrá leer estos archivos; para cambiarlos te pedirá permiso como siempre.' : 'Elige un proyecto primero'
+  $('#attachments').replaceChildren(...attached.map((a, i) => h('span', { class: 'chip', name: 'attachment', 'data-path': a.path, title: a.path },
+    h('span', {}, a.name), h('span', { class: 'muted' }, ` · ${bytes(a.size)}`),
+    !a.in_project && h('span', { class: 'muted', title: 'Fuera de la carpeta del proyecto: el agente solo podrá usar este archivo, no su carpeta.' }, ' · fuera de la carpeta'),
+    h('button', { type: 'button', name: 'remove-attachment', class: 'link', title: 'Quitar', onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, '×'))))
+}
+
+async function pickAttachments() {
+  const pid = view?.projectId
+  if (!pid || attachBusy) return
+  attachBusy = true
+  attachError('')
+  renderAttachments()
+  try {
+    const picked = await rpc('host.pick_files', { prompt: 'Elige los archivos que quieres darle al agente' })
+    if (picked.cancelled || !picked.paths?.length) return
+    const paths = [...new Set([...attached.map((a) => a.path), ...picked.paths])]
+    const r = await rpc('projects.check_files', { project_id: pid, paths: paths.slice(0, MAX_ATTACH) })
+    if (view?.projectId !== pid) return
+    const ok = r.files.filter((f) => !f.error)
+    const errors = r.files.filter((f) => f.error).map((f) => f.error)
+    if (paths.length > MAX_ATTACH) errors.push(`Puedes adjuntar hasta ${MAX_ATTACH} archivos por mensaje.`)
+    // Dos rutas al mismo archivo (una carpeta con enlace) cuentan una vez.
+    const seen = new Set()
+    attached = ok.filter((f) => !seen.has(f.shown) && seen.add(f.shown))
+    attachError(errors.join(' '))
+  } catch (err) {
+    attachError(err.code === 'unsupported' ? 'Este equipo no tiene un diálogo de archivos que la extensión pueda abrir.' : err.code === 'busy' ? 'Ya hay una ventana para elegir abierta.' : `No se pudo adjuntar: ${err.message}`)
+  } finally {
+    attachBusy = false
+    renderAttachments()
+  }
+}
+attachBtn.addEventListener('click', trusted(pickAttachments))
+
+// Lista de archivos de fuera de la carpeta autorizados en el proyecto.
+const projectFiles = { projectId: '', list: [], stale: true, error: '' }
+let lastFilesKey = ''
+
+async function refreshProjectFiles() {
+  const pid = view?.projectId ?? ''
+  projectFiles.stale = false
+  if (!pid) {
+    Object.assign(projectFiles, { projectId: '', list: [], error: '' })
+  } else {
+    try {
+      const r = await rpc('projects.attachments', { project_id: pid })
+      Object.assign(projectFiles, { projectId: pid, list: r.attachments ?? [], error: '' })
+    } catch (err) {
+      Object.assign(projectFiles, { projectId: pid, error: err.message })
+    }
+  }
+  renderProjectFiles()
+}
+
+function renderProjectFiles() {
+  const pid = view?.projectId ?? ''
+  if (pid !== projectFiles.projectId || projectFiles.stale) {
+    if (!projectFiles.loading) {
+      projectFiles.loading = true
+      refreshProjectFiles().finally(() => (projectFiles.loading = false))
+    }
+    return
+  }
+  const key = JSON.stringify([pid, projectFiles.list, projectFiles.error])
+  if (key === lastFilesKey) return
+  lastFilesKey = key
+  const box = $('#project-files')
+  if (!pid || (!projectFiles.list.length && !projectFiles.error)) return box.replaceChildren()
+  box.replaceChildren(...kids(
+    h('h3', {}, 'Archivos de fuera de la carpeta'),
+    h('p', { class: 'muted small' }, 'Adjuntaste estos archivos en el proyecto. El agente puede leerlos y, con tu aprobación, cambiarlos; nada más de sus carpetas. Quitar uno le quita el acceso.'),
+    h('ul', { class: 'files', name: 'project-files' }, projectFiles.list.map((a) => h('li', { 'data-id': a.id, title: a.path },
+      h('span', {}, a.name), h('span', { class: 'muted small' }, a.missing ? ' · ya no está' : ` · ${bytes(a.size)}`), ' ',
+      btn('detach', 'Quitar', async () => {
+        try {
+          const r = await rpc('projects.detach', { project_id: pid, attachment_id: a.id })
+          Object.assign(projectFiles, { list: r.attachments ?? [], error: '' })
+        } catch (err) {
+          projectFiles.error = err.message
+        }
+        renderProjectFiles()
+      }, 'link')))),
+    projectFiles.error && h('p', { class: 'err small', name: 'project-files-error' }, projectFiles.error)))
+}
 
 // ---- Diagnóstico ---------------------------------------------------------------
 
@@ -1526,6 +1649,8 @@ function render() {
   renderSend()
   renderPermissions()
   renderComposer()
+  renderAttachments()
+  renderProjectFiles()
   if (history.projectId !== v.projectId) refreshHistory()
   else renderHistory()
 }

@@ -28,7 +28,7 @@ const PICK_TIMEOUT_MS = 11 * 60_000
 
 // Métodos que un script de contenido puede pedir.
 const ALLOWED = new Set([
-  'host.pick_folder',
+  'host.pick_folder', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach',
   'providers.list', 'projects.list', 'projects.add', 'projects.create', 'projects.get', 'projects.update',
   'projects.set_memory', 'projects.summary', 'projects.history',
   'chats.list', 'chats.create',
@@ -46,7 +46,8 @@ const ALLOWED = new Set([
 // usuario en el panel: la página del proveedor no la puede pedir.
 // Las versiones y el informe para soporte (TASK-041) también son del panel,
 // y el estado y la reparación del Python incluido (TASK-031).
-const PANEL_ONLY = new Set(['mcp.save', 'mcp.remove', 'mcp.test', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'env.status', 'env.repair'])
+// Adjuntar archivos (ADR-0033) también: elegirlos, comprobarlos y quitarlos.
+const PANEL_ONLY = new Set(['host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'env.status', 'env.repair'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'env.status'])
@@ -68,7 +69,7 @@ function post(method, params) {
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(rpcError('timeout', `${method}: no answer from the engine`))
-    }, method === 'host.pick_folder' ? PICK_TIMEOUT_MS : TIMEOUT_MS)
+    }, method === 'host.pick_folder' || method === 'host.pick_files' ? PICK_TIMEOUT_MS : TIMEOUT_MS)
     pending.set(id, { resolve, reject, timer })
     try {
       port.postMessage({ id, method, params })
@@ -131,6 +132,29 @@ async function rpc(method, params) {
 
 const tabKey = (tabId) => `tab:${tabId}`
 
+// Archivos adjuntos (ADR-0033): runs.start llega desde el script de contenido,
+// que corre dentro de la página del proveedor. Para que una página no pueda
+// autorizar archivos por su cuenta, solo pasan rutas que el usuario eligió en
+// el diálogo del sistema desde el panel (host.pick_files) en esta sesión del
+// navegador. chrome.storage.session no es visible para los scripts de
+// contenido.
+const PICKED_KEY = 'picked-files'
+const MAX_PICKED = 500
+
+async function rememberPicked(paths) {
+  const prev = (await chrome.storage.session.get(PICKED_KEY))[PICKED_KEY] ?? []
+  const next = [...prev.filter((p) => !paths.includes(p)), ...paths].slice(-MAX_PICKED)
+  await chrome.storage.session.set({ [PICKED_KEY]: next })
+}
+
+async function checkAttachments(params) {
+  const list = params?.attachments
+  if (list == null) return
+  if (!Array.isArray(list)) throw rpcError('invalid', 'attachments must be a list of paths')
+  const picked = new Set((await chrome.storage.session.get(PICKED_KEY))[PICKED_KEY] ?? [])
+  if (!list.every((p) => typeof p === 'string' && picked.has(p))) throw rpcError('not_allowed', 'attached files must be chosen in the side panel')
+}
+
 const PANEL_PAGE = 'sidepanel/panel.html'
 const isPanel = (sender) => !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(PANEL_PAGE))
 
@@ -151,7 +175,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         // La URL del remitente distingue al panel (también abierto como
         // pestaña) de un script de contenido, cuya URL es la de la página.
         if (PANEL_ONLY.has(msg.method) && !sender.url?.startsWith(chrome.runtime.getURL(PANEL_PAGE))) throw rpcError('not_allowed', `method ${msg.method} is only available to the side panel`)
-        return { result: await rpc(msg.method, msg.params ?? {}) }
+        if (msg.method === 'runs.start') await checkAttachments(msg.params)
+        const result = await rpc(msg.method, msg.params ?? {})
+        if (msg.method === 'host.pick_files' && Array.isArray(result?.paths)) await rememberPicked(result.paths)
+        return { result }
       case 'tab:get':
         return { value: (await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)] ?? null }
       case 'tab:set':

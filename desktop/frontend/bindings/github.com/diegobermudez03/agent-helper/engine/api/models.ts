@@ -264,7 +264,14 @@ export interface Run {
     "id": string;
     "project_id": string;
     "chat_id": string;
+
+    /**
+     * Goal es el mensaje del usuario, sin la lista de adjuntos que el motor
+     * le añadió para la IA; esa lista va en Attachments (rutas como las ve
+     * la IA).
+     */
     "goal": string;
+    "attachments"?: string[] | null;
 
     /**
      * Workdir es la carpeta donde trabaja la ejecución, fijada al crearla.

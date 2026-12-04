@@ -120,3 +120,12 @@ ul.tools{margin:0;padding:0 0 0 16px;font:12px/1.4 ui-monospace,Menlo,monospace}
 .md th,.md td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top}
 .md th{background:var(--code)}
 .md a{color:var(--accent)}
+/* Archivos adjuntos (TASK-037) */
+.attach-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:1px 6px;border:1px solid var(--line);border-radius:10px;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chip > span:first-child{overflow:hidden;text-overflow:ellipsis}
+.chip button{padding:0 2px;font-size:13px;line-height:1}
+.bubble.user .chips{margin-top:6px}
+ul.files{list-style:none;padding:0;margin:4px 0}
+ul.files li{font-size:12px;overflow-wrap:anywhere}

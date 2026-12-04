@@ -1,0 +1,5 @@
+[
+  "Leo el archivo que adjuntaste.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_file\", \"args\": {\"path\": \"@attached/tesis.pdf\"}}, {\"tool\": \"read_file\", \"args\": {\"path\": \"@attached/vecino.txt\"}}]}\n```",
+  "Ya lo leí. Escribo el resumen en el proyecto.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"resumen.md\", \"base_version\": \"new\", \"content\": \"# Resumen de la tesis\\n\\n- Los bosques secos guardan carbono.\\n\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: escrib\\u00ed **resumen.md** con la idea de tu tesis.\", \"memory\": \"Goal: resumir la tesis adjunta\\nState: resumen.md escrito\"}\n```"
+]

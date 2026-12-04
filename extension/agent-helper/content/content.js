@@ -367,7 +367,7 @@
 
   // ---- Ejecución en curso -------------------------------------------------
 
-  async function startRun(text, withSummary) {
+  async function startRun(text, withSummary, attachments) {
     text = String(text ?? '').trim()
     if (!text) return 'Escribe un mensaje.'
     if (!projectId()) return 'Elige un proyecto.'
@@ -386,6 +386,9 @@
     // completas otra vez: cuesta texto, no mensajes.
     const fresh = !pageMarkers(page.variant).length
     const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh, paid_plan: prefsFor(page.site).paid }
+    // Archivos elegidos en el panel (ADR-0033): el service worker solo deja
+    // pasar rutas que el usuario eligió en el diálogo del sistema.
+    if (Array.isArray(attachments) && attachments.length) params.attachments = attachments.map(String)
     let run
     try {
       run = await rpc('runs.start', { chat_id: chatId, ...params })
@@ -717,7 +720,7 @@
       }))
       const proposal = r.memory_proposal ?? ''
       return {
-        id: r.id, goal: r.goal, state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
+        id: r.id, goal: r.goal, attachments: r.attachments ?? [], state: r.state, reason: r.reason ?? '', final_text: r.final_text ?? '', step_count: r.step_count,
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
         handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0 })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
@@ -821,7 +824,7 @@
         typePath = !!m.value
         return null
       case 'send':
-        return startRun(m.text, m.withSummary)
+        return startRun(m.text, m.withSummary, m.attachments)
       case 'insert':
         insertRequested = true
         return null

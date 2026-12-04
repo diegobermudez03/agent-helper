@@ -17,6 +17,7 @@
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
+//   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
@@ -873,6 +874,81 @@ try {
     check(!md.img && md.text.includes('<img src=x onerror=alert(1)>') && J(md.links) === J(['https://example.org/guia']),
       `documentos: el HTML del chat se muestra como texto y solo hay enlaces http(s) (${J(md.links)})`)
     await q.shot('18-documentos')
+    await q.close()
+    await p.close()
+  }
+
+  // Adjuntar archivos desde el panel (TASK-037, ADR-0033): el diálogo de
+  // archivos (simulado) devuelve un PDF de fuera de la carpeta del proyecto; la
+  // IA lo lee como @attached/tesis.pdf y escribe un resumen en el proyecto.
+  if (!only || only === 'attach') {
+    const dir = folder('proj-attach')
+    const outside = join(base, 'fuera')
+    mkdirSync(outside)
+    const pdf = join(outside, 'tesis.pdf')
+    writeFileSync(pdf, simplePDF([['Tesis de grado', 'Los bosques secos guardan carbono.']]))
+    writeFileSync(join(outside, 'vecino.txt'), 'privado\n')
+    writeFileSync(join(outside, 'otro.txt'), 'otro\n')
+    writeFileSync(join(outside, 'clave.pem'), 'pem\n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=attach&conv=att1', 'adjuntos')
+    const q = await openPanel(p.tabId, 'adjuntos', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'adjuntos: modo manual')
+    }
+    await newProject(q, 'Adjuntos', dir, 'adjuntos')
+    const chips = `[...document.querySelectorAll('#attachments [name=attachment]')].map((c) => c.firstChild.textContent).join(',')`
+    // Dos archivos y una clave: la clave se rechaza; otro.txt se quita antes de enviar.
+    writeFileSync(nextPick, [pdf, join(outside, 'otro.txt'), join(outside, 'clave.pem')].join('\n') + '\n')
+    await q.click(Q('[name=attach]'))
+    check(await q.until(`${chips} === 'tesis.pdf,otro.txt'`), `adjuntos: el diálogo devuelve los archivos y el panel los muestra como fichas (${await q.ev(chips)})`)
+    check(await q.ev(`${Q('#attach-error')}.textContent.includes('clave.pem') && ${Q('#attach-error')}.textContent.includes('claves')`), 'adjuntos: una clave no se puede adjuntar')
+    check(await q.ev(`${Q('#attachments [name=attachment]')}.textContent.includes('fuera de la carpeta')`), 'adjuntos: la ficha dice que el archivo está fuera de la carpeta')
+    await q.shot('22-adjuntos-fichas')
+    await q.click(`document.querySelectorAll('#attachments [name=remove-attachment]')[1]`)
+    check(await q.until(`${chips} === 'tesis.pdf'`), 'adjuntos: una ficha se quita antes de enviar')
+    const runId = await panelSends(q, 'Resume mi tesis en resumen.md', 'adjuntos')
+    check(await q.until(`${chips} === '' && ${Q('#attach-error')}.classList.contains('hidden')`), 'adjuntos: al enviar, las fichas y el aviso se vacían')
+    const first = await userSends(p, V.a, 'adjuntos paso 1', 0)
+    check(first.includes('Attached files (chosen by the user; read them with read_file):') && first.includes('- "@attached/tesis.pdf" (PDF, ') &&
+      first.includes('$ATTACHED_') && !first.includes(outside), 'adjuntos: el mensaje lleva la referencia del adjunto, sin su ruta real')
+    const second = await userSends(p, V.a, 'adjuntos paso 2', 1)
+    check(second.includes('Los bosques secos guardan carbono.'), 'adjuntos: la IA lee el PDF adjunto')
+    check(second.includes('@attached/vecino.txt') && second.includes('not an attached file'), 'adjuntos: el vecino del adjunto sigue fuera de alcance')
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'adjuntos: el resumen espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    await userSends(p, V.a, 'adjuntos paso 3', 2)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'adjuntos: la tarea termina')
+    const md = existsSync(join(dir, 'resumen.md')) ? readFileSync(join(dir, 'resumen.md'), 'utf8') : ''
+    check(md.includes('bosques secos'), 'adjuntos: resumen.md escrito en el proyecto')
+    const goal = await q.ev(`${cycle(runId)}.querySelector('[name=goal]').textContent`)
+    check(goal.startsWith('Resume mi tesis en resumen.md') && goal.endsWith('tesis.pdf') && !goal.includes('Attached files'),
+      `adjuntos: el mensaje del panel muestra el adjunto como ficha, sin la lista para la IA (${goal})`)
+    // La lista del proyecto, en Permisos, y quitar el adjunto.
+    await q.click(Q('#perm-settings summary'))
+    check(await q.until(`${Q('[name=project-files] li')}?.textContent.includes('tesis.pdf')`), 'adjuntos: Permisos lista el archivo de fuera de la carpeta')
+    await q.shot('23-adjuntos-permisos')
+    await q.click(Q('[name=project-files] [name=detach]'))
+    check(await q.until(`!${Q('[name=project-files]')}`), 'adjuntos: se quita desde el panel')
+    const pid = await q.ev(ds('projectId'))
+    const left = await swEval(`self.agentHelper.rpc('projects.attachments', { project_id: ${J(pid)} }).then((r) => r.attachments.length)`)
+    check(left === 0, 'adjuntos: el motor ya no lo autoriza')
+    // Un script de contenido (corre en la página del proveedor) no puede
+    // adjuntar un archivo que el usuario no eligió en el diálogo.
+    await cdp('Runtime.enable', {}, p.session)
+    await sleep(300)
+    const cs = contexts.find((c) => c.session === p.session && c.auxData?.type === 'isolated' && c.origin?.includes(expectedId))
+    if (check(!!cs, 'adjuntos: se encuentra el contexto del script de contenido')) {
+      const r = await cdp('Runtime.evaluate', { contextId: cs.id, awaitPromise: true, returnByValue: true,
+        expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'runs.start', params: { chat_id: 'x', goal: 'lee', attachments: [${J(join(outside, 'vecino.txt'))}] } })` }, p.session)
+      const r2 = await cdp('Runtime.evaluate', { contextId: cs.id, awaitPromise: true, returnByValue: true,
+        expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'host.pick_files', params: {} })` }, p.session)
+      check(r.result.value?.error?.code === 'not_allowed' && r2.result.value?.error?.code === 'not_allowed',
+        `adjuntos: un script de contenido no puede adjuntar ni abrir el diálogo (${J(r.result.value)} ${J(r2.result.value)})`)
+    }
     await q.close()
     await p.close()
   }
