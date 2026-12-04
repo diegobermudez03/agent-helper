@@ -46,6 +46,8 @@ Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herram
 
 Segunda prueba real (2026-12-03): el entorno quedó "Listo" y la IA editó el Excel, pero `uvx mcp-server-time` falló con `library load disallowed by system policy` (`pydantic_core`, con la marca de Chrome). El motor seguía corriendo como hijo del host: `register-host.sh` cerró el motor viejo, pero el host viejo, aún conectado a Chrome, relanzó el motor nuevo con su código anterior. Corrección: `register-host.sh` cierra primero los hosts de su carpeta (la extensión se reconecta y Chrome abre el host nuevo). `host-e2e.mjs` en verde.
 
+Tercera prueba real (2026-12-03): el motor ya corría bajo launchd ("launched via launchd"), pero `uvx` reutilizó el paquete de su caché descargado a las 20:40 con la marca, y `pydantic_core` volvió a fallar. Corrección: el motor quita la marca de toda la carpeta del Python incluido en cada arranque, también con el entorno ya listo (`TestStartClearsQuarantineOfReadyEnv`).
+
 ## Notas
 
 - Licencias: ver ADR-0031 (todas permisivas; `fpdf2` descartado por LGPL).

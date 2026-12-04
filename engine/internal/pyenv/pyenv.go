@@ -142,6 +142,8 @@ type Env struct {
 	st      Status
 	usable  string // carpeta del entorno al que apuntan los guiones
 	running bool
+	// cleared dice si ya se quitó la marca de cuarentena en este arranque.
+	cleared bool
 	done    chan struct{}
 }
 
@@ -265,7 +267,22 @@ func (e *Env) Vars() []string {
 func (e *Env) Start(ctx context.Context) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !e.Available() || e.running || e.st.State == StateReady {
+	if !e.Available() {
+		return
+	}
+	// Lo que se escribió con la marca de cuarentena (un motor anterior, hijo
+	// de Chrome, o lanzado sin launchd) no se puede ejecutar: Python, las
+	// bibliotecas y las herramientas de uvx de su caché (ADR-0032). Se limpia
+	// en cada arranque, antes de que comandos o servidores MCP lo usen.
+	if !e.cleared {
+		e.cleared = true
+		if n, err := clearQuarantine(e.cfg.Dir); err != nil {
+			e.cfg.Logf("pyenv: cannot clear the quarantine mark: %v", err)
+		} else if n > 0 {
+			e.cfg.Logf("pyenv: cleared the quarantine mark from %d files", n)
+		}
+	}
+	if e.running || e.st.State == StateReady {
 		return
 	}
 	e.startLocked(ctx)

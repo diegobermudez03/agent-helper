@@ -56,3 +56,33 @@ func TestClearsQuarantine(t *testing.T) {
 		t.Errorf("missing dir: %d %v", n, err)
 	}
 }
+
+// Un entorno listo cuya caché de uv tiene archivos con la marca (uvx bajo un
+// motor anterior) se limpia al arrancar, sin preparar nada.
+func TestStartClearsQuarantineOfReadyEnv(t *testing.T) {
+	dir := t.TempDir()
+	f := &fakeUV{t: t}
+	e := newEnv(t, dir, f)
+	e.Start(context.Background())
+	e.Wait()
+	lib := filepath.Join(dir, "cache", "archive-v0", "x", "lib", "_core.so")
+	if err := os.MkdirAll(filepath.Dir(lib), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lib, []byte("so"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Lsetxattr(lib, quarantineAttr, []byte("0081;6b11c5d0;Chrome;"), 0); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.count()
+	e2 := newEnv(t, dir, f)
+	e2.Start(context.Background())
+	e2.Wait()
+	if st := e2.Status(); st.State != StateReady || f.count() != calls {
+		t.Fatalf("status %+v, %d new uv calls", st, f.count()-calls)
+	}
+	if hasQuarantine(lib) {
+		t.Error("cached library still quarantined")
+	}
+}
