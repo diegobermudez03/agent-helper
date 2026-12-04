@@ -27,6 +27,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/quarantine"
+	"github.com/diegobermudez03/agent-helper/engine/internal/shim"
 )
 
 // Python es la versión que se pide a uv. Con la versión de uv fijada en la
@@ -276,7 +279,7 @@ func (e *Env) Start(ctx context.Context) {
 	// en cada arranque, antes de que comandos o servidores MCP lo usen.
 	if !e.cleared {
 		e.cleared = true
-		if n, err := clearQuarantine(e.cfg.Dir); err != nil {
+		if n, err := quarantine.Clear(e.cfg.Dir); err != nil {
 			e.cfg.Logf("pyenv: cannot clear the quarantine mark: %v", err)
 		} else if n > 0 {
 			e.cfg.Logf("pyenv: cleared the quarantine mark from %d files", n)
@@ -322,6 +325,9 @@ func (e *Env) startLocked(ctx context.Context) {
 
 // Wait espera a que termine la preparación en curso, si la hay.
 func (e *Env) Wait() {
+	if e == nil {
+		return
+	}
 	e.mu.Lock()
 	done := e.done
 	e.mu.Unlock()
@@ -400,7 +406,7 @@ func (e *Env) build(ctx context.Context) (string, error) {
 		if err == nil {
 			// Lo que uv acaba de escribir (o un Python de un intento anterior)
 			// no puede llevar la marca de cuarentena: macOS lo mataría.
-			if n, qerr := clearQuarantine(e.cfg.Dir); qerr != nil {
+			if n, qerr := quarantine.Clear(e.cfg.Dir); qerr != nil {
 				e.cfg.Logf("pyenv: cannot clear the quarantine mark: %v", qerr)
 			} else if n > 0 {
 				e.cfg.Logf("pyenv: cleared the quarantine mark from %d files", n)
@@ -531,45 +537,30 @@ func (e *Env) writeShimsLocked() error {
 		return err
 	}
 	uvDir := filepath.Dir(e.cfg.UV)
-	shims := map[string]shim{
-		"uv":  {target: e.cfg.UV},
-		"uvx": {target: filepath.Join(uvDir, uvxName)},
+	shims := map[string]shim.Spec{
+		"uv":  {Target: e.cfg.UV},
+		"uvx": {Target: filepath.Join(uvDir, uvxName)},
 	}
 	if e.usable != "" {
 		py := venvPython(e.usable)
 		for _, n := range []string{"python3", "python"} {
-			shims[n] = shim{target: py}
+			shims[n] = shim.Spec{Target: py}
 		}
 		for _, n := range []string{"pip3", "pip"} {
-			shims[n] = shim{target: py, args: []string{"-m", "pip"}}
+			shims[n] = shim.Spec{Target: py, Args: []string{"-m", "pip"}}
 		}
 	} else {
 		msg := e.notReadyText()
 		for _, n := range []string{"python3", "python", "pip3", "pip"} {
-			shims[n] = shim{message: msg}
+			shims[n] = shim.Spec{Message: msg}
 		}
 	}
 	for name, s := range shims {
-		if err := writeShim(bin, name, s); err != nil {
+		if err := shim.Write(bin, name, s); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// shim es un programa de bin/: reenvía a target (con args delante) o, sin
-// target, imprime message y sale con 1.
-type shim struct {
-	target  string
-	args    []string
-	message string
-}
-
-func writeShim(dir, name string, s shim) error {
-	path := filepath.Join(dir, shimFile(name))
-	tmp := filepath.Join(dir, "."+shimFile(name)+".tmp")
-	if err := os.WriteFile(tmp, []byte(shimText(s)), 0o755); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
+func shimFile(name string) string { return shim.File(name) }

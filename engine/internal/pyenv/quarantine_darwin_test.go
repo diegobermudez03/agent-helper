@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/quarantine"
 )
 
 func hasQuarantine(p string) bool {
-	_, err := unix.Lgetxattr(p, quarantineAttr, make([]byte, 128))
+	_, err := unix.Lgetxattr(p, quarantine.Attr, make([]byte, 128))
 	return err == nil
 }
 
@@ -32,7 +34,7 @@ func TestClearsQuarantine(t *testing.T) {
 			if err := os.WriteFile(python, []byte("bin"), 0o755); err != nil {
 				return nil, err
 			}
-			if err := unix.Lsetxattr(python, quarantineAttr, mark, 0); err != nil {
+			if err := unix.Lsetxattr(python, quarantine.Attr, mark, 0); err != nil {
 				return nil, err
 			}
 		case len(args) >= 1 && args[0] == "venv":
@@ -51,7 +53,7 @@ func TestClearsQuarantine(t *testing.T) {
 	if hasQuarantine(python) {
 		t.Error("python still quarantined")
 	}
-	n, err := clearQuarantine(filepath.Join(dir, "missing"))
+	n, err := quarantine.Clear(filepath.Join(dir, "missing"))
 	if n != 0 || err != nil {
 		t.Errorf("missing dir: %d %v", n, err)
 	}
@@ -72,7 +74,7 @@ func TestStartClearsQuarantineOfReadyEnv(t *testing.T) {
 	if err := os.WriteFile(lib, []byte("so"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := unix.Lsetxattr(lib, quarantineAttr, []byte("0081;6b11c5d0;Chrome;"), 0); err != nil {
+	if err := unix.Lsetxattr(lib, quarantine.Attr, []byte("0081;6b11c5d0;Chrome;"), 0); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.count()
