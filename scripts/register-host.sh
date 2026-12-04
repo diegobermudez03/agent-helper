@@ -140,6 +140,12 @@ echo "registered $manifest -> $path (engine $version, extension $ext_version)"
 
 # El motor que corría con los binarios anteriores se cierra (sus tareas siguen
 # en la base y se reanudan); el host lanza el nuevo cuando Chrome lo necesite.
+# Antes se cierran los hosts viejos que sigan conectados a Chrome: si no, uno
+# de ellos relanzaría el motor nuevo con su código viejo (p. ej. como hijo
+# suyo, con la cuarentena de Chrome, ADR-0032). La extensión se reconecta
+# sola y Chrome abre el host nuevo.
+pkill -TERM -f "^$OUT/agentd-host" 2>/dev/null || true
+sleep 0.3
 if [ -n "$engine_dir" ]; then
   pkill -TERM -f "agentd serve --dir $engine_dir" 2>/dev/null || true
 else

@@ -44,6 +44,8 @@ Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herram
 - `cd engine && go test -race ./...`, `go vet ./...` y `gofmt -l .` en verde; `desktop`: `go test -race .` en verde. Nuevas: `enginelink` corre sus pruebas con launchd y con el lanzamiento directo (el motor de launchd tiene como padre a launchd; el directo, al cliente), plist válido con `plutil` (rutas con espacios, `&`, `<`), un motor que falla bajo launchd da su código de salida enseguida; `pyenv` (`TestClearsQuarantine`: un Python con la marca se limpia antes del paso del entorno).
 - `node scripts/host-e2e.mjs` en Chrome real: el host lanza por launchd ("launched via launchd" en su registro) y la base del motor no tiene la marca. `node scripts/kit-e2e.mjs`: igual con el kit en cuarentena, y desinstalar descarga el trabajo de launchd.
 
+Segunda prueba real (2026-12-03): el entorno quedó "Listo" y la IA editó el Excel, pero `uvx mcp-server-time` falló con `library load disallowed by system policy` (`pydantic_core`, con la marca de Chrome). El motor seguía corriendo como hijo del host: `register-host.sh` cerró el motor viejo, pero el host viejo, aún conectado a Chrome, relanzó el motor nuevo con su código anterior. Corrección: `register-host.sh` cierra primero los hosts de su carpeta (la extensión se reconecta y Chrome abre el host nuevo). `host-e2e.mjs` en verde.
+
 ## Notas
 
 - Licencias: ver ADR-0031 (todas permisivas; `fpdf2` descartado por LGPL).
