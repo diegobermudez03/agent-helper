@@ -1,0 +1,4 @@
+[
+  "Uso el Node incluido.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"node -v; npx -y @modelcontextprotocol/server-everything; echo \\\"cache=$npm_config_cache\\\"\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: el Node incluido respondió.\"}\n```"
+]

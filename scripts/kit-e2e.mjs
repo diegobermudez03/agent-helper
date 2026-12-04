@@ -149,8 +149,10 @@ try {
 
   // Desinstalar sin y con datos.
   mkdirSync(join(engineDir, 'pyenv', 'envs'), { recursive: true })
+  mkdirSync(join(engineDir, 'nodeenv', 'npm-cache'), { recursive: true })
   sh(join(kit, 'desinstalar.sh'))
   check(!existsSync(join(engineDir, 'pyenv')), 'uninstall removes the bundled Python')
+  check(!existsSync(join(engineDir, 'nodeenv')), 'uninstall removes the bundled Node.js and its npm cache')
   check(!jobLoaded(), 'uninstall unloads the launchd job')
   check(!existsSync(manifestPath) && !existsSync(binDir) && !existsSync(join(work, 'extension')), 'uninstall removes host, binaries and extension copy')
   check(existsSync(engineDir) && existsSync(join(work, 'practica')), 'uninstall keeps data by default')

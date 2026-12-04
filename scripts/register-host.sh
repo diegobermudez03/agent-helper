@@ -20,7 +20,8 @@
 # Sin --extension-id se autorizan las dos extensiones de desarrollo:
 # extension/agent-helper y extension/host-test (ids fijos por su "key").
 # Con --engine-dir el manifiesto apunta a un envoltorio que fija
-# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory, AGENTD_TRASH=off, AGENTD_UV=off),
+# AGENT_HELPER_DIR (y AGENTD_KEYRING=memory, AGENTD_TRASH=off, AGENTD_UV=off,
+# AGENTD_NODE=off),
 # para no tocar el motor, la base, el llavero ni la papelera reales. Con --picker el
 # envoltorio fija AGENT_HELPER_PICKER: el host usa ese comando en lugar del
 # diálogo de carpetas del sistema (pruebas).
@@ -30,6 +31,8 @@
 # primera vez (TASK-031, ADR-0031; descarga ~70 MB). Sin red, sigue sin uv.
 # Un motor de prueba (--engine-dir) no lo usa (AGENTD_UV=off), salvo que el
 # entorno de Chrome traiga otro AGENTD_UV (un uv simulado en las pruebas).
+# Con uv al lado, el motor descarga también Node.js de nodejs.org (TASK-047,
+# ADR-0035; ~30 MB); un motor de prueba no (AGENTD_NODE=off).
 #
 # Cada registro compila una versión distinta (0.1.0-dev+<commit>.<fecha>) y,
 # al final, cierra el motor que use estos binarios: el siguiente contacto de
@@ -112,9 +115,9 @@ if [ -n "$engine_dir$picker" ]; then
   {
     printf '#!/bin/sh\n'
     # Un motor de prueba guarda los secretos de MCP en memoria (nunca en el
-    # llavero real), no usa la papelera del sistema ni descarga el Python
-    # incluido.
-    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\nexport AGENTD_UV="${AGENTD_UV:-off}"\n' "$engine_dir"
+    # llavero real), no usa la papelera del sistema ni descarga el Python y
+    # el Node incluidos.
+    [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\nexport AGENTD_UV="${AGENTD_UV:-off}"\nexport AGENTD_NODE="${AGENTD_NODE:-off}"\n' "$engine_dir"
     [ -n "$picker" ] && printf 'export AGENT_HELPER_PICKER=%q\n' "$picker"
     printf 'exec %q "$@"\n' "$OUT/agentd-host"
   } > "$path"

@@ -1224,7 +1224,8 @@ async function supportReport() {
       `Reinicio pendiente: ${yesNo(rep.restart_pending)}`,
       `Conectores: ${rep.mcp_servers} (${rep.mcp_enabled} encendidos, ${rep.mcp_running} en marcha)`,
       `Llavero: ${rep.keyring}; papelera: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`,
-      `Python incluido: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`)
+      `Python incluido: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`,
+      `Node.js incluido: ${rep.node?.state ?? '?'}${rep.node?.version ? ' ' + rep.node.version : ''}${rep.node?.error ? ` (${rep.node.error})` : ''}`)
   }
   L.push('', '== Página ==')
   if (!port) L.push('Sin pestaña de chat conectada.')
@@ -1288,28 +1289,92 @@ function renderPyenv() {
   if (st?.state === 'preparing') pyenvTimer = setTimeout(refreshPyenv, 2000)
 }
 
-async function refreshPyenv() {
+// env.status trae los dos componentes del entorno incluido: Python y Node.
+async function refreshEnv() {
   try {
-    pyenv = (await rpc('env.status')).python
+    const st = await rpc('env.status')
+    pyenv = st.python
+    nodeenv = st.node ?? null
+    pyenvError = nodeenvError = ''
+  } catch (err) {
+    pyenv = nodeenv = null
+    pyenvError = nodeenvError = err.message
+  }
+  renderPyenv()
+  renderNodeenv()
+}
+const refreshPyenv = refreshEnv
+
+async function repairPyenv() {
+  try {
+    pyenv = (await rpc('env.repair', { component: 'python' })).python
     pyenvError = ''
   } catch (err) {
-    pyenv = null
     pyenvError = err.message
   }
   renderPyenv()
 }
 
-async function repairPyenv() {
-  try {
-    pyenv = (await rpc('env.repair')).python
-    pyenvError = ''
-  } catch (err) {
-    pyenvError = err.message
-  }
-  renderPyenv()
+// ---- Node incluido (TASK-047, ADR-0035) ---------------------------------------
+
+const NODEENV_PHASE = {
+  download: 'descargando Node.js',
+  extract: 'abriendo el archivo',
+  check: 'comprobando que arranca',
 }
-refreshPyenv()
-$('#help').addEventListener('toggle', () => $('#help').open && refreshPyenv())
+let nodeenv = null
+let nodeenvError = ''
+let nodeenvTimer = null
+const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
+
+function renderNodeenv() {
+  const box = $('#nodeenv-box')
+  const st = nodeenv
+  body.dataset.nodeenv = st?.state ?? ''
+  let text = ''
+  let action = ''
+  let detail = ''
+  if (!st) text = nodeenvError ? `El motor no respondió (${nodeenvError}).` : 'Consultando…'
+  else if (st.state === 'unavailable') text = 'Esta instalación no trae el Node.js incluido.'
+  else if (st.state === 'missing') {
+    text = 'Aún no se ha preparado: se descarga después del Python incluido.'
+    action = 'Preparar'
+  } else if (st.state === 'preparing') {
+    text = `Preparando: paso ${st.step} de ${st.steps}, ${NODEENV_PHASE[st.phase] ?? st.phase}`
+    if (st.phase === 'download' && st.downloaded) text += st.total ? ` (${mb(st.downloaded)} de ${mb(st.total)} MB)` : ` (${mb(st.downloaded)} MB)`
+    text += '.'
+    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Node.js ${st.version}).`
+  } else if (st.state === 'ready') {
+    text = `Listo: Node.js ${st.version}. Los conectores que se lanzan con npx arrancan con él, y la IA puede usar node, npm y npx en sus comandos.`
+    action = 'Reparar'
+  } else if (st.state === 'error') {
+    text = st.network
+      ? 'No se pudo descargar Node.js: parece que no hay conexión a internet. Conéctate y pulsa Reintentar.'
+      : 'No se pudo preparar Node.js. Pulsa Reintentar; si vuelve a fallar, copia el informe para soporte.'
+    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Node.js ${st.version}).`
+    action = 'Reintentar'
+    detail = [st.error, st.detail].filter(Boolean).join('\n')
+  }
+  box.replaceChildren(
+    h('p', { class: 'small', name: 'nodeenv-text' }, text),
+    detail && h('details', { class: 'small' }, h('summary', {}, 'Detalle'), h('pre', { class: 'small', name: 'nodeenv-detail' }, detail)),
+    action && h('div', { class: 'row' }, btn('nodeenv-repair', action, repairNodeenv)),
+  )
+  clearTimeout(nodeenvTimer)
+  if (st?.state === 'preparing' || st?.state === 'missing') nodeenvTimer = setTimeout(refreshEnv, st.state === 'preparing' ? 1000 : 5000)
+}
+
+async function repairNodeenv() {
+  try {
+    nodeenv = (await rpc('env.repair', { component: 'node' })).node
+    nodeenvError = ''
+  } catch (err) {
+    nodeenvError = err.message
+  }
+  renderNodeenv()
+}
+refreshEnv()
+$('#help').addEventListener('toggle', () => $('#help').open && refreshEnv())
 
 $('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
   'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))

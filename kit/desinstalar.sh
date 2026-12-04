@@ -4,7 +4,7 @@
 #   bash desinstalar.sh [--borrar-datos]
 #
 # Detiene el motor, quita el registro del host en Chrome, los binarios, el
-# Python incluido y la copia de la extensión. Deja ~/AgentHelper/practica y
+# Python y el Node incluidos y la copia de la extensión. Deja ~/AgentHelper/practica y
 # los datos del motor (proyectos e historial). Con --borrar-datos borra también esos datos y toda
 # la carpeta ~/AgentHelper.
 # La extensión hay que quitarla a mano en chrome://extensions.
@@ -40,9 +40,10 @@ if [ -f "$MANIFEST" ] && grep -qF "$BIN/agentd-host" "$MANIFEST"; then
 fi
 rm -rf "$APP"
 rm -rf "$WORK/extension"
-# El Python incluido no son datos del usuario: se rehace al reinstalar.
-sleep 1 # el motor deja de usarlo antes de borrarlo
-rm -rf "$DATA/pyenv"
+# El Python y el Node incluidos (con la caché de npm) no son datos del
+# usuario: se rehacen al reinstalar.
+sleep 1 # el motor deja de usarlos antes de borrarlos
+rm -rf "$DATA/pyenv" "$DATA/nodeenv"
 
 if [ $wipe = 1 ]; then
   sleep 1 # el motor cierra la base antes de borrarla

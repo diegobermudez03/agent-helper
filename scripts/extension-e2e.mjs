@@ -20,6 +20,7 @@
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
 //   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
+//   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -68,11 +69,17 @@
 // 15. Python incluido (TASK-031): con un uv simulado (el motor de prueba lo
 //    recibe por AGENTD_UV), Ayuda muestra el entorno listo; sin red, el error
 //    y Reintentar; un comando de la IA usa el python3 y el uvx incluidos.
+// 16. Node incluido (TASK-047): el motor de prueba descarga un Node simulado
+//    de un espejo local (AGENTD_NODE_MIRROR, con sus hashes en
+//    AGENTD_NODE_RELEASE); Ayuda lo muestra listo, el error del espejo y
+//    Reintentar; un comando de la IA usa el node y el npx incluidos.
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
 //    panel pegando su configuración (el token pasa a secreto y no vuelve al
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
 //    aprueba en el panel con el servidor, la herramienta y los datos.
 import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync, appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -114,6 +121,38 @@ writeFileSync(join(base, 'fake-uv', 'uvx'), '#!/bin/sh\necho "bundled uvx $*"\n'
 chmodSync(fakeUV, 0o755)
 chmodSync(join(base, 'fake-uv', 'uvx'), 0o755)
 
+// Node simulado (TASK-047): un .tar con la forma de nodejs.org cuyo node
+// responde "bundled node" (y "bundled npx" por npx-cli.js), servido por un
+// espejo local; con el archivo node-offline, el espejo responde 503.
+const nodeOffline = join(base, 'node-offline')
+const nodeSrc = join(base, 'fake-node-src')
+const nodeTop = 'node-v26.0.0-darwin-test'
+mkdirSync(join(nodeSrc, nodeTop, 'bin'), { recursive: true })
+mkdirSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin'), { recursive: true })
+writeFileSync(join(nodeSrc, nodeTop, 'bin/node'), `#!/bin/sh
+[ "$1" = -e ] && { printf 26.0.0; exit 0; }
+case "$1" in *npx-cli.js) shift; echo "bundled npx: $*"; exit 0 ;; esac
+echo "bundled node: $*"
+`)
+chmodSync(join(nodeSrc, nodeTop, 'bin/node'), 0o755)
+for (const f of ['npm-cli.js', 'npx-cli.js']) writeFileSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin', f), '')
+const nodeArchive = join(base, 'fake-node.tar.gz')
+execFileSync('tar', ['-czf', nodeArchive, '-C', nodeSrc, nodeTop])
+const nodeBytes = readFileSync(nodeArchive)
+const nodeSum = createHash('sha256').update(nodeBytes).digest('hex')
+const nodeRelease = join(base, 'node-release.txt')
+writeFileSync(nodeRelease, `version 26.0.0\ndarwin-arm64.tar.xz ${nodeSum}\ndarwin-x64.tar.xz ${nodeSum}\n`)
+const nodeMirror = createServer((req, res) => {
+  if (existsSync(nodeOffline) || !/^\/v26\.0\.0\/node-v26\.0\.0-darwin-(arm64|x64)\.tar\.xz$/.test(req.url)) {
+    res.writeHead(existsSync(nodeOffline) ? 503 : 404)
+    return res.end()
+  }
+  res.writeHead(200, { 'Content-Length': nodeBytes.length })
+  res.end(nodeBytes)
+})
+await new Promise((ok) => nodeMirror.listen(0, '127.0.0.1', ok))
+const nodeEnvVars = { AGENTD_NODE: 'on', AGENTD_NODE_MIRROR: `http://127.0.0.1:${nodeMirror.address().port}`, AGENTD_NODE_RELEASE: nodeRelease }
+
 execFileSync(join(root, 'scripts/register-host.sh'),
   ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker], { stdio: 'inherit' })
 
@@ -121,7 +160,7 @@ const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', Strin
 const chrome = spawn(chromeBin, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
-], { env: { ...process.env, AGENTD_UV: fakeUV }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+], { env: { ...process.env, AGENTD_UV: fakeUV, ...nodeEnvVars }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
 
 let buf = '', nextId = 0
 const contexts = [] // contextos de ejecución (Runtime.enable), p. ej. el del script de contenido
@@ -833,6 +872,44 @@ try {
     const second = await userSends(p, V.a, 'python paso 2', 1)
     check(second.includes('bundled python: -c print(6*7)') && second.includes('bundled uvx --version'), 'python: el comando usa el python3 y el uvx incluidos')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'python: la tarea termina')
+    await q.close()
+    await p.close()
+  }
+
+  // Node incluido (TASK-047, ADR-0035), con el espejo simulado.
+  if (!only || only === 'nodeenv') {
+    const dir = folder('proj-nodeenv')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=nodeenv&conv=node1', 'node')
+    const q = await openPanel(p.tabId, 'node', { newWindow: true })
+    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
+    const text = `${Q('[name=nodeenv-text]')}?.textContent ?? ''`
+    check(await q.until(`${ds('nodeenv')} === 'ready' && (${text}).startsWith('Listo: Node.js 26.0.0.')`), `node: Ayuda muestra Node listo (${await q.ev(text)})`)
+    writeFileSync(nodeOffline, '')
+    await q.click(Q('[name=nodeenv-repair]'))
+    check(await q.until(`${ds('nodeenv')} === 'error' && (${text}).includes('No se pudo preparar Node.js')`), `node: si el espejo falla, el panel lo dice (${await q.ev(text)})`)
+    check((await q.ev(`${Q('[name=nodeenv-repair]')}?.textContent`)) === 'Reintentar' && (await q.ev(`${Q('[name=nodeenv-detail]')}?.textContent ?? ''`)).includes('HTTP 503'), 'node: botón Reintentar y detalle del error')
+    await q.shot('29-node-error')
+    rmSync(nodeOffline)
+    await q.click(Q('[name=nodeenv-repair]'))
+    check(await q.until(`${ds('nodeenv')} === 'ready'`), 'node: Reintentar lo deja listo')
+    await q.shot('30-node-listo')
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'node: modo manual')
+    }
+    await newProject(q, 'Node', dir, 'node')
+    const runId = await panelSends(q, 'Prueba el conector everything', 'node')
+    const first = await userSends(p, V.a, 'node paso 1', 0)
+    check(first.includes('node, npm and npx run Node.js 26.0.0 included with Agent Helper'), 'node: las instrucciones describen el Node incluido')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'node: el comando espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const second = await userSends(p, V.a, 'node paso 2', 1)
+    check(second.includes('bundled node: -v') && second.includes('bundled npx: -y @modelcontextprotocol/server-everything') && second.includes('nodeenv/npm-cache'),
+      'node: el comando usa el node y el npx incluidos, con la caché de npm del motor')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'node: la tarea termina')
     await q.close()
     await p.close()
   }
@@ -1723,6 +1800,7 @@ try {
 } finally {
   chrome.kill()
   server.kill()
+  nodeMirror.close()
   try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
   await sleep(500)
   rmSync(base, { recursive: true, force: true })

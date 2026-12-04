@@ -16,9 +16,11 @@ PowerPoint y PDF, y hace gráficos. Un PDF escaneado (fotos de páginas) no se
 puede leer, ni el formato antiguo .doc.
 
 La primera vez que arranca, Agent Helper descarga un Python propio con
-bibliotecas para documentos (unos 70 MB, necesita internet). No toca ningún
-Python que ya tengas. El estado se ve en el panel, en Ayuda > Python; si
-falló (por ejemplo, sin internet), ahí está el botón "Reintentar".
+bibliotecas para documentos (unos 70 MB) y luego Node.js (unos 30 MB, para
+los conectores MCP que se lanzan con npx). Necesita internet. No toca ningún
+Python ni Node que ya tengas. El estado se ve en el panel, en Ayuda > Python
+y Ayuda > Node.js; si falló (por ejemplo, sin internet), ahí está el botón
+"Reintentar".
 
 
 INSTALAR
@@ -33,7 +35,8 @@ No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
   ~/AgentHelper/extension   la extensión que cargas en Chrome
   ~/AgentHelper/practica    archivos de ejemplo para probar
   ~/Library/Application Support/AgentHelper   el programa
-  ~/Library/Application Support/agent-helper  tus proyectos y el Python incluido
+  ~/Library/Application Support/agent-helper  tus proyectos, y el Python y el
+                                              Node.js incluidos
 
 
 USAR
@@ -85,8 +88,8 @@ llegó a hacerse; si no sabes, responde "No se hizo".
 
 DESINSTALAR
 -----------
-  bash desinstalar.sh                 quita el programa y el Python incluido,
-                                      deja tus datos
+  bash desinstalar.sh                 quita el programa, y el Python y el
+                                      Node.js incluidos; deja tus datos
   bash desinstalar.sh --borrar-datos  quita también proyectos e historial
 Después quita la extensión en chrome://extensions.
 
@@ -98,3 +101,5 @@ licencias). Python (licencia PSF) y las bibliotecas que descarga (openpyxl,
 XlsxWriter, xlrd, python-docx, python-pptx, lxml, pypdf, reportlab, Pillow,
 matplotlib, pandas, NumPy y sus dependencias; licencias MIT, BSD, Apache 2.0,
 PSF o equivalentes) vienen de python.org/PyPI con sus propias licencias.
+Node.js (licencia MIT; npm y las demás partes que trae, con licencias
+permisivas listadas en su archivo LICENSE) se descarga de nodejs.org.
