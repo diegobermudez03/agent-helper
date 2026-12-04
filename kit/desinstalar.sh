@@ -27,6 +27,12 @@ while [ $# -gt 0 ]; do
 done
 
 pkill -TERM -f "$BIN/agentd serve" 2>/dev/null || true
+# El motor corre como trabajo de launchd (ADR-0032): se descarga el de esta
+# carpeta de datos (su plist dice qué etiqueta tiene).
+if [ -f "$DATA/agentd.plist" ]; then
+  label=$(/usr/bin/plutil -extract Label raw "$DATA/agentd.plist" 2>/dev/null || true)
+  [ -n "$label" ] && launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+fi
 
 # Solo se quita el registro si apunta a esta instalación (no a una de desarrollo).
 if [ -f "$MANIFEST" ] && grep -qF "$BIN/agentd-host" "$MANIFEST"; then

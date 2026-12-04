@@ -123,6 +123,15 @@ try {
   check(res.replies?.[1]?.id === 2 && !res.replies[1].error, 'ping answered by the engine')
   check(engineRunning(), 'the engine running is the installed one')
   check(existsSync(join(engineDir, 'agentd-host.log')), 'engine data lives in the (fake) home')
+  // ADR-0032: el motor corre bajo launchd y escribe sin la marca de cuarentena de Chrome.
+  let mark = ''
+  try {
+    mark = execFileSync('xattr', ['-p', 'com.apple.quarantine', join(engineDir, 'agentd.db')], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
+  } catch {}
+  check(mark === '', `engine files carry no quarantine mark (${mark.trim() || 'none'})`)
+  const label = execFileSync('plutil', ['-extract', 'Label', 'raw', join(engineDir, 'agentd.plist')]).toString().trim()
+  const jobLoaded = () => execFileSync('launchctl', ['list']).toString().split('\n').some((l) => l.endsWith('\t' + label))
+  check(jobLoaded(), `the engine runs as launchd job ${label}`)
 
   chrome.kill()
   chrome = null
@@ -142,6 +151,7 @@ try {
   mkdirSync(join(engineDir, 'pyenv', 'envs'), { recursive: true })
   sh(join(kit, 'desinstalar.sh'))
   check(!existsSync(join(engineDir, 'pyenv')), 'uninstall removes the bundled Python')
+  check(!jobLoaded(), 'uninstall unloads the launchd job')
   check(!existsSync(manifestPath) && !existsSync(binDir) && !existsSync(join(work, 'extension')), 'uninstall removes host, binaries and extension copy')
   check(existsSync(engineDir) && existsSync(join(work, 'practica')), 'uninstall keeps data by default')
   sh(join(kit, 'desinstalar.sh'), ['--borrar-datos'])

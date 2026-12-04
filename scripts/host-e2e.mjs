@@ -94,6 +94,16 @@ try {
 
   const log = readFileSync(join(engineDir, 'agentd-host.log'), 'utf8')
   check(log.includes(`origin "chrome-extension://${expectedId}/"`), 'host log records the extension origin')
+  if (process.platform === 'darwin') {
+    // ADR-0032: el motor no desciende de Chrome, así que no hereda su marca de
+    // cuarentena (macOS mataría el Python que descarga uv y lo que compile la IA).
+    check(log.includes('launched via launchd'), 'the host launched the engine through launchd')
+    let mark = ''
+    try {
+      mark = execFileSync('xattr', ['-p', 'com.apple.quarantine', join(engineDir, 'agentd.db')], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
+    } catch {}
+    check(mark === '', `files written by the engine carry no quarantine mark (${mark.trim() || 'none'})`)
+  }
 } catch (err) {
   console.error(err)
   failed = true
@@ -103,7 +113,7 @@ try {
     execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`])
   } catch {}
   await sleep(500)
-  rmSync(base, { recursive: true, force: true })
+  if (!process.env.E2E_KEEP) rmSync(base, { recursive: true, force: true }); else console.log("kept", base)
 }
 console.log(failed ? 'host e2e: FAILED' : 'host e2e: passed')
 process.exit(failed ? 1 : 0)
