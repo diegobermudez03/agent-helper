@@ -114,3 +114,39 @@ func TestDescribeBundledPython(t *testing.T) {
 		}
 	}
 }
+
+// Con el Node incluido, node se describe con él (nunca como ausente ni como
+// el del sistema) en sus tres estados; sin él, sigue la detección.
+func TestDescribeBundledNode(t *testing.T) {
+	for _, c := range []struct {
+		n    BundledNode
+		want []string
+	}{
+		{BundledNode{Usable: true, Version: "26.14.0"}, []string{"node, npm and npx run Node.js 26.14.0 included", "npx -y <package>"}},
+		{BundledNode{Preparing: true}, []string{"still being installed"}},
+		{BundledNode{Error: "no internet connection while downloading Node.js"}, []string{"could not be installed (no internet connection while downloading Node.js)", "Repair under Node.js"}},
+	} {
+		for _, system := range []map[string]string{{}, {"node": "/opt/homebrew/bin/node"}} {
+			info := Detect(probe("darwin", system, true))
+			n := c.n
+			info.Node = &n
+			text := info.Describe()
+			for _, w := range c.want {
+				if !strings.Contains(text, w) {
+					t.Errorf("%+v: missing %q in %q", c.n, w, text)
+				}
+			}
+			for _, line := range strings.Split(text, "\n") {
+				if (strings.HasPrefix(line, "Available:") || strings.HasPrefix(line, "Not installed")) && strings.Contains(line, "node") {
+					t.Errorf("node listed as a system tool: %q", line)
+				}
+			}
+			if strings.Contains(text, "/") {
+				t.Errorf("path in %q", text)
+			}
+		}
+	}
+	if text := Detect(probe("darwin", map[string]string{}, true)).Describe(); !strings.Contains(text, "node") {
+		t.Errorf("without the bundled Node, node must be listed as absent: %q", text)
+	}
+}

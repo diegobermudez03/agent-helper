@@ -61,6 +61,9 @@ type Info struct {
 	// Bundled es el Python incluido (ADR-0031); nil si la instalación no lo
 	// trae. Si está, python3 se describe con él y no con el del sistema.
 	Bundled *Bundled
+	// Node es el Node incluido (ADR-0035); nil si la instalación no lo trae.
+	// Si está, node se describe con él y no con el del sistema.
+	Node *BundledNode
 }
 
 // Bundled describe el Python incluido.
@@ -71,6 +74,14 @@ type Bundled struct {
 	Preparing bool
 	Version   string
 	Libraries []string
+	Error     string
+}
+
+// BundledNode describe el Node incluido.
+type BundledNode struct {
+	Usable    bool
+	Preparing bool
+	Version   string
 	Error     string
 }
 
@@ -148,11 +159,9 @@ func (i Info) Describe() string {
 	}
 	b.WriteString(".\n")
 	present, absent := i.Present, i.Absent
-	if i.Bundled != nil {
-		notPython := func(s string) bool { return s == "python3" }
-		present = slices.DeleteFunc(slices.Clone(present), notPython)
-		absent = slices.DeleteFunc(slices.Clone(absent), notPython)
-	}
+	bundled := func(s string) bool { return (s == "python3" && i.Bundled != nil) || (s == "node" && i.Node != nil) }
+	present = slices.DeleteFunc(slices.Clone(present), bundled)
+	absent = slices.DeleteFunc(slices.Clone(absent), bundled)
 	if len(present) > 0 {
 		b.WriteString("Available: " + strings.Join(present, ", ") + ".\n")
 	}
@@ -175,6 +184,21 @@ func (i Info) Describe() string {
 		default:
 			b.WriteString("The Python included with Agent Helper could not be installed (" + p.Error +
 				"): python3 does not work until the user presses Repair under Python in Help, in the Agent Helper side panel.\n")
+		}
+	}
+	if n := i.Node; n != nil {
+		switch {
+		case n.Usable:
+			v := "a Node.js"
+			if n.Version != "" {
+				v = "Node.js " + n.Version
+			}
+			b.WriteString("node, npm and npx run " + v + " included with Agent Helper (not a system one): npx -y <package> runs npm tools, and npm install -g installs them.\n")
+		case n.Preparing:
+			b.WriteString("node, npm and npx will run a Node.js included with Agent Helper; it is still being installed: if node says it is not ready, wait or tell the user.\n")
+		default:
+			b.WriteString("The Node.js included with Agent Helper could not be installed (" + n.Error +
+				"): node, npm and npx do not work until the user presses Repair under Node.js in Help, in the Agent Helper side panel.\n")
 		}
 	}
 	return b.String()

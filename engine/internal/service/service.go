@@ -26,6 +26,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
+	"github.com/diegobermudez03/agent-helper/engine/internal/nodeenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -100,7 +101,10 @@ type Config struct {
 	// PyEnv es el Python incluido (ADR-0031): los comandos y los servidores
 	// MCP ven su bin/ primero en el PATH. nil = sin Python incluido.
 	PyEnv *pyenv.Env
-	Logf  func(format string, args ...any)
+	// NodeEnv es el Node incluido (ADR-0035): node, npm y npx para los
+	// comandos y los servidores MCP de npx. nil = sin Node incluido.
+	NodeEnv *nodeenv.Env
+	Logf    func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -112,6 +116,8 @@ type Service struct {
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
+	// envWG espera la goroutine que arranca el Node incluido tras Python.
+	envWG sync.WaitGroup
 
 	mu      sync.Mutex
 	drivers map[string]*driverState
@@ -157,10 +163,10 @@ func New(cfg Config) *Service {
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, cfg.PyEnv, attachedFor(cfg.Store)),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store)),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
-		HostEnv:  hostEnvText(cfg.PyEnv),
+		HostEnv:  hostEnvText(cfg.PyEnv, cfg.NodeEnv),
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
 			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
 			if err != nil {
@@ -192,6 +198,18 @@ func (s *Service) Start(ctx context.Context) error {
 	if s.cfg.PyEnv != nil {
 		s.cfg.PyEnv.Start(ctx)
 	}
+	if s.cfg.NodeEnv != nil {
+		// Node se descarga después de Python, que la IA usa más: así no se
+		// reparten la conexión.
+		s.envWG.Add(1)
+		go func() {
+			defer s.envWG.Done()
+			s.cfg.PyEnv.Wait()
+			if ctx.Err() == nil {
+				s.cfg.NodeEnv.Start(ctx)
+			}
+		}()
+	}
 	return nil
 }
 
@@ -204,6 +222,8 @@ func (s *Service) Wait() {
 	if s.cfg.PyEnv != nil {
 		s.cfg.PyEnv.Wait()
 	}
+	s.envWG.Wait()
+	s.cfg.NodeEnv.Wait()
 }
 
 // modelFor usa el proveedor del chat de la ejecución.
@@ -977,7 +997,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract, nil, nil, nil)
+	return openEnv(dataDir, "", nil, extract, nil, bundledEnv{}, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -986,10 +1006,10 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
 // papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
-// incluido py (nil = ninguno; ADR-0031). attached da los archivos de fuera de
+// y el Node incluidos (nil = ninguno; ADR-0031, ADR-0035). attached da los archivos de fuera de
 // la carpeta adjuntados al proyecto (nil = ninguno; ADR-0033): la IA los ve
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
-func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, py *pyenv.Env,
+func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
 	attached func(context.Context, string) ([]store.Attachment, error)) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
@@ -1025,9 +1045,9 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 			return nil, err
 		}
 		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true}
-		if dir := py.BinDir(); dir != "" {
-			cc.PathFirst = []string{dir}
-			cc.Env = append(os.Environ(), py.Vars()...)
+		if dirs := bundled.pathDirs(); len(dirs) > 0 {
+			cc.PathFirst = dirs
+			cc.Env = append(os.Environ(), bundled.vars()...)
 		}
 		if len(vars) > 0 {
 			if cc.Env == nil {

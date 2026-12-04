@@ -111,11 +111,13 @@ const (
 	// soporte, ya sin datos personales.
 	MethodSupportReport = "support.report"
 
-	// Entorno de trabajo incluido (TASK-031, ADR-0031).
-	// MethodEnvStatus devuelve el estado del Python incluido.
+	// Entorno de trabajo incluido (TASK-031, ADR-0031; Node en TASK-047,
+	// ADR-0035).
+	// MethodEnvStatus devuelve el estado del Python y del Node incluidos.
 	MethodEnvStatus = "env.status"
-	// MethodEnvRepair rehace el Python incluido (o lo reintenta tras un
-	// error). Solo desde el panel.
+	// MethodEnvRepair rehace un componente del entorno (o lo reintenta tras
+	// un error): EnvRepairRequest.Component, python por defecto. Solo desde
+	// el panel.
 	MethodEnvRepair = "env.repair"
 )
 
@@ -842,21 +844,57 @@ type SupportReport struct {
 	MCPServers int            `json:"mcp_servers"`
 	MCPEnabled int            `json:"mcp_enabled"`
 	MCPRunning int            `json:"mcp_running"`
-	// Python es el estado del Python incluido (sin rutas ni salida de uv).
+	// Python y Node son el estado del entorno incluido (sin rutas ni salida
+	// de uv).
 	Python PythonEnvSummary `json:"python"`
+	Node   PythonEnvSummary `json:"node"`
 	Logs   []SupportLog     `json:"logs"`
 }
 
-// PythonEnvSummary es el Python incluido en el informe para soporte.
+// PythonEnvSummary es un componente del entorno incluido (Python o Node) en
+// el informe para soporte.
 type PythonEnvSummary struct {
 	State   string `json:"state"`
 	Version string `json:"version,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
-// EnvStatus responde a env.status.
+// EnvStatus responde a env.status y env.repair.
 type EnvStatus struct {
 	Python PythonEnv `json:"python"`
+	Node   NodeEnv   `json:"node"`
+}
+
+// Componentes de EnvRepairRequest.
+const (
+	EnvPython = "python"
+	EnvNode   = "node"
+)
+
+// EnvRepairRequest pide rehacer un componente: EnvPython (por defecto) o
+// EnvNode.
+type EnvRepairRequest struct {
+	Component string `json:"component,omitempty"`
+}
+
+// NodeEnv es el estado del Node incluido (ADR-0035). State: unavailable
+// (esta instalación no lo trae), missing, preparing, ready o error. Mientras
+// se prepara, Phase (download, extract, check) es el paso Step de Steps;
+// durante la descarga, Downloaded de Total bytes (Total 0 si no se sabe).
+// Usable: node ya funciona (listo, o el de una versión anterior mientras se
+// descarga el nuevo). Detail amplía el error (puede llevar rutas).
+type NodeEnv struct {
+	State      string `json:"state"`
+	Phase      string `json:"phase,omitempty"`
+	Step       int    `json:"step,omitempty"`
+	Steps      int    `json:"steps"`
+	Downloaded int64  `json:"downloaded,omitempty"`
+	Total      int64  `json:"total,omitempty"`
+	Usable     bool   `json:"usable"`
+	Version    string `json:"version,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Network    bool   `json:"network,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 // PythonEnv es el estado del Python incluido. State: unavailable (la
