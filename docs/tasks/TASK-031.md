@@ -1,6 +1,6 @@
 # TASK-031: Entorno de trabajo incluido (Python con bibliotecas, y uvx para MCP)
 
-- Estado: En curso (implementado y probado con un `uv` simulado; la primera prueba real falló por la cuarentena de Chrome, ya corregida en ADR-0032; falta repetir la prueba real, Juan Diego)
+- Estado: Hecha en macOS (2026-12-03). Windows queda en TASK-043 y TASK-046.
 - Fase: F3
 - Depende de: TASK-042
 - Modelo sugerido: Opus, esfuerzo medio (distribución, rutas y licencias en dos sistemas)
@@ -22,8 +22,8 @@ Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herram
 ## Criterios de aceptación
 
 - [x] Pruebas del motor (con un `uv` simulado): prepara el entorno, `run_command` usa ese Python, un fallo de red da un error claro, el entorno de otra versión se rehace.
-- [ ] Prueba real en macOS: en un `HOME` limpio sin Python ni Node, se edita una celda de un `.xlsx` y se crea un `.docx` con un título y una tabla; los archivos se abren en Numbers/Pages o Excel/Word. Preparado como `TestRealUV` (Juan Diego; el guard de la sesión no deja ejecutar el `uv` descargado). Además, con el motor real tras `register-host.sh`, pedir a la IA en el chat lo mismo.
-- [ ] Un servidor MCP de Python (`uvx`, p. ej. `uvx mcp-server-time`) arranca desde el panel en ese equipo (Juan Diego).
+- [x] Prueba real en macOS: en un `HOME` limpio sin Python ni Node, se edita una celda de un `.xlsx` y se crea un `.docx` con un título y una tabla; los archivos se abren en Numbers/Pages o Excel/Word. Preparado como `TestRealUV` (Juan Diego; el guard de la sesión no deja ejecutar el `uv` descargado). Además, con el motor real tras `register-host.sh`, pedir a la IA en el chat lo mismo.
+- [x] Un servidor MCP de Python (`uvx`, p. ej. `uvx mcp-server-time`) arranca desde el panel en ese equipo (Juan Diego).
 - [ ] Lo mismo en Windows: queda en TASK-043 (`PATH` de PowerShell, guiones `.cmd`) y TASK-046 (kit).
 - [x] ADR con el tamaño de la descarga, las licencias y la decisión del nombre del comando (ADR-0031); kit/LEEME actualizado.
 
@@ -47,6 +47,8 @@ Alcance anterior (reemplazado el 2026-12-03 por decisión de Juan Diego): herram
 Segunda prueba real (2026-12-03): el entorno quedó "Listo" y la IA editó el Excel, pero `uvx mcp-server-time` falló con `library load disallowed by system policy` (`pydantic_core`, con la marca de Chrome). El motor seguía corriendo como hijo del host: `register-host.sh` cerró el motor viejo, pero el host viejo, aún conectado a Chrome, relanzó el motor nuevo con su código anterior. Corrección: `register-host.sh` cierra primero los hosts de su carpeta (la extensión se reconecta y Chrome abre el host nuevo). `host-e2e.mjs` en verde.
 
 Tercera prueba real (2026-12-03): el motor ya corría bajo launchd ("launched via launchd"), pero `uvx` reutilizó el paquete de su caché descargado a las 20:40 con la marca, y `pydantic_core` volvió a fallar. Corrección: el motor quita la marca de toda la carpeta del Python incluido en cada arranque, también con el entorno ya listo (`TestStartClearsQuarantineOfReadyEnv`).
+
+Cierre (2026-12-03, Juan Diego, motor `register-host.sh` bajo launchd): Ayuda → Python en "Listo" (Python 3.13.18); `TestRealUV` pasó (dejó `resumen.docx` en el Escritorio con el título "Resumen de gastos" y la tabla, que `textutil` lee; solo se copia si pasan todas las comprobaciones); en un chat, la IA editó con el Python incluido la celda B3 de `gastos.xlsx` a 500 (comprobado en el XML de la hoja); el conector `uvx mcp-server-time` arranca desde el panel y responde.
 
 ## Notas
 
