@@ -4,6 +4,10 @@ Actualizado: 2026-12-05
 
 ## Hito actual
 
+**Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Hay seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11 en el roadmap); ninguna bloquea TASK-048 a TASK-051.
+
+Estado anterior, que sigue siendo cierto:
+
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
 
 Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
@@ -32,7 +36,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
-| TASK-017 | Validación con personas no técnicas | Pendiente (al final de F2) | 020, 021, 024, 027 |
+| TASK-017 | Validación con personas no técnicas | Pendiente (tras F3-X y la segunda beta) | 061 a 064, 066 |
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
@@ -40,7 +44,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-022 | Varias sesiones por chat lógico | Hecha | 021 |
 | TASK-023 | MCP en el motor | Hecha | 019 |
 | TASK-024 | Adaptadores de Gemini y DeepSeek | Hecha | 021 |
-| TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Pendiente (Juan Diego) | 019 |
+| TASK-025 | Medir el protocolo v2 en ChatGPT gratis | Sustituida por TASK-048 | 019 |
 | TASK-026 | Comandos de terminal (run_command) y retiro de run_tests | Hecha | — |
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
@@ -63,10 +67,29 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
 | TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
 | TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (Windows en 043/046) | 031 |
+| TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P) | Pendiente | — |
+| TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Pendiente | 048 |
+| TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Pendiente | 049 |
+| TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Pendiente | 050 |
+| TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Pendiente | 051 |
+| TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Pendiente | 051 |
+| TASK-054 | Procesos en segundo plano | Pendiente | 051 |
+| TASK-055 | La IA propone un conector y sigue en el mismo ciclo | Pendiente | 050 |
+| TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Pendiente | 055 |
+| TASK-057 | Catálogo de conectores para trabajo de oficina | Pendiente | 055 |
+| TASK-058 | Memoria por secciones y traspaso con estado del motor | Pendiente | 050 |
+| TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
+| TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
+| TASK-061 | Carpeta elegida al crear el proyecto y primer uso guiado (F3-X) | Pendiente | — |
+| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Pendiente | — |
+| TASK-063 | Texto de la interfaz | Pendiente | 062 |
+| TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
+| TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Bloqueada (D9, D6, D11) | — |
+| TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
 
 ## Tarea activa
 
-Ninguna. En macOS no queda tarea de código de F3; lo siguiente es TASK-043 en un equipo Windows.
+Ninguna en curso. La siguiente es TASK-048 (métricas y banco de pruebas), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
 
 TASK-032 quedó hecha (ADR-0038, extensión 0.21.0, sin cambios de esquema):
 
@@ -143,8 +166,14 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS no queda tarea de código para Claude en F3 (F4 espera decisiones de Juan Diego: precio, Paddle, cuentas).
+Para Claude, en una sesión nueva: TASK-048 (métricas por tarea y banco de pruebas). Después, en orden, TASK-049, TASK-050 y TASK-051 (protocolo v3). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
-En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
+Para Juan Diego:
 
-Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.21.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Nuevo (TASK-035): con la extensión 0.19.0, añadir un conector remoto real con registro dinámico (p. ej. Notion, `https://mcp.notion.com/mcp`), Conectar, entrar con la cuenta y pedir algo que lo use; si macOS pregunta si `agentd` acepta conexiones entrantes, aceptar (solo escucha en 127.0.0.1). Nuevo (TASK-036): abrir Conectores → Catálogo y revisar la lista (`sidepanel/catalog.js`); añadir Notion desde ahí. Nuevo (TASK-032): con la extensión 0.21.0, Historial → Exportar este proyecto, abrir el .zip descargado y revisar que no lleve nada que no quieras compartir; luego Importar proyecto… con otro nombre. Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+- Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
+- Cuando TASK-048 esté hecha: correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), en una carpeta de prueba que no sea de trabajo.
+- Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
+
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.21.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+
+En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").

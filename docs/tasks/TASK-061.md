@@ -1,0 +1,36 @@
+# TASK-061: Carpeta elegida al crear el proyecto y primer uso guiado
+
+- Estado: Pendiente
+- Fase: F3-X
+- Depende de: —
+- Modelo sugerido: Opus, esfuerzo medio
+
+## Objetivo
+
+Que la primera tarea de una persona nueva salga bien sin leer nada, y que ningún proyecto trabaje sobre toda la carpeta personal sin que el usuario lo haya decidido. ADR-0039, decisión 3 (cambia ADR-0017).
+
+## Alcance
+
+- **Crear proyecto**: pide nombre y carpeta. Tres caminos visibles: "Elegir una carpeta…" (diálogo del sistema), "Usar la carpeta de práctica" y "Usar toda mi carpeta personal" con una línea que dice qué implica (la IA puede leer cualquier archivo de ahí, salvo las zonas protegidas, y lo que lea va al proveedor del chat). Sin carpeta no hay proyecto.
+- **Proyectos existentes** en la carpeta personal: siguen funcionando; el panel muestra una vez "Este proyecto trabaja en toda tu carpeta personal" con "Elegir una carpeta".
+- **Primer uso** (una vez por instalación, se puede saltar y volver a ver desde Ayuda):
+  1. Qué es y qué va a pasar en la pestaña del chat, en dos frases.
+  2. Carpeta del primer proyecto.
+  3. Qué se envía al proveedor (el aviso de datos, acortado en TASK-063) y aceptar.
+  4. Cómo se envían los mensajes: las tres opciones con su efecto y su riesgo en una línea cada una (decisión D10; mientras no esté decidida, "Aprobar y enviar" viene marcada).
+  5. Una tarea de ejemplo sobre la carpeta de práctica, con un clic.
+- **Estado vacío del chat**: tres ejemplos de tareas que se pueden pulsar, distintos según el tipo de carpeta (documentos o código, con el mapa de TASK-052 si existe).
+- Sin motor conectado, el panel dice qué falta y cómo arreglarlo, no una pantalla vacía.
+
+## Criterios de aceptación
+
+- [ ] Pruebas del servicio: `projects.create` sin carpeta se rechaza; la carpeta personal exige el reconocimiento explícito.
+- [ ] E2E (`E2E_ONLY=firstrun`): instalación nueva, los cinco pasos con clics reales, y la tarea de ejemplo termina. Los demás escenarios empiezan con el primer uso ya hecho (como hoy con `ackNotices`).
+- [ ] Capturas del primer uso en claro y oscuro revisadas contra `docs/DESIGN.md` (TASK-062).
+- [ ] `kit/LEEME.txt` y el guion de validación actualizados.
+
+## Evidencia
+
+## Notas
+
+- El service worker solo acepta carpetas devueltas por el diálogo del host en la sesión (como con los adjuntos): la carpeta de práctica necesita su propia vía autorizada.

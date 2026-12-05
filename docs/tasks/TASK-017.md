@@ -2,7 +2,7 @@
 
 - Estado: Pendiente (pospuesta al final de F2 por ADR-0016; guion y kit listos, se actualizan a la experiencia nueva)
 - Fase: F2
-- Depende de: TASK-020, TASK-021, TASK-024
+- Depende de: TASK-061, TASK-062, TASK-063, TASK-064 y TASK-066 (ADR-0039); antes: TASK-020, 021, 024, 027
 - Modelo sugerido: — (la hace Juan Diego; Claude prepara el guion y resume)
 
 ## Objetivo

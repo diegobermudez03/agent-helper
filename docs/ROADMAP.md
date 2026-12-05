@@ -61,9 +61,32 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 
 Hito: primera demostración completa del profesor (PDF → guía → otro chat → exportar).
 
-## F3-W. Windows (en paralelo, desde un equipo Windows)
+## F3-P. Protocolo v3 (tras la beta del 2026-12-05)
 
-ADR-0027: Windows es plataforma de primera. Hoy el motor no compila para Windows.
+Replanificación de ADR-0039, con la [auditoría](auditoria/2026-12-05-beta-y-producto.md) como contexto. La beta del protocolo v2 funcionó en planes de pago y falló en ChatGPT gratis. Va antes que Windows y que la validación con personas.
+
+Orden:
+
+1. Medir: métricas por tarea y banco de ocho tareas (TASK-048; sustituye a TASK-025). Línea base v2 de Juan Diego.
+2. Protocolo v3, una sola versión: formato de respuesta sin JSON para textos largos y lector tolerante (TASK-049); instrucciones presentes en toda la conversación y presupuestos por sitio y plan (TASK-050); estado de ejecución explícito y herramientas unificadas (TASK-051).
+3. Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza (TASK-053).
+4. Capacidades, por impacto: carpetas grandes (TASK-052), procesos en segundo plano (TASK-054), la IA propone conectores (TASK-055), MCP completo (TASK-056), catálogo de oficina (TASK-057), memoria por secciones y traspaso con estado (TASK-058), web legible y búsqueda (TASK-059), PowerPoint y fórmulas de Excel (TASK-060).
+5. Segunda beta con el banco (TASK-066).
+
+Hito: en al menos un plan gratuito, seis de las ocho tareas del banco terminan sin intervención fuera de las aprobaciones, con menos de un error de formato por tarea de media. Si no se cumple, el lanzamiento se dirige a quien ya paga un plan de chat (decisión D8).
+
+## F3-X. Experiencia (en paralelo con F3-P desde el paso 3)
+
+- Carpeta elegida al crear el proyecto y primer uso guiado (TASK-061).
+- Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
+- Texto de la interfaz (TASK-063).
+- Pasos y entregables legibles para quien no programa (TASK-064).
+
+Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda; después, la validación con 3 a 5 personas (TASK-017), que pasa a depender de TASK-061 a 064 y de TASK-066.
+
+## F3-W. Windows (después del protocolo v3, desde un equipo Windows)
+
+ADR-0027: Windows es plataforma de primera. Hoy el motor no compila para Windows. Va después de F3-P (ADR-0039): TASK-043 porta el paquete `command`, que TASK-051 y TASK-054 cambian; portarlo antes sería hacerlo dos veces. Toda función nueva de F3-P se diseña ya para los dos sistemas.
 
 - Núcleo del motor: compilar, procesos con Job Objects, PowerShell, rutas y secretos propios de Windows (TASK-043).
 - Canal del motor, host de Native Messaging en el registro, diálogos y Administrador de credenciales (TASK-044).
@@ -75,6 +98,7 @@ Hito: la misma demostración de F3 en un Windows real, y la batería de la exten
 ## F4. Primera versión pública (semanas 9–14)
 
 - Windows: pasó a F3-W (ADR-0027).
+- Distribución para personas no técnicas: Chrome Web Store (primero una ficha no listada para conocer la revisión) e instalador firmado sin Terminal (TASK-065; decisiones D9, D6 y D11).
 - Backend de cuentas: Firebase Auth, Cloud Run, Firestore; prueba de 14 días, licencias Ed25519, activación y recuperación.
 - Paddle: checkout, webhooks idempotentes, reembolsos, cambio de pasarela.
 - Términos, privacidad, release reproducible (versión, checksums, changelog, rollback).
@@ -82,6 +106,12 @@ Hito: la misma demostración de F3 en un Windows real, y la batería de la exten
 - Al final de todo, antes de publicar: prueba manual de DeepSeek real (TASK-030, decisión de Juan Diego).
 
 Condicionado a: aprobación de Paddle y de las integraciones anunciadas; precio decidido.
+
+## Después (sin ficha todavía)
+
+- Enseñar imágenes al modelo cuando el plan del chat admite adjuntos (prueba de concepto por sitio).
+- Instantánea de git antes de una tarea, para deshacer también el efecto de los comandos cuando la carpeta es un repositorio.
+- Aviso en el panel cuando el sitio pasa a un modelo menor.
 
 ## F5. Panel de VS Code (2–4 semanas extra)
 
@@ -95,6 +125,10 @@ Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace T
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
 | D3 | Vía para conectar la cuenta gratuita del usuario | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2 | Decidida: modo asistido en el chat del proveedor, el usuario envía cada mensaje; escritorio solo motor (ADR-0011) |
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
-| D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Más adelante |
+| D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Abierta. Recomendación de la auditoría: pago único de USD 19 a 29 con un año de actualizaciones, no USD 3 a 4,99 |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |
 | D7 | Certificado de firma de código para Windows (Authenticode) | Juan Diego | Instalador de Windows sin aviso de SmartScreen (F4) | Más adelante |
+| D8 | A quién se le vende primero: quien ya paga un plan de chat, o público no técnico con cuenta gratuita | Juan Diego | Promesa del lanzamiento, prioridad de TASK-057 y TASK-065 | Abierta. Recomendación: primero quien ya paga; el otro cuando TASK-066 pase en un plan gratuito |
+| D9 | Cuenta de la Chrome Web Store (USD 5) y ficha no listada de prueba | Juan Diego | TASK-065 | Abierta. Recomendación: abrirla ya |
+| D10 | Preguntar el modo de envío en el primer uso, con su riesgo, en vez de dejar el automático escondido | Juan Diego | TASK-061 | Abierta. Recomendación: preguntarlo |
+| D11 | Nombre y marca del producto | Juan Diego | TASK-065, `docs/DESIGN.md` | Abierta |

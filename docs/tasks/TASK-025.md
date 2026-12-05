@@ -1,6 +1,6 @@
 # TASK-025: Medir el protocolo v2 en ChatGPT gratis
 
-- Estado: Pendiente (la hace Juan Diego con su cuenta; no bloquea otras tareas)
+- Estado: Sustituida por TASK-048 (2026-12-05, ADR-0039): la medición pasa a hacerse con métricas del motor y un banco fijo de tareas
 - Fase: F2
 - Depende de: TASK-019
 - Modelo sugerido: Sonnet, esfuerzo bajo (para registrar los datos y ajustar topes)
