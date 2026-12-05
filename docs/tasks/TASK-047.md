@@ -1,6 +1,6 @@
 # TASK-047: Node incluido para servidores MCP de `npx`
 
-- Estado: Hecha en macOS (2026-12-03), salvo la prueba con nodejs.org y `server-everything` de verdad, que corre Juan Diego. Windows queda en TASK-043 a TASK-046.
+- Estado: Hecha en macOS (2026-12-05, con la prueba real de Juan Diego). Windows queda en TASK-043 a TASK-046.
 - Fase: F3
 - Depende de: TASK-031
 - Modelo sugerido: Opus, esfuerzo medio (distribución y rutas en dos sistemas)
@@ -19,7 +19,7 @@ Segundo paso de ADR-0027 (separado de TASK-031 el 2026-12-03): que los servidore
 ## Criterios de aceptación
 
 - [x] Pruebas del motor con una descarga simulada: prepara, error de red claro, versión nueva se rehace.
-- [ ] En un `HOME` limpio sin Node, un servidor MCP de `npx` (p. ej. `@modelcontextprotocol/server-everything`) arranca desde el panel (Juan Diego: el guard de la sesión no deja ejecutar paquetes de npm).
+- [x] En un `HOME` limpio sin Node, un servidor MCP de `npx` (p. ej. `@modelcontextprotocol/server-everything`) arranca desde el panel (Juan Diego: el guard de la sesión no deja ejecutar paquetes de npm).
 - [x] ADR con tamaño, licencias y decisión de cuándo descargar; kit/LEEME actualizado (ADR-0035).
 
 ## Evidencia
@@ -32,6 +32,12 @@ Segundo paso de ADR-0027 (separado de TASK-031 el 2026-12-03): que los servidore
 - `E2E_ONLY=nodeenv node scripts/extension-e2e.mjs`: 25/25 en Chrome real (espejo local con un Node simulado; Ayuda muestra "Listo: Node.js 26.0.0.", con el espejo en 503 el error, "Reintentar" y el detalle `HTTP 503`; reintentar lo deja listo; las instrucciones describen el Node incluido; el comando aprobado usa el `node` y el `npx` incluidos con la caché de npm del motor). Capturas revisadas: la sección Node.js se ve bajo Python.
 - Batería completa `caffeinate -i node scripts/extension-e2e.mjs` en verde (788 comprobaciones, el motor de prueba con Python y Node simulados). `node scripts/kit-e2e.mjs` en verde (desinstalar borra también `nodeenv` con la caché de npm). `cd desktop && go test -race .` en verde.
 - Tamaño medido con el archivo real (descargado, hash comprobado y abierto sin ejecutarlo): 224 MB abierto, de ellos 64 MB de `include/`, que se borra. `codesign -dv`: firmado por la OpenJS Foundation con hardened runtime.
+
+2026-12-05, prueba real de Juan Diego (motor real tras `register-host.sh`, extensión 0.18.1):
+
+- El motor descargó Node.js 26.14.0 de nodejs.org y lo dejó listo en 7 s (`agentd.log`: `nodeenv: Node.js 26.14.0 ready in 7s`); `env.status` por el socket: `node: ready, 26.14.0`.
+- Conectores → `{"command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything"]}` → Probar: "Funciona (mcp-servers/everything 2.4.1): 16 herramientas" (echo, get-sum, get-tiny-image, gzip-file-as-resource, toggle-simulated-logging…). El equipo tiene además su propio Node, pero el motor pone el incluido primero en el `PATH`, así que el servidor arrancó con ese, igual que en un equipo sin Node.
+- Primer intento: Ayuda → Node.js se quedó en "Consultando…" porque el panel se abrió con el motor anterior, que no informa de `node`. Corregido en la extensión 0.18.1: lo dice y vuelve a preguntar solo. De paso, las pruebas del host y las E2E descargan su trabajo de launchd al terminar (dejaban trabajos registrados).
 
 ## Notas
 
