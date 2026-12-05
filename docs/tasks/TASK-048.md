@@ -1,6 +1,6 @@
 # TASK-048: Métricas por tarea y banco de pruebas del protocolo
 
-- Estado: Pendiente
+- Estado: Hecha (línea base con chats reales: Juan Diego)
 - Fase: F3-P
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio
@@ -28,12 +28,22 @@ Saber con números qué pasa en cada tarea, por sitio y plan, y tener un conjunt
 
 ## Criterios de aceptación
 
-- [ ] `agentd stats` sobre una base de prueba con tareas de dos sitios da los totales esperados (prueba en `internal/service` o `cmd/agentd`).
-- [ ] Las métricas copiadas desde el panel no llevan rutas, pedidos ni texto de respuestas (`E2E_ONLY=support` ampliado).
-- [ ] El banco corre completo con el sitio de pruebas y un guion por tarea (`E2E_ONLY=bench`), y deja una línea de métricas por tarea.
+- [x] `agentd stats` sobre una base de prueba con tareas de dos sitios da los totales esperados (prueba en `internal/service` o `cmd/agentd`).
+- [x] Las métricas copiadas desde el panel no llevan rutas, pedidos ni texto de respuestas (`E2E_ONLY=support` ampliado).
+- [x] El banco corre completo con el sitio de pruebas y un guion por tarea (`E2E_ONLY=bench`), y deja una línea de métricas por tarea.
 - [ ] Línea base: resultados del banco con el protocolo v2 en al menos ChatGPT gratis y Gemini gratis (Juan Diego).
 
 ## Evidencia
+
+Diseño en ADR-0040. Esquema 15 (`exchanges`, `steps.code`, `actions.approval`, `runs.paid_plan`), `engine/internal/metrics`, `metrics.get`, `agentd stats`, Panel → Ayuda → Copiar métricas (extensión 0.22.0), `scripts/bench.mjs`, `kit/practica/banco`, `testsite/scripts/bench-<n>.json`, guía en `docs/validacion/banco-protocolo.md`.
+
+- `cd engine && go test -race ./... && go vet ./... && gofmt -l .`: en verde. Nuevas: `TestMetricsTwoSites` (ChatGPT gratis y Gemini de pago, con prosa, rechazo por largo, parche rechazado y un cambio de sitio: totales por sitio y plan, bytes enviados iguales a los textos pendientes, sin pedido ni rutas en el texto), `TestMetricsSurviveExportImport`, `TestStats` (`cmd/agentd`, tablas y `--json`), `TestMigrationFromV14AddsMetrics` y `TestFirstMessageSize`.
+- Primer mensaje del protocolo v2 con la descripción de un Mac con el kit: **8110 bytes** (instrucciones 2354, equipo 678, herramientas 5078).
+- `node scripts/bench.mjs --self-test`: el verificador rechaza la carpeta sin tocar, acepta resultados buenos de las ocho tareas, rechaza subir todos los precios, renombrar también `calcularTotalConIva` y una respuesta sin la clave, y `kit/practica/banco` está al día.
+- `E2E_ONLY=support node scripts/extension-e2e.mjs`: en verde, con "Copiar métricas" (la tarea del proyecto, sin el pedido, el nombre del proyecto ni rutas).
+- `E2E_ONLY=bench node scripts/extension-e2e.mjs` (2 min 21 s): las ocho tareas terminan en ChatGPT gratis simulado, envío automático y Sin preguntar; la tarea 8 cambia dos veces de conversación por tamaño (con notas); el verificador da por buenas la 1, 2, 4, 5, 7 y 8 (la 3 y la 6 necesitan el Python y el Node reales); las métricas copiadas tienen una fila por tarea y ninguna ruta ni pedido. Totales del sitio simulado: `| chatgpt | gratis | 8 | 8 | 31 | 3.9 | 0 | 243.6 | 6.8 | 0 | 0 | 2 | 2 (budget 2) | 22 | 0/0 | 2s |`.
+- Batería completa `caffeinate -i node scripts/extension-e2e.mjs`: en verde (1000 comprobaciones `ok`, ninguna falla, salida 0); al terminar, `launchctl list | grep agenthelper` muestra solo el motor de Juan Diego.
+- `cd desktop && go test -race .`: en verde; de paso, la prueba ya descarga su motor de launchd al terminar (dejaba un trabajo registrado).
 
 ## Notas
 

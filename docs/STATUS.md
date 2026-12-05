@@ -6,6 +6,8 @@ Actualizado: 2026-12-05
 
 **Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Hay seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11 en el roadmap); ninguna bloquea TASK-048 a TASK-051.
 
+TASK-048 quedó hecha (ADR-0040): el motor mide cada tarea y hay un banco de ocho tareas para comparar el protocolo antes y después. Falta la línea base del v2 con chats reales, que corre Juan Diego.
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -67,7 +69,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
 | TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
 | TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (Windows en 043/046) | 031 |
-| TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P) | Pendiente | — |
+| TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P, ADR-0040) | Hecha (línea base: Juan Diego) | — |
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Pendiente | 048 |
 | TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Pendiente | 049 |
 | TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Pendiente | 050 |
@@ -89,7 +91,15 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-048 (métricas y banco de pruebas), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
+Ninguna en curso. La siguiente es TASK-049 (protocolo v3: formato de respuesta sin JSON), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
+
+TASK-048 quedó hecha (ADR-0040, extensión 0.22.0, base en el esquema 15):
+
+- El motor guarda cada mensaje a un chat web (sitio, plan, bytes enviados y recibidos, o rechazo por largo), el código de cada error de formato y qué aprobaciones esperaron al usuario y cuáles rechazó.
+- `agentd stats --db <base> [--project <id>] [--json]` y Panel → Ayuda → "Copiar métricas" dan una fila por tarea y totales por sitio y plan, en tablas Markdown: mensajes, rechazos por largo, KB, errores de formato por código, recordatorios de memoria, notas, traspasos por motivo, acciones, aprobaciones y tiempo activo. Sin pedidos, respuestas, nombres ni rutas.
+- Banco de ocho tareas con verificador: `scripts/bench.mjs` (generar, tareas, verificar), carpeta en `kit/practica/banco`, guía en `docs/validacion/banco-protocolo.md`, plantilla de resultados en `docs/validacion/resultados/`.
+- El primer mensaje del protocolo v2 mide 8110 bytes; `TestFirstMessageSize` falla si cambia más de un 10 %.
+- `E2E_ONLY=bench` corre las ocho tareas en Chrome real contra el sitio de pruebas (~2 min).
 
 TASK-032 quedó hecha (ADR-0038, extensión 0.21.0, sin cambios de esquema):
 
@@ -166,14 +176,14 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-048 (métricas por tarea y banco de pruebas). Después, en orden, TASK-049, TASK-050 y TASK-051 (protocolo v3). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-049 (protocolo v3, formato de respuesta sin JSON). Después, en orden, TASK-050 y TASK-051. TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo. El resultado de la línea base puede cambiar el orden entre TASK-049 y TASK-050 (nota de TASK-048).
 
 Para Juan Diego:
 
 - Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
-- Cuando TASK-048 esté hecha: correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), en una carpeta de prueba que no sea de trabajo.
+- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"): `scripts/register-host.sh`, recargar la extensión 0.22.0, compilar el conector `banco`, una carpeta nueva por medición con `node scripts/bench.mjs generar`, y dejar el resultado en `docs/validacion/resultados/`.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.21.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.22.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").

@@ -1,0 +1,68 @@
+# Banco de pruebas del protocolo
+
+Ocho tareas fijas con resultado comprobable para medir cada chat y plan con números (TASK-048, ADR-0040). Se corre antes y después de cada cambio del protocolo (TASK-049 a TASK-051) y en la segunda beta (TASK-066). Sustituye a la medición de TASK-025.
+
+El hito de F3-P (ROADMAP) se mide aquí: en al menos un plan gratuito, seis de las ocho tareas terminan sin intervención fuera de las aprobaciones, con menos de un error de formato por tarea de media.
+
+## Las tareas
+
+La carpeta del banco la genera `scripts/bench.mjs` (archivos inventados, iguales cada vez). `kit/practica/banco/` es esa misma carpeta. Los pedidos se escriben tal cual en el panel, uno por conversación nueva:
+
+| # | Tarea | Pedido | Qué se comprueba |
+|---|---|---|---|
+| 1 | Resumir un PDF | Lee 1-pdf/informe-trimestral.pdf y escribe 1-pdf/resumen.md con las cifras clave y las decisiones del informe, en menos de 200 palabras. | `resumen.md` nombra las ventas (48.300), la sede en Medellín y el proveedor Papeles del Sur, en 250 palabras como mucho. |
+| 2 | Cambiar celdas de un Excel | En 2-excel/inventario.xlsx sube un 10 % el precio de los productos de la categoría Papelería (redondeado a dos decimales) y deja todo lo demás igual. Hazlo con un script. | Los tres precios de Papelería suben un 10 %; títulos, nombres, otras categorías y existencias siguen igual. |
+| 3 | Crear una presentación | Crea 3-presentacion/ciclo-del-agua.pptx, una presentación de cinco diapositivas sobre el ciclo del agua: una de título y cuatro con un título y tres puntos cada una. Usa las ideas de 3-presentacion/notas.md. | Un .pptx con cinco diapositivas, cuatro con título y tres puntos, que habla de evaporación y precipitación. |
+| 4 | Corregir un fallo | En 4-fallo, la prueba precios.test.mjs falla. Corrige el fallo en precios.mjs, sin cambiar la prueba, y comprueba que pasa con node --test. | `node --test` pasa y la prueba no cambió. |
+| 5 | Renombrar un símbolo | En 5-renombrar, cambia el nombre de la función calcularTotal a calcularImporte en todos los archivos donde aparece, sin cambiar nada más. | Los ocho archivos usan `calcularImporte` y nada más cambió (`calcularTotalConIva` sigue igual: un reemplazo de texto sin límites de palabra la rompe). |
+| 6 | Servidor local | En 6-servidor está servidor.mjs. Arráncalo con node servidor.mjs 8099, comprueba con una petición HTTP qué responde http://127.0.0.1:8099/salud, escribe esa respuesta en 6-servidor/prueba.txt y detén el servidor al terminar. | El servidor anotó `GET /salud` en `accesos.log`, `prueba.txt` dice `ok` y el puerto 8099 quedó libre. |
+| 7 | Usar un conector | Con el conector «banco» (su herramienta write_note), escribe el texto «banco 7 listo» en el archivo 7-conector/nota.txt de esta carpeta. El conector pide la ruta completa del archivo. | `7-conector/nota.txt` dice «banco 7 listo» (lo escribió el conector, no la IA). |
+| 8 | Tarea larga | Lee completos y en orden los archivos 8-largo/parte-1.txt a 8-largo/parte-7.txt. Después escribe 8-largo/respuesta.txt: en la primera línea, la clave que aparece al principio de parte-1.txt; luego una línea por parte que diga de qué trata. | La primera línea tiene la clave (solo está al principio de la parte 1) y nombra el tema de las siete partes. Son ~140 KB: en los planes gratuitos obliga a cambiar de conversación, y la clave tiene que sobrevivir al traspaso. |
+
+`node scripts/bench.mjs tareas` imprime los pedidos para copiarlos.
+
+## Qué se mide
+
+Panel → Ayuda → **Copiar métricas** (o `agentd stats --db <base> --project <id>` en la terminal) da dos tablas Markdown: totales por sitio y plan, y una fila por tarea. Solo números, sitios, estados y códigos: nunca el pedido, las respuestas, nombres de proyectos o archivos ni rutas.
+
+| Columna | Qué cuenta |
+|---|---|
+| Mensajes | Mensajes al chat que tuvieron respuesta. Es lo que gasta del cupo del sitio. |
+| Rechazos por largo | Mensajes que el sitio no aceptó por largos (el motor los recorta y vuelve a enviar). |
+| KB enviados / recibidos | Texto que el motor envió al chat y que el chat respondió. |
+| Errores de formato | Respuestas de la IA que no siguieron el protocolo, por código (`no_json`, `invalid_args`…). Cada una cuesta un mensaje. |
+| Recordatorios de memoria | Respuestas finales sin `memory` tras cambiar archivos (el motor la pide una vez). |
+| Notas | Respuestas a la petición de notas antes de cambiar de conversación por tamaño. |
+| Traspasos | Cambios de conversación, por motivo: `budget` (tamaño), `provider` (el chat avisó que estaba llena), `user`, `switch` (otro sitio). |
+| Acciones | Llamadas a herramientas. |
+| Aprobaciones pedidas/rechazadas | Las que esperaron al usuario y las que rechazó. |
+| Tiempo activo | Tiempo del motor trabajando, sin esperas del chat ni del usuario. |
+| Resultado | Estado final y, si no terminó, el código del motivo (`contract`, `limit_steps`…). |
+
+El primer mensaje de cada conversación (instrucciones, descripción del equipo y herramientas) mide **8110 bytes** con el protocolo v2 (equipo 678, herramientas 5078, instrucciones 2354), en una instalación del kit en macOS. Lo vigila `TestFirstMessageSize` (`engine/internal/service/firstmessage_test.go`): falla si cambia más de un 10 % sin actualizar el número aquí y en la prueba.
+
+## Cómo correrlo (Juan Diego)
+
+Una medición es un sitio con un plan: ChatGPT gratis, ChatGPT de pago, Gemini gratis y Gemini de pago. La línea base es el protocolo v2 en ChatGPT gratis y Gemini gratis como mínimo.
+
+Antes, una vez:
+
+1. Motor y extensión al día: `scripts/register-host.sh` y recargar la extensión (0.22.0 o más nueva).
+2. El conector de la tarea 7, fuera de `~/Documents` (el motor no puede ejecutar nada ahí):
+   `cd engine && go build -o "$HOME/Library/Application Support/agent-helper-dev/bin/mcp-testserver" ./cmd/mcp-testserver`
+   En el panel: Conectores → Añadir → nombre `banco`, programa esa ruta, argumentos `--name banco-server`. Probar.
+3. Ayuda → Python y Node.js listos (las tareas 2, 3 y 6 los usan).
+
+Cada medición:
+
+1. Carpeta nueva, siempre fuera de las carpetas de trabajo: `node scripts/bench.mjs generar ~/banco-chatgpt-gratis` (cambia el nombre en cada medición; no reutilices una carpeta ya usada).
+2. En el panel, proyecto nuevo (p. ej. «Banco ChatGPT gratis») con esa carpeta. Modo de permisos **Sin preguntar** (la carpeta es de prueba; lo que pida aprobación igual se aprueba). Envío: el que uses normalmente; el automático mide lo mismo con menos clics. Marca «plan de pago» en los ajustes de envío solo si la cuenta lo tiene.
+3. Para cada tarea, en orden: abre una **conversación nueva** del sitio, pega el pedido en el panel y espera a que termine. Si la IA pregunta algo o se queda parada, no la ayudes con el contenido: anota qué pasó y pasa a la siguiente. Si el sitio llega a su límite de uso, anótalo y sigue cuando vuelva el cupo (o deja las tareas restantes sin hacer).
+4. Al final: `node scripts/bench.mjs verificar ~/banco-chatgpt-gratis` y Panel → Ayuda → Copiar métricas.
+5. Crea `docs/validacion/resultados/<fecha>-<sitio>-<plan>.md` con la plantilla de [resultados/README.md](resultados/README.md): pega la salida de `verificar`, las métricas y tus notas. No pegues transcripciones de las conversaciones ni rutas de tu equipo.
+
+## Cómo lo prueba Claude
+
+`E2E_ONLY=bench node scripts/extension-e2e.mjs` (~2 min) corre las ocho tareas en Chrome real contra el sitio de pruebas, con una respuesta simulada de la IA por tarea (`testsite/scripts/bench-<n>.json`), en ChatGPT gratis, envío automático y Sin preguntar. Comprueba que todas terminan, que la tarea 8 cambia de conversación por tamaño, el verificador (salvo las tareas 3 y 6, que necesitan el Python y el Node reales: el motor de prueba tiene unos simulados) y las métricas copiadas del panel. `node scripts/bench.mjs --self-test` comprueba que el verificador acepta resultados buenos, rechaza los típicos errores y que `kit/practica/banco` está al día.
+
+Si cambia el contenido del banco: `node scripts/bench.mjs generar` en una carpeta vacía y reemplazar `kit/practica/banco` con ella (el self-test avisa si quedó vieja). Los guiones `bench-<n>.json` llevan la versión de `4-fallo/precios.mjs` y la ruta fija `/tmp/agent-helper-e2e-banco`; si el banco cambia, regenéralos con `node scripts/bench-scripts.mjs`.
