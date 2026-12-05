@@ -39,11 +39,11 @@ Panel → Ayuda → **Copiar métricas** (o `agentd stats --db <base> --project 
 | Tiempo activo | Tiempo del motor trabajando, sin esperas del chat ni del usuario. |
 | Resultado | Estado final y, si no terminó, el código del motivo (`contract`, `limit_steps`…). |
 
-El primer mensaje de cada conversación (instrucciones, descripción del equipo y herramientas) mide **8110 bytes** con el protocolo v2 (equipo 678, herramientas 5078, instrucciones 2354), en una instalación del kit en macOS. Lo vigila `TestFirstMessageSize` (`engine/internal/service/firstmessage_test.go`): falla si cambia más de un 10 % sin actualizar el número aquí y en la prueba.
+El primer mensaje de cada conversación (instrucciones, descripción del equipo y herramientas) mide **8884 bytes** con el protocolo v3 de TASK-049 (equipo 678, herramientas y cierre 5111, instrucciones 3095), en una instalación del kit en macOS. Con el protocolo v2 medía 8110 (equipo 678, herramientas 5078, instrucciones 2354): el contrato con bloques cuesta 774 bytes más (~190 tokens) por conversación. Lo vigila `TestFirstMessageSize` (`engine/internal/service/firstmessage_test.go`): falla si cambia más de un 10 % sin actualizar el número aquí y en la prueba.
 
 ## Cómo correrlo (Juan Diego)
 
-Una medición es un sitio con un plan: ChatGPT gratis, ChatGPT de pago, Gemini gratis y Gemini de pago. La línea base es el protocolo v2 en ChatGPT gratis y Gemini gratis como mínimo.
+Una medición es un sitio con un plan: ChatGPT gratis, ChatGPT de pago, Gemini gratis y Gemini de pago. La línea base es el protocolo v2 en ChatGPT gratis y Gemini gratis como mínimo. Desde TASK-049 el motor habla el protocolo v3: la línea base v2 se mide con el último commit del v2, `6dc3c0f` (`git switch --detach 6dc3c0f`, `scripts/register-host.sh`, recargar la extensión 0.22.0; al terminar, `git switch main`, `scripts/register-host.sh` y recargar la 0.23.0). Motor y extensión deben ser de la misma versión: si no, el panel pide actualizar uno.
 
 Antes, una vez:
 

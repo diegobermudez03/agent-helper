@@ -1,7 +1,7 @@
 # ADR-0018: Protocolo v2 para chats web
 
 - Fecha: 2026-12-01
-- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`.
+- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`. TASK-049 (2026-12-05) añade el formato de respuesta del protocolo v3: ver "Protocolo v3: bloques" al final.
 
 ## Contexto
 
@@ -58,3 +58,39 @@ En los planes gratuitos el recurso escaso son los mensajes (ChatGPT gratis: ~10 
 - La extensión actual (panel en la página) funciona con v2 sin cambios de flujo: el texto pendiente trae la marca y el rechazo por largo se maneja solo (E2E). Mostrar la memoria propuesta, pasar `fresh_conversation` y reconstruir el chat por las marcas queda para el panel lateral (TASK-020).
 - Los topes por sitio y el texto del error son provisionales hasta medirlos en los sitios reales (TASK-025).
 - Una ejecución muy larga sigue gastando un mensaje por paso: el traspaso a una conversación nueva cuando el chat crece es TASK-022.
+
+## Protocolo v3: bloques (TASK-049, 2026-12-05)
+
+### Contexto
+
+En la beta (ADR-0039), cerrar una tarea con una respuesta larga dentro de `{"type":"final","text":"…"}` falló tres pasos seguidos en Gemini (comillas y saltos de línea sin escapar), y ChatGPT gratis mandó dos objetos JSON en una respuesta. Cada error de formato cuesta un mensaje del cupo del chat. Escribir un archivo entero como cadena JSON tiene el mismo problema.
+
+### Decisión
+
+- **JSON solo para las llamadas**: un bloque ` ```json ` con `{"type":"tool_calls","calls":[…]}`, como en v2.
+- **Textos largos en bloques**: entre dos líneas de cuatro tildes, con la etiqueta en la primera línea de dentro. Nada se escapa y las cercas ` ``` ` de dentro no cierran el bloque (son otro carácter):
+  - `@final`: la respuesta final en Markdown. Cierra el ciclo.
+  - `@memory`: la memoria del proyecto, opcional, solo con la respuesta final. Vacío = sin cambios.
+  - `@<nombre>` (p. ej. `@b1`): un texto que una llamada usa con `"<campo>_block":"<nombre>"`. En apply_patch: `content_block`, `old_text_block`, `new_text_block` (también dentro de `edits`). El motor cambia el campo por el texto antes de validar los argumentos. El texto de `content` conserva el salto de línea final (un archivo de texto termina en uno); el de los demás campos no, para que un bloque y una cadena JSON en la misma edición se comporten igual.
+  - `@notes`: las notas de traspaso (ADR-0026), en vez de `{"type":"notes",…}`.
+- **La etiqueta va dentro del bloque, no en la cerca.** Es lo que sobrevive en todos los chats: un sitio puede mostrar el bloque sin conservar su lenguaje. La cerca con etiqueta (`~~~~final`) también se acepta para final, memory y notes, como llega cuando el texto es el que escribió el modelo (adaptador manual, modelos locales).
+- **Lector tolerante** (`protocol.ParseText`), sin gastar un mensaje:
+  - Varios objetos `tool_calls` se unen en orden (con el máximo de 16 llamadas en total).
+  - Reparaciones de JSON sin ambigüedad: saltos de línea y tabuladores sin escapar dentro de una cadena, una barra invertida que no forma un escape (`C:\Users`, `\d`) y la coma antes de `}` o `]`. Las comillas sin escapar no se reparan.
+  - Texto alrededor de los bloques se ignora. Una cerca ` ```json ` sin cerrar con el objeto completo vale.
+  - Una respuesta con llamadas y además una respuesta final cuenta como llamadas: la final llega después, con los resultados a la vista.
+  - Un bloque `@final` sin cerrar al final de la respuesta vale (es texto para la persona). Siguen siendo error: un objeto JSON cortado y un bloque con nombre sin cerrar que una llamada usa (sería escribir un archivo a medias). Nada se ejecuta.
+  - Dentro de un bloque con etiqueta, una cerca del mismo carácter con lenguaje (` ```python `) abre uno anidado: una respuesta escrita con ` ``` ` por fuera y por dentro no se corta en la primera cerca de dentro.
+  - Los bloques con etiqueta se separan antes de buscar JSON: un JSON de ejemplo dentro de la respuesta final o de un archivo nunca se toma por una llamada.
+- **Recordatorio de memoria más barato**: tras el recordatorio de ADR-0026 basta responder con el bloque `@memory`; la respuesta final que ya llegó se conserva. Repetirla entera también vale.
+- **v2 se sigue aceptando**: el objeto `final`, las notas en JSON y las marcas `[agent-helper:2 …]` de conversaciones ya empezadas.
+- **Marcas `[agent-helper:3 run=… step=…]`** y `ipc.ProtocolVersion` **3**: una extensión anterior no reconoce las marcas `:3` ni conserva los bloques al leer la página, así que un motor y una extensión de versiones distintas responden `protocol_mismatch`. TASK-050 y TASK-051 completan el protocolo v3 sin otro cambio de versión salvo que cambie la API.
+- **Extensión** (0.23.0): `messageText` vuelve a escribir cada bloque de código de la página entre tildes, más que cualquier fila de tildes de dentro, con su texto exacto; la limpieza de la prosa ya no junta las líneas vacías seguidas del código (un archivo con dos líneas vacías llegaba cambiado). El sitio de pruebas reconoce cercas de ` y ~ de cualquier largo, como CommonMark.
+- **Costo**: el primer mensaje de cada conversación pasa de 8110 a 8884 bytes (+774, ~190 tokens): el contrato con un ejemplo de bloque con nombre y uno de respuesta final con memoria.
+
+### Alternativas
+
+- **La etiqueta en la cerca (`~~~~final`) como única forma**: más corto, pero depende de que cada sitio conserve el lenguaje del bloque en la página, y eso no se puede garantizar.
+- **Cuatro acentos graves (` ```` `) en vez de tildes**: más conocido por los modelos, pero si el modelo escribe tres por costumbre, la primera cerca de dentro cierra el bloque. Con tildes no pasa nunca. El lector acepta los dos; la elección se confirma en los sitios reales (Juan Diego, `docs/validacion/protocolo-v3-sitios.md`).
+- **Ejecutar los fragmentos de una respuesta cortada que estén completos**: más avance por mensaje, pero una respuesta cortada no dice qué más quería hacer la IA. Se mantiene: los fragmentos nunca se ejecutan.
+- **Reparar comillas sin escapar**: no se sabe dónde acaba la cadena; una reparación equivocada ejecutaría otra cosa.
