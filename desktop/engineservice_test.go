@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 )
 
 // TestServiceAgainstRealEngine recorre lo que hace la UI con un agentd real
@@ -22,6 +23,9 @@ func TestServiceAgainstRealEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
+	// En macOS el motor corre como trabajo de launchd (ADR-0032): matarlo no
+	// basta, hay que descargarlo.
+	t.Cleanup(func() { enginelink.UnloadJob(filepath.Join(base, "engine")) })
 	bin := filepath.Join(base, "agentd")
 	if out, err := exec.Command("go", "build", "-o", bin, "github.com/diegobermudez03/agent-helper/engine/cmd/agentd").CombinedOutput(); err != nil {
 		t.Fatalf("build agentd: %v\n%s", err, out)
