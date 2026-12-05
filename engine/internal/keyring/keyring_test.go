@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -14,7 +15,10 @@ func check(t *testing.T, k Keyring) {
 	if _, err := k.Get("mcp/x/TOKEN"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("get missing: %v", err)
 	}
-	for _, v := range []string{`va lue"q`, `a\b$x\tz`, "ñandú 🔑", ""} {
+	// Uno largo (un token de OAuth, TASK-035) va en partes; luego uno corto
+	// reemplaza al largo y borra sus partes.
+	long := strings.Repeat("eyJhbGciOiJSUzI1NiJ9.ñ", 600)
+	for _, v := range []string{`va lue"q`, `a\b$x\tz`, "ñandú 🔑", "", long, long + "x", "short"} {
 		if err := k.Set("mcp/x/TOKEN", v); err != nil {
 			t.Fatalf("set %q: %v", v, err)
 		}
@@ -60,5 +64,28 @@ func TestSystem(t *testing.T) {
 	if out, err := exec.Command("security", "unlock-keychain", "-p", "pw", kc).CombinedOutput(); err != nil {
 		t.Fatalf("unlock: %v %s", err, out)
 	}
-	check(t, System{Keychain: kc})
+	k := System{Keychain: kc}
+	check(t, k)
+	// Un valor largo reemplazado por uno corto no deja partes sueltas.
+	if err := k.Set("mcp/y", strings.Repeat("z", 9000)); err != nil {
+		t.Fatal(err)
+	}
+	if n := k.parts("mcp/y"); n < 4 {
+		t.Fatalf("parts = %d", n)
+	}
+	if err := k.Set("mcp/y", "corto"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.getRaw(chunkKey("mcp/y", 1)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale part: %v", err)
+	}
+	if err := k.Set("mcp/y", strings.Repeat("z", 9000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Delete("mcp/y"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.getRaw(chunkKey("mcp/y", 2)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("part after delete: %v", err)
+	}
 }
