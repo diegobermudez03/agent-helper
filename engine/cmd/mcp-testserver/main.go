@@ -1,47 +1,49 @@
-// Command mcp-testserver es un servidor MCP stdio mínimo para las pruebas del
-// motor y de la extensión (TASK-023). Solo desarrollo: no va en el kit.
+// Command mcp-testserver es un servidor MCP mínimo para las pruebas del motor
+// y de la extensión (TASK-023, TASK-035). Solo desarrollo: no va en el kit.
+// Las herramientas están en internal/mcp/mcptest (echo, write_note, slow,
+// fail, picture).
 //
-// Herramientas:
-//   - echo {text}: devuelve el texto (solo lectura).
-//   - write_note {path, text}: escribe text en path (absoluta); es el efecto
-//     que las pruebas comprueban en disco.
-//   - slow {seconds}: tarda; responde a notifications/cancelled.
-//   - fail {}: devuelve un error de herramienta (isError).
-//   - picture {}: devuelve una imagen pequeña y un texto.
+// Por defecto habla stdio. Opciones: --name <nombre del servidor>,
+// --exit-after-init (termina tras el saludo, para probar caídas), --noise
+// (escribe basura en stdout antes del saludo, como un servidor mal hecho),
+// --env <VAR> (echo añade el valor de esa variable, para probar los
+// secretos).
 //
-// Opciones: --name <nombre del servidor>, --exit-after-init (termina tras el
-// saludo, para probar caídas), --noise (escribe basura en stdout antes del
-// saludo, como un servidor mal hecho), --env <VAR> (echo añade el valor de
-// esa variable, para probar los secretos).
+// Servidor remoto: --http <dirección> (p. ej. 127.0.0.1:0) sirve el
+// endpoint en /mcp por streamable HTTP e imprime en la primera línea de
+// stdout "listening <url>". Con --oauth exige iniciar sesión en un servidor
+// de autorización de prueba en el mismo origen (/auth, con una página con
+// los botones Autorizar y Denegar; --auto-approve la salta). --sse responde
+// con flujos de eventos; --legacy usa solo el transporte HTTP+SSE antiguo.
+// --access-ttl fija la vida del token de acceso. Rutas de control para las
+// pruebas: POST /control/revoke (invalida todos los tokens), POST
+// /control/expire (vencen los de acceso) y GET /control/stats.
 package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
-	"strconv"
 	"sync"
 	"time"
-)
 
-type msg struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  any             `json:"result,omitempty"`
-	Error   any             `json:"error,omitempty"`
-}
+	"github.com/diegobermudez03/agent-helper/engine/internal/mcp/mcptest"
+)
 
 var (
-	out     = bufio.NewWriter(os.Stdout)
-	outMu   sync.Mutex
-	cancels sync.Map // id → chan struct{}
+	out   = bufio.NewWriter(os.Stdout)
+	outMu sync.Mutex
 )
 
-func send(m msg) {
+func send(m *mcptest.Msg) {
+	if m == nil {
+		return
+	}
 	m.JSONRPC = "2.0"
 	b, _ := json.Marshal(m)
 	outMu.Lock()
@@ -55,7 +57,18 @@ func main() {
 	exitAfterInit := flag.Bool("exit-after-init", false, "exit after initialize")
 	noise := flag.Bool("noise", false, "print junk on stdout first")
 	envVar := flag.String("env", "", "variable to echo")
+	httpAddr := flag.String("http", "", "serve streamable HTTP at this address instead of stdio")
+	oauth := flag.Bool("oauth", false, "require OAuth sign-in (with --http)")
+	autoApprove := flag.Bool("auto-approve", false, "approve sign-ins without the page")
+	sse := flag.Bool("sse", false, "answer with event streams")
+	legacy := flag.Bool("legacy", false, "only the old HTTP+SSE transport")
+	accessTTL := flag.Duration("access-ttl", time.Hour, "access token lifetime")
 	flag.Parse()
+	tools := &mcptest.Tools{Name: *name, EnvVar: *envVar}
+	if *httpAddr != "" {
+		serveHTTP(*httpAddr, tools, *oauth, *autoApprove, *sse, *legacy, *accessTTL)
+		return
+	}
 	fmt.Fprintf(os.Stderr, "mcp-testserver %s starting\n", *name)
 	if *noise {
 		fmt.Println("not json at all")
@@ -63,104 +76,54 @@ func main() {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 16<<20)
 	for in.Scan() {
-		var m msg
+		var m mcptest.Msg
 		if json.Unmarshal(in.Bytes(), &m) != nil {
 			continue
 		}
-		switch m.Method {
-		case "initialize":
-			send(msg{ID: m.ID, Result: map[string]any{
-				"protocolVersion": "2025-06-18",
-				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": *name, "version": "0.1"},
-				"instructions":    "Test server for agent-helper.",
-			}})
-			if *exitAfterInit {
-				os.Exit(0)
-			}
-		case "notifications/initialized":
-		case "notifications/cancelled":
-			var p struct {
-				RequestID json.RawMessage `json:"requestId"`
-			}
-			json.Unmarshal(m.Params, &p)
-			if ch, ok := cancels.Load(string(p.RequestID)); ok {
-				close(ch.(chan struct{}))
-			}
-		case "ping":
-			send(msg{ID: m.ID, Result: map[string]any{}})
-		case "tools/list":
-			send(msg{ID: m.ID, Result: map[string]any{"tools": toolList()}})
-		case "tools/call":
-			go call(m, *envVar)
-		default:
-			if len(m.ID) > 0 {
-				send(msg{ID: m.ID, Error: map[string]any{"code": -32601, "message": "method not found"}})
-			}
+		if m.Method == "tools/call" {
+			go func() { send(tools.Respond(context.Background(), m, "")) }()
+			continue
+		}
+		send(tools.Respond(context.Background(), m, ""))
+		if m.Method == "initialize" && *exitAfterInit {
+			os.Exit(0)
 		}
 	}
 }
 
-func toolList() []any {
-	t, f := true, false
-	return []any{
-		map[string]any{"name": "echo", "description": "Echo the text back.", "annotations": map[string]any{"readOnlyHint": t},
-			"inputSchema": map[string]any{"type": "object", "required": []string{"text"}, "properties": map[string]any{
-				"text": map[string]any{"type": "string", "maxLength": 1000}}, "additionalProperties": false}},
-		map[string]any{"name": "write_note", "description": "Write a note to a file (absolute path).", "annotations": map[string]any{"readOnlyHint": f, "destructiveHint": f},
-			"inputSchema": map[string]any{"type": "object", "required": []string{"path", "text"}, "properties": map[string]any{
-				"path": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}}}},
-		map[string]any{"name": "slow", "description": "Wait some seconds.",
-			"inputSchema": map[string]any{"type": "object", "required": []string{"seconds"}, "properties": map[string]any{
-				"seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 600}}}},
-		map[string]any{"name": "fail", "description": "Always fails.", "inputSchema": map[string]any{"type": "object"}},
-		map[string]any{"name": "picture", "description": "Return a tiny image.", "annotations": map[string]any{"readOnlyHint": t},
-			"inputSchema": map[string]any{"type": "object"}},
+func serveHTTP(addr string, tools *mcptest.Tools, oauth, autoApprove, sse, legacy bool, ttl time.Duration) {
+	srv := &mcptest.Server{Tools: tools, SSE: sse, Legacy: legacy}
+	if oauth {
+		srv.Auth = &mcptest.AuthServer{AutoApprove: autoApprove, AccessTTL: ttl}
 	}
-}
-
-func text(s string, isErr bool) map[string]any {
-	return map[string]any{"content": []any{map[string]any{"type": "text", "text": s}}, "isError": isErr}
-}
-
-func call(m msg, envVar string) {
-	var p struct {
-		Name      string         `json:"name"`
-		Arguments map[string]any `json:"arguments"`
+	mux := http.NewServeMux()
+	mux.Handle("/", srv.Handler())
+	mux.HandleFunc("POST /control/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if srv.Auth != nil {
+			srv.Auth.Revoke()
+		}
+	})
+	mux.HandleFunc("POST /control/expire", func(w http.ResponseWriter, r *http.Request) {
+		if srv.Auth != nil {
+			srv.Auth.ExpireAccess()
+		}
+	})
+	mux.HandleFunc("GET /control/stats", func(w http.ResponseWriter, r *http.Request) {
+		st := mcptest.Stats{}
+		if srv.Auth != nil {
+			st = srv.Auth.Stats()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"auth": st, "calls": map[string]int{"echo": srv.Calls("echo"), "write_note": srv.Calls("write_note")}})
+	})
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	json.Unmarshal(m.Params, &p)
-	switch p.Name {
-	case "echo":
-		s, _ := p.Arguments["text"].(string)
-		if envVar != "" {
-			s += " " + envVar + "=" + os.Getenv(envVar)
-		}
-		send(msg{ID: m.ID, Result: text(s, false)})
-	case "write_note":
-		path, _ := p.Arguments["path"].(string)
-		body, _ := p.Arguments["text"].(string)
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			send(msg{ID: m.ID, Result: text(err.Error(), true)})
-			return
-		}
-		send(msg{ID: m.ID, Result: text("wrote "+strconv.Itoa(len(body))+" bytes to "+path, false)})
-	case "slow":
-		secs, _ := p.Arguments["seconds"].(float64)
-		ch := make(chan struct{})
-		cancels.Store(string(m.ID), ch)
-		select {
-		case <-time.After(time.Duration(secs * float64(time.Second))):
-			send(msg{ID: m.ID, Result: text("waited", false)})
-		case <-ch:
-		}
-	case "fail":
-		send(msg{ID: m.ID, Result: text("something broke", true)})
-	case "picture":
-		send(msg{ID: m.ID, Result: map[string]any{"content": []any{
-			map[string]any{"type": "text", "text": "here is a picture"},
-			map[string]any{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
-		}}})
-	default:
-		send(msg{ID: m.ID, Error: map[string]any{"code": -32602, "message": "unknown tool " + p.Name}})
+	fmt.Printf("listening http://%s/mcp\n", ln.Addr())
+	if err := http.Serve(ln, mux); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 }

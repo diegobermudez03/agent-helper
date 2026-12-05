@@ -124,15 +124,52 @@ func names(all []Spec) string {
 }
 
 func (m *Manager) toolsOf(ctx context.Context, s Spec) (*Client, []Tool, error) {
-	c, err := m.Client(ctx, s)
+	var c *Client
+	var ts []Tool
+	err := m.withClient(ctx, s, func(cl *Client) error {
+		var err error
+		c = cl
+		ts, err = cl.Tools(ctx)
+		return err
+	})
 	if err != nil {
-		return nil, nil, errf("%v. The user can check it in the agent-helper panel (Connectors)", err)
-	}
-	ts, err := c.Tools(ctx)
-	if err != nil {
-		return nil, nil, errf("the MCP server %q did not list its tools: %v", s.Name, err)
+		return nil, nil, startErr(s, err)
 	}
 	return c, ts, nil
+}
+
+// withClient da el cliente del servidor a fn. Si el servidor remoto dio por
+// terminada la sesión, la petición no llegó a hacerse: se repite una vez con
+// una sesión nueva.
+func (m *Manager) withClient(ctx context.Context, s Spec, fn func(*Client) error) error {
+	for attempt := 0; ; attempt++ {
+		c, err := m.Client(ctx, s)
+		if err != nil {
+			return &startError{err}
+		}
+		err = fn(c)
+		if attempt == 0 && errors.Is(err, ErrSessionExpired) {
+			continue
+		}
+		return err
+	}
+}
+
+type startError struct{ err error }
+
+func (e *startError) Error() string { return e.err.Error() }
+func (e *startError) Unwrap() error { return e.err }
+
+// startErr explica a la IA por qué no se pudo usar un servidor.
+func startErr(s Spec, err error) error {
+	var se *startError
+	switch {
+	case errors.Is(err, ErrAuthRequired):
+		return errf("the MCP server %q needs the user to sign in (or sign in again); they can do it in the agent-helper panel (Connectors, Connect)", s.Name)
+	case errors.As(err, &se):
+		return errf("%v. The user can check it in the agent-helper panel (Connectors)", err)
+	}
+	return errf("the MCP server %q did not list its tools: %v", s.Name, err)
 }
 
 func (m *Manager) list(ctx context.Context, a ListArgs) (tools.Output, error) {
@@ -330,14 +367,23 @@ func (m *Manager) Execute(ctx context.Context, p *CallPlan) (tools.Output, error
 	if spec == nil {
 		return tools.Output{}, errf("the MCP server %q is no longer connected (the user removed or turned it off)", p.Server)
 	}
-	c, err := m.Client(ctx, *spec)
-	if err != nil {
-		return tools.Output{}, errf("%v. The user can check it in the agent-helper panel (Connectors)", err)
-	}
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
-	res, err := c.Call(cctx, p.Tool, p.Arguments)
+	var res *CallResult
+	err = m.withClient(cctx, *spec, func(c *Client) error {
+		var err error
+		res, err = c.Call(cctx, p.Tool, p.Arguments)
+		return err
+	})
 	if err != nil {
+		var se *startError
+		if errors.As(err, &se) || errors.Is(err, ErrAuthRequired) {
+			// No llegó al servidor: falla limpio.
+			if ctx.Err() != nil {
+				return tools.Output{}, ctx.Err()
+			}
+			return tools.Output{}, startErr(*spec, err)
+		}
 		if ctx.Err() != nil {
 			return tools.Output{}, ctx.Err()
 		}

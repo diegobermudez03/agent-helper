@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -133,7 +134,7 @@ func (m *Manager) launch(e *entry, spec Spec) {
 		if c != nil {
 			e.stderr = c.Stderr()
 		}
-		m.cfg.Logf("mcp %s: %v", spec.Name, err)
+		m.cfg.Logf("mcp %q: %q", spec.Name, err.Error()) // puede nombrar el host de un remoto
 		return
 	}
 	e.client = c
@@ -147,6 +148,9 @@ type Status struct {
 	Tools   int // -1 si no se conocen
 	Error   string
 	Stderr  string
+	// AuthRequired: el último arranque falló porque el servidor pide
+	// iniciar sesión.
+	AuthRequired bool
 }
 
 // Status dice si el servidor está en marcha y qué pasó en su último arranque.
@@ -164,7 +168,7 @@ func (m *Manager) Status(id string) Status {
 		return st
 	}
 	if e.err != nil {
-		st.Error, st.Stderr = e.err.Error(), e.stderr
+		st.Error, st.Stderr, st.AuthRequired = e.err.Error(), e.stderr, errors.Is(e.err, ErrAuthRequired)
 		return st
 	}
 	st.Stderr = e.client.Stderr()

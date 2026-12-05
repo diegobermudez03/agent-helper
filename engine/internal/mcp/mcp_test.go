@@ -98,7 +98,7 @@ func TestCallCancelAndClose(t *testing.T) {
 	if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); err != nil {
 		t.Fatalf("after cancel: %v", err)
 	}
-	pid := c.cmd.Process.Pid
+	pid := c.t.(*stdioTransport).cmd.Process.Pid
 	c.Close()
 	if alive(pid) {
 		t.Fatalf("process %d still alive after Close", pid)

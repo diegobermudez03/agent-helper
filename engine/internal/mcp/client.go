@@ -4,25 +4,21 @@
 // protocolo, mcp_list (lectura) y mcp_call (clase mcp, pasa por propuesta y
 // por el modo de permisos), en lugar de listar todo de entrada (ADR-0016).
 //
-// Cada servidor es un proceso hijo en su propio grupo, con la entrada y la
-// salida estándar como canal JSON-RPC (un mensaje por línea). El motor pone
-// un tope al tamaño de cada mensaje, un plazo a cada petición y, al cerrar,
-// cierra la entrada, espera un poco, y termina y mata el grupo.
+// Un servidor local es un proceso hijo en su propio grupo, con la entrada y
+// la salida estándar como canal JSON-RPC (un mensaje por línea; stdio.go). Un
+// servidor remoto habla por HTTP (streamable HTTP, o el HTTP+SSE antiguo como
+// respaldo; http.go), con inicio de sesión OAuth si lo pide (TASK-035,
+// ADR-0036). El motor pone un tope al tamaño de cada mensaje y un plazo a
+// cada petición.
 package mcp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -41,10 +37,26 @@ const (
 	closeWait       = 2 * time.Second
 )
 
+// Transportes de un servidor.
+const (
+	TransportStdio = "stdio" // proceso local ("" también)
+	TransportHTTP  = "http"  // streamable HTTP, con respaldo al HTTP+SSE antiguo
+	TransportSSE   = "sse"   // HTTP+SSE antiguo (MCP 2024-11-05)
+)
+
 // Spec es un servidor listo para lanzar.
 type Spec struct {
-	ID      string
-	Name    string
+	ID   string
+	Name string
+	// Transport: TransportStdio (o vacío), TransportHTTP o TransportSSE.
+	Transport string
+	// URL y Headers: el servidor remoto y las cabeceras que se mandan en
+	// cada petición (con los secretos ya puestos).
+	URL     string
+	Headers map[string]string
+	// Auth da el token de acceso de OAuth de un servidor remoto; nil = sin
+	// inicio de sesión. No entra en la huella de la configuración.
+	Auth    TokenSource `json:"-"`
 	Command string
 	Args    []string
 	// Env es el entorno completo del proceso (ya filtrado y con los
@@ -156,12 +168,25 @@ type response struct {
 	err    error
 }
 
+// transport lleva los mensajes entre el cliente y el servidor. Lo que llega
+// del servidor lo entrega con Client.handle; cuando termina, llama a
+// Client.finish.
+type transport interface {
+	// send manda un mensaje. key es el id de una petición ("" en
+	// notificaciones y respuestas); ctx acota el envío (en HTTP, también la
+	// lectura de la respuesta).
+	send(ctx context.Context, m message, key string) error
+	// close detiene el transporte y vuelve cuando terminó.
+	close()
+	// stderr es la cola de diagnóstico (lo que un proceso local escribió en
+	// stderr).
+	stderr() string
+}
+
 // Client es una conexión con un servidor en marcha.
 type Client struct {
-	spec  Spec
-	cmd   *exec.Cmd
-	stdin io.WriteCloser
-	wmu   sync.Mutex
+	spec Spec
+	t    transport
 
 	mu       sync.Mutex
 	nextID   int64
@@ -173,62 +198,95 @@ type Client struct {
 	inflight int
 	lastUsed time.Time
 
-	done   chan struct{} // se cierra cuando el proceso terminó y el lector salió
-	stderr *tail
-	info   ServerInfo
+	done     chan struct{} // se cierra cuando el transporte terminó
+	doneOnce sync.Once
+	info     ServerInfo
 }
 
-// Start lanza el servidor y hace el saludo de MCP (initialize). ctx acota el
-// arranque; el proceso vive hasta Close o hasta que termine solo. Si el
-// saludo falla, devuelve el cliente ya cerrado junto con el error, para leer
-// su Stderr.
+func newClient(spec Spec) *Client {
+	return &Client{spec: spec, pending: map[string]chan response{}, done: make(chan struct{}), lastUsed: time.Now()}
+}
+
+// Start lanza el servidor (o se conecta a él) y hace el saludo de MCP
+// (initialize). ctx acota el arranque; la conexión vive hasta Close o hasta
+// que el servidor termine. Si el saludo falla, devuelve el cliente ya cerrado
+// junto con el error, para leer su Stderr.
 func Start(ctx context.Context, spec Spec, clientVersion string) (*Client, error) {
-	if spec.Command == "" {
-		return nil, errors.New("the server has no command")
-	}
-	var cmd *exec.Cmd
-	env := spec.Env
-	if spec.Shell != "" {
-		// exec "$0" "$@": la shell solo carga el perfil y se reemplaza por el
-		// comando, con los argumentos tal cual (sin volver a partirlos).
-		cmd = exec.Command(spec.Shell, append([]string{"-l", "-c", pathFirstScript(spec.PathFirst) + `exec "$0" "$@"`, spec.Command}, spec.Args...)...)
-	} else {
-		env = withPathFirst(env, spec.PathFirst)
-		cmd = exec.Command(lookPathIn(spec.Command, spec.PathFirst), spec.Args...)
-	}
-	cmd.Env = env
-	cmd.Dir = spec.Dir
-	// Si un nieto retiene stderr tras salir el servidor, Wait no espera más.
-	cmd.WaitDelay = closeWait
-	newProcessGroup(cmd)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	c := &Client{spec: spec, cmd: cmd, stdin: stdin, pending: map[string]chan response{}, done: make(chan struct{}),
-		stderr: &tail{max: stderrKeep}, lastUsed: time.Now()}
-	cmd.Stderr = c.stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("could not start %q: %w", spec.Command, unwrapExec(err))
-	}
-	go c.read(stdout)
-	if err := c.initialize(ctx, clientVersion); err != nil {
-		c.Close()
+	switch spec.Transport {
+	case "", TransportStdio:
+		c, err := startStdio(spec)
+		if err != nil {
+			return nil, err
+		}
+		return c, c.handshake(ctx, clientVersion)
+	case TransportHTTP:
+		c, err := startHTTP(ctx, spec, false)
+		if err == nil {
+			err = c.handshake(ctx, clientVersion)
+		}
+		// Un servidor del transporte antiguo rechaza el POST del saludo: se
+		// prueba con el flujo de eventos (compatibilidad de la especificación).
+		var se *StatusError
+		if errors.As(err, &se) && (se.Code == 400 || se.Code == 404 || se.Code == 405) {
+			c2, err2 := startHTTP(ctx, spec, true)
+			if err2 == nil {
+				err2 = c2.handshake(ctx, clientVersion)
+			}
+			if err2 == nil {
+				return c2, nil
+			}
+			if !errors.As(err2, &se) {
+				return c2, err2 // habla el transporte antiguo, pero falló otra cosa
+			}
+		}
+		return c, err
+	case TransportSSE:
+		c, err := startHTTP(ctx, spec, true)
+		if err == nil {
+			err = c.handshake(ctx, clientVersion)
+		}
 		return c, err
 	}
-	return c, nil
+	return nil, fmt.Errorf("unknown transport %q", spec.Transport)
 }
 
-func unwrapExec(err error) error {
-	var ee *exec.Error
-	if errors.As(err, &ee) {
-		return ee.Err
+func (c *Client) handshake(ctx context.Context, clientVersion string) error {
+	if err := c.initialize(ctx, clientVersion); err != nil {
+		c.Close()
+		return err
 	}
-	return err
+	return nil
+}
+
+// finish marca el cliente como terminado. err explica por qué, salvo que
+// Close ya lo haya dicho.
+func (c *Client) finish(err error) {
+	c.doneOnce.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		if c.exitErr == nil {
+			if err == nil {
+				err = ErrClosed
+			}
+			c.exitErr = err
+		}
+		c.mu.Unlock()
+		close(c.done)
+	})
+}
+
+// fail entrega un error a la petición key si sigue esperando.
+func (c *Client) fail(key string, err error) {
+	c.mu.Lock()
+	ch := c.pending[key]
+	c.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- response{err: err}:
+	default:
+	}
 }
 
 func (c *Client) initialize(ctx context.Context, clientVersion string) error {
@@ -261,6 +319,9 @@ func (c *Client) initialize(ctx context.Context, clientVersion string) error {
 	}
 	c.info = res.ServerInfo
 	c.info.ProtocolVersion, c.info.Instructions = res.ProtocolVersion, res.Instructions
+	if h, ok := c.t.(*httpTransport); ok {
+		h.setProtocol(res.ProtocolVersion)
+	}
 	if res.Capabilities.Tools == nil {
 		c.mu.Lock()
 		c.toolsOK = true // sin herramientas: no hace falta preguntar
@@ -277,7 +338,7 @@ func (c *Client) Spec() Spec { return c.spec }
 
 // Stderr es la cola de lo que el servidor escribió en stderr (diagnóstico;
 // puede contener datos del usuario: no va a la IA).
-func (c *Client) Stderr() string { return c.stderr.String() }
+func (c *Client) Stderr() string { return c.t.stderr() }
 
 // Done se cierra cuando el proceso terminó.
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -393,7 +454,11 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 	if err != nil {
 		return nil, err
 	}
-	if err := c.write(message{JSONRPC: "2.0", ID: json.RawMessage(key), Method: method, Params: p}); err != nil {
+	if err := c.t.send(ctx, message{JSONRPC: "2.0", ID: json.RawMessage(key), Method: method, Params: p}, key); err != nil {
+		if ctx.Err() != nil {
+			_ = c.notify("notifications/cancelled", map[string]any{"requestId": id, "reason": "cancelled by the engine"})
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	select {
@@ -426,72 +491,7 @@ func (c *Client) notify(method string, params any) error {
 }
 
 func (c *Client) write(m message) error {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	if _, err := c.stdin.Write(b); err != nil {
-		if e := c.Err(); e != nil {
-			return e
-		}
-		return fmt.Errorf("%w: %v", ErrClosed, err)
-	}
-	return nil
-}
-
-// read lee mensajes del servidor hasta que cierra su salida.
-func (c *Client) read(stdout io.Reader) {
-	br := bufio.NewReaderSize(stdout, 64<<10)
-	var readErr error
-	for {
-		line, err := readLine(br, MaxMessageBytes)
-		if len(bytes.TrimSpace(line)) > 0 {
-			c.handle(line)
-		}
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				readErr = err
-			}
-			break
-		}
-	}
-	if readErr != nil {
-		killGroup(c.cmd) // mensaje demasiado grande: el canal ya no es fiable
-	}
-	waitErr := c.cmd.Wait()
-	c.mu.Lock()
-	c.closed = true
-	switch {
-	case c.exitErr != nil: // Close ya lo fijó
-	case readErr != nil:
-		c.exitErr = fmt.Errorf("%w: %v", ErrClosed, readErr)
-	case waitErr != nil:
-		c.exitErr = fmt.Errorf("%w: it exited (%v)", ErrClosed, waitErr)
-	default:
-		c.exitErr = fmt.Errorf("%w: it exited", ErrClosed)
-	}
-	c.mu.Unlock()
-	close(c.done)
-}
-
-var errTooLarge = fmt.Errorf("a message from the server is larger than %d bytes", MaxMessageBytes)
-
-func readLine(br *bufio.Reader, max int) ([]byte, error) {
-	var buf []byte
-	for {
-		chunk, err := br.ReadSlice('\n')
-		if len(buf)+len(chunk) > max {
-			return nil, errTooLarge
-		}
-		buf = append(buf, chunk...)
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		return buf, err
-	}
+	return c.t.send(context.Background(), m, "")
 }
 
 func (c *Client) handle(line []byte) {
@@ -541,99 +541,16 @@ func (c *Client) answer(m message) {
 	_ = c.write(reply)
 }
 
-// Close cierra el servidor: cierra su entrada, espera un poco, y termina y
-// mata el grupo de procesos. Vuelve cuando el proceso terminó.
+// Close cierra la conexión: un proceso local recibe el cierre de su entrada
+// y, si no termina, señales a su grupo; en HTTP se termina la sesión. Vuelve
+// cuando terminó.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	if c.exitErr == nil {
 		c.exitErr = fmt.Errorf("%w: it was stopped", ErrClosed)
 	}
 	c.mu.Unlock()
-	c.wmu.Lock()
-	_ = c.stdin.Close()
-	c.wmu.Unlock()
-	select {
-	case <-c.done:
-	case <-time.After(closeWait):
-		terminateGroup(c.cmd)
-		select {
-		case <-c.done:
-		case <-time.After(closeWait):
-			killGroup(c.cmd)
-			<-c.done
-		}
-	}
-	killGroup(c.cmd) // lo que quede del grupo
+	c.t.close()
+	<-c.done
 	return nil
-}
-
-// tail guarda los últimos max bytes escritos.
-type tail struct {
-	mu  sync.Mutex
-	max int
-	buf []byte
-}
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > t.max {
-		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.max:]...)
-	}
-	return len(p), nil
-}
-
-func (t *tail) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
-}
-
-// pathFirstScript antepone dirs al PATH dentro del guion de la shell (tras
-// leer el perfil, que en macOS reordena el PATH).
-func pathFirstScript(dirs []string) string {
-	if len(dirs) == 0 {
-		return ""
-	}
-	q := make([]string, len(dirs))
-	for i, d := range dirs {
-		q[i] = "'" + strings.ReplaceAll(d, "'", `'\''`) + "'"
-	}
-	return "PATH=" + strings.Join(q, ":") + `"${PATH:+:$PATH}"; export PATH; `
-}
-
-// withPathFirst antepone dirs a la variable PATH de env (sin shell).
-func withPathFirst(env, dirs []string) []string {
-	if len(dirs) == 0 {
-		return env
-	}
-	out := make([]string, 0, len(env)+1)
-	path := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			path = v
-			continue
-		}
-		out = append(out, kv)
-	}
-	p := strings.Join(dirs, string(os.PathListSeparator))
-	if path != "" {
-		p += string(os.PathListSeparator) + path
-	}
-	return append(out, "PATH="+p)
-}
-
-// lookPathIn busca un comando sin carpeta primero en dirs: exec.Command lo
-// buscaría en el PATH del motor, no en el del proceso.
-func lookPathIn(command string, dirs []string) string {
-	if strings.ContainsAny(command, `/\`) {
-		return command
-	}
-	for _, d := range dirs {
-		if p, err := exec.LookPath(filepath.Join(d, command)); err == nil {
-			return p
-		}
-	}
-	return command
 }
