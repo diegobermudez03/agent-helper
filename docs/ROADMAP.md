@@ -56,7 +56,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038, ADR-0028; **Hecha** en macOS el 2026-12-03, Windows en TASK-046), aviso de datos y defensa contra instrucciones inyectadas (TASK-039, ADR-0029; **Hecha** el 2026-12-03), actualizaciones e informe para soporte (TASK-041, ADR-0030; **Hecha** en macOS el 2026-12-03).
 - Seguir en otro proveedor al llegar al límite del plan gratuito y contador de mensajes (TASK-040, ADR-0034; **Hecha** el 2026-12-03); adjuntar archivos desde el panel (TASK-037, ADR-0033; **Hecha** en macOS el 2026-12-03).
 - MCP por HTTP con OAuth + PKCE (TASK-035 **Hecha**, ADR-0036; falta la prueba con un conector remoto real de Juan Diego); catálogo de conectores en el panel (TASK-036 **Hecha**, ADR-0037; falta que Juan Diego revise la lista). El cliente stdio llegó en F2 (TASK-023).
-- Exportación e importación de proyectos (TASK-032).
+- Exportación e importación de proyectos (TASK-032, ADR-0038; **Hecha** el 2026-12-05).
 - Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
 
 Hito: primera demostración completa del profesor (PDF → guía → otro chat → exportar).
