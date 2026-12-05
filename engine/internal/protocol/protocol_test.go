@@ -152,7 +152,16 @@ func TestParseText(t *testing.T) {
 			},
 		},
 		{name: "llaves sueltas en la prosa se ignoran", in: "Uso la sintaxis {x} de plantillas.\n{\"type\":\"final\",\"text\":\"ok\"}"},
-		{name: "varios bloques JSON", in: "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"list_dir\"}]}\n```\nY luego:\n```json\n{\"type\":\"final\",\"text\":\"x\"}\n```", want: protocol.CodeMultipleJSON, msgPart: "2 JSON objects"},
+		{
+			name: "llamadas y final en la misma respuesta cuentan como llamadas",
+			in:   "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"list_dir\"}]}\n```\nY luego:\n```json\n{\"type\":\"final\",\"text\":\"x\"}\n```",
+			check: func(t *testing.T, turn protocol.ModelTurn) {
+				if turn.Type != protocol.TurnToolCalls || len(turn.Calls) != 1 {
+					t.Fatalf("turno inesperado: %+v", turn)
+				}
+			},
+		},
+		{name: "dos finales v2", in: "```json\n{\"type\":\"final\",\"text\":\"a\"}\n```\n```json\n{\"type\":\"final\",\"text\":\"b\"}\n```", want: protocol.CodeMultipleJSON, msgPart: "2 final answers"},
 		{name: "JSON parcial (streaming cortado)", in: "Leo el archivo:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_f", want: protocol.CodeIncompleteJSON},
 		{name: "bloque completo seguido de uno cortado", in: `{"type":"final","text":"a"} y {"type":"final","te`, want: protocol.CodeIncompleteJSON},
 		{name: "sin JSON", in: "Ya terminé, todo está bien.", want: protocol.CodeNoJSON},
@@ -188,7 +197,7 @@ func TestFeedback(t *testing.T) {
 		t.Fatalf("err = %v, want ContractError", err)
 	}
 	fb := ce.Feedback()
-	for _, part := range []string{`unknown type "x"`, `"type":"tool_calls"`, `"type":"final"`} {
+	for _, part := range []string{`unknown type "x"`, `"type":"tool_calls"`, "```json", "@final", "~~~~"} {
 		if !strings.Contains(fb, part) {
 			t.Errorf("feedback %q no contiene %q", fb, part)
 		}

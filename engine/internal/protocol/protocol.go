@@ -5,7 +5,11 @@
 //	{"type":"final","text":"...","memory":"..."}
 //
 // "memory" (protocolo v2, ADR-0018) es opcional: la memoria completa y
-// actualizada del proyecto, que el motor guarda al cerrar el ciclo.
+// actualizada del proyecto, que el motor guarda al cerrar el ciclo. En el
+// protocolo v3 (TASK-049) un modelo que escribe texto manda la respuesta
+// final y la memoria en bloques cercados (@final, @memory) y los textos
+// largos de una llamada en bloques con nombre; ParseText los traduce a este
+// mismo turno (ver parse.go y blocks.go).
 //
 // Los adaptadores traducen function calling o texto estructurado a ModelTurn.
 // Todo turno pasa por Validate antes de ejecutarse; si no cumple, el motor
@@ -116,6 +120,10 @@ const (
 	CodeFinalTooLong   Code = "final_too_long"
 	CodeMixedTurn      Code = "mixed_turn"
 	CodeMemoryTooLong  Code = "memory_too_long"
+	// Protocolo v3 (TASK-049).
+	CodeNoFinal        Code = "no_final"
+	CodeUnclosedBlock  Code = "unclosed_block"
+	CodeDuplicateBlock Code = "duplicate_block"
 )
 
 // ContractError indica que la salida del modelo no cumple el contrato. Message
@@ -133,7 +141,8 @@ func (e *ContractError) Error() string {
 // Feedback es el texto que el motor devuelve al modelo para pedir corrección.
 func (e *ContractError) Feedback() string {
 	return "Your last reply did not follow the protocol: " + e.Message +
-		`. Reply with exactly one JSON object: {"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]} or {"type":"final","text":"<answer>","memory":"<updated project memory, optional>"}.`
+		". Reply with tool calls as one JSON object in a ```json block, " + `{"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]}` +
+		", or with the final answer between lines of four tildes (~~~~), with @final as its first line."
 }
 
 // AsContractError extrae un *ContractError de err, si lo hay.
@@ -170,19 +179,6 @@ func Parse(raw []byte, cat Catalog) (ModelTurn, error) {
 		return ModelTurn{}, err
 	}
 	return turn, nil
-}
-
-// ParseText acepta texto estructurado: el JSON puede venir solo, rodeado de
-// texto o dentro de una cerca ```json. Debe haber exactamente un objeto JSON.
-func ParseText(text string, cat Catalog) (ModelTurn, error) {
-	if len(text) > MaxTurnBytes {
-		return ModelTurn{}, contractErr(CodeTooLarge, "reply is larger than %d bytes", MaxTurnBytes)
-	}
-	block, err := ExtractJSON(text)
-	if err != nil {
-		return ModelTurn{}, err
-	}
-	return Parse(block, cat)
 }
 
 // Validate comprueba un turno ya decodificado, venga de texto o de function

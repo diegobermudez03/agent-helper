@@ -30,14 +30,18 @@ func TestFinalMemory(t *testing.T) {
 
 func TestMarker(t *testing.T) {
 	m := protocol.Marker("run_0123abcd", 7)
-	if m != "[agent-helper:2 run=run_0123abcd step=7]" {
+	if m != "[agent-helper:3 run=run_0123abcd step=7]" {
 		t.Fatalf("marca = %q", m)
 	}
 	id, step, ok := protocol.ParseMarker("texto previo\n" + m + "\nresto")
 	if !ok || id != "run_0123abcd" || step != 7 {
 		t.Fatalf("ParseMarker = %q %d %v", id, step, ok)
 	}
-	for _, bad := range []string{"", "x [agent-helper:2 run=r step=1]", "[agent-helper:1 run=r step=1]", "[agent-helper:2 run=r step=0]", "[agent-helper:2 run=a b step=1]"} {
+	// Las marcas v2 siguen en conversaciones ya empezadas.
+	if id, step, ok := protocol.ParseMarker("[agent-helper:2 run=run_v2 step=3]"); !ok || id != "run_v2" || step != 3 {
+		t.Fatalf("ParseMarker v2 = %q %d %v", id, step, ok)
+	}
+	for _, bad := range []string{"", "x [agent-helper:2 run=r step=1]", "[agent-helper:1 run=r step=1]", "[agent-helper:4 run=r step=1]", "[agent-helper:2 run=r step=0]", "[agent-helper:2 run=a b step=1]"} {
 		if _, _, ok := protocol.ParseMarker(bad); ok {
 			t.Errorf("ParseMarker(%q) aceptó una marca inválida", bad)
 		}

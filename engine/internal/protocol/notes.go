@@ -22,12 +22,22 @@ const TurnNotes TurnType = "notes"
 // mensaje con tope de tamaño junto con las instrucciones y los resultados.
 const MaxNotesBytes = 6 << 10
 
-// ParseNotes lee la respuesta a la petición de notas. Acepta el objeto
-// {"type":"notes","text":…} (en un bloque ```json o con texto alrededor) y,
+// ParseNotes lee la respuesta a la petición de notas. Acepta el bloque
+// @notes del protocolo v3 (o un bloque @final, si la IA se confunde de
+// etiqueta), el objeto {"type":"notes","text":…} de v2 (en un bloque ```json
+// o con texto alrededor) y,
 // si la respuesta no trae ningún objeto JSON, el texto entero: unas notas en
 // prosa también sirven. Cualquier otro JSON (tool_calls, final, uno mal
 // formado o varios) no son notas: ok = false y el traspaso sigue sin ellas.
 func ParseNotes(text string) (notes string, ok bool) {
+	blocks, _ := scanBlocks(text)
+	set := collectBlocks(blocks)
+	for _, b := range []*block{set.notes, set.final} {
+		if b != nil {
+			notes = trimBlock(b.content)
+			return notes, notes != ""
+		}
+	}
 	block, err := ExtractJSON(text)
 	if err == nil {
 		var n struct {
