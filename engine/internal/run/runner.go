@@ -910,6 +910,15 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	} else {
 		raw = resp.Text
 		turn, perr = protocol.ParseText(raw, d.env.Tools)
+		if perr != nil {
+			t, ok, err := d.memoryAnswer(raw)
+			if err != nil {
+				return err
+			}
+			if ok {
+				turn, perr = t, nil
+			}
+		}
 	}
 
 	next := d.run

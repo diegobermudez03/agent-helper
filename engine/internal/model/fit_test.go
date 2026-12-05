@@ -26,7 +26,7 @@ func TestManualPromptMarksAndFitsResults(t *testing.T) {
 	if len(p) > req.MaxMessageBytes {
 		t.Fatalf("prompt de %d bytes, tope %d", len(p), req.MaxMessageBytes)
 	}
-	if !strings.HasPrefix(p, "[agent-helper:2 run=run_x step=3]\n") {
+	if !strings.HasPrefix(p, "[agent-helper:3 run=run_x step=3]\n") {
 		t.Fatalf("sin marca:\n%s", p[:80])
 	}
 	start := strings.Index(p, "[{")
@@ -63,7 +63,7 @@ func TestManualPromptMarksAndFitsResults(t *testing.T) {
 
 func TestManualPromptFirstMessageMarker(t *testing.T) {
 	p := ManualPrompt(Request{RunID: "run_y", Step: 1, WebSystem: "SHORT", Messages: []Message{{Role: RoleUser, Content: "task"}}})
-	if !strings.HasPrefix(p, "[agent-helper:2 run=run_y step=1]\nSHORT\nThe user's message:\ntask\n") {
+	if !strings.HasPrefix(p, "[agent-helper:3 run=run_y step=1]\nSHORT\nThe user's message:\ntask\n") {
 		t.Fatalf("prompt:\n%s", p)
 	}
 	id, step, ok := protocol.ParseMarker(p)

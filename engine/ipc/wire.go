@@ -24,7 +24,7 @@ import (
 // ProtocolVersion es la versión del protocolo motor ↔ clientes. Sube cuando
 // cambia de forma incompatible cualquier mensaje del contrato de turnos o del
 // IPC. Motor y clientes la comparan en "hello".
-const ProtocolVersion = 2 // 2: protocolo v2 para chats web (ADR-0018)
+const ProtocolVersion = 3 // 2: protocolo v2 para chats web (ADR-0018); 3: protocolo v3, marcas :3 y bloques (TASK-049)
 
 // MaxMessageBytes es el tamaño máximo de una línea en el socket.
 const MaxMessageBytes = 1 << 20

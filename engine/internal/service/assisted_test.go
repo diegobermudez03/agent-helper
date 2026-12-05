@@ -79,7 +79,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 	// Cierra sin memoria tras crear un archivo: el motor se lo recuerda una
 	// vez (ADR-0026) y la respuesta repetida con memoria la guarda.
 	d = h.reply(d, `{"type":"final","text":"Creé notes.txt."}`, api.RunAwaitingReply)
-	if p := d.Run.PendingPrompt; !strings.Contains(p, "changed files (notes.txt)") || !strings.Contains(p, `"memory"`) || d.Run.StepCount != 4 {
+	if p := d.Run.PendingPrompt; !strings.Contains(p, "changed files (notes.txt)") || !strings.Contains(p, "@memory") || d.Run.StepCount != 4 {
 		t.Fatalf("memory reminder (step %d):\n%s", d.Run.StepCount, p)
 	}
 	d = h.reply(d, `{"type":"final","text":"Creé notes.txt.","memory":"Goal: notas\nState: notes.txt creado"}`, api.RunCompleted)

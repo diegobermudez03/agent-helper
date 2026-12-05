@@ -3,6 +3,7 @@ package run
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
@@ -62,5 +63,35 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 		if len(replies) != len(want) {
 			t.Errorf("%s: want %d replies, got %d", name, len(want), len(replies))
 		}
+	}
+
+	// El guion del protocolo v3 (TASK-049): dos objetos de llamadas, un
+	// archivo en un bloque con nombre y la respuesta final en su bloque.
+	f, err := os.Open("../../../testsite/scripts/v3.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies, err := model.LoadScript(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i, text := range replies {
+		turn, err := protocol.ParseText(text, reg)
+		if err != nil {
+			t.Fatalf("v3 reply %d does not follow the contract: %v", i, err)
+		}
+		names := string(turn.Type)
+		for _, c := range turn.Calls {
+			names += " " + c.Tool
+		}
+		if turn.Memory != nil {
+			names += " memory"
+		}
+		got = append(got, names)
+	}
+	if want := []string{"tool_calls read_file list_dir", "tool_calls apply_patch", "final memory"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("v3 script: %q", got)
 	}
 }

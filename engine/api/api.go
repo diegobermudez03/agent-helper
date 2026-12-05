@@ -21,9 +21,11 @@
 // la conversación (Chat.ConversationBytes frente al tope del sitio) o lo pide
 // la extensión con runs.new_conversation.
 //
-// Protocolo v2 (ADR-0018, ipc.ProtocolVersion 2): cada PendingPrompt empieza
-// con la marca "[agent-helper:2 run=<id> step=<n>]"; el bloque final de la IA
-// puede traer la memoria del proyecto, que el motor guarda al cerrar el
+// Protocolo v3 (ADR-0018 y TASK-049, ipc.ProtocolVersion 3): cada
+// PendingPrompt empieza con la marca "[agent-helper:3 run=<id> step=<n>]" (las
+// conversaciones empezadas con v2 llevan ":2"); la respuesta final de la IA
+// (bloque @final, o el objeto "final" de v2) puede traer la memoria del
+// proyecto (bloque @memory), que el motor guarda al cerrar el
 // ciclo (Run.MemorySavedRev) o deja como propuesta si el usuario la editó
 // entretanto (Run.MemoryProposal). Si el sitio rechaza un mensaje por largo,
 // la extensión llama runs.message_too_long y vuelve a leer PendingPrompt.

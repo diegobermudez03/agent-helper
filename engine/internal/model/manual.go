@@ -44,12 +44,13 @@ func (m *Manual) Next(ctx context.Context, req Request) (Response, error) {
 }
 
 // replyAsk es lo que cierra cada prompt: el chat web muestra Markdown, así
-// que el JSON debe ir en un bloque de código para leerse intacto.
-const replyAsk = "Reply with exactly one JSON object inside a ```json code block, nothing else.\n"
+// que el JSON debe ir en un bloque de código para leerse intacto, y la
+// respuesta final en su bloque @final (protocolo v3, TASK-049).
+const replyAsk = "Reply with tool calls in a ```json block, or with the final answer in a ~~~~ block whose first line is @final.\n"
 
 // ManualPrompt arma el texto que va al chat web (lo copia el usuario o lo
 // inserta la extensión). Con RunID, cada mensaje empieza con la marca del
-// protocolo v2. El primer mensaje del ciclo lleva WebSystem (las
+// protocolo (ADR-0018). El primer mensaje del ciclo lleva WebSystem (las
 // instrucciones, o un recordatorio si el chat ya las tiene) y el mensaje del
 // usuario. Los siguientes solo lo nuevo (resultados de herramientas o
 // corrección), porque el chat web ya guarda la conversación: hay que seguir

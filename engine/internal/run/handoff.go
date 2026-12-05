@@ -53,7 +53,7 @@ const notesAskChars = 4000
 // en la conversación nueva.
 func notesRequestText() string {
 	return fmt.Sprintf("Engine message (same conversation). This conversation is near the chat's length limit, so the task continues in a new conversation, where you will not see this one. Before it closes, write notes for yourself there: what the user wants, what is done, what is left (next steps), decisions taken, and facts you would otherwise have to look up again (paths, names, values, errors, commands that worked). The engine also sends there the user's message, the list of your tool calls and the results of your last calls (you will see them there, not here), so do not copy those. At most about %d characters. Do not call tools now.\n"+
-		"Reply with exactly one JSON object inside a ```json code block, nothing else: {\"type\":\"notes\",\"text\":\"<your notes>\"}\n", notesAskChars)
+		"Reply with only your notes, between two lines of four tildes, with @notes as the first line:\n~~~~\n@notes\n<your notes>\n~~~~\n", notesAskChars)
 }
 
 // checkConversation decide, si la conversación del proveedor llegó a su

@@ -15,8 +15,10 @@ import (
 // incluidos): instrucciones, equipo y herramientas. Es lo que cuesta empezar
 // cada conversación del proveedor (y cada traspaso). TASK-048 lo vigila para
 // que el protocolo v3 (TASK-049 a 051) se mida contra él: si cambia más de un
-// 10 %, actualízalo aquí y en docs/validacion/banco-protocolo.md.
-const firstMessageBytes = 8110
+// 10 %, actualízalo aquí y en docs/validacion/banco-protocolo.md. v2: 8110
+// bytes; v3 con bloques (TASK-049): 8884 (+774, el contrato con sus dos
+// ejemplos nuevos).
+const firstMessageBytes = 8884
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

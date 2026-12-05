@@ -31,7 +31,7 @@ func cli(t *testing.T, stdin string, args ...string) result {
 
 func TestVersionFlag(t *testing.T) {
 	r := cli(t, "", "--version")
-	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 2)") {
+	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 3)") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -300,9 +300,9 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	// siguiente trae la corrección para copiar de vuelta.
 	for _, want := range []string{
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
-		"Your last reply did not follow the protocol: reply contains no JSON object",
+		"Your last reply did not follow the protocol: reply contains no tool calls",
 		"Results of your tool calls", "Fixed add.",
-		`it changed files (main.go) and your final reply has no "memory"`,
+		"it changed files (main.go) and your final answer has no project memory",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.out)

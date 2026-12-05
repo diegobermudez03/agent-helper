@@ -33,7 +33,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 		case 2:
 			return final("Listo.")
 		case 3:
-			for _, want := range []string{protocol.Marker(run.ID, 3) + "\nEngine message (same conversation).", "changed files (a.go)", `"memory": ""`, "Goal, State, Decisions, Next steps"} {
+			for _, want := range []string{protocol.Marker(run.ID, 3) + "\nEngine message (same conversation).", "changed files (a.go)", "Reply with only a @memory block", "send the @memory block empty", "Goal, State, Decisions, Next steps"} {
 				if !strings.Contains(prompt, want) {
 					t.Fatalf("el recordatorio no trae %q:\n%s", want, prompt)
 				}

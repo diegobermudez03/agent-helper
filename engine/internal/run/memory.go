@@ -5,14 +5,17 @@ import (
 	"strings"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
+	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
 
 // Memoria exigida (TASK-034, ADR-0026). En un chat web, el protocolo pide
-// "memory" en la respuesta final cuando el ciclo cambió algo que vale la pena
-// guardar. Si la IA cierra un ciclo que cambió archivos sin mandarla, el
-// motor se lo recuerda una vez (un mensaje más) y la IA repite la respuesta
-// final con la memoria, o con "memory": "" si no hay nada que guardar.
+// la memoria en la respuesta final cuando el ciclo cambió algo que vale la
+// pena guardar. Si la IA cierra un ciclo que cambió archivos sin mandarla, el
+// motor se lo recuerda una vez (un mensaje más) y la IA responde solo con el
+// bloque @memory (vacío si no hay nada que guardar): la respuesta final que
+// ya mandó se conserva (protocolo v3, TASK-049). También vale repetir la
+// respuesta final con su memoria, como en v2.
 
 // reminderFiles es cuántos archivos cambiados nombra el recordatorio.
 const reminderFiles = 10
@@ -49,6 +52,31 @@ func (d *driver) memoryReminder(acts []store.Action) (string, error) {
 		more = fmt.Sprintf(" and %d more", len(files)-reminderFiles)
 		files = files[:reminderFiles]
 	}
-	return fmt.Sprintf(`Before the task closes: it changed files (%s%s) and your final reply has no "memory". Send the final reply again, with the same "text" and with "memory": the complete updated project notes (Goal, State, Decisions, Next steps). If nothing is worth keeping, send it again with "memory": "".`,
+	return fmt.Sprintf("Before the task closes: it changed files (%s%s) and your final answer has no project memory. Reply with only a @memory block (between two lines of four tildes, @memory as the first line) with the complete updated project notes (Goal, State, Decisions, Next steps); your final answer is kept. If nothing is worth keeping, send the @memory block empty.",
 		strings.Join(files, ", "), more), nil
+}
+
+// memoryAnswer lee la respuesta al recordatorio de memoria que solo trae el
+// bloque @memory: es la respuesta final del paso anterior (la que guardó el
+// recordatorio) con esa memoria. ok = false si la respuesta no es eso o el
+// paso anterior no fue el recordatorio.
+func (d *driver) memoryAnswer(raw string) (protocol.ModelTurn, bool, error) {
+	mem, ok := protocol.MemoryOnly(raw)
+	if !ok {
+		return protocol.ModelTurn{}, false, nil
+	}
+	steps, err := d.st.Steps(d.bg, d.run.ID)
+	if err != nil {
+		return protocol.ModelTurn{}, false, err
+	}
+	n := len(steps)
+	if n == 0 || steps[n-1].Kind != store.StepMemoryReminder {
+		return protocol.ModelTurn{}, false, nil
+	}
+	prev, err := protocol.ParseText(steps[n-1].Raw, d.env.Tools)
+	if err != nil || prev.Type != protocol.TurnFinal {
+		return protocol.ModelTurn{}, false, nil
+	}
+	prev.Memory = &mem
+	return prev, true, nil
 }

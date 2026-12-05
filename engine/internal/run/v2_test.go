@@ -109,11 +109,11 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 		t.Fatalf("mensajes al chat = %d, pasos = %d; se esperaban 2", len(c.prompts), run.StepCount)
 	}
 	first, second := c.prompts[0], c.prompts[1]
-	if !strings.HasPrefix(first, protocol.Marker(run.ID, 1)+"\n") || !strings.Contains(first, "agent-helper protocol v2") ||
+	if !strings.HasPrefix(first, protocol.Marker(run.ID, 1)+"\n") || !strings.Contains(first, "agent-helper protocol v3") ||
 		!strings.Contains(first, "- read_output {action_id*: string") || !strings.Contains(first, "The user's message:\nfix it\n") {
 		t.Fatalf("primer mensaje:\n%s", first)
 	}
-	if !strings.HasPrefix(second, protocol.Marker(run.ID, 2)+"\n") || strings.Contains(second, "agent-helper protocol v2") {
+	if !strings.HasPrefix(second, protocol.Marker(run.ID, 2)+"\n") || strings.Contains(second, "agent-helper protocol v3") {
 		t.Fatalf("segundo mensaje:\n%s", second)
 	}
 	res := resultsIn(t, second)

@@ -50,17 +50,17 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 		t.Fatalf("mensajes = %d, se esperaban 6 (dos peticiones de notas y dos traspasos que reemplazan al mensaje que tocaba)", len(c.prompts))
 	}
 	ask := c.prompts[1]
-	for _, want := range []string{protocol.Marker(run.ID, 2) + "\nEngine message (same conversation).", "write notes for yourself", `{"type":"notes","text":"<your notes>"}`} {
+	for _, want := range []string{protocol.Marker(run.ID, 2) + "\nEngine message (same conversation).", "write notes for yourself", "~~~~\n@notes\n<your notes>\n~~~~"} {
 		if !strings.Contains(ask, want) {
 			t.Fatalf("la petición de notas no trae %q:\n%s", want, ask)
 		}
 	}
-	if strings.Contains(ask, "// TODO: uno") || strings.Contains(ask, "agent-helper protocol v2") {
+	if strings.Contains(ask, "// TODO: uno") || strings.Contains(ask, "agent-helper protocol v3") {
 		t.Fatalf("la petición de notas lleva los resultados o las instrucciones:\n%s", ask)
 	}
 	handoff := c.prompts[2]
 	for _, want := range []string{
-		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v2", "- read_output {action_id*", "- project_history {",
+		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_output {action_id*", "- project_history {",
 		"continues a task that started in another conversation with you (the previous conversation grew too long)",
 		"The user's message, which opened the task:\nfix it\n",
 		"Your notes, written at the end of the previous conversation:\n" + notes + "\n", "Project memory:\n- usa tabs",
@@ -76,7 +76,7 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 	}
 	// Después del traspaso, la conversación nueva sigue con mensajes normales
 	// (sin pedir notas ni traspasar seguido aunque ya pase del tope)…
-	if fourth := c.prompts[3]; !strings.Contains(fourth, "Engine message (same conversation)") || strings.Contains(fourth, "agent-helper protocol v2") ||
+	if fourth := c.prompts[3]; !strings.Contains(fourth, "Engine message (same conversation)") || strings.Contains(fourth, "agent-helper protocol v3") ||
 		strings.Contains(fourth, "write notes") {
 		t.Fatalf("cuarto mensaje:\n%s", fourth)
 	}
