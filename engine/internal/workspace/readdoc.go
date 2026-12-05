@@ -24,8 +24,9 @@ const (
 	MaxExtractDuration = 30 * time.Second
 	// docCacheEntries y docCacheBytes acotan el texto que se guarda para no
 	// extraer el mismo documento en cada llamada al leerlo por partes.
-	docCacheEntries = 4
-	docCacheBytes   = 4 * doctext.MaxTextBytes
+	// Más de 4 porque search_files (TASK-033) recorre carpetas de documentos.
+	docCacheEntries = 16
+	docCacheBytes   = 8 * doctext.MaxTextBytes
 )
 
 // Kinds de error propios de los documentos.
@@ -71,6 +72,26 @@ func (c *docCache) put(sum [sha256.Size]byte, doc *doctext.Doc) {
 	}
 }
 
+// loadDoc devuelve el texto de un documento, de la caché o extrayéndolo con
+// el plazo dado. Si ctx se cancela devuelve su error.
+func (w *Workspace) loadDoc(ctx context.Context, shown string, kind doctext.Kind, data []byte, limit time.Duration) (*doctext.Doc, error) {
+	sum := sha256.Sum256(append([]byte(kind+"\x00"), data...))
+	if doc := w.docs.get(sum); doc != nil {
+		return doc, nil
+	}
+	ectx, cancel := context.WithTimeout(ctx, limit)
+	doc, err := w.extract(ectx, kind, data)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, docErr(shown, err)
+	}
+	w.docs.put(sum, doc)
+	return doc, nil
+}
+
 // readDocument es read_file para un PDF, DOCX o XLSX.
 func (w *Workspace) readDocument(ctx context.Context, shown string, t target, kind doctext.Kind, a ReadFileArgs) (tools.Output, error) {
 	if t.info.Size() > doctext.MaxInputBytes {
@@ -92,19 +113,9 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	if len(data) > doctext.MaxInputBytes {
 		return tools.Output{}, errf(KindTooLarge, shown, "%s documents can be up to %d bytes", kind.Label(), doctext.MaxInputBytes)
 	}
-	sum := sha256.Sum256(append([]byte(kind+"\x00"), data...))
-	doc := w.docs.get(sum)
-	if doc == nil {
-		ectx, cancel := context.WithTimeout(ctx, w.extractTime)
-		doc, err = w.extract(ectx, kind, data)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return tools.Output{}, ctx.Err()
-			}
-			return tools.Output{}, docErr(shown, err)
-		}
-		w.docs.put(sum, doc)
+	doc, err := w.loadDoc(ctx, shown, kind, data, w.extractTime)
+	if err != nil {
+		return tools.Output{}, err
 	}
 
 	lines := strings.Split(strings.TrimSuffix(doc.Text, "\n"), "\n")

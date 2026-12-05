@@ -1,0 +1,4 @@
+[
+  "Busco la frase en los documentos.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"search_files\", \"args\": {\"query\": \"mitocondria\", \"context\": 1}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"La encontré en guia.pdf.\"}\n```"
+]

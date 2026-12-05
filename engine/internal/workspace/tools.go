@@ -43,7 +43,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Skips binary files, PDF/Word/Excel documents (read those with read_file), secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
+			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_file, so continue with start_line). Skips other binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":          {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
 				"path":           pathSchema("Directory or file to search. Default: project root."),

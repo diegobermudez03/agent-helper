@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-03
+Actualizado: 2026-12-05
 
 ## Hito actual
 
@@ -48,7 +48,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
 | TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | Hecha en macOS (Windows en 043/046) | 042 |
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
-| TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Pendiente | 029 |
+| TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Hecha | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
@@ -66,7 +66,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna. TASK-033 es la siguiente.
+Ninguna. TASK-035 es la siguiente.
+
+TASK-033 quedó hecha (ADR-0025 actualizado): `search_files` busca también en el texto de PDF, Word y Excel con los mismos números de línea que `read_file`; la extracción cuenta contra los 10 s de la búsqueda y lo no revisado se nombra en el resumen. No cambia la extensión ni el esquema; la descripción nueva llega a un chat abierto solo con `fresh_conversation`.
 
 TASK-047 quedó hecha en macOS (ADR-0035, extensión 0.18.0):
 
@@ -121,7 +123,7 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS, en una sesión nueva: TASK-033. Orden sugerido después: TASK-035, TASK-036, TASK-032.
+En macOS, en una sesión nueva: TASK-035. Orden sugerido después: TASK-036, TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 

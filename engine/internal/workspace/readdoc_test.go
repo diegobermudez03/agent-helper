@@ -183,19 +183,71 @@ func TestReadDocumentTimeout(t *testing.T) {
 	}
 }
 
-func TestSearchSkipsDocuments(t *testing.T) {
+func TestSearchDocuments(t *testing.T) {
+	good := dt.DOCX(dt.Para("hola"))
 	w, _, _ := docFixture(t, map[string][]byte{
-		"a.pdf":     dt.PDF([][]string{{"aguja"}}, dt.PDFOptions{}),
-		"b.docx":    dt.DOCX(dt.Para("aguja")),
+		"a.pdf":     dt.PDF([][]string{{"primera", "la aguja azul"}, {"segunda"}}, dt.PDFOptions{Widths: true}),
+		"b.docx":    dt.DOCX(dt.Heading("Informe"), dt.Para("Una aguja en el pajar.")),
+		"c.xlsx":    dt.XLSX(dt.Sheet{Name: "Hoja", Rows: [][]dt.Cell{{{Text: "Dato"}}, {{Text: "aguja de oro"}}}}),
+		"roto.docx": good[:len(good)/2],
+		"vacio.pdf": dt.PDF([][]string{{}}, dt.PDFOptions{}),
 		"notas.txt": []byte("aguja\n"),
 	}, Options{})
 	out, err := w.SearchFiles(ctx, SearchArgs{Query: "aguja"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "notas.txt:1: aguja\n[1 matches in 1 files; examined 1 files; skipped 2 PDF/Word/Excel documents (read them with read_file)]\n"
-	if out.Text != want {
+	for _, line := range []string{"notas.txt:1: aguja\n"} {
+		if !strings.Contains(out.Text, line) {
+			t.Fatalf("missing %q:\n%s", line, out.Text)
+		}
+	}
+	if !strings.Contains(out.Text, "4 matches in 4 files") || !strings.Contains(out.Text, "searched the text of 3 PDF/Word/Excel documents") ||
+		!strings.Contains(out.Text, "skipped 2 unreadable") {
 		t.Fatalf("search:\n%s", out.Text)
+	}
+	// El número de línea coincide con read_file.
+	for _, name := range []string{"a.pdf", "b.docx", "c.xlsx"} {
+		var n int
+		for _, l := range strings.Split(out.Text, "\n") {
+			if strings.HasPrefix(l, name+":") {
+				fmt.Sscanf(strings.TrimPrefix(l, name+":"), "%d:", &n)
+			}
+		}
+		if n == 0 {
+			t.Fatalf("no match for %s:\n%s", name, out.Text)
+		}
+		read, err := w.ReadFile(ctx, ReadFileArgs{Path: name, StartLine: n, EndLine: n})
+		if err != nil || !strings.Contains(read.Text, fmt.Sprintf("%d\t", n)) || !strings.Contains(strings.ToLower(read.Text), "aguja") {
+			t.Fatalf("%s line %d: %v\n%s", name, n, err, read.Text)
+		}
+	}
+	// Con contexto y glob.
+	out, err = w.SearchFiles(ctx, SearchArgs{Query: "aguja", Glob: "*.pdf", Context: 1})
+	if err != nil || !strings.Contains(out.Text, "a.pdf-") || strings.Contains(out.Text, "b.docx") {
+		t.Fatalf("glob:\n%s %v", out.Text, err)
+	}
+}
+
+func TestSearchDocumentsBudget(t *testing.T) {
+	stuck := func(ctx context.Context, k doctext.Kind, _ []byte) (*doctext.Doc, error) {
+		<-ctx.Done()
+		return nil, &doctext.Error{Code: doctext.CodeTimeout, Message: "too long"}
+	}
+	w, _, _ := docFixture(t, map[string][]byte{
+		"a.pdf":       dt.PDF([][]string{{"x"}}, dt.PDFOptions{}),
+		"b.pdf":       dt.PDF([][]string{{"y"}}, dt.PDFOptions{}),
+		"z-notas.txt": []byte("aguja\n"),
+	}, Options{Extract: stuck})
+	w.searchTime = 200 * time.Millisecond
+	w.extractTime = 10 * time.Second
+	start := time.Now()
+	out, err := w.SearchFiles(ctx, SearchArgs{Query: "aguja"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 3*time.Second || !out.Truncated || !strings.Contains(out.Text, "not checked") || strings.Contains(out.Text, "skipped 1 unreadable") {
+		t.Fatalf("budget after %v:\n%s", time.Since(start), out.Text)
 	}
 }
 

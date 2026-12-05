@@ -14,6 +14,7 @@
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
 //   E2E_ONLY=switch node scripts/extension-e2e.mjs        # solo seguir en Gemini una tarea que llegó al límite en ChatGPT (~30 s)
 //   E2E_ONLY=documents node scripts/extension-e2e.mjs     # solo leer un PDF y escribir un resumen
+//   E2E_ONLY=docsearch node scripts/extension-e2e.mjs     # solo buscar una frase dentro de un PDF
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
@@ -958,6 +959,36 @@ try {
     check(!md.img && md.text.includes('<img src=x onerror=alert(1)>') && J(md.links) === J(['https://example.org/guia']),
       `documentos: el HTML del chat se muestra como texto y solo hay enlaces http(s) (${J(md.links)})`)
     await q.shot('18-documentos')
+    await q.close()
+    await p.close()
+  }
+
+  // Buscar dentro de documentos (TASK-033, ADR-0025): search_files encuentra
+  // una frase dentro de un PDF con el número de línea de read_file.
+  if (!only || only === 'docsearch') {
+    const dir = folder('proj-docsearch')
+    writeFileSync(join(dir, 'guia.pdf'), simplePDF([
+      ['Gu\u00eda de biolog\u00eda', 'La c\u00e9lula es la unidad b\u00e1sica de la vida.'],
+      ['La mitocondria produce energ\u00eda.'],
+    ]))
+    writeFileSync(join(dir, 'notas.txt'), 'sin la palabra\n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=docsearch&conv=dsr1', 'busqueda')
+    const q = await openPanel(p.tabId, 'busqueda', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'busqueda: modo manual')
+    }
+    await newProject(q, 'Busqueda', dir, 'busqueda')
+    const runId = await panelSends(q, 'Busca mitocondria en mis documentos', 'busqueda')
+    const first = await userSends(p, V.a, 'busqueda paso 1', 0)
+    check(first.includes('line numbers match read_file'), 'busqueda: las instrucciones dicen que search_files busca en documentos')
+    const second = await userSends(p, V.a, 'busqueda paso 2', 1)
+    check(/guia\.pdf:\d+: La mitocondria produce/.test(second) && second.includes('searched the text of 1 PDF/Word/Excel documents'),
+      `busqueda: el resultado trae la línea del PDF (${second.slice(0, 300)})`)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'busqueda: la tarea termina')
     await q.close()
     await p.close()
   }

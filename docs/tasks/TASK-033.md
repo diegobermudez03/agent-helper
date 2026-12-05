@@ -1,6 +1,6 @@
 # TASK-033: Buscar dentro de PDF, Word y Excel
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F3
 - Depende de: TASK-029
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -21,10 +21,16 @@ Los conectores MCP ya existen (TASK-023, ADR-0022) y el usuario puede añadir un
 
 ## Criterios de aceptación
 
-- [ ] Pruebas en `internal/workspace`: encuentra una frase en un PDF, un DOCX y un XLSX generados; el número de línea coincide con `read_file`; un documento dañado no rompe la búsqueda; el tope de tiempo se respeta con un extractor lento.
-- [ ] E2E en el sitio de pruebas: un guion busca una frase en una carpeta con documentos y lee el resultado.
-- [ ] ADR-0025 actualizado.
+- [x] Pruebas en `internal/workspace`: encuentra una frase en un PDF, un DOCX y un XLSX generados; el número de línea coincide con `read_file`; un documento dañado no rompe la búsqueda; el tope de tiempo se respeta con un extractor lento.
+- [x] E2E en el sitio de pruebas: un guion busca una frase en una carpeta con documentos y lee el resultado.
+- [x] ADR-0025 actualizado.
 
 ## Evidencia
 
+- `cd engine && go test -race ./... && go vet ./... && gofmt -l .`: todo en verde. Nuevas: `TestSearchDocuments` (PDF, DOCX y XLSX; el número de línea se comprueba con `read_file`; un DOCX roto y un PDF sin texto no rompen la búsqueda; contexto y glob) y `TestSearchDocumentsBudget` (extractor que no termina: la búsqueda vuelve en menos de 3 s, truncada y con "not checked").
+- `E2E_ONLY=docsearch node scripts/extension-e2e.mjs` (~30 s): "extension e2e: passed"; la IA busca "mitocondria" y recibe `guia.pdf:5:` con su contexto.
+
 ## Notas
+
+- `loadDoc` (readdoc.go) comparte caché y extracción entre `read_file` y la búsqueda.
+- Un documento que agota el tiempo de la búsqueda no se cuenta como dañado; los restantes tras el corte no se cuentan uno a uno (el número es un mínimo).

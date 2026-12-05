@@ -123,7 +123,9 @@ type searcher struct {
 	filesMatched int
 	scanned      int
 	skipBinary   int
-	skipDocs     int // PDF, Word y Excel: se leen con read_file (ADR-0025)
+	docsScanned  int // PDF, Word y Excel con texto extraído (ADR-0025)
+	docsBad      int // documentos sin texto, dañados o demasiado grandes
+	docsUnseen   int // documentos sin revisar por el presupuesto
 	skipLarge    int
 	stopReason   string
 	// external: archivos descargados con coincidencias (ADR-0029).
@@ -206,9 +208,8 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 		s.stopReason = fmt.Sprintf("examined %d files", MaxSearchFiles)
 		return errStop
 	}
-	if _, ok := doctext.Detect(rel, nil); ok {
-		s.skipDocs++
-		return nil
+	if kind, ok := doctext.Detect(rel, nil); ok {
+		return s.document(r, rel, info, kind)
 	}
 	if info.Size() > MaxSearchFileBytes {
 		s.skipLarge++
@@ -224,19 +225,71 @@ func (s *searcher) file(r *root, rel string, info fs.FileInfo) error {
 	if err != nil {
 		return nil
 	}
-	if _, ok := doctext.Detect(rel, data); ok {
-		s.skipDocs++
-		return nil
+	if kind, ok := doctext.Detect(rel, data); ok {
+		return s.document(r, rel, info, kind)
 	}
 	if bytes.IndexByte(data[:min(len(data), sniffBytes)], 0) >= 0 {
 		s.skipBinary++
 		return nil
 	}
-	shown := s.w.display(r, rel)
 	lines := bytes.Split(data, []byte("\n"))
 	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
 		lines = lines[:len(lines)-1]
 	}
+	return s.lines(r, rel, lines)
+}
+
+// document busca en el texto extraído de un PDF, DOCX o XLSX. Los números de
+// línea son los de read_file. Lo que no alcanza el presupuesto se cuenta como
+// no revisado.
+func (s *searcher) document(r *root, rel string, info fs.FileInfo, kind doctext.Kind) error {
+	if info.Size() > doctext.MaxInputBytes {
+		s.docsBad++
+		return nil
+	}
+	remaining := time.Until(s.deadline)
+	if remaining <= 0 {
+		s.docsUnseen++
+		s.stopReason = fmt.Sprintf("searching for %s", s.w.searchTime)
+		return errStop
+	}
+	f, err := r.r.Open(osPath(rel))
+	if err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, doctext.MaxInputBytes+1))
+	f.Close()
+	if err != nil || len(data) > doctext.MaxInputBytes {
+		s.docsBad++
+		return nil
+	}
+	shown := s.w.display(r, rel)
+	doc, err := s.w.loadDoc(s.ctx, shown, kind, data, min(remaining, s.w.extractTime))
+	if err != nil {
+		if s.ctx.Err() != nil {
+			return s.ctx.Err()
+		}
+		if time.Now().After(s.deadline) {
+			// Se acabó el tiempo de la búsqueda, no es un documento dañado.
+			s.docsUnseen++
+			s.stopReason = fmt.Sprintf("searching for %s", s.w.searchTime)
+			return errStop
+		}
+		s.docsBad++
+		return nil
+	}
+	s.docsScanned++
+	text := strings.Split(strings.TrimSuffix(doc.Text, "\n"), "\n")
+	lines := make([][]byte, len(text))
+	for i, l := range text {
+		lines[i] = []byte(l)
+	}
+	return s.lines(r, rel, lines)
+}
+
+// lines busca en las líneas de un archivo y escribe las coincidencias.
+func (s *searcher) lines(r *root, rel string, lines [][]byte) error {
+	shown := s.w.display(r, rel)
 	matched := false
 	printed := -1 // último índice de línea escrito en este archivo
 	after := -1   // hasta qué índice se escribe contexto posterior
@@ -339,8 +392,14 @@ func (s *searcher) output() tools.Output {
 	if s.skipLarge > 0 {
 		fmt.Fprintf(&b, "; skipped %d over %d bytes", s.skipLarge, MaxSearchFileBytes)
 	}
-	if s.skipDocs > 0 {
-		fmt.Fprintf(&b, "; skipped %d PDF/Word/Excel documents (read them with read_file)", s.skipDocs)
+	if s.docsScanned > 0 {
+		fmt.Fprintf(&b, "; searched the text of %d PDF/Word/Excel documents", s.docsScanned)
+	}
+	if s.docsBad > 0 {
+		fmt.Fprintf(&b, "; skipped %d unreadable PDF/Word/Excel documents (empty, scanned, damaged or too large)", s.docsBad)
+	}
+	if s.docsUnseen > 0 {
+		fmt.Fprintf(&b, "; %d PDF/Word/Excel documents not checked (search out of time: search again with a narrower path or glob)", s.docsUnseen)
 	}
 	b.WriteString("]\n")
 	if s.stopReason != "" {
