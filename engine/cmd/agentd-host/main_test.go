@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/internal/nmhost"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -104,6 +105,9 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	dir := filepath.Join(base, "engine")
+	// El motor corre como trabajo de launchd: al terminar se descarga, si no
+	// queda registrado con un binario que ya no existe.
+	t.Cleanup(func() { enginelink.UnloadJob(dir) })
 	picker := filepath.Join(base, "picker.sh")
 	if err := os.WriteFile(picker, []byte("#!/bin/sh\necho "+base+"/\n"), 0o700); err != nil {
 		t.Fatal(err)

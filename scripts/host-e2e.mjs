@@ -14,6 +14,7 @@
 //    el motor.
 // 5. Detiene el motor y borra el perfil.
 import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +27,12 @@ const expectedId = 'pjblliehkdopjgodmphmpkmchkofknmd'
 const base = mkdtempSync('/tmp/nme2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
+// unloadJob descarga el trabajo de launchd del motor de prueba (etiqueta de
+// enginelink.JobLabel): matar el proceso no basta y quedaría registrado.
+const unloadJob = (dir) => {
+  const label = 'dev.agenthelper.agentd.' + createHash('sha256').update(dir).digest('hex').slice(0, 16)
+  try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }) } catch {}
+}
 
 execFileSync(join(root, 'scripts/register-host.sh'), ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin')], { stdio: 'inherit' })
 
@@ -112,6 +119,7 @@ try {
   try {
     execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`])
   } catch {}
+  unloadJob(engineDir)
   await sleep(500)
   if (!process.env.E2E_KEEP) rmSync(base, { recursive: true, force: true }); else console.log("kept", base)
 }

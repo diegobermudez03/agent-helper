@@ -74,6 +74,13 @@ func JobLabel(dir string) string {
 	return LabelPrefix + hex.EncodeToString(sum[:8])
 }
 
+// UnloadJob descarga el trabajo de launchd del motor de dir, si está
+// cargado. Lo usan las pruebas al terminar: matar el proceso no basta, y el
+// trabajo de una carpeta temporal quedaría registrado.
+func UnloadJob(dir string) {
+	_ = exec.Command(launchctl, "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+JobLabel(dir)).Run()
+}
+
 type job struct {
 	label, domain, plist string
 	body                 []byte

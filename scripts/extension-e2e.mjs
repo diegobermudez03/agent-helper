@@ -97,6 +97,12 @@ const panelURL = (tabId) => `chrome-extension://${expectedId}/sidepanel/panel.ht
 const base = mkdtempSync('/tmp/exte2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
+// unloadJob descarga el trabajo de launchd del motor de prueba (etiqueta de
+// enginelink.JobLabel): matar el proceso no basta y quedaría registrado.
+const unloadJob = (dir) => {
+  const label = 'dev.agenthelper.agentd.' + createHash('sha256').update(dir).digest('hex').slice(0, 16)
+  try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }) } catch {}
+}
 // Selector de carpetas simulado: devuelve la ruta de next-pick y la borra; sin
 // ese archivo, el usuario cancela.
 const nextPick = join(base, 'next-pick')
@@ -1833,6 +1839,7 @@ try {
   server.kill()
   nodeMirror.close()
   try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
+  unloadJob(engineDir)
   await sleep(500)
   rmSync(base, { recursive: true, force: true })
 }
