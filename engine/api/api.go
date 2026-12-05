@@ -63,6 +63,17 @@ const (
 	// MethodProjectsDetach quita un adjunto del proyecto y con él el permiso
 	// de la IA sobre ese archivo.
 	MethodProjectsDetach = "projects.detach"
+	// MethodProjectsExport arma el archivo de un proyecto (TASK-032,
+	// ADR-0038) y lo deja en el motor para leerlo a trozos con
+	// projects.export_chunk (el canal con Chrome no pasa mensajes de más de
+	// 1 MB).
+	MethodProjectsExport      = "projects.export"
+	MethodProjectsExportChunk = "projects.export_chunk"
+	// MethodProjectsUpload recibe a trozos un archivo de proyecto; con el
+	// último (Done) lo lee y devuelve qué trae o por qué no sirve.
+	MethodProjectsUpload = "projects.upload"
+	// MethodProjectsImport crea un proyecto nuevo con un archivo subido.
+	MethodProjectsImport = "projects.import"
 	MethodChatsList      = "chats.list"
 	MethodChatsCreate    = "chats.create"
 	MethodRunsList       = "runs.list"
@@ -335,6 +346,74 @@ type AttachmentsResult struct {
 type DetachParams struct {
 	ProjectID    string `json:"project_id"`
 	AttachmentID int64  `json:"attachment_id"`
+}
+
+// ExportResult responde a projects.export. El archivo (un .zip) queda en el
+// motor unos minutos con el id TransferID: se lee con projects.export_chunk
+// del 0 a Chunks-1 y se libera al leer el último. FileName es un nombre
+// sugerido. Skipped cuenta las tareas sin terminar, que no se exportan.
+type ExportResult struct {
+	TransferID string `json:"transfer_id"`
+	FileName   string `json:"file_name"`
+	Size       int    `json:"size"`
+	Chunks     int    `json:"chunks"`
+	Chats      int    `json:"chats"`
+	Runs       int    `json:"runs"`
+	Skipped    int    `json:"skipped,omitempty"`
+}
+
+// ChunkParams son los parámetros de projects.export_chunk.
+type ChunkParams struct {
+	TransferID string `json:"transfer_id"`
+	Index      int    `json:"index"`
+}
+
+// ChunkResult responde a projects.export_chunk: Data va en base64.
+type ChunkResult struct {
+	Data string `json:"data"`
+}
+
+// UploadParams son los parámetros de projects.upload. Sin TransferID empieza
+// una subida nueva; Data (base64, hasta 512 KiB por trozo) se añade a lo
+// recibido. Done: es el último trozo y el motor lee el archivo.
+type UploadParams struct {
+	TransferID string `json:"transfer_id,omitempty"`
+	Data       string `json:"data"`
+	Done       bool   `json:"done,omitempty"`
+}
+
+// UploadResult responde a projects.upload. Con Done, Preview dice qué trae el
+// archivo; si no sirve, el motor responde invalid con el motivo en español.
+type UploadResult struct {
+	TransferID string         `json:"transfer_id"`
+	Size       int            `json:"size"`
+	Preview    *ImportPreview `json:"preview,omitempty"`
+}
+
+// ImportPreview resume un archivo de proyecto antes de importarlo. Memory es
+// la memoria que traerá el proyecto (la IA la leerá).
+type ImportPreview struct {
+	Name       string `json:"name"`
+	AppVersion string `json:"app_version,omitempty"`
+	ExportedAt int64  `json:"exported_at,omitempty"`
+	Chats      int    `json:"chats"`
+	Runs       int    `json:"runs"`
+	Memory     string `json:"memory"`
+}
+
+// ImportParams son los parámetros de projects.import. Name vacío = el del
+// archivo. Workdir vacío = carpeta personal.
+type ImportParams struct {
+	TransferID string `json:"transfer_id"`
+	Name       string `json:"name,omitempty"`
+	Workdir    string `json:"workdir,omitempty"`
+}
+
+// ImportResult responde a projects.import con el proyecto nuevo.
+type ImportResult struct {
+	Project ProjectDetail `json:"project"`
+	Chats   int           `json:"chats"`
+	Runs    int           `json:"runs"`
 }
 
 // HistoryParams son los parámetros de projects.history. Limit acota cuántas

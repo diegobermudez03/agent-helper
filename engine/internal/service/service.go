@@ -114,6 +114,9 @@ type Service struct {
 	keys   keyring.Keyring
 	mcp    *mcp.Manager
 	auth   *authState
+	// xfers guarda los archivos de proyecto que se exportan o se suben a
+	// trozos (TASK-032).
+	xfers transfers
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
@@ -299,6 +302,10 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodProjectsCheckFiles:  handle(s.checkFiles),
 		api.MethodProjectsAttachments: handle(s.attachments),
 		api.MethodProjectsDetach:      handle(s.detach),
+		api.MethodProjectsExport:      handle(s.exportProject),
+		api.MethodProjectsExportChunk: handle(s.exportChunk),
+		api.MethodProjectsUpload:      handle(s.uploadProject),
+		api.MethodProjectsImport:      handle(s.importProject),
 		api.MethodChatsList:           handle(s.chats),
 		api.MethodChatsCreate:         handle(s.createChat),
 		api.MethodRunsList:            handle(s.runs),
