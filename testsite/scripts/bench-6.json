@@ -1,0 +1,4 @@
+[
+  "Arranco el servidor, pruebo /salud y lo detengo.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"cd 6-servidor && node servidor.mjs 8099 & sleep 1; curl -s http://127.0.0.1:8099/salud > 6-servidor/prueba.txt; kill %1; cat 6-servidor/prueba.txt\"}}]}\n```",
+  "```json\n{\"type\":\"final\",\"text\":\"El servidor respondió y quedó detenido; la respuesta está en 6-servidor/prueba.txt.\",\"memory\":\"Goal: banco\\nState: tarea 6 hecha (servidor)\"}\n```"
+]

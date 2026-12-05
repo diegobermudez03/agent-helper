@@ -1,0 +1,5 @@
+[
+  "Busco dónde aparece.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"search_files\",\"args\":{\"query\":\"calcularTotal\",\"path\":\"5-renombrar\"}}]}\n```",
+  "Renombro solo la palabra completa.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"perl -pi -e 's/\\\\bcalcularTotal\\\\b/calcularImporte/g' 5-renombrar/*.js && grep -c calcularImporte 5-renombrar/*.js\"}}]}\n```",
+  "```json\n{\"type\":\"final\",\"text\":\"Cambié calcularTotal por calcularImporte en los ocho archivos; calcularTotalConIva no cambió.\",\"memory\":\"Goal: banco\\nState: tarea 5 hecha (renombrar)\"}\n```"
+]

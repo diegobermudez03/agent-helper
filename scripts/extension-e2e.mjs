@@ -25,6 +25,7 @@
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
 //   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un proyecto e importarlo con otro nombre (~30 s)
+//   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -81,6 +82,9 @@
 //    Historial (Chrome descarga el .zip, sin rutas del equipo) e importarlo
 //    con otro nombre y otra carpeta; un archivo que no es un proyecto da un
 //    error claro.
+// 18. Banco de pruebas del protocolo (TASK-048): las ocho tareas de
+//    scripts/bench.mjs con un guion del sitio cada una, el verificador del
+//    banco y las métricas copiadas desde el panel (una fila por tarea).
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
 //    panel pegando su configuración (el token pasa a secreto y no vuelve al
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
@@ -851,6 +855,15 @@ try {
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!rep.includes(leak), `soporte: el informe no trae ${J(leak)}`)
     await q.shot('27-informe')
+    // Métricas (TASK-048): la tarea del proyecto, sin pedido ni rutas.
+    await q.click(Q('[name=copy-metrics]'))
+    check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'soporte: el panel copia las métricas')
+    const met = await q.ev(`${Q('[name=metrics]')}.value`)
+    const runId = await q.ev(ds('runId'))
+    check(met.includes('Proyecto abierto') && met.includes(`| ${runId} |`) && met.includes('| chatgpt | gratis | 1 | 0 |'),
+      `soporte: las métricas traen la tarea del proyecto (${met.split('\n').find((l) => l.startsWith('| chatgpt'))})`)
+    for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
+      check(!met.includes(leak), `soporte: las métricas no traen ${J(leak)}`)
     await q.close()
     await p.close()
   }
@@ -2128,6 +2141,90 @@ try {
     const prefs = await swEval(`chrome.storage.local.get('sendPrefs').then((r) => r.sendPrefs)`)
     check(prefs.gemini?.mode === 'auto' && prefs.deepseek?.mode === 'auto' && prefs.deepseek?.noticeAckAt > 1 && prefs.gemini?.noticeAckAt === 1,
       `sitios: modo y aviso guardados por sitio (${J(Object.keys(prefs))})`)
+  }
+  // Banco de pruebas del protocolo (TASK-048, ADR-0040): las ocho tareas de
+  // scripts/bench.mjs, cada una en una conversación nueva de ChatGPT gratis
+  // (variante A), en envío automático y "Sin preguntar", con un guion del
+  // sitio por tarea. Comprueba que todas terminan, el resultado con el
+  // verificador del banco (salvo la 3 y la 6, que necesitan el Python y el
+  // Node reales: el motor de prueba tiene unos simulados) y que las métricas
+  // copiadas del panel traen una fila por tarea, sin rutas ni pedidos.
+  if (!only || only === 'bench') {
+    const { TASKS, verify } = await import(join(root, 'scripts/bench.mjs'))
+    const dir = '/tmp/agent-helper-e2e-banco' // fija: la nota de la tarea 7 va con ruta completa en su guion
+    rmSync(dir, { recursive: true, force: true })
+    execFileSync(process.execPath, [join(root, 'scripts/bench.mjs'), 'generar', dir])
+    const bin = join(base, 'bin', 'mcp-testserver')
+    if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    await swEval(`chrome.storage.local.remove('usage')`)
+    let projectId = '', q = null
+    const rows = []
+    for (const t of TASKS) {
+      await fetch(site + '/api/reset', { method: 'POST' })
+      const p = await openChat(`/a/?chunk=5&accept_synthetic=1&script=bench-${t.n}&shared_count=1&conv=bench${t.n}`, `banco ${t.n}`)
+      q = await openPanel(p.tabId, `banco ${t.n}`, { newWindow: true })
+      if (t.n === 1) {
+        await newProject(q, 'Banco', dir, 'banco')
+        projectId = await q.ev(ds('projectId'))
+        await swEval(`self.agentHelper.rpc('projects.update', { project_id: ${J(projectId)}, permission_mode: 'no_ask' })`)
+        await swEval(`self.agentHelper.rpc('mcp.save', { name: 'banco', command: ${J(bin)}, args: ['--name', 'banco-server'] })`)
+        const summary = `${Q('#send-settings summary')}.textContent`
+        if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+        if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
+          await q.click(Q('[data-mode=auto] input'))
+          if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
+          await q.until(`${summary}.startsWith('Envío: Automático')`)
+        }
+        await q.ev(setField('interval', '3'))
+        await q.click(Q('[name=set-interval]'))
+        check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), 'banco: envío automático, 3 s entre mensajes')
+      }
+      check(await q.until(`${ds('projectId')} === ${J(projectId)}`), `banco ${t.n}: el panel sigue en el proyecto del banco`)
+      const runId = await panelSends(q, t.prompt, `banco ${t.n}`)
+      let st = ''
+      for (let ms = 0; ms < 180000; ms += 250) {
+        st = await q.ev(`${cycle(runId)}?.dataset.state`).catch(() => '')
+        if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+        // Lo que pida aprobación (p. ej. un comando tras leer un documento,
+        // ADR-0029) se aprueba como lo haría la persona.
+        if (await q.ev(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`).catch(() => false)) await q.click(Q('[name=approval] [name=approve]')).catch(() => {})
+        await sleep(250)
+      }
+      if (!check(st === 'completed', `banco ${t.n} (${t.title}): la tarea termina (${st})`)) {
+        const x = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} })`)
+        console.log('  estado:', J({ state: x.run.state, reason: x.run.reason, step: x.run.step_count, phase: await q.ev(ds('phase')) }))
+        console.log('  envíos:', J((await logOf()).map((e) => e.text.slice(0, 120))))
+      }
+      rows.push({ n: t.n, runId, sent: (await logOf()).length })
+      if (t.n < TASKS.length) {
+        await q.close()
+        await p.close()
+      } else {
+        q.chat = p
+      }
+    }
+    const d8 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rows[7].runId)} })`)
+    check((d8.handoffs ?? []).filter((x) => x.reason === 'budget').length >= 1,
+      `banco 8: la tarea larga cambia de conversación por tamaño (${J((d8.handoffs ?? []).map((x) => x.reason))})`)
+    const res = await verify(dir, [1, 2, 4, 5, 7, 8])
+    for (const r of res) check(r.ok, `banco ${r.n}: el verificador da la tarea por buena${r.ok ? '' : ` (${r.detail})`}`)
+
+    // Métricas desde el panel: una fila por tarea, totales de ChatGPT gratis.
+    await cdp('Browser.grantPermissions', { origin: `chrome-extension://${expectedId}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
+    await q.click(Q('[name=copy-metrics]'))
+    check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'banco: el panel copia las métricas')
+    const text = await q.ev(`${Q('[name=metrics]')}.value`)
+    const taskRows = rows.filter((r) => text.includes(`| ${r.runId} |`)).length
+    check(taskRows === 8, `banco: una línea de métricas por tarea (${taskRows})`)
+    check(text.includes('Proyecto abierto') && /\| chatgpt \| gratis \| 8 \| 8 \| \d+ \|/.test(text), 'banco: totales de ChatGPT gratis con las ocho tareas completas')
+    for (const leak of [dir, base, homedir(), 'Banco', ...TASKS.map((t) => t.prompt.slice(0, 30)), 'K7-PRADERA', 'Medellín'])
+      check(!text.includes(leak), `banco: las métricas no traen ${J(leak.slice(0, 40))}`)
+    console.log(text.split('\n').filter((l) => l.startsWith('| chatgpt')).join('\n'))
+    await q.shot('32-metricas')
+    await q.close()
+    await q.chat.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 } catch (err) {
   console.error(err)

@@ -1,0 +1,5 @@
+[
+  "Veo los conectores.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"mcp_list\",\"args\":{}},{\"tool\":\"run_command\",\"args\":{\"command\":\"pwd\"}}]}\n```",
+  "Escribo la nota con el conector.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"mcp_call\",\"args\":{\"server\":\"banco\",\"tool\":\"write_note\",\"arguments\":{\"path\":\"/tmp/agent-helper-e2e-banco/7-conector/nota.txt\",\"text\":\"banco 7 listo\"}}}]}\n```",
+  "```json\n{\"type\":\"final\",\"text\":\"El conector escribió la nota en 7-conector/nota.txt.\",\"memory\":\"Goal: banco\\nState: tarea 7 hecha (conector)\"}\n```"
+]
