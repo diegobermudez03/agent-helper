@@ -63,5 +63,5 @@ ADR-0016 decidió que el motor ejecuta los servidores MCP, que se configuran des
 
 - El prompt del protocolo v2 cambia (dos herramientas y una línea): llega a un chat abierto solo con `fresh_conversation`.
 - Migración 0007. Extensión 0.7.0 (métodos `mcp.*` permitidos en el service worker).
-- HTTP con OAuth + PKCE y conectores autenticados de fábrica siguen en F3.
+- HTTP con OAuth + PKCE llegó en TASK-035 (ADR-0036); los conectores de fábrica (catálogo) siguen en F3 (TASK-036).
 - Límite conocido: un proceso que el servidor mande a otra sesión (`setsid`) escapa del grupo, como en `run_command`.

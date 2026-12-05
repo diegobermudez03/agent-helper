@@ -4,7 +4,7 @@ Actualizado: 2026-12-05
 
 ## Hito actual
 
-F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes) y TASK-047 (Node incluido para MCP de `npx`) quedaron hechas.
+F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`) y TASK-035 (conectores MCP remotos con inicio de sesión) quedaron hechas.
 
 Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Diego, ADR-0027):
 
@@ -50,7 +50,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-032 | Exportar e importar proyectos (F3) | Pendiente | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Hecha | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
-| TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3) | Pendiente | 023 |
+| TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3, ADR-0036) | Hecha (prueba con un conector real: Juan Diego) | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3) | Pendiente | 035 |
 | TASK-037 | Adjuntar archivos desde el panel (F3, ADR-0033) | Hecha en macOS (Windows en 044/045) | — |
 | TASK-038 | Deshacer los cambios de una tarea y borrar a la papelera (antes de 017) | Hecha (Windows en 046) | — |
@@ -66,7 +66,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna. TASK-035 es la siguiente.
+Ninguna. TASK-036 es la siguiente.
+
+TASK-035 quedó hecha (ADR-0036, extensión 0.19.0, base en el esquema 14):
+
+- Conectores → Añadir → "Remoto (por URL)": se pega la URL (o la configuración JSON con `url`, `type` y `headers`). El motor habla streamable HTTP y, si el servidor solo habla el HTTP+SSE antiguo, ese.
+- Si el servicio pide iniciar sesión, la tarjeta dice "falta iniciar sesión" y ofrece Conectar: se abre la página del servicio en una pestaña, el usuario entra con su cuenta y la redirección vuelve a un puerto local del motor (OAuth 2.1 con PKCE, metadatos de RFC 9728/8414 y registro dinámico). La tarjeta pasa a "conectado", muestra dónde se inició la sesión y prueba el conector. Desconectar revoca y borra los tokens.
+- Los tokens viven solo en el llavero; se renuevan solos y, si el servicio quita el acceso, la tarjeta dice "sesión vencida" y la IA recibe un error que dice qué hacer. Cambiar la URL o quitar el conector borra la sesión. Un servicio sin registro dinámico aún no se puede conectar (límite conocido).
+- De paso: el llavero guarda en partes los valores de más de ~2 KB (antes fallaban), y `desinstalar.sh --borrar-datos` borra también los elementos del llavero.
 
 TASK-033 quedó hecha (ADR-0025 actualizado): `search_files` busca también en el texto de PDF, Word y Excel con los mismos números de línea que `read_file`; la extracción cuenta contra los 10 s de la búsqueda y lo no revisado se nombra en el resumen. No cambia la extensión ni el esquema; la descripción nueva llega a un chat abierto solo con `fresh_conversation`.
 
@@ -123,8 +130,8 @@ Ninguno.
 
 ## Próxima acción
 
-En macOS, en una sesión nueva: TASK-035. Orden sugerido después: TASK-036, TASK-032.
+En macOS, en una sesión nueva: TASK-036 (catálogo de conectores; los remotos oficiales primero). Después: TASK-032.
 
 En Windows (cuando Juan Diego abra el repo ahí): empezar por TASK-043 y seguir con TASK-044, TASK-045 y TASK-046 (que cierra también la parte de Windows de TASK-038). Antes de la primera sesión en Windows: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
 
-Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.18.1) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
+Para Juan Diego, cuando quiera (no bloquea): actualizar el motor y la extensión (ejecutar `scripts/register-host.sh`: desde TASK-041 cierra el motor al terminar, sin `pkill` aparte; recargar la extensión (0.19.0) en `chrome://extensions`; chat nuevo si no lo abrió tras TASK-039). Luego, Ayuda → Versiones y "Copiar informe para soporte", y revisar que el informe no lleve nada personal. El aviso "Hay una versión nueva de la extensión" solo se verá en la próxima actualización (la 0.13.0 cargada hoy no lo tiene). Nuevo (TASK-035): con la extensión 0.19.0, añadir un conector remoto real con registro dinámico (p. ej. Notion, `https://mcp.notion.com/mcp`), Conectar, entrar con la cuenta y pedir algo que lo use; si macOS pregunta si `agentd` acepta conexiones entrantes, aceptar (solo escucha en 127.0.0.1). Siguen pendientes: adjuntar un archivo de Descargas o iCloud Drive con el diálogo real de macOS y pedir un resumen (TASK-037), probar deshacer (TASK-038), una tarea larga en Gemini o ChatGPT hasta que cambie de conversación (TASK-034), el conector MCP `everything` en ChatGPT (TASK-023), "crea hello.py y ejecútalo" con los modos de permisos, el automático con la pestaña en segundo plano, TASK-025 (también sirve para fijar los topes de conversación) y, al final de F2, TASK-017 (validación con personas). TASK-030 (DeepSeek real) queda para el final de todo.
