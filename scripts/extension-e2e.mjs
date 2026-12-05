@@ -10,6 +10,7 @@
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=mcpremote node scripts/extension-e2e.mjs     # solo un conector remoto con inicio de sesión (~30 s)
+//   E2E_ONLY=catalog node scripts/extension-e2e.mjs       # catálogo de conectores: añadir uno del catálogo y usarlo (~30 s)
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación (con notas de la IA y plan de pago)
 //   E2E_ONLY=notes node scripts/extension-e2e.mjs         # solo el traspaso por tamaño con notas de la IA y el plan de pago
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
@@ -1363,6 +1364,102 @@ try {
     await q.click(cardQ('[name=remove]'))
     await q.click(cardQ('[name=confirm-remove]'))
     check(await q.until(`!${cardQ()}`), 'mcpremote: se quita desde el panel')
+    await q.close()
+    await p.close()
+    remoteMCP.kill()
+    remoteMCP = null
+  }
+
+  // Catálogo de conectores (TASK-036, ADR-0037): la lista viene dentro de la
+  // extensión; una entrada de desarrollo (chrome.storage.local.devCatalog)
+  // apunta al servidor de prueba. Añadir desde el catálogo no pide nada más
+  // que iniciar sesión; después la IA lo usa.
+  if (!only || only === 'catalog') {
+    const bin = join(base, 'bin', 'mcp-testserver')
+    if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const mcpURL = await new Promise((ok, fail) => {
+      let out = ''
+      remoteMCP.stdout.on('data', (d) => {
+        out += d
+        const m = out.match(/listening (\S+)\n/)
+        if (m) ok(m[1])
+      })
+      remoteMCP.on('exit', () => fail(new Error('mcp-testserver exited')))
+    })
+    const origin = new URL(mcpURL).origin
+    await swEval(`chrome.storage.local.set({ devCatalog: [{ name: 'remoto', title: 'Servidor de prueba', publisher: 'Pruebas', kind: 'remote', transport: 'http', url: ${J(mcpURL)}, needs: 'login', summary: 'Un servidor de prueba.', sees: 'Nada real.' }] })`)
+    const dir = folder('proj-catalog')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=mcpremote&conv=cat1', 'catalog')
+    const q = await openPanel(p.tabId, 'catalog', { newWindow: true })
+    await q.click(Q('[name=tab-mcp]'))
+    check(await q.until(`${ds('view')} === 'mcp' && !!${Q('[name=mcp-catalog-open]')}`), 'catalog: la pestaña Conectores ofrece el catálogo')
+    check(await q.until(`!!${Q('[name=mcp-empty]')}`), 'catalog: sin catálogo no hay ningún conector añadido (ninguno viene activado)')
+    await q.click(Q('[name=mcp-catalog-open]'))
+    check(await q.until(`!!${Q('[name=mcp-catalog]')} && document.querySelectorAll('[name=catalog-entry]').length >= 6`), 'catalog: se abre la lista')
+    const entries = await q.ev(`[...document.querySelectorAll('[name=catalog-entry]')].map((e) => ({ id: e.dataset.id, kind: e.dataset.kind, text: e.innerText }))`)
+    const ids = entries.map((e) => e.id)
+    check(['notion', 'linear', 'sentry', 'context7', 'fetch', 'remoto'].every((i) => ids.includes(i)), `catalog: trae los conectores curados y el de prueba (${J(ids)})`)
+    const kinds = entries.map((e) => e.kind)
+    check(kinds.indexOf('local') > kinds.lastIndexOf('remote'), 'catalog: primero los remotos, después los locales')
+    check(entries.every((e) => /Publica: /.test(e.text) && /Datos que ve: /.test(e.text)), 'catalog: cada entrada dice quién publica y qué datos ve')
+    check(entries.find((e) => e.id === 'fetch').text.includes('Python incluido'), 'catalog: marca los locales y qué necesitan')
+    await q.shot('43-catalogo')
+    const entryQ = (id, sel = '') => Q(`[name=catalog-entry][data-id=${id}] ${sel}`.trim())
+    await q.click(entryQ('remoto', '[name=catalog-add]'))
+    const cardQ = (sel = '') => Q(`[name=mcp-server][data-name=remoto] ${sel}`.trim())
+    check(await q.until(`${cardQ('[name=test-result]')}?.dataset.ok === 'auth' && ${cardQ()}?.dataset.auth === 'required'`, 30000),
+      'catalog: añadido desde el catálogo, la prueba dice que falta iniciar sesión')
+    check(!(await q.ev(`!!${Q('[name=mcp-catalog]')}`)), 'catalog: el catálogo se cierra y queda la tarjeta del conector')
+    const before = new Set((await cdp('Target.getTargets')).targetInfos.map((t) => t.targetId))
+    await q.click(cardQ('[name=connect]'))
+    let login = null
+    for (let t = 0; t < 100 && !login; t++) {
+      login = (await cdp('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && !before.has(x.targetId) && x.url.startsWith(origin + '/auth/authorize?'))
+      if (!login) await sleep(100)
+    }
+    if (check(!!login, 'catalog: Conectar abre la página de inicio de sesión')) {
+      const lp = await attach(login.targetId)
+      check(await lp.until(`!!document.getElementById('approve')`), 'catalog: la página del servicio carga')
+      await lp.click(`document.getElementById('approve')`)
+      check(await lp.until(`document.body?.dataset.ok === 'true'`), 'catalog: la redirección vuelve al motor')
+      await lp.close()
+    }
+    check(await q.until(`${cardQ()}?.dataset.auth === 'connected' && ${cardQ('[name=test-result]')}?.dataset.ok === 'yes'`, 20000), 'catalog: conectado y probado')
+    // De nuevo en el catálogo, la entrada dice que ya está añadida.
+    await q.click(Q('[name=mcp-catalog-open]'))
+    check(await q.until(`${entryQ('remoto')}?.dataset.added === 'true' && !${entryQ('remoto', '[name=catalog-add]')}`), 'catalog: la entrada ya añadida no se ofrece otra vez')
+    await q.click(Q('[name=catalog-close]'))
+
+    await q.click(Q('[name=tab-chat]'))
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'catalog: modo manual')
+    }
+    await newProject(q, 'Catálogo', dir, 'catalog')
+    const runId = await panelSends(q, 'Usa el conector del catálogo', 'catalog')
+    await userSends(p, V.a, 'catalog paso 1', 0)
+    const second = await userSends(p, V.a, 'catalog paso 2', 1)
+    check(second.includes('- remoto (remote-server)'), 'catalog: la IA descubre el conector añadido')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'catalog: la llamada espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const third = await userSends(p, V.a, 'catalog paso 3', 2)
+    check(third.includes('hola remoto (as tester)'), 'catalog: el resultado llega al chat')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'catalog: la tarea termina')
+
+    // Limpieza: quitar el conector y la entrada de desarrollo.
+    await q.click(Q('[name=tab-mcp]'))
+    let gone = false
+    for (let i = 0; i < 4 && !gone; i++) {
+      if (await q.ev(`!!${cardQ('[name=remove]')}`)) await q.click(cardQ('[name=remove]'))
+      if (await q.ev(`!!${cardQ('[name=confirm-remove]')}`)) await q.click(cardQ('[name=confirm-remove]'))
+      gone = await q.until(`!${cardQ()}`, 4000)
+    }
+    check(gone, 'catalog: se quita desde el panel')
+    await swEval(`chrome.storage.local.remove('devCatalog')`)
     await q.close()
     await p.close()
     remoteMCP.kill()

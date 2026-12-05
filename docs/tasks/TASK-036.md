@@ -1,6 +1,6 @@
 # TASK-036: Catálogo de conectores en el panel
 
-- Estado: Pendiente
+- Estado: Hecha (la lista inicial espera la revisión de Juan Diego)
 - Fase: F3
 - Depende de: TASK-035
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -17,9 +17,15 @@ Que el usuario elija conectores de una lista en vez de pegar configuraciones. Ho
 
 ## Criterios de aceptación
 
-- [ ] E2E: añadir un conector del catálogo (de prueba) desde el panel y usarlo.
+- [x] E2E: añadir un conector del catálogo (de prueba) desde el panel y usarlo.
 - [ ] Lista revisada por Juan Diego antes de publicarla.
 
 ## Evidencia
 
+- `E2E_ONLY=catalog node scripts/extension-e2e.mjs`: pasa (la lista trae los curados y el de prueba, remotos antes que locales, cada entrada dice quién publica y qué datos ve; añadir desde el catálogo deja la tarjeta con "falta iniciar sesión", Conectar, la IA lo descubre y la llamada se aprueba; una entrada ya añadida no se ofrece otra vez). `E2E_ONLY=mcpremote` sigue en verde.
+- Extensión 0.20.0, ADR-0037. Sin cambios en el motor.
+
 ## Notas
+
+- Pendiente de Juan Diego: revisar `extension/agent-helper/sidepanel/catalog.js` (Notion, Linear, Sentry, Context7 y Fetch). Las URL salen de la documentación pública de cada servicio y no se probaron contra el servicio real; antes de publicar hay que confirmar términos y licencia de cada uno.
+- Fuera de esta ficha: conectores con token o sin registro dinámico (GitHub), hasta que ADR-0036 los admita.

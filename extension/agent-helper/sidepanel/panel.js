@@ -1510,6 +1510,9 @@ const mcpBusy = new Set()
 const mcpConfirmRemove = new Set()
 // Conectores cuyo inicio de sesión abrió este panel: al terminar, se prueban.
 const mcpConnecting = new Set()
+// Catálogo (TASK-036): abierto o no, entradas, y la que se está añadiendo.
+let mcpCatalog = { open: false, entries: [], error: '' }
+const catalogBusy = new Set()
 
 async function refreshMCP() {
   try {
@@ -1565,7 +1568,7 @@ const looksSecret = (name) => /TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIA
 const looksSecretHeader = (name) => /AUTHORIZATION|TOKEN|SECRET|PASSWORD|KEY|COOKIE|CREDENTIAL/i.test(name)
 
 function blankForm(kind = 'remote') {
-  return { kind, name: '', command: '', args: '', env: '', transport: 'http', url: '', headers: '', secrets: [] }
+  return { kind, name: '', command: '', args: '', env: '', transport: 'http', url: '', headers: '', secrets: [], note: '' }
 }
 
 function formFrom(s) {
@@ -1613,6 +1616,95 @@ function parseConfig(text) {
     env: env.filter(([k]) => !looksSecret(k)).map(([k, val]) => `${k}=${val}`).join('\n'),
     secrets: env.filter(([k]) => looksSecret(k)).map(([k, val]) => ({ name: k, value: val, saved: false, remove: false })),
   }
+}
+
+// Un conector del catálogo como formulario ya lleno (TASK-036).
+function formFromCatalog(e) {
+  const f = blankForm(e.kind)
+  f.name = e.name
+  f.note = `Del catálogo: ${e.title}, de ${e.publisher}.`
+  if (e.kind === 'remote') {
+    f.url = e.url
+    f.transport = e.transport === 'sse' ? 'sse' : 'http'
+    if (e.needs === 'token') f.secrets = [{ name: e.tokenHeader || 'Authorization', value: '', saved: false, remove: false }]
+    if (e.needs === 'token' && e.tokenHint) f.note += ' ' + e.tokenHint
+  } else {
+    f.command = e.command
+    f.args = (e.args ?? []).join('\n')
+  }
+  return f
+}
+
+// ¿Pide algo el conector antes de poder usarse? Un token a mano sí; el inicio
+// de sesión y lo local sin datos, no (la tarjeta ofrece Conectar).
+const catalogNeedsInput = (e) => e.needs === 'token'
+
+async function addFromCatalog(e) {
+  if (catalogBusy.has(e.name)) return
+  const f = formFromCatalog(e)
+  if (catalogNeedsInput(e)) {
+    mcpForm = f
+    mcpFormError = ''
+    mcpCatalog.open = false
+    renderMCP()
+    return
+  }
+  catalogBusy.add(e.name)
+  renderMCP()
+  try {
+    const saved = await saveMCP(f)
+    mcpCatalog.open = false
+    mcpCatalog.error = ''
+    mcpTests.set(saved.id, 'loading')
+    await refreshMCP()
+    mcpTests.set(saved.id, await rpc('mcp.test', { id: saved.id }))
+  } catch (err) {
+    mcpCatalog.error = `No pude añadir ${e.title}: ${err.message}`
+  }
+  catalogBusy.delete(e.name)
+  await refreshMCP()
+}
+
+async function openCatalog() {
+  mcpCatalog = { open: true, entries: await AHCatalog.all(), error: '' }
+  renderMCP()
+}
+
+const NEEDS_TEXT = {
+  login: 'Inicias sesión con tu cuenta del servicio (no se instala nada).',
+  none: 'No pide cuenta ni claves.',
+  token: 'Pide una clave que tú pegas (se guarda en el llavero del sistema).',
+  uv: 'Se ejecuta en tu equipo con el Python incluido.',
+  node: 'Se ejecuta en tu equipo con el Node.js incluido.',
+}
+
+function catalogCard(e) {
+  const have = mcp.servers.some((s) => s.name.toLowerCase() === e.name.toLowerCase())
+  const busy = catalogBusy.has(e.name)
+  const add = btn('catalog-add', busy ? 'Añadiendo…' : e.needs === 'login' ? 'Añadir y conectar' : 'Añadir', () => addFromCatalog(e), 'primary')
+  if (busy) add.disabled = true
+  return h('div', { class: 'card', name: 'catalog-entry', 'data-id': e.name, 'data-kind': e.kind, 'data-added': String(have) },
+    h('h2', {}, e.title, h('span', { class: 'badge', name: 'catalog-kind' }, e.kind === 'remote' ? 'remoto' : 'en tu equipo')),
+    h('p', { class: 'small' }, e.summary),
+    h('p', { class: 'muted small' }, 'Publica: ' + e.publisher),
+    h('p', { class: 'muted small' }, 'Datos que ve: ' + e.sees),
+    h('p', { class: 'muted small' }, NEEDS_TEXT[e.needs] ?? ''),
+    e.docs && safeAuthURL(e.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(e.docs), target: '_blank', rel: 'noopener noreferrer' }, 'Más información')),
+    have ? h('p', { class: 'muted small', name: 'catalog-have' }, 'Ya está en tus conectores.') : h('div', { class: 'row' }, add))
+}
+
+function catalogView() {
+  const remotes = mcpCatalog.entries.filter((e) => e.kind === 'remote')
+  const locals = mcpCatalog.entries.filter((e) => e.kind !== 'remote')
+  return h('div', { name: 'mcp-catalog' },
+    h('h2', {}, 'Catálogo de conectores'),
+    h('p', { class: 'muted small' }, 'Ninguno está activado: tú eliges. Cada uso del conector se aprueba según el modo de permisos del proyecto, y el agente solo ve lo que el servicio le deja ver con tu cuenta.'),
+    mcpCatalog.error && h('p', { class: 'err small', name: 'catalog-error' }, mcpCatalog.error),
+    !!remotes.length && h('h3', {}, 'Remotos (inicias sesión en el servicio)'),
+    remotes.map(catalogCard),
+    !!locals.length && h('h3', {}, 'En tu equipo (se ejecutan aquí)'),
+    locals.map(catalogCard),
+    h('div', { class: 'row' }, btn('catalog-close', 'Volver', () => { mcpCatalog.open = false; renderMCP() }, 'link')))
 }
 
 async function saveMCP(f) {
@@ -1793,6 +1885,7 @@ function formCard() {
         }
         renderMCP()
       }, 'link')),
+    f.note && h('p', { class: 'small', name: 'mcp-form-note' }, f.note),
     !f.id && kinds,
     field('mcp-name', 'Nombre (así lo llama el agente)', input('mcp-name', f.name, { placeholder: 'p. ej. github' })),
     remote && field('mcp-url', 'URL del servidor (de la documentación del servicio)', input('mcp-url', f.url, { placeholder: 'https://mcp.ejemplo.com/mcp', type: 'url' })),
@@ -1819,11 +1912,15 @@ function renderMCP() {
     h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Los remotos son servicios en internet a los que te conectas con tu cuenta; los locales se ejecutan en tu equipo. Valen para todos tus proyectos: el agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del proyecto.'),
     mcp.error && h('p', { class: 'err small' }, mcp.error),
     mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, 'Aún no hay conectores.'),
-    mcp.servers.map(serverCard),
-    mcpForm ? formCard() : h('div', { class: 'row' }, btn('mcp-add', '+ Añadir un conector', () => { mcpForm = blankForm(); mcpFormError = ''; renderMCP() }, 'primary'))))
+    mcpCatalog.open && !mcpForm ? null : mcp.servers.map(serverCard),
+    mcpForm ? formCard()
+      : mcpCatalog.open ? catalogView()
+      : h('div', { class: 'row' },
+        btn('mcp-catalog-open', 'Catálogo de conectores', openCatalog, 'primary'),
+        btn('mcp-add', '+ Añadir uno a mano', () => { mcpForm = blankForm(); mcpFormError = ''; renderMCP() }))))
 }
 
-setInterval(() => showing === 'mcp' && !mcpForm && refreshMCP(), 5_000)
+setInterval(() => showing === 'mcp' && !mcpForm && !mcpCatalog.open && refreshMCP(), 5_000)
 
 // ---- Dibujo -------------------------------------------------------------------
 
