@@ -1549,6 +1549,17 @@ $('#help').addEventListener('toggle', () => $('#help').open && refreshEnv())
 $('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
   'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))
 
+// Métricas por tarea (TASK-048, ADR-0040): las del proyecto abierto (o de
+// todos, sin uno). El motor ya las da sin pedidos, respuestas, nombres ni
+// rutas: solo números, sitios, estados y códigos.
+async function metricsReport() {
+  const projectId = body.dataset.projectId || ''
+  const m = await rpc('metrics.get', projectId ? { project_id: projectId } : {})
+  return `${projectId ? 'Proyecto abierto' : 'Todos los proyectos'} · extensión ${EXT_VERSION} · ${new Date().toISOString()}\n\n${m.text}`
+}
+$('#support-box').append(copyBlock('metrics', 'Copiar métricas', metricsReport,
+  'Son números por tarea (mensajes, errores, traspasos, aprobaciones), sin tus mensajes, archivos ni rutas.'))
+
 // ---- Historial del proyecto --------------------------------------------------
 
 let showing = 'chat'

@@ -42,7 +42,7 @@ const ALLOWED = new Set([
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo',
   'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect',
-  'host.info', 'support.report',
+  'host.info', 'support.report', 'metrics.get',
   'env.status', 'env.repair',
 ])
 // Configurar un servidor MCP es decidir qué programa ejecuta el motor: solo
@@ -50,16 +50,17 @@ const ALLOWED = new Set([
 // contenido, que corre dentro de la página del proveedor (ADR-0022).
 // Deshacer los cambios de una tarea (ADR-0028) también es una decisión del
 // usuario en el panel: la página del proveedor no la puede pedir.
-// Las versiones y el informe para soporte (TASK-041) también son del panel,
+// Las versiones, el informe para soporte (TASK-041) y las métricas
+// (TASK-048) también son del panel,
 // y el estado y la reparación del Python incluido (TASK-031).
 // Adjuntar archivos (ADR-0033) también: elegirlos, comprobarlos y quitarlos.
 // Y el inicio y cierre de sesión de los conectores remotos (ADR-0036).
 // Exportar e importar proyectos (ADR-0038): el archivo lleva todo el
 // historial, así que la página del proveedor no lo puede pedir.
-const PANEL_ONLY = new Set(['projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'env.status', 'env.repair'])
+const PANEL_ONLY = new Set(['projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'env.status'])
+const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])
 
 let port = null
 let ready = null // Promise del hello del puerto actual
