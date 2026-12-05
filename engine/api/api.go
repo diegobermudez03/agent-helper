@@ -100,6 +100,14 @@ const (
 	// MethodMCPTest lanza un servidor guardado aparte, lista sus herramientas
 	// y lo cierra.
 	MethodMCPTest = "mcp.test"
+	// MethodMCPConnect empieza el inicio de sesión (OAuth) de un servidor
+	// remoto (TASK-035, ADR-0036): devuelve la página que el panel abre en
+	// una pestaña. La redirección vuelve a un puerto local del motor, que
+	// guarda los tokens en el llavero; mcp.list dice cuándo terminó.
+	MethodMCPConnect = "mcp.connect"
+	// MethodMCPDisconnect cierra la sesión de un servidor remoto: borra sus
+	// tokens del llavero (y pide al servidor que los invalide si sabe cómo).
+	MethodMCPDisconnect = "mcp.disconnect"
 
 	// Actualizaciones e informe para soporte (TASK-041, ADR-0030).
 	// MethodEngineShutdown pide al motor que se cierre para que arranque el
@@ -733,11 +741,29 @@ type ReplyParams struct {
 
 // MCPServer es un servidor MCP configurado, con su estado en el motor.
 type MCPServer struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]string `json:"env"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Transport: "stdio" (proceso local: Command, Args, Env), "http"
+	// (remoto por URL; si el servidor solo habla el transporte antiguo, se
+	// usa ese) o "sse" (solo el HTTP+SSE antiguo).
+	Transport string `json:"transport"`
+	// URL y Headers (cabeceras no secretas) de un servidor remoto. En uno
+	// remoto, SecretNames son cabeceras secretas.
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	// Auth es el estado del inicio de sesión de un servidor remoto: ""
+	// (no se ha usado), "required" (el servidor lo pide y no hay sesión),
+	// "connected" o "expired" (la sesión venció y no se pudo renovar: hay que
+	// volver a iniciarla). AuthServer es el host donde se inició.
+	// AuthPending: hay una pestaña de inicio de sesión esperando;
+	// AuthError: por qué falló el último intento.
+	Auth        string            `json:"auth,omitempty"`
+	AuthServer  string            `json:"auth_server,omitempty"`
+	AuthPending bool              `json:"auth_pending,omitempty"`
+	AuthError   string            `json:"auth_error,omitempty"`
+	Command     string            `json:"command"`
+	Args        []string          `json:"args"`
+	Env         map[string]string `json:"env"`
 	// SecretNames son las variables secretas (sus valores están en el llavero).
 	SecretNames []string `json:"secret_names"`
 	Enabled     bool     `json:"enabled"`
@@ -767,14 +793,21 @@ type MCPServersResult struct {
 // Secrets: nombre → valor nuevo (se guarda en el llavero) o null (se borra).
 // Los secretos que no aparecen se conservan. Enabled nil = encendido al
 // crear y sin cambios al reemplazar.
+//
+// Un servidor remoto lleva Transport ("http" o "sse") y URL, sin Command,
+// Args ni Env; Secrets son sus cabeceras secretas. Cambiar la URL de un
+// servidor borra su sesión (los tokens valen solo para la URL anterior).
 type SaveMCPParams struct {
-	ID      string             `json:"id,omitempty"`
-	Name    string             `json:"name"`
-	Command string             `json:"command"`
-	Args    []string           `json:"args,omitempty"`
-	Env     map[string]string  `json:"env,omitempty"`
-	Secrets map[string]*string `json:"secrets,omitempty"`
-	Enabled *bool              `json:"enabled,omitempty"`
+	ID        string             `json:"id,omitempty"`
+	Name      string             `json:"name"`
+	Transport string             `json:"transport,omitempty"`
+	URL       string             `json:"url,omitempty"`
+	Headers   map[string]string  `json:"headers,omitempty"`
+	Command   string             `json:"command"`
+	Args      []string           `json:"args,omitempty"`
+	Env       map[string]string  `json:"env,omitempty"`
+	Secrets   map[string]*string `json:"secrets,omitempty"`
+	Enabled   *bool              `json:"enabled,omitempty"`
 }
 
 // MCPServerParams identifica un servidor (mcp.remove, mcp.test).
@@ -792,12 +825,22 @@ type MCPTool struct {
 
 // MCPTestResult responde a mcp.test.
 type MCPTestResult struct {
-	OK            bool      `json:"ok"`
+	OK bool `json:"ok"`
+	// AuthRequired: el servidor remoto pide iniciar sesión (mcp.connect).
+	AuthRequired  bool      `json:"auth_required,omitempty"`
 	ServerName    string    `json:"server_name,omitempty"`
 	ServerVersion string    `json:"server_version,omitempty"`
 	Tools         []MCPTool `json:"tools"`
 	Error         string    `json:"error,omitempty"`
 	Stderr        string    `json:"stderr,omitempty"`
+}
+
+// MCPConnectResult responde a mcp.connect: la página de inicio de sesión
+// (https, o http en esta máquina) que el panel abre en una pestaña.
+type MCPConnectResult struct {
+	AuthURL string `json:"auth_url"`
+	// AuthServer es el host de esa página, para mostrarlo.
+	AuthServer string `json:"auth_server"`
 }
 
 // EngineShutdownParams pide cerrar el motor. Version es la del binario

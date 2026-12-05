@@ -113,6 +113,7 @@ type Service struct {
 	runner *run.Runner
 	keys   keyring.Keyring
 	mcp    *mcp.Manager
+	auth   *authState
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
@@ -157,6 +158,7 @@ func New(cfg Config) *Service {
 		cfg.DrainEvery = 5 * time.Second
 	}
 	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring, started: time.Now()}
+	s.auth = newAuthState()
 	if s.keys == nil {
 		s.keys = keyring.NewMemory()
 	}
@@ -219,6 +221,7 @@ func (s *Service) Start(ctx context.Context) error {
 func (s *Service) Wait() {
 	s.wg.Wait()
 	s.mcp.Close()
+	s.closeAuthFlows()
 	if s.cfg.PyEnv != nil {
 		s.cfg.PyEnv.Wait()
 	}
@@ -314,6 +317,8 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPSave:             handle(s.mcpSave),
 		api.MethodMCPRemove:           handle(s.mcpRemove),
 		api.MethodMCPTest:             handle(s.mcpTest),
+		api.MethodMCPConnect:          handle(s.mcpConnect),
+		api.MethodMCPDisconnect:       handle(s.mcpDisconnect),
 		api.MethodEngineShutdown:      handle(s.shutdown),
 		api.MethodSupportReport:       handle(s.supportReport),
 		api.MethodEnvStatus:           handle(s.envStatus),

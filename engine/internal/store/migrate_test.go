@@ -664,3 +664,37 @@ func TestMigrationFromV12AddsProviderSwitch(t *testing.T) {
 		t.Fatalf("schema = %d", v)
 	}
 }
+
+// TASK-035: una base del esquema 13 pasa al 14. Los servidores de antes son
+// locales (stdio); uno remoto guarda su URL y sus cabeceras.
+func TestMigrationFromV13AddsRemoteMCP(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 13, []string{
+		`INSERT INTO mcp_servers (id, name, command, args, env, secret_names, enabled, created_at, updated_at)
+			VALUES ('mcp_a', 'notas', 'npx', '["-y","x"]', '{"A":"1"}', '["TOKEN"]', 1, 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, _ := s.SchemaVersion(ctx); v < 14 {
+		t.Fatalf("schema = %d", v)
+	}
+	old, err := s.GetMCPServer(ctx, "mcp_a")
+	if err != nil || old.Transport != "stdio" || old.URL != "" || len(old.Headers) != 0 || old.Command != "npx" || old.SecretNames[0] != "TOKEN" {
+		t.Fatalf("old = %+v, %v", old, err)
+	}
+	r, err := s.SaveMCPServer(ctx, MCPServer{Name: "remoto", Transport: "http", URL: "https://mcp.example.com/mcp", Headers: map[string]string{"X-Team": "a"}, SecretNames: []string{"Authorization"}, Enabled: true})
+	if err != nil || r.Transport != "http" || r.URL != "https://mcp.example.com/mcp" || r.Headers["X-Team"] != "a" || r.Command != "" {
+		t.Fatalf("remote = %+v, %v", r, err)
+	}
+	r.Transport = "sse"
+	if r, err = s.SaveMCPServer(ctx, r); err != nil || r.Transport != "sse" {
+		t.Fatalf("update = %+v, %v", r, err)
+	}
+	r.Transport = "ftp"
+	if _, err := s.SaveMCPServer(ctx, r); err == nil {
+		t.Fatal("unknown transport accepted")
+	}
+}

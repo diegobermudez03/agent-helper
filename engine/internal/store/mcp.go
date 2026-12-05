@@ -13,8 +13,13 @@ import (
 // variables secretas no están aquí: SecretNames dice cuáles hay y el motor
 // los lee del llavero.
 type MCPServer struct {
-	ID          string
-	Name        string
+	ID   string
+	Name string
+	// Transport: "stdio" (vacío al guardar = stdio), "http" o "sse"
+	// (TASK-035). URL y Headers son de los remotos.
+	Transport   string
+	URL         string
+	Headers     map[string]string
 	Command     string
 	Args        []string
 	Env         map[string]string
@@ -27,18 +32,18 @@ type MCPServer struct {
 // ErrNameTaken: ya hay un servidor MCP con ese nombre.
 var ErrNameTaken = errors.New("name already in use")
 
-const mcpCols = `id, name, command, args, env, secret_names, enabled, created_at, updated_at`
+const mcpCols = `id, name, command, args, env, secret_names, enabled, created_at, updated_at, transport, url, headers`
 
 func scanMCP(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var s MCPServer
-	var args, env, secrets string
+	var args, env, secrets, headers string
 	var enabled int
 	var created, updated int64
-	if err := row.Scan(&s.ID, &s.Name, &s.Command, &args, &env, &secrets, &enabled, &created, &updated); err != nil {
+	if err := row.Scan(&s.ID, &s.Name, &s.Command, &args, &env, &secrets, &enabled, &created, &updated, &s.Transport, &s.URL, &headers); err != nil {
 		return MCPServer{}, err
 	}
 	if err := errors.Join(json.Unmarshal([]byte(args), &s.Args), json.Unmarshal([]byte(env), &s.Env),
-		json.Unmarshal([]byte(secrets), &s.SecretNames)); err != nil {
+		json.Unmarshal([]byte(secrets), &s.SecretNames), json.Unmarshal([]byte(headers), &s.Headers)); err != nil {
 		return MCPServer{}, fmt.Errorf("store: mcp server %s: %w", s.ID, err)
 	}
 	if s.Args == nil {
@@ -49,6 +54,9 @@ func scanMCP(row interface{ Scan(...any) error }) (MCPServer, error) {
 	}
 	if s.SecretNames == nil {
 		s.SecretNames = []string{}
+	}
+	if s.Headers == nil {
+		s.Headers = map[string]string{}
 	}
 	s.Enabled = enabled == 1
 	s.CreatedAt, s.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
@@ -94,6 +102,13 @@ func (s *Store) SaveMCPServer(ctx context.Context, m MCPServer) (MCPServer, erro
 	if m.SecretNames == nil {
 		m.SecretNames = []string{}
 	}
+	if m.Headers == nil {
+		m.Headers = map[string]string{}
+	}
+	if m.Transport == "" {
+		m.Transport = "stdio"
+	}
+	headers, _ := json.Marshal(m.Headers)
 	args, _ := json.Marshal(m.Args)
 	env, _ := json.Marshal(m.Env)
 	secrets, _ := json.Marshal(m.SecretNames)
@@ -105,12 +120,12 @@ func (s *Store) SaveMCPServer(ctx context.Context, m MCPServer) (MCPServer, erro
 	var err error
 	if m.ID == "" {
 		m.ID = NewID("mcp")
-		_, err = s.db.ExecContext(ctx, `INSERT INTO mcp_servers (`+mcpCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			m.ID, m.Name, m.Command, string(args), string(env), string(secrets), enabled, now, now)
+		_, err = s.db.ExecContext(ctx, `INSERT INTO mcp_servers (`+mcpCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			m.ID, m.Name, m.Command, string(args), string(env), string(secrets), enabled, now, now, m.Transport, m.URL, string(headers))
 	} else {
 		var res sql.Result
-		res, err = s.db.ExecContext(ctx, `UPDATE mcp_servers SET name = ?, command = ?, args = ?, env = ?, secret_names = ?, enabled = ?, updated_at = ? WHERE id = ?`,
-			m.Name, m.Command, string(args), string(env), string(secrets), enabled, now, m.ID)
+		res, err = s.db.ExecContext(ctx, `UPDATE mcp_servers SET name = ?, command = ?, args = ?, env = ?, secret_names = ?, enabled = ?, updated_at = ?, transport = ?, url = ?, headers = ? WHERE id = ?`,
+			m.Name, m.Command, string(args), string(env), string(secrets), enabled, now, m.Transport, m.URL, string(headers), m.ID)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
 				return MCPServer{}, fmt.Errorf("mcp server %s: %w", m.ID, ErrNotFound)

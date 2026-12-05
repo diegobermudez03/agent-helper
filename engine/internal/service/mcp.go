@@ -62,6 +62,23 @@ func (s *Service) mcpCatalog(ctx context.Context) ([]mcp.Spec, error) {
 }
 
 func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
+	if isRemote(m) {
+		// Remoto: las cabeceras del servidor y sus cabeceras secretas; el
+		// token de la sesión lo pone el transporte.
+		h := make(map[string]string, len(m.Headers)+len(m.SecretNames))
+		for k, v := range m.Headers {
+			h[k] = v
+		}
+		for _, name := range m.SecretNames {
+			v, err := s.keys.Get(secretKey(m.ID, name))
+			if err != nil {
+				s.cfg.Logf("mcp %s: secret %s: %v", m.Name, name, err)
+				continue
+			}
+			h[name] = v
+		}
+		return mcp.Spec{ID: m.ID, Name: m.Name, Transport: m.Transport, URL: m.URL, Headers: h, Auth: s.tokenSource(m)}
+	}
 	env := slices.Clone(base)
 	set := func(k, v string) {
 		env = slices.DeleteFunc(env, func(kv string) bool { n, _, _ := strings.Cut(kv, "="); return n == k })
@@ -95,9 +112,13 @@ func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
 }
 
 func (s *Service) mcpOut(m store.MCPServer) api.MCPServer {
-	out := api.MCPServer{ID: m.ID, Name: m.Name, Command: m.Command, Args: m.Args, Env: m.Env, SecretNames: m.SecretNames,
+	out := api.MCPServer{ID: m.ID, Name: m.Name, Transport: m.Transport, Command: m.Command, Args: m.Args, Env: m.Env, SecretNames: m.SecretNames,
 		Enabled: m.Enabled, Tools: -1, CreatedAt: m.CreatedAt.UnixMilli(), UpdatedAt: m.UpdatedAt.UnixMilli()}
 	st := s.mcp.Status(m.ID)
+	if isRemote(m) {
+		out.URL, out.Headers = m.URL, m.Headers
+		s.authView(m, st, &out)
+	}
 	out.Running, out.Tools = st.Running, st.Tools
 	out.ServerName, out.ServerVersion = st.Info.Name, st.Info.Version
 	out.Error, out.Stderr = clip(st.Error, maxViewMCPError, "…"), tailClip(st.Stderr, maxViewMCPError)
@@ -130,9 +151,20 @@ func (s *Service) mcpList(ctx context.Context, _ struct{}) (api.MCPServersResult
 }
 
 func validMCP(p api.SaveMCPParams) (store.MCPServer, error) {
-	m := store.MCPServer{ID: p.ID, Name: strings.TrimSpace(p.Name), Command: strings.TrimSpace(p.Command), Args: p.Args, Env: p.Env}
+	m := store.MCPServer{ID: p.ID, Name: strings.TrimSpace(p.Name), Transport: p.Transport, Command: strings.TrimSpace(p.Command), Args: p.Args, Env: p.Env}
 	if !mcpNamePattern.MatchString(m.Name) {
 		return m, invalid("the name must be 1 to 40 letters, digits, spaces, dots, dashes or underscores, starting with a letter or digit")
+	}
+	switch m.Transport {
+	case "", mcp.TransportStdio:
+		m.Transport = mcp.TransportStdio
+		if p.URL != "" || len(p.Headers) > 0 {
+			return m, invalid("a local server (command) has no URL or headers")
+		}
+	case mcp.TransportHTTP, mcp.TransportSSE:
+		return validRemoteMCP(m, p)
+	default:
+		return m, invalid("unknown transport %q", m.Transport)
 	}
 	if m.Command == "" || len(m.Command) > maxMCPCmdBytes || strings.ContainsAny(m.Command, "\x00\n\r") {
 		return m, invalid("the command is empty or invalid")
@@ -170,6 +202,61 @@ func validMCP(p api.SaveMCPParams) (store.MCPServer, error) {
 	return m, nil
 }
 
+// Cabeceras de un servidor remoto.
+var headerNamePattern = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$")
+
+// Cabeceras que el transporte pone él mismo.
+var reservedHeaders = []string{"Content-Type", "Content-Length", "Accept", "Host", "Mcp-Session-Id", "Mcp-Protocol-Version", "Connection", "Transfer-Encoding"}
+
+func validRemoteMCP(m store.MCPServer, p api.SaveMCPParams) (store.MCPServer, error) {
+	if m.Command != "" || len(m.Args) > 0 || len(m.Env) > 0 {
+		return m, invalid("a remote server (URL) has no command, arguments or variables")
+	}
+	if len(p.URL) > maxMCPCmdBytes*2 {
+		return m, invalid("the URL is too long")
+	}
+	u, err := mcp.CheckURL(p.URL)
+	if err != nil {
+		return m, invalid("server URL: %v", err)
+	}
+	m.URL = u.String()
+	m.Headers = p.Headers
+	if len(m.Headers)+len(p.Secrets) > maxMCPEnv {
+		return m, invalid("at most %d headers", maxMCPEnv)
+	}
+	check := func(k string) error {
+		if !headerNamePattern.MatchString(k) {
+			return invalid("invalid header name %q", k)
+		}
+		for _, r := range reservedHeaders {
+			if strings.EqualFold(r, k) {
+				return invalid("the header %s is set by the engine", k)
+			}
+		}
+		return nil
+	}
+	for k, v := range m.Headers {
+		if err := check(k); err != nil {
+			return m, err
+		}
+		if len(v) > maxMCPEnvBytes || !keyring.Valid(v) {
+			return m, invalid("the value of the header %s is too long or invalid", k)
+		}
+		if _, dup := p.Secrets[k]; dup {
+			return m, invalid("%s is both a normal and a secret header", k)
+		}
+	}
+	for k, v := range p.Secrets {
+		if err := check(k); err != nil {
+			return m, err
+		}
+		if v != nil && (len(*v) > maxMCPEnvBytes || !keyring.Valid(*v)) {
+			return m, invalid("the secret header %s is too long or has line breaks", k)
+		}
+	}
+	return m, nil
+}
+
 func (s *Service) mcpSave(ctx context.Context, p api.SaveMCPParams) (api.MCPServer, error) {
 	m, err := validMCP(p)
 	if err != nil {
@@ -183,8 +270,19 @@ func (s *Service) mcpSave(ctx context.Context, p api.SaveMCPParams) (api.MCPServ
 			return api.MCPServer{}, err
 		}
 		prev, m.Enabled, m.SecretNames = &old, old.Enabled, slices.Clone(old.SecretNames)
-		// Una variable que pasa a ser normal deja de ser secreta.
-		for k := range m.Env {
+		if old.Transport != m.Transport {
+			// Los secretos de un proceso local no son cabeceras (ni al revés).
+			for _, k := range old.SecretNames {
+				_ = s.keys.Delete(secretKey(m.ID, k))
+			}
+			m.SecretNames = nil
+		}
+		// Una variable (o cabecera) que pasa a ser normal deja de ser secreta.
+		normal := m.Env
+		if isRemote(m) {
+			normal = m.Headers
+		}
+		for k := range normal {
 			if slices.Contains(m.SecretNames, k) {
 				m.SecretNames = slices.DeleteFunc(m.SecretNames, func(n string) bool { return n == k })
 				_ = s.keys.Delete(secretKey(m.ID, k))
@@ -232,6 +330,10 @@ func (s *Service) mcpSave(ctx context.Context, p api.SaveMCPParams) (api.MCPServ
 			failed = append(failed, k)
 		}
 	}
+	// La sesión vale solo para la URL con la que se inició.
+	if prev != nil && isRemote(*prev) && (prev.URL != saved.URL || !isRemote(saved)) {
+		s.forgetAuth(saved.ID)
+	}
 	// Con otra configuración, el servidor se relanza al usarse; apagado, se
 	// cierra ya.
 	if prev != nil || !saved.Enabled {
@@ -259,6 +361,9 @@ func (s *Service) mcpRemove(ctx context.Context, p api.MCPServerParams) (struct{
 			s.cfg.Logf("mcp %s: delete secret %s: %v", m.Name, name, err)
 		}
 	}
+	if isRemote(m) {
+		s.forgetAuth(m.ID)
+	}
 	s.cfg.Logf("mcp server %s removed", m.Name)
 	return struct{}{}, nil
 }
@@ -275,6 +380,10 @@ func (s *Service) mcpTest(ctx context.Context, p api.MCPServerParams) (api.MCPTe
 	out := api.MCPTestResult{ServerName: info.Name, ServerVersion: info.Version, Tools: []api.MCPTool{}, Stderr: tailClip(stderr, maxViewMCPError)}
 	if err != nil {
 		out.Error = clip(err.Error(), maxViewMCPError, "…")
+		if errors.Is(err, mcp.ErrAuthRequired) {
+			out.AuthRequired = true
+			s.markAuthNeeded(m.ID)
+		}
 		return out, nil
 	}
 	out.OK = true
