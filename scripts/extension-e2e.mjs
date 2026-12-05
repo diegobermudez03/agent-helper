@@ -24,6 +24,7 @@
 //   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
+//   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un proyecto e importarlo con otro nombre (~30 s)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -76,6 +77,10 @@
 //    de un espejo local (AGENTD_NODE_MIRROR, con sus hashes en
 //    AGENTD_NODE_RELEASE); Ayuda lo muestra listo, el error del espejo y
 //    Reintentar; un comando de la IA usa el node y el npx incluidos.
+// 17. Exportar e importar (TASK-032): exportar el proyecto desde el
+//    Historial (Chrome descarga el .zip, sin rutas del equipo) e importarlo
+//    con otro nombre y otra carpeta; un archivo que no es un proyecto da un
+//    error claro.
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
 //    panel pegando su configuración (el token pasa a secreto y no vuelve al
 //    panel), se prueba, la IA lo descubre con mcp_list y la llamada se
@@ -1072,6 +1077,93 @@ try {
         expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'host.pick_files', params: {} })` }, p.session)
       check(r.result.value?.error?.code === 'not_allowed' && r2.result.value?.error?.code === 'not_allowed',
         `adjuntos: un script de contenido no puede adjuntar ni abrir el diálogo (${J(r.result.value)} ${J(r2.result.value)})`)
+    }
+    await q.close()
+    await p.close()
+  }
+
+  // Exportar e importar proyectos (TASK-032, ADR-0038): una tarea terminada,
+  // exportar el proyecto desde el Historial (Chrome descarga el .zip, sin
+  // rutas del equipo), importarlo con otro nombre y otra carpeta desde el
+  // selector de proyectos, y un archivo que no es un proyecto da un error
+  // claro.
+  if (!only || only === 'export') {
+    const dir = folder('proj-export')
+    const other = folder('proj-import')
+    const downloads = join(base, 'downloads')
+    mkdirSync(downloads)
+    await cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&conv=exp1', 'exportar')
+    const q = await openPanel(p.tabId, 'exportar', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'exportar: modo manual')
+    }
+    await newProject(q, 'Exportable', dir, 'exportar')
+    const runId = await panelSends(q, 'Crea notes.txt con un saludo', 'exportar')
+    await completeTask(p, q, V.a, 'exportar')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'exportar: la tarea termina')
+    const origId = await q.ev(ds('projectId'))
+
+    await q.click(Q('[name=tab-history]'))
+    check(await q.until(`!!${Q('[name=export] [name=export-project]')}`), 'exportar: el Historial ofrece exportar el proyecto')
+    await q.click(Q('[name=export] [name=export-project]'))
+    check(await q.until(`!!${Q('[name=export-done]')}`), `exportar: el panel dice que el archivo se descargó (${await q.ev(`${Q('[name=export]')}?.textContent`)})`)
+    await q.shot('30-exportar')
+    const file = join(downloads, 'Exportable.agent-helper.zip')
+    for (let i = 0; i < 50 && !existsSync(file); i++) await sleep(100)
+    if (check(existsSync(file), 'exportar: Chrome descargó Exportable.agent-helper.zip')) {
+      const text = execFileSync('unzip', ['-p', file]).toString()
+      check(text.includes('"format": "agent-helper-project"') && text.includes('Crea notes.txt con un saludo') && text.includes('notes.txt creado con el saludo'),
+        'exportar: el archivo lleva el formato, la tarea y la memoria')
+      check(!text.includes(base) && !text.includes(homedir()) && !text.includes(origId), 'exportar: el archivo no lleva rutas del equipo ni ids del motor')
+    }
+
+    // Importar con otro nombre y otra carpeta.
+    const chooseImport = () => q.ev(`(() => { const s = ${Q('[name=project]')}; s.value = '__import'; s.dispatchEvent(new Event('change')) })()`)
+    const setFile = async (path) => {
+      const { result } = await cdp('Runtime.evaluate', { expression: Q('[name=import-file]') }, q.session)
+      await cdp('DOM.setFileInputFiles', { files: [path], objectId: result.objectId }, q.session)
+    }
+    await chooseImport()
+    check(await q.until(`!!${Q('[name=import-file]')}`), 'importar: el selector de proyectos ofrece importar un archivo')
+    const bad = join(base, 'no-es-proyecto.zip')
+    writeFileSync(bad, 'hola')
+    await setFile(bad)
+    check(await q.until(`${Q('[name=import-error]')}?.textContent.includes('no es un proyecto')`), 'importar: un archivo que no es un proyecto da un error claro')
+    await setFile(file)
+    check(await q.until(`!!${Q('[name=import-preview]')}`), 'importar: el panel muestra qué trae el archivo')
+    check(await q.ev(`${Q('[name=import-summary]')}.textContent.includes('«Exportable»: 1 tarea en 1 chat')`), `importar: resumen del archivo (${await q.ev(`${Q('[name=import-summary]')}?.textContent`)})`)
+    check(await q.ev(`${Q('[name=import-name]')}.value === 'Exportable (importado)'`), 'importar: propone otro nombre si ya hay un proyecto con ese')
+    check(await q.ev(`${Q('[name=import-memory]')}?.textContent.includes('notes.txt creado con el saludo')`), 'importar: muestra la memoria que trae')
+    await q.shot('31-importar')
+    await q.ev(setField('import-name', 'Copia exportada'))
+    writeFileSync(nextPick, other)
+    await q.click(Q('[name=import-pick]'))
+    check(await q.until(`${Q('[name=import-folder]')}?.textContent.endsWith(${J(other)})`), 'importar: carpeta elegida con el diálogo')
+    await q.click(Q('[name=do-import]'))
+    check(await q.until(`${Q('[name=project]')}?.selectedOptions[0]?.textContent === 'Copia exportada' && ${ds('projectId')} !== ${J(origId)} && !${Q('[name=import-preview]')}`),
+      'importar: el proyecto importado queda elegido en el panel')
+    const newId = await q.ev(ds('projectId'))
+    const np = await swEval(`self.agentHelper.rpc('projects.get', { project_id: ${J(newId)} })`)
+    check(np.memory.includes('notes.txt creado con el saludo') && np.permission_mode === 'ask' && np.workdir.endsWith(other),
+      `importar: memoria, modo Preguntar y la carpeta elegida (${np.permission_mode}, ${np.workdir})`)
+    check(await q.until(`[...document.querySelectorAll('[name=runs] .run .goal')].map((e) => e.textContent).join() === 'Crea notes.txt con un saludo'`),
+      'importar: el Historial del proyecto importado muestra la tarea')
+    const orig = await swEval(`self.agentHelper.rpc('projects.history', { project_id: ${J(origId)} }).then((r) => r.total)`)
+    check(orig === 1, 'importar: el proyecto original sigue igual')
+
+    // La página del proveedor no puede exportar.
+    await cdp('Runtime.enable', {}, p.session)
+    await sleep(300)
+    const cs = contexts.find((c) => c.session === p.session && c.auxData?.type === 'isolated' && c.origin?.includes(expectedId))
+    if (check(!!cs, 'exportar: se encuentra el contexto del script de contenido')) {
+      const r = await cdp('Runtime.evaluate', { contextId: cs.id, awaitPromise: true, returnByValue: true,
+        expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'projects.export', params: { project_id: ${J(origId)} } })` }, p.session)
+      check(r.result.value?.error?.code === 'not_allowed', `exportar: un script de contenido no puede exportar (${J(r.result.value)})`)
     }
     await q.close()
     await p.close()

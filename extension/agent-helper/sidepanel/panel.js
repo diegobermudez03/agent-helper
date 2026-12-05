@@ -203,7 +203,8 @@ function renderProject() {
       const select = h('select', { name: 'project', disabled: v.locked, title: v.locked ? 'Hay una tarea en curso' : null },
         h('option', { value: '' }, v.projects.length ? 'Elige un proyecto' : 'Aún no hay proyectos'),
         v.projects.map((x) => h('option', { value: x.id, selected: x.id === v.projectId, title: x.workdir }, x.name)),
-        h('option', { value: '__new' }, '+ Nuevo proyecto…'))
+        h('option', { value: '__new' }, '+ Nuevo proyecto…'),
+        h('option', { value: '__import' }, 'Importar proyecto…'))
       select.addEventListener('change', () => {
         if (select.value === '__new') {
           creating = true
@@ -212,6 +213,11 @@ function renderProject() {
           render()
           setTimeout(() => $('[name=project-name]')?.focus(), 0)
           return
+        }
+        if (select.value === '__import') {
+          creating = false
+          select.value = v.projectId
+          return startImport()
         }
         creating = false
         runCmd('selectProject', { projectId: select.value }, setErr)
@@ -263,6 +269,162 @@ function renderProject() {
     const pre = memoryBox.querySelector('pre')
     if (pre.textContent !== text) pre.textContent = text
     memoryBox.querySelector('summary').textContent = p.memory?.trim() ? 'Memoria del proyecto' : 'Memoria del proyecto (vacía)'
+  }
+}
+
+// ---- Exportar e importar proyectos (TASK-032, ADR-0038) ----------------------
+// El archivo viaja a trozos entre el motor y el panel (el canal con el motor
+// no pasa mensajes de más de 1 MB): al exportar, Chrome lo descarga; al
+// importar, el panel lo lee con el selector de archivos del navegador. El
+// motor no escribe ni lee archivos fuera de su carpeta.
+
+const exportBox = h('div', { class: 'card', name: 'export' })
+let exporting = { phase: 'idle' } // idle | working | done | error
+let exportFor = ''
+
+function renderExport() {
+  const pid = view?.projectId ?? ''
+  if (pid !== exportFor) {
+    exportFor = pid
+    exporting = { phase: 'idle' }
+  }
+  const project = view?.projects.find((p) => p.id === pid)
+  exportBox.dataset.phase = exporting.phase
+  if (!project) return exportBox.replaceChildren()
+  const run = btn('export-project', exporting.phase === 'working' ? 'Preparando el archivo…' : 'Exportar este proyecto', () => exportProject(project), exporting.phase === 'done' ? 'link' : '')
+  run.disabled = exporting.phase === 'working'
+  exportBox.replaceChildren(...kids(
+    h('h2', {}, 'Exportar el proyecto'),
+    h('p', { class: 'muted small' }, 'Guarda en un archivo .zip la memoria, los chats y las tareas terminadas de este proyecto, para abrirlo en otro equipo o compartirlo. ',
+      'No lleva los archivos de tu carpeta, ni la carpeta, ni tus claves o conectores.'),
+    h('p', { class: 'small caution' }, 'Sí lleva todo lo que escribiste y lo que respondió la IA, con los resultados de los comandos. Compártelo solo con quien pueda verlo.'),
+    h('div', { class: 'row' }, run),
+    exporting.phase === 'done' && h('p', { class: 'small', name: 'export-done' }, exporting.text),
+    exporting.phase === 'error' && h('p', { class: 'err small', name: 'export-error' }, exporting.text)))
+}
+
+async function exportProject(project) {
+  exporting = { phase: 'working' }
+  renderExport()
+  try {
+    const ex = await rpc('projects.export', { project_id: project.id })
+    const parts = []
+    for (let i = 0; i < ex.chunks; i++) {
+      const { data } = await rpc('projects.export_chunk', { transfer_id: ex.transfer_id, index: i })
+      parts.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))
+    }
+    const url = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }))
+    const a = h('a', { href: url, download: ex.file_name, class: 'hidden' })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    exporting = { phase: 'done', file: ex.file_name,
+      text: `Listo: Chrome descargó ${ex.file_name} (${bytes(ex.size)}) con ${plural(ex.runs, 'tarea', 'tareas')} en ${plural(ex.chats, 'chat', 'chats')}.` +
+        (ex.skipped ? ` ${plural(ex.skipped, 'tarea sin terminar no se incluyó', 'tareas sin terminar no se incluyeron')}.` : '') }
+  } catch (err) {
+    exporting = { phase: 'error', text: 'No pude exportar el proyecto: ' + err.message }
+  }
+  renderExport()
+}
+
+const importBox = h('div', { name: 'import' })
+let importing = null // null | {phase: 'choose'|'reading'|'preview'|'working', preview, transferId, folder, error}
+
+function startImport() {
+  importing = { phase: 'choose' }
+  renderImport()
+}
+
+async function readImport(file) {
+  if (!file) return
+  importing = { phase: 'reading' }
+  renderImport()
+  try {
+    if (file.size > 64 * 1024 * 1024) throw new Error('El archivo es demasiado grande: el máximo es 64 MB.')
+    const buf = new Uint8Array(await file.arrayBuffer())
+    const CHUNK = 512 * 1024
+    let res = { transfer_id: '' }
+    for (let off = 0; off < buf.length || off === 0; off += CHUNK) {
+      const piece = buf.subarray(off, off + CHUNK)
+      let bin = ''
+      for (let i = 0; i < piece.length; i += 0x8000) bin += String.fromCharCode(...piece.subarray(i, i + 0x8000))
+      res = await rpc('projects.upload', { transfer_id: res.transfer_id || undefined, data: btoa(bin), done: off + CHUNK >= buf.length })
+      if (off + CHUNK >= buf.length) break
+    }
+    const p = res.preview
+    const taken = new Set((view?.projects ?? []).map((x) => x.name))
+    importing = { phase: 'preview', preview: p, transferId: res.transfer_id, folder: '', name: taken.has(p.name) ? `${p.name} (importado)` : p.name }
+  } catch (err) {
+    importing = { phase: 'choose', error: err.message }
+  }
+  renderImport()
+}
+
+function renderImport() {
+  const im = importing
+  importBox.dataset.phase = im?.phase ?? 'idle'
+  if (!im) return importBox.replaceChildren()
+  const cancel = btn('cancel-import', 'Cancelar', () => { importing = null; renderImport() }, 'link')
+  const err = im.error && h('p', { class: 'err small', name: 'import-error' }, im.error)
+  if (im.phase === 'choose' || im.phase === 'reading') {
+    const file = h('input', { type: 'file', name: 'import-file', accept: '.zip,application/zip', disabled: im.phase === 'reading' })
+    file.addEventListener('change', () => readImport(file.files?.[0]))
+    return importBox.replaceChildren(h('div', { class: 'card' },
+      h('h2', {}, 'Importar un proyecto'),
+      h('p', { class: 'muted small' }, 'Elige un archivo .zip exportado desde Agent Helper (Historial → Exportar este proyecto).'),
+      file, im.phase === 'reading' && h('p', { class: 'muted small' }, 'Leyendo el archivo…'), err, h('div', { class: 'row' }, cancel)))
+  }
+  const p = im.preview
+  const name = h('input', { name: 'import-name', value: im.name })
+  name.addEventListener('input', () => { im.name = name.value })
+  const go = btn('do-import', im.phase === 'working' ? 'Importando…' : 'Importar', () => doImport(), 'primary')
+  go.disabled = im.phase === 'working'
+  const pick = btn('import-pick', 'Elegir carpeta…', async (e) => {
+    e.target.disabled = true
+    e.target.textContent = 'Elige la carpeta en la ventana…'
+    try {
+      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta en la que trabajará el proyecto importado' })
+      if (r.path) im.folder = r.path
+      im.error = ''
+    } catch (err) {
+      im.error = err.code === 'unsupported' ? 'No puedo abrir el selector de carpetas en este equipo: importa con tu carpeta personal y cámbiala después.' : 'No pude abrir el selector de carpetas: ' + err.message
+    }
+    renderImport()
+  }, 'link')
+  importBox.replaceChildren(h('div', { class: 'card', name: 'import-preview' },
+    h('h2', {}, 'Importar un proyecto'),
+    h('p', { class: 'small', name: 'import-summary' }, `«${p.name}»: ${plural(p.runs, 'tarea', 'tareas')} en ${plural(p.chats, 'chat', 'chats')}` +
+      (p.exported_at ? `, exportado el ${when(p.exported_at)}` : '') + '.'),
+    p.memory?.trim()
+      ? h('details', { class: 'memory' }, h('summary', {}, 'Memoria que trae'), h('pre', { name: 'import-memory' }, p.memory))
+      : h('p', { class: 'muted small' }, 'Sin memoria.'),
+    h('p', { class: 'small caution' }, 'La memoria y el historial vienen de este archivo y la IA los leerá en las próximas tareas. Importa solo archivos de personas en las que confíes.'),
+    h('label', { class: 'muted small' }, 'Nombre del proyecto nuevo'), name,
+    h('div', { class: 'folder' }, h('span', { class: 'muted small' }, 'Carpeta:'),
+      h('span', { class: 'path', name: 'import-folder' }, im.folder || 'tu carpeta personal'), h('span', { class: 'row' }, pick,
+        im.folder && btn('import-home', 'Usar la carpeta personal', () => { im.folder = ''; renderImport() }, 'link'))),
+    h('p', { class: 'muted small' }, 'El proyecto empieza en el modo de permisos "Preguntar". Los archivos de la carpeta no vienen en el archivo.'),
+    err, h('div', { class: 'row' }, go, cancel)))
+}
+
+async function doImport() {
+  const im = importing
+  im.phase = 'working'
+  im.error = ''
+  renderImport()
+  try {
+    const r = await rpc('projects.import', { transfer_id: im.transferId, name: im.name, workdir: im.folder || undefined })
+    const err = await cmd('selectProject', { projectId: r.project.id })
+    importing = null
+    projectError = err ?? ''
+    lastProjectKey = ''
+    renderImport()
+    render()
+  } catch (err) {
+    im.phase = 'preview'
+    im.error = 'No pude importar el proyecto: ' + err.message
+    renderImport()
   }
 }
 
@@ -1402,6 +1564,7 @@ function setView(name) {
   $('#view-history').classList.toggle('hidden', name !== 'history')
   $('#view-mcp').classList.toggle('hidden', name !== 'mcp')
   $('section#project').classList.toggle('hidden', name === 'mcp')
+  $('#project-import').classList.toggle('hidden', name === 'mcp')
   for (const t of ['chat', 'history', 'mcp']) $(`[name=tab-${t}]`).classList.toggle('on', name === t)
   if (name === 'history') refreshHistory(true)
   if (name === 'mcp') refreshMCP()
@@ -1467,7 +1630,7 @@ function renderHistory() {
       h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : '', r.undone_at ? ' · cambios deshechos' : ''),
       toggle, list)
   })
-  box.replaceChildren(
+  box.replaceChildren(...kids(
     h('p', { class: 'muted small' }, 'Proyecto: ' + project.name),
     h('p', { class: 'muted small' }, 'Tareas de todos los chats y proveedores de este proyecto.'),
     copyBlock('summary', 'Copiar resumen para otro chat', async () => (await rpc('projects.summary', { project_id: history.projectId })).text,
@@ -1476,7 +1639,9 @@ function renderHistory() {
     history.runs.length
       ? h('ul', { class: 'runs', name: 'runs' }, items)
       : h('p', { class: 'muted', name: 'no-runs' }, 'Aún no hay tareas en este proyecto.'),
-    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`))
+    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`),
+    exportBox))
+  renderExport()
 }
 
 // Destino de una acción del historial (las del chat ya lo traen).
@@ -1951,6 +2116,7 @@ function render() {
   else renderHistory()
 }
 
+$('#project-import').append(importBox)
 setInterval(() => showing === 'history' && refreshHistory(), 5_000)
 setView('chat')
 connect()

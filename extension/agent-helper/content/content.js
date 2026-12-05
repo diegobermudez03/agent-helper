@@ -217,6 +217,9 @@
     // El chat del motor es de un proyecto: cambiar de proyecto empieza otro
     // chat. La conversación del proveedor sigue siendo la misma.
     if (projectId() !== id) tab = { projectId: id, conv: tab?.conv }
+    // Un proyecto recién creado o importado aún no está en la lista: sin
+    // esto, refreshProjects lo daría por borrado.
+    if (id && !projects.some((p) => p.id === id)) projectsAt = 0
     project = null
     projectAt = 0
     earlier.at = 0

@@ -131,3 +131,5 @@ ul.tools{margin:0;padding:0 0 0 16px;font:12px/1.4 ui-monospace,Menlo,monospace}
 .bubble.user .chips{margin-top:6px}
 ul.files{list-style:none;padding:0;margin:4px 0}
 ul.files li{font-size:12px;overflow-wrap:anywhere}
+#project-import .card{margin:8px 12px;display:grid;gap:6px}
+#project-import .card input[type=file]{font-size:12px}
