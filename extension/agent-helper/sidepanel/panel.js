@@ -1295,7 +1295,10 @@ async function refreshEnv() {
     const st = await rpc('env.status')
     pyenv = st.python
     nodeenv = st.node ?? null
-    pyenvError = nodeenvError = ''
+    pyenvError = ''
+    // Un motor anterior a TASK-047 no trae "node": se actualiza solo cuando el
+    // host lo reinicia con la versión instalada.
+    nodeenvError = st.node ? '' : 'outdated'
   } catch (err) {
     pyenv = nodeenv = null
     pyenvError = nodeenvError = err.message
@@ -1334,7 +1337,9 @@ function renderNodeenv() {
   let text = ''
   let action = ''
   let detail = ''
-  if (!st) text = nodeenvError ? `El motor no respondió (${nodeenvError}).` : 'Consultando…'
+  if (!st) text = nodeenvError === 'outdated'
+    ? 'El motor en marcha es de una versión anterior y no informa de Node.js. Se actualiza solo cuando el motor se reinicia (al terminar las tareas en curso).'
+    : nodeenvError ? `El motor no respondió (${nodeenvError}).` : 'Consultando…'
   else if (st.state === 'unavailable') text = 'Esta instalación no trae el Node.js incluido.'
   else if (st.state === 'missing') {
     text = 'Aún no se ha preparado: se descarga después del Python incluido.'
@@ -1361,7 +1366,10 @@ function renderNodeenv() {
     action && h('div', { class: 'row' }, btn('nodeenv-repair', action, repairNodeenv)),
   )
   clearTimeout(nodeenvTimer)
-  if (st?.state === 'preparing' || st?.state === 'missing') nodeenvTimer = setTimeout(refreshEnv, st.state === 'preparing' ? 1000 : 5000)
+  // Mientras se prepara, falta o no hay respuesta del motor, vuelve a
+  // preguntar: el estado cambia sin que el usuario toque nada.
+  if (st?.state === 'preparing') nodeenvTimer = setTimeout(refreshEnv, 1000)
+  else if (!st || st.state === 'missing') nodeenvTimer = setTimeout(refreshEnv, 5000)
 }
 
 async function repairNodeenv() {
