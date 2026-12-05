@@ -9,6 +9,7 @@
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
+//   E2E_ONLY=mcpremote node scripts/extension-e2e.mjs     # solo un conector remoto con inicio de sesión (~30 s)
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación (con notas de la IA y plan de pago)
 //   E2E_ONLY=notes node scripts/extension-e2e.mjs         # solo el traspaso por tamaño con notas de la IA y el plan de pago
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
@@ -164,6 +165,7 @@ execFileSync(join(root, 'scripts/register-host.sh'),
   ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker], { stdio: 'inherit' })
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
+let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
 const chrome = spawn(chromeBin, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
@@ -1260,6 +1262,113 @@ try {
     await p.close()
   }
 
+  // Conector remoto con inicio de sesión (TASK-035, ADR-0036): un servidor
+  // MCP por HTTP con un servidor OAuth de prueba en el mismo origen. El
+  // usuario pega la URL, pulsa Conectar, autoriza en la pestaña que se abre,
+  // la redirección vuelve al puerto local del motor y la IA usa el conector.
+  if (!only || only === 'mcpremote') {
+    const bin = join(base, 'bin', 'mcp-testserver')
+    if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const mcpURL = await new Promise((ok, fail) => {
+      let out = ''
+      remoteMCP.stdout.on('data', (d) => {
+        out += d
+        const m = out.match(/listening (\S+)\n/)
+        if (m) ok(m[1])
+      })
+      remoteMCP.on('exit', () => fail(new Error('mcp-testserver exited')))
+    })
+    const origin = new URL(mcpURL).origin
+    const dir = folder('proj-mcpremote')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=mcpremote&conv=mcpr1', 'mcpremote')
+    const q = await openPanel(p.tabId, 'mcpremote', { newWindow: true })
+    await q.click(Q('[name=tab-mcp]'))
+    check(await q.until(`${ds('view')} === 'mcp' && !!${Q('[name=mcp-add]')}`), 'mcpremote: la pestaña Conectores ofrece añadir uno')
+    await q.click(Q('[name=mcp-add]'))
+    check(await q.until(`${Q('[name=mcp-form]')}?.dataset.kind === 'remote' && !!${Q('[name=mcp-url]')}`), 'mcpremote: el formulario empieza en remoto (por URL)')
+    await q.click(Q('[name=mcp-paste-box] summary'))
+    await q.ev(`${Q('[name=mcp-paste]')}.value = ${J(J({ mcpServers: { remoto: { type: 'http', url: mcpURL } } }))}`)
+    await q.click(Q('[name=mcp-paste-apply]'))
+    const form = await q.ev(`({ kind: ${Q('[name=mcp-form]')}.dataset.kind, name: ${Q('[name=mcp-name]')}.value, url: ${Q('[name=mcp-url]')}.value, command: !!${Q('[name=mcp-command]')} })`)
+    check(form.kind === 'remote' && form.name === 'remoto' && form.url === mcpURL && !form.command, `mcpremote: la configuración pegada llena la URL (${J(form)})`)
+    await q.click(Q('[name=mcp-save]'))
+    const cardQ = (sel = '') => Q(`[name=mcp-server][data-name=remoto] ${sel}`.trim())
+    check(await q.until(`${cardQ('[name=test-result]')}?.dataset.ok === 'auth' && ${cardQ()}?.dataset.auth === 'required'`, 30000),
+      'mcpremote: la prueba dice que el conector pide iniciar sesión')
+    check((await q.ev(`${cardQ('[name=mcp-state]')}.textContent`)) === 'falta iniciar sesión', 'mcpremote: el estado lo dice')
+    await q.shot('40-remoto-pide-sesion')
+    const before = new Set((await cdp('Target.getTargets')).targetInfos.map((t) => t.targetId))
+    await q.click(cardQ('[name=connect]'))
+    let login = null
+    for (let t = 0; t < 100 && !login; t++) {
+      login = (await cdp('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && !before.has(x.targetId) && x.url.startsWith(origin + '/auth/authorize?'))
+      if (!login) await sleep(100)
+    }
+    if (check(!!login, 'mcpremote: Conectar abre la página de inicio de sesión del servicio en una pestaña')) {
+      const u = new URL(login.url)
+      check(u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('resource') === mcpURL && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(u.searchParams.get('redirect_uri')),
+        `mcpremote: la página pide PKCE, el recurso y vuelve a un puerto local (${u.searchParams.get('redirect_uri')})`)
+      check(await q.until(`${cardQ()}?.dataset.authPending === 'true' && !!${cardQ('[name=mcp-auth-pending]')}`), 'mcpremote: el panel espera a que termine el inicio de sesión')
+      await q.shot('41-remoto-esperando')
+      const lp = await attach(login.targetId)
+      check(await lp.until(`!!document.getElementById('approve')`), 'mcpremote: la página del servicio carga')
+      await lp.click(`document.getElementById('approve')`)
+      check(await lp.until(`document.body?.dataset.ok === 'true' && location.href.startsWith('http://127.0.0.1:')`), 'mcpremote: la redirección vuelve al motor, que confirma en la pestaña')
+      check((await lp.ev('document.body.innerText')).includes('remoto está conectado'), 'mcpremote: la pestaña dice que quedó conectado')
+      await lp.close()
+    }
+    check(await q.until(`${cardQ()}?.dataset.auth === 'connected' && ${cardQ('[name=test-result]')}?.dataset.ok === 'yes'`, 20000), 'mcpremote: el panel lo muestra conectado y lo prueba solo')
+    const tools = await q.ev(`[...document.querySelectorAll(${J('[name=mcp-server][data-name=remoto] [name=tools] li')})].map((l) => l.textContent)`)
+    check(tools.length === 5 && tools[0] === 'echo · solo consulta', `mcpremote: la prueba lista sus herramientas (${J(tools)})`)
+    const listed = await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => JSON.stringify(r))`)
+    check(!/"at-|"rt-|access|refresh/.test(listed) && listed.includes('"auth":"connected"'), 'mcpremote: los tokens no salen del motor')
+    check(!(await q.ev(`/at-[0-9a-f]{8}|rt-[0-9a-f]{8}/.test(document.body.innerText)`)), 'mcpremote: el panel no muestra tokens')
+    await q.shot('42-remoto-conectado')
+
+    await q.click(Q('[name=tab-chat]'))
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'mcpremote: modo manual')
+    }
+    await newProject(q, 'Remoto', dir, 'mcpremote')
+    const runId = await panelSends(q, 'Usa el conector remoto', 'mcpremote')
+    await userSends(p, V.a, 'mcpremote paso 1', 0)
+    const second = await userSends(p, V.a, 'mcpremote paso 2', 1)
+    check(second.includes('- remoto (remote-server): 5 tools: echo'), 'mcpremote: la IA descubre el conector remoto con mcp_list')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'mcpremote: la llamada espera aprobación en el panel')
+    check((await q.ev(`${Q('[name=approval] h2')}.textContent`)).startsWith('Usar un conector: remoto'), 'mcpremote: la tarjeta nombra el conector')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const third = await userSends(p, V.a, 'mcpremote paso 3', 2)
+    check(third.includes('hola remoto (as tester)'), 'mcpremote: el resultado llega al chat (el servidor aceptó la sesión)')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'mcpremote: la tarea termina')
+
+    // Desconectar: el servicio invalida el token y el panel pide conectar.
+    await q.click(Q('[name=tab-mcp]'))
+    check(await q.until(`!!${cardQ('[name=disconnect]')}`), 'mcpremote: ofrece desconectar')
+    // El panel se redibuja cada pocos segundos: si el clic cae en medio, se
+    // repite (como lo haría una persona).
+    let out = false
+    for (let i = 0; i < 3 && !out; i++) {
+      if (await q.ev(`!!${cardQ('[name=disconnect]')}`)) await q.click(cardQ('[name=disconnect]'))
+      out = await q.until(`${cardQ()}?.dataset.auth === 'required' && !!${cardQ('[name=connect]')}`, 5000)
+    }
+    if (!check(out, 'mcpremote: desconectado, vuelve a ofrecer Conectar'))
+      console.log('  tarjeta:', J(await q.ev(`${cardQ()}?.innerText`)))
+    const stats = await (await fetch(origin + '/control/stats')).json()
+    check(stats.auth.Logins === 1 && stats.auth.Revocations === 1 && stats.calls.echo === 1, `mcpremote: el servicio vio un inicio de sesión, la revocación y la llamada aprobada (${J(stats)})`)
+    await q.click(cardQ('[name=remove]'))
+    await q.click(cardQ('[name=confirm-remove]'))
+    check(await q.until(`!${cardQ()}`), 'mcpremote: se quita desde el panel')
+    await q.close()
+    await p.close()
+    remoteMCP.kill()
+    remoteMCP = null
+  }
+
   // Modos de envío (TASK-021, ADR-0020). Con ?accept_synthetic=1 el sitio
   // acepta el clic de la extensión en enviar (lo registra como synthetic).
   // Los flujos de antes (manual) dejaron el sitio en modo manual; con
@@ -1837,6 +1946,7 @@ try {
 } finally {
   chrome.kill()
   server.kill()
+  remoteMCP?.kill()
   nodeMirror.close()
   try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
   unloadJob(engineDir)

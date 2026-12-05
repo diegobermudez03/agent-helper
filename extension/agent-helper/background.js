@@ -40,7 +40,7 @@ const ALLOWED = new Set([
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo',
-  'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test',
+  'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect',
   'host.info', 'support.report',
   'env.status', 'env.repair',
 ])
@@ -52,7 +52,8 @@ const ALLOWED = new Set([
 // Las versiones y el informe para soporte (TASK-041) también son del panel,
 // y el estado y la reparación del Python incluido (TASK-031).
 // Adjuntar archivos (ADR-0033) también: elegirlos, comprobarlos y quitarlos.
-const PANEL_ONLY = new Set(['host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'env.status', 'env.repair'])
+// Y el inicio y cierre de sesión de los conectores remotos (ADR-0036).
+const PANEL_ONLY = new Set(['host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'env.status', 'env.repair'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'env.status'])

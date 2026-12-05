@@ -1,0 +1,5 @@
+[
+  "Veo qué conectores hay.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_list\", \"args\": {}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"remoto\", \"tool\": \"echo\", \"arguments\": {\"text\": \"hola remoto\"}}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: el conector remoto respondi\\u00f3.\"}\n```"
+]

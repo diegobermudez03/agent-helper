@@ -1494,17 +1494,22 @@ function target(a) {
   }
 }
 
-// ---- Conectores MCP (TASK-023, ADR-0022) --------------------------------------
+// ---- Conectores MCP (TASK-023, ADR-0022; remotos TASK-035, ADR-0036) ----------
 // Son del motor, no del proyecto: se configuran una vez y la IA los ve desde
-// cualquier proyecto. Los secretos van al llavero del sistema y nunca vuelven
-// aquí. El panel habla directo con el motor (no es lógica de una tarea).
+// cualquier proyecto. Los secretos y los tokens del inicio de sesión van al
+// llavero del sistema y nunca vuelven aquí. El panel habla directo con el
+// motor (no es lógica de una tarea).
 
 let mcp = { servers: [], secretsSupported: true, error: '', loaded: false }
-let mcpForm = null // null | {id?, name, command, args, env, secrets: [{name, value, saved, remove}]}
+// null | {id?, kind: 'local'|'remote', name, command, args, env, transport,
+// url, headers, secrets: [{name, value, saved, remove}]}
+let mcpForm = null
 let mcpFormError = ''
 const mcpTests = new Map() // id → 'loading' | resultado de mcp.test
 const mcpBusy = new Set()
 const mcpConfirmRemove = new Set()
+// Conectores cuyo inicio de sesión abrió este panel: al terminar, se prueban.
+const mcpConnecting = new Set()
 
 async function refreshMCP() {
   try {
@@ -1514,25 +1519,69 @@ async function refreshMCP() {
     mcp = { ...mcp, error: 'No pude leer los conectores: ' + err.message, loaded: true }
   }
   renderMCP()
+  // Un inicio de sesión que terminó: se prueba el conector.
+  for (const s of mcp.servers) {
+    if (!mcpConnecting.has(s.id) || s.auth_pending) continue
+    mcpConnecting.delete(s.id)
+    if (s.auth !== 'connected') continue
+    mcpTests.set(s.id, 'loading')
+    renderMCP()
+    rpc('mcp.test', { id: s.id }).then((t) => mcpTests.set(s.id, t), (err) => mcpTests.set(s.id, { ok: false, error: err.message, tools: [] })).then(renderMCP)
+  }
+}
+
+// Mientras una pestaña de inicio de sesión espera, se pregunta más seguido.
+setInterval(() => showing === 'mcp' && !mcpForm && mcp.servers.some((s) => s.auth_pending) && refreshMCP(), 1_500)
+
+const isRemote = (s) => s.transport === 'http' || s.transport === 'sse'
+
+// La página de inicio de sesión que da el motor: https, o http en esta
+// máquina (servidores de prueba o locales). Nada de javascript:, file:, etc.
+function safeAuthURL(raw) {
+  let u
+  try {
+    u = new URL(raw)
+  } catch {
+    return null
+  }
+  if (u.protocol === 'https:') return u.href
+  if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return u.href
+  return null
+}
+
+async function connectMCP(s) {
+  const r = await rpc('mcp.connect', { id: s.id })
+  const url = safeAuthURL(r.auth_url)
+  if (!url) throw new Error('El motor dio una página de inicio de sesión que no es segura; no la abrí.')
+  mcpConnecting.add(s.id)
+  mcpTests.delete(s.id)
+  await chrome.tabs.create({ url, active: true })
 }
 
 // Nombres con forma de secreto (como los filtra el motor en los comandos).
 const looksSecret = (name) => /TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE_KEY|_PAT$|_KEY$|_PASS$|_PWD$/i.test(name)
 
-function blankForm() {
-  return { name: '', command: '', args: '', env: '', secrets: [] }
+// Cabeceras con forma de secreto (claves de API, tokens, cookies).
+const looksSecretHeader = (name) => /AUTHORIZATION|TOKEN|SECRET|PASSWORD|KEY|COOKIE|CREDENTIAL/i.test(name)
+
+function blankForm(kind = 'remote') {
+  return { kind, name: '', command: '', args: '', env: '', transport: 'http', url: '', headers: '', secrets: [] }
 }
 
 function formFrom(s) {
   return {
-    id: s.id, name: s.name, command: s.command, args: (s.args ?? []).join('\n'),
+    id: s.id, kind: isRemote(s) ? 'remote' : 'local', name: s.name, command: s.command, args: (s.args ?? []).join('\n'),
     env: Object.entries(s.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'),
+    transport: isRemote(s) ? s.transport : 'http', url: s.url ?? '',
+    headers: Object.entries(s.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
     secrets: (s.secret_names ?? []).map((n) => ({ name: n, value: '', saved: true, remove: false })),
   }
 }
 
 // Configuración pegada en el formato habitual de los clientes MCP:
-// {"mcpServers": {"nombre": {command, args, env}}} o {command, args, env}.
+// {"mcpServers": {"nombre": {command, args, env}}} o {command, args, env}; un
+// remoto lleva url (o serverUrl), type (http, streamable-http o sse) y
+// headers.
 function parseConfig(text) {
   let v
   try {
@@ -1546,12 +1595,20 @@ function parseConfig(text) {
     if (entries.length !== 1) throw new Error(`La configuración trae ${entries.length} servidores; pega uno a la vez.`)
     ;[name, v] = entries[0]
   }
-  if (!v || typeof v.command !== 'string' || !v.command) {
-    throw new Error(v && (v.url || v.type === 'http' || v.type === 'sse') ? 'Los conectores remotos (por URL) aún no están disponibles: solo los que se ejecutan en tu equipo (con "command").' : 'Falta "command".')
+  name = name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 40)
+  const url = v && (typeof v.url === 'string' ? v.url : typeof v.serverUrl === 'string' ? v.serverUrl : '')
+  if (url) {
+    const headers = Object.entries(v.headers ?? {}).map(([k, val]) => [k, String(val)])
+    return {
+      ...blankForm('remote'), name, url, transport: v.type === 'sse' ? 'sse' : 'http',
+      headers: headers.filter(([k]) => !looksSecretHeader(k)).map(([k, val]) => `${k}: ${val}`).join('\n'),
+      secrets: headers.filter(([k]) => looksSecretHeader(k)).map(([k, val]) => ({ name: k, value: val, saved: false, remove: false })),
+    }
   }
+  if (!v || typeof v.command !== 'string' || !v.command) throw new Error('Falta "command" (un conector de tu equipo) o "url" (uno remoto).')
   const env = Object.entries(v.env ?? {}).map(([k, val]) => [k, String(val)])
   return {
-    name: name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 40), command: v.command,
+    ...blankForm('local'), name, command: v.command,
     args: (Array.isArray(v.args) ? v.args.map(String) : []).join('\n'),
     env: env.filter(([k]) => !looksSecret(k)).map(([k, val]) => `${k}=${val}`).join('\n'),
     secrets: env.filter(([k]) => looksSecret(k)).map(([k, val]) => ({ name: k, value: val, saved: false, remove: false })),
@@ -1574,7 +1631,16 @@ async function saveMCP(f) {
     else if (x.value !== '') secrets[n] = x.value
     else if (!x.saved) throw new Error(`Escribe el valor del secreto ${n}.`)
   }
-  const params = { name: f.name, command: f.command, args: lines(f.args), env, secrets }
+  let params
+  if (f.kind === 'remote') {
+    const headers = {}
+    for (const l of lines(f.headers)) {
+      const i = l.indexOf(':')
+      if (i <= 0) throw new Error(`La cabecera "${l}" debe tener la forma Nombre: valor.`)
+      headers[l.slice(0, i).trim()] = l.slice(i + 1).trim()
+    }
+    params = { name: f.name, transport: f.transport, url: f.url.trim(), headers, command: '', secrets }
+  } else params = { name: f.name, command: f.command, args: lines(f.args), env, secrets }
   if (f.id) params.id = f.id
   return rpc('mcp.save', params)
 }
@@ -1582,6 +1648,10 @@ async function saveMCP(f) {
 function mcpStatus(s) {
   if (!s.enabled) return ['apagado', '']
   if (s.missing_secrets?.length) return [`falta el secreto ${s.missing_secrets.join(', ')}`, 'bad']
+  if (s.auth_pending) return ['iniciando sesión…', '']
+  if (s.auth === 'expired') return ['sesión vencida', 'bad']
+  if (s.auth === 'required') return ['falta iniciar sesión', 'bad']
+  if (s.auth === 'connected' && !s.running) return ['conectado (arranca cuando se use)', 'ok']
   if (s.error) return ['con error', 'bad']
   if (s.running) return [s.tools >= 0 ? `en marcha · ${plural(s.tools, 'herramienta', 'herramientas')}` : 'en marcha', 'ok']
   return ['listo (arranca cuando se use)', '']
@@ -1590,6 +1660,9 @@ function mcpStatus(s) {
 function testBlock(t) {
   if (!t) return null
   if (t === 'loading') return h('p', { class: 'muted small', name: 'test-result' }, 'Probando… (la primera vez puede tardar si hay que descargar el conector)')
+  if (!t.ok && t.auth_required) {
+    return h('p', { class: 'small', name: 'test-result', 'data-ok': 'auth' }, 'Este conector pide iniciar sesión con tu cuenta del servicio: pulsa Conectar.')
+  }
   if (!t.ok) {
     return h('div', { name: 'test-result', 'data-ok': 'no' },
       h('p', { class: 'err small' }, 'No funcionó: ' + t.error),
@@ -1616,12 +1689,22 @@ function serverCard(s) {
   }, c)
   const busy = mcpBusy.has(s.id)
   const confirming = mcpConfirmRemove.has(s.id)
-  const card = h('div', { class: 'card', name: 'mcp-server', 'data-id': s.id, 'data-name': s.name, 'data-enabled': String(s.enabled) },
+  const remote = isRemote(s)
+  const needsLogin = remote && s.enabled && (s.auth === 'required' || s.auth === 'expired')
+  const authBlock = remote && s.enabled && h('div', { name: 'mcp-auth' },
+    s.auth === 'connected' && h('p', { class: 'muted small' }, `Sesión iniciada${s.auth_server ? ' en ' + s.auth_server : ''}. El agente usa el conector con tu cuenta.`),
+    s.auth === 'expired' && h('p', { class: 'small caution' }, 'La sesión venció o se quitó el acceso desde el servicio. Inicia sesión otra vez para seguir usándolo.'),
+    s.auth_pending && h('p', { class: 'small', name: 'mcp-auth-pending' }, 'Se abrió una pestaña para iniciar sesión. Cuando termines allí, vuelve aquí.'),
+    s.auth_error && !s.auth_pending && h('p', { class: 'err small', name: 'mcp-auth-error' }, 'No se conectó: ' + s.auth_error))
+  const card = h('div', { class: 'card', name: 'mcp-server', 'data-id': s.id, 'data-name': s.name, 'data-enabled': String(s.enabled),
+    'data-transport': s.transport || 'stdio', 'data-auth': s.auth || '', 'data-auth-pending': String(!!s.auth_pending) },
     h('h2', {}, s.name, h('span', { class: 'badge ' + cls, name: 'mcp-state' }, state)),
-    h('p', { class: 'muted small path' }, [s.command, ...(s.args ?? [])].join(' ')),
-    !!s.secret_names?.length && h('p', { class: 'muted small' }, 'Secretos en el llavero: ' + s.secret_names.join(', ')),
-    s.error && s.enabled && h('details', { name: 'mcp-error' }, h('summary', { class: 'err' }, short(s.error, 160)), s.stderr && h('pre', { class: 'wrap' }, s.stderr)),
+    h('p', { class: 'muted small path' }, remote ? s.url : [s.command, ...(s.args ?? [])].join(' ')),
+    !!s.secret_names?.length && h('p', { class: 'muted small' }, (remote ? 'Cabeceras secretas en el llavero: ' : 'Secretos en el llavero: ') + s.secret_names.join(', ')),
+    s.error && s.enabled && !needsLogin && h('details', { name: 'mcp-error' }, h('summary', { class: 'err' }, short(s.error, 160)), s.stderr && h('pre', { class: 'wrap' }, s.stderr)),
+    authBlock,
     testBlock(mcpTests.get(s.id)),
+    needsLogin && !confirming && h('div', { class: 'row' }, act('connect', s.auth === 'expired' ? 'Iniciar sesión otra vez' : 'Conectar', () => connectMCP(s), 'primary')),
     confirming
       ? h('div', { class: 'row' }, h('span', { class: 'small' }, '¿Quitar este conector y sus secretos?'),
         act('confirm-remove', 'Quitar', async () => {
@@ -1635,6 +1718,8 @@ function serverCard(s) {
           renderMCP()
           mcpTests.set(s.id, await rpc('mcp.test', { id: s.id }))
         }, 'link'),
+        remote && s.enabled && !needsLogin && s.auth !== 'connected' && act('connect', 'Conectar', () => connectMCP(s), 'link'),
+        remote && s.auth === 'connected' && act('disconnect', 'Desconectar', () => rpc('mcp.disconnect', { id: s.id }), 'link'),
         act('toggle', s.enabled ? 'Apagar' : 'Encender', () => rpc('mcp.save', { ...formParams(s), enabled: !s.enabled }), 'link'),
         btn('edit', 'Editar', () => { mcpForm = formFrom(s); mcpFormError = ''; renderMCP() }, 'link'),
         btn('remove', 'Quitar', () => { mcpConfirmRemove.add(s.id); renderMCP() }, 'link')))
@@ -1643,7 +1728,9 @@ function serverCard(s) {
 }
 
 // Los parámetros de un servidor tal como está (para encender o apagar).
-const formParams = (s) => ({ id: s.id, name: s.name, command: s.command, args: s.args, env: s.env })
+const formParams = (s) => isRemote(s)
+  ? { id: s.id, name: s.name, transport: s.transport, url: s.url, headers: s.headers, command: '' }
+  : { id: s.id, name: s.name, command: s.command, args: s.args, env: s.env }
 
 function formCard() {
   const f = mcpForm
@@ -1660,12 +1747,13 @@ function formCard() {
     el.addEventListener('input', () => (f[name.replace('mcp-', '')] = el.value))
     return el
   }
-  const paste = h('textarea', { name: 'mcp-paste', rows: 3, placeholder: '{"mcpServers": {"nombre": {"command": "npx", "args": [...], "env": {...}}}}' })
+  const paste = h('textarea', { name: 'mcp-paste', rows: 3, placeholder: '{"mcpServers": {"nombre": {"url": "https://…/mcp"}}}  o  {"mcpServers": {"nombre": {"command": "npx", "args": [...]}}}' })
+  const remote = f.kind === 'remote'
   const secretRows = f.secrets.map((x, i) => {
     const value = h('input', { name: `mcp-secret-value-${i}`, type: 'password', autocomplete: 'off', placeholder: x.saved ? 'guardado (déjalo vacío para no cambiarlo)' : 'valor' })
     value.value = x.value
     value.addEventListener('input', () => (x.value = value.value))
-    const nameEl = h('input', { name: `mcp-secret-name-${i}`, placeholder: 'NOMBRE', disabled: x.saved })
+    const nameEl = h('input', { name: `mcp-secret-name-${i}`, placeholder: remote ? 'Authorization' : 'NOMBRE', disabled: x.saved })
     nameEl.value = x.name
     nameEl.addEventListener('input', () => (x.name = nameEl.value))
     return h('div', { class: 'row secret', 'data-removed': String(x.remove) },
@@ -1691,7 +1779,9 @@ function formCard() {
       renderMCP()
     }
   }, 'primary')
-  return h('div', { class: 'card', name: 'mcp-form' },
+  const kindBtn = (kind, text) => btn(`mcp-kind-${kind}`, text, () => { f.kind = kind; renderMCP() }, 'link' + (f.kind === kind ? ' on' : ''))
+  const kinds = h('div', { class: 'row', name: 'mcp-kind' }, kindBtn('remote', 'Remoto (por URL)'), kindBtn('local', 'En tu equipo (comando)'))
+  return h('div', { class: 'card', name: 'mcp-form', 'data-kind': f.kind },
     h('h2', {}, f.id ? 'Editar conector' : 'Añadir un conector'),
     !f.id && h('details', { name: 'mcp-paste-box' }, h('summary', {}, 'Pegar la configuración JSON de su documentación'),
       paste, btn('mcp-paste-apply', 'Usar esta configuración', () => {
@@ -1703,12 +1793,16 @@ function formCard() {
         }
         renderMCP()
       }, 'link')),
+    !f.id && kinds,
     field('mcp-name', 'Nombre (así lo llama el agente)', input('mcp-name', f.name, { placeholder: 'p. ej. github' })),
-    field('mcp-command', 'Comando', input('mcp-command', f.command, { placeholder: 'p. ej. npx' })),
-    field('mcp-args', 'Argumentos, uno por línea', area('mcp-args', f.args, '-y\n@modelcontextprotocol/server-filesystem\n/Users/tu/Documentos')),
-    field('mcp-env', 'Variables, una por línea (NOMBRE=valor)', area('mcp-env', f.env, '')),
-    h('div', { class: 'field' }, h('span', {}, 'Secretos (claves, tokens): se guardan en el llavero del sistema'), ...secretRows,
-      btn('mcp-secret-add', '+ Añadir un secreto', () => { f.secrets.push({ name: '', value: '', saved: false, remove: false }); renderMCP() }, 'link')),
+    remote && field('mcp-url', 'URL del servidor (de la documentación del servicio)', input('mcp-url', f.url, { placeholder: 'https://mcp.ejemplo.com/mcp', type: 'url' })),
+    remote && h('p', { class: 'muted small' }, 'Si el servicio pide iniciar sesión, después de añadirlo pulsa Conectar: se abre su página en una pestaña y entras con tu cuenta.'),
+    remote && field('mcp-headers', 'Cabeceras, una por línea (Nombre: valor; casi nunca hacen falta)', area('mcp-headers', f.headers, '')),
+    !remote && field('mcp-command', 'Comando', input('mcp-command', f.command, { placeholder: 'p. ej. npx' })),
+    !remote && field('mcp-args', 'Argumentos, uno por línea', area('mcp-args', f.args, '-y\n@modelcontextprotocol/server-filesystem\n/Users/tu/Documentos')),
+    !remote && field('mcp-env', 'Variables, una por línea (NOMBRE=valor)', area('mcp-env', f.env, '')),
+    h('div', { class: 'field' }, h('span', {}, remote ? 'Cabeceras secretas (claves de API): se guardan en el llavero del sistema' : 'Secretos (claves, tokens): se guardan en el llavero del sistema'), ...secretRows,
+      btn('mcp-secret-add', remote ? '+ Añadir una cabecera secreta' : '+ Añadir un secreto', () => { f.secrets.push({ name: '', value: '', saved: false, remove: false }); renderMCP() }, 'link')),
     !mcp.secretsSupported && h('p', { class: 'small caution' }, 'Este sistema aún no tiene llavero compatible: no se pueden guardar secretos.'),
     mcpFormError && h('p', { class: 'err small', name: 'mcp-form-error' }, mcpFormError),
     h('div', { class: 'row grow' }, saveBtn, btn('mcp-cancel', 'Cancelar', () => { mcpForm = null; mcpFormError = ''; renderMCP() })))
@@ -1722,7 +1816,7 @@ function renderMCP() {
   const typing = mcpForm && box.contains(focused) && focused.closest('[name=mcp-form]') && /INPUT|TEXTAREA/.test(focused.tagName)
   if (typing) return
   box.replaceChildren(...kids(
-    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Se ejecutan en tu equipo y valen para todos tus proyectos. El agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del proyecto.'),
+    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Los remotos son servicios en internet a los que te conectas con tu cuenta; los locales se ejecutan en tu equipo. Valen para todos tus proyectos: el agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del proyecto.'),
     mcp.error && h('p', { class: 'err small' }, mcp.error),
     mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, 'Aún no hay conectores.'),
     mcp.servers.map(serverCard),

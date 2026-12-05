@@ -25,6 +25,7 @@ textarea{resize:vertical}
 button{cursor:pointer;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 button.link{border:none;background:none;color:var(--accent);padding:2px 0}
+button.link.on{color:var(--fg);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 button:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .row.grow>*{flex:1}

@@ -5,8 +5,9 @@
 #
 # Detiene el motor, quita el registro del host en Chrome, los binarios, el
 # Python y el Node incluidos y la copia de la extensión. Deja ~/AgentHelper/practica y
-# los datos del motor (proyectos e historial). Con --borrar-datos borra también esos datos y toda
-# la carpeta ~/AgentHelper.
+# los datos del motor (proyectos e historial) con los secretos y las sesiones de los conectores
+# en el llavero. Con --borrar-datos borra también esos datos, toda la carpeta ~/AgentHelper y
+# los elementos del llavero de Agent Helper (servicio "agent-helper").
 # La extensión hay que quitarla a mano en chrome://extensions.
 set -euo pipefail
 
@@ -48,6 +49,14 @@ rm -rf "$DATA/pyenv" "$DATA/nodeenv"
 if [ $wipe = 1 ]; then
   sleep 1 # el motor cierra la base antes de borrarla
   rm -rf "$DATA" "$WORK"
+  # Secretos y sesiones (tokens) de los conectores (ADR-0022, ADR-0036): uno
+  # por llamada. Las pruebas del kit corren con un HOME falso y lo saltan
+  # para no tocar el llavero real.
+  if [ "${AGENT_HELPER_KEEP_KEYCHAIN:-}" != 1 ]; then
+    for _ in $(seq 1 1000); do
+      /usr/bin/security delete-generic-password -s agent-helper >/dev/null 2>&1 || break
+    done
+  fi
   echo "Agent Helper desinstalado y sus datos borrados."
 else
   echo "Agent Helper desinstalado. Quedan los datos del motor ($DATA) y $WORK/practica."

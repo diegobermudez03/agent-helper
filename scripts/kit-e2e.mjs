@@ -39,7 +39,8 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 // AGENTD_UV=off: el motor instalado no descarga el Python incluido en la
 // prueba (eso lo prueba Juan Diego a mano, TASK-031); sí se comprueba que uv
 // queda instalado.
-const env = { ...process.env, HOME: home, AGENTD_UV: 'off' }
+// AGENT_HELPER_KEEP_KEYCHAIN: el desinstalador no toca el llavero (real aunque HOME sea falso).
+const env = { ...process.env, HOME: home, AGENTD_UV: 'off', AGENT_HELPER_KEEP_KEYCHAIN: '1' }
 const sh = (file, args = []) => execFileSync('bash', [file, ...args], { env, encoding: 'utf8' })
 const quarantined = (p) => { try { execFileSync('xattr', ['-p', 'com.apple.quarantine', p], { stdio: 'ignore' }); return true } catch { return false } }
 const engineRunning = () => { try { execFileSync('pgrep', ['-f', `${binDir}/agentd serve`], { stdio: 'ignore' }); return true } catch { return false } }
