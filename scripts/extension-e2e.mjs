@@ -26,6 +26,7 @@
 //   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
 //   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un proyecto e importarlo con otro nombre (~30 s)
 //   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
+//   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -439,7 +440,7 @@ try {
       await q.click(Q('[name=insert]'))
     }
     const first = await userSends(p, v, `${name} paso 1`, 0)
-    check(/^\[agent-helper:2 run=run_[0-9a-f]+ step=1\]/.test(first) && first.includes('```json') && first.includes('Crea notes.txt con un saludo'), `${name}: el primer mensaje trae la marca, el contrato y la tarea`)
+    check(/^\[agent-helper:3 run=run_[0-9a-f]+ step=1\]/.test(first) && first.includes('```json') && first.includes('Crea notes.txt con un saludo'), `${name}: el primer mensaje trae la marca, el contrato y la tarea`)
     const second = await userSends(p, v, `${name} paso 2`, 1)
     check(second.includes('Proyecto de prueba'), `${name}: el segundo mensaje trae el resultado de read_file`)
 
@@ -493,7 +494,7 @@ try {
       const run2 = await panelSends(q2, 'Ahora una segunda cosa', 'a otra pestaña')
       check(await p2.until(`${attr('phase')} === 'prompt_inserted'`), 'a: segundo ciclo escrito en el cuadro')
       const again = await p2.ev(composer(V.a))
-      check(again.startsWith(`[agent-helper:2 run=${run2} step=1]`) && again.includes('New cycle in this conversation') && !again.includes('Tools (args'),
+      check(again.startsWith(`[agent-helper:3 run=${run2} step=1]`) && again.includes('New cycle in this conversation') && !again.includes('Tools (args'),
         `a: el segundo ciclo lleva la marca y solo el recordatorio (${again.length} caracteres)`)
       check(await q2.until(`document.querySelectorAll('.cycle').length === 2`), 'a: el panel muestra los dos ciclos del chat')
       await q2.click(Q('[name=cancel]'))
@@ -1673,7 +1674,7 @@ try {
       'manual: el sitio rechazó el envío de la extensión; el panel avisa y pasa a manual')
     await q.shot('10-rechazado')
     const rejected = await logOf()
-    check(rejected.length === 1 && rejected[0].via === 'synthetic' && (await p.ev(composer(V.a))).startsWith('[agent-helper:2'),
+    check(rejected.length === 1 && rejected[0].via === 'synthetic' && (await p.ev(composer(V.a))).startsWith('[agent-helper:3'),
       'manual: un solo intento, sin insistir, y el mensaje sigue en el cuadro')
     await p.click(`document.querySelector(${J(V.a.send)})`)
     check(await p.until(`${attr('phase')} === 'prompt_inserted'`) && (await waitLog(2)), 'manual: el usuario lo envía y el paso 2 espera su clic')
@@ -1848,7 +1849,7 @@ try {
     check(log1.length === 7 && log1.every((e) => e.via === 'synthetic'),
       `traspaso c: siete envíos de la extensión (cinco respuestas y dos rechazos por conversación llena) (${log1.length})`)
     check(handoffMsgs.length === 2 && handoffMsgs.every((e) => e.text.includes('reached its limit') && e.text.includes('Revisa el proyecto entero') &&
-      e.text.includes('agent-helper protocol v2') && e.text.includes("The user's computer: ") && /\[agent-helper:2 run=\w+ step=[35]\]/.test(e.text)),
+      e.text.includes('agent-helper protocol v3') && e.text.includes("The user's computer: ") && /\[agent-helper:3 run=\w+ step=[35]\]/.test(e.text)),
       'traspaso c: los dos mensajes a conversaciones nuevas llevan instrucciones (con la descripción del equipo), el mensaje del usuario y lo hecho')
     const conv = await p.ev(`new URLSearchParams(location.search).get('conv')`)
     check(conv !== 'ho1' && conv.startsWith('n'), `traspaso c: la pestaña muestra otra conversación del sitio (${conv})`)
@@ -1927,9 +1928,9 @@ try {
     const ask = logN[2]?.text ?? '', handoffN = logN[3]?.text ?? ''
     check(logN.length === 4 && logN.every((e) => e.via === 'synthetic'),
       `notas: cuatro envíos (dos pasos, la petición de notas y el traspaso) (${logN.length})`)
-    check(/^\[agent-helper:2 run=\w+ step=3\]/.test(ask) && ask.includes('write notes for yourself') && !ask.includes('README.md') && !ask.includes('agent-helper protocol v2'),
+    check(/^\[agent-helper:3 run=\w+ step=3\]/.test(ask) && ask.includes('write notes for yourself') && !ask.includes('README.md') && !ask.includes('agent-helper protocol v3'),
       'notas: el tercer mensaje pide las notas en la misma conversación, sin los resultados nuevos')
-    check(/^\[agent-helper:2 run=\w+ step=4\]/.test(handoffN) && handoffN.includes('agent-helper protocol v2') &&
+    check(/^\[agent-helper:3 run=\w+ step=4\]/.test(handoffN) && handoffN.includes('agent-helper protocol v3') &&
       handoffN.includes('Your notes, written at the end of the previous conversation') && handoffN.includes('Dato clave: README.md es el único documento') &&
       handoffN.includes('the previous conversation grew too long') && handoffN.includes('The results of your last calls (step 2) follow.') && handoffN.includes('README.md'),
       'notas: el traspaso lleva las instrucciones, las notas de la IA y los resultados del paso 2')
@@ -2002,8 +2003,8 @@ try {
     check(await qg.until(`${ds('runId')} === ${J(r)} && ${ds('phase')} === 'approve_send' && ${Q('[name=pending] summary')}?.textContent.includes('una conversación nueva')`, 20000),
       'cambio: Gemini se queda con la tarea y pide aprobar el traspaso (su modo de envío)')
     const ho = await qg.ev(`${Q('[name=pending-text]')}.textContent`)
-    check(/^\[agent-helper:2 run=\w+ step=2\]/.test(ho) && ho.includes('started in another AI chat (chatgpt), which could not go on') &&
-      ho.includes('agent-helper protocol v2') && ho.includes('Revisa el proyecto') && ho.includes('The results of your last calls (step 1) follow.') && ho.includes('Proyecto de prueba'),
+    check(/^\[agent-helper:3 run=\w+ step=2\]/.test(ho) && ho.includes('started in another AI chat (chatgpt), which could not go on') &&
+      ho.includes('agent-helper protocol v3') && ho.includes('Revisa el proyecto') && ho.includes('The results of your last calls (step 1) follow.') && ho.includes('Proyecto de prueba'),
       'cambio: el traspaso lleva las instrucciones, el mensaje del usuario, lo hecho y los resultados pendientes')
     check((await logOf()).length === 1, 'cambio: nada se envió a Gemini sin aprobar')
     await qg.click(Q('[name=approve-send]'))
@@ -2142,6 +2143,68 @@ try {
     check(prefs.gemini?.mode === 'auto' && prefs.deepseek?.mode === 'auto' && prefs.deepseek?.noticeAckAt > 1 && prefs.gemini?.noticeAckAt === 1,
       `sitios: modo y aviso guardados por sitio (${J(Object.keys(prefs))})`)
   }
+  // Protocolo v3 (TASK-049): en las variantes de ChatGPT (C), Gemini (G) y
+  // DeepSeek (D), el guion responde con dos objetos tool_calls en una
+  // respuesta (uno con una coma de más), un archivo en un bloque @b1 con
+  // comillas, barras, cercas ``` y líneas vacías seguidas, y la respuesta
+  // final en un bloque @final con una tabla y código, más la memoria en
+  // @memory. Comprueba que la extensión lee los bloques intactos: el archivo
+  // queda idéntico byte a byte, la tarea gasta tres mensajes sin una sola
+  // corrección, la respuesta final se ve con formato y la memoria se guarda.
+  if (!only || only === 'v3') {
+    const notesWant = "# Notas \"v3\"\n\nRuta: C:\\Users\\ana\\notas\nEscape literal: \\n y \\t no son saltos.\n\n\nDos líneas vacías arriba.\n```python\nprint(\"hola\\n\")\n```\n~~~\ntildes cortas\n~~~\nFin.\n"
+    const finalWant = "Listo: creé **notes.md** con \"comillas\", rutas `C:\\Users\\ana` y cercas.\n\n| Archivo | Líneas |\n|---|---|\n| notes.md | 14 |\n\n```python\nprint({\"type\": \"tool_calls\", \"calls\": []})\n```\n\nFin."
+    await ackNotices(['chatgpt', 'gemini', 'deepseek'])
+    const VARIANTS = { c: 'ChatGPT', g: 'Gemini', d: 'DeepSeek' }
+    for (const [name, label] of Object.entries(VARIANTS)) {
+      const dir = folder('proj-v3-' + name)
+      await fetch(site + '/api/reset', { method: 'POST' })
+      const p = await openChat(`/${name}/?chunk=5&accept_synthetic=1&script=v3&conv=v3${name}`, `v3 ${label}`)
+      const q = await openPanel(p.tabId, `v3 ${label}`, { newWindow: true })
+      await newProject(q, 'V3 ' + label, dir, `v3 ${label}`)
+      const projectId = await q.ev(ds('projectId'))
+      await swEval(`self.agentHelper.rpc('projects.update', { project_id: ${J(projectId)}, permission_mode: 'no_ask' })`)
+      const summary = `${Q('#send-settings summary')}.textContent`
+      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
+        await q.click(Q('[data-mode=auto] input'))
+        if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
+        await q.until(`${summary}.startsWith('Envío: Automático')`)
+      }
+      await q.ev(setField('interval', '3'))
+      await q.click(Q('[name=set-interval]'))
+      check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), `v3 ${label}: envío automático`)
+      const runId = await panelSends(q, 'Crea notes.md con las notas', `v3 ${label}`)
+      let st = ''
+      for (let ms = 0; ms < 60000; ms += 250) {
+        st = await q.ev(`${cycle(runId)}?.dataset.state`).catch(() => '')
+        if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+        await sleep(250)
+      }
+      check(st === 'completed', `v3 ${label}: la tarea termina (${st})`)
+      const d = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} })`)
+      const sent = await logOf()
+      check(sent.length === 3 && d.contract_errors === 0, `v3 ${label}: tres mensajes al chat y ninguna corrección de formato (${sent.length}, ${d.contract_errors})`)
+      check(/^\[agent-helper:3 run=\w+ step=1\]/.test(sent[0]?.text ?? '') && sent[0].text.includes('agent-helper protocol v3') && /~~~~\n+@final\n/.test(sent[0].text),
+        `v3 ${label}: el primer mensaje trae la marca :3 y el contrato con bloques`)
+      const res = sent[1]?.text ?? ''
+      check(res.includes('"tool":"read_file"') && res.includes('"tool":"list_dir"') && res.includes('Proyecto de prueba'),
+        `v3 ${label}: las dos llamadas de la primera respuesta se ejecutan juntas`)
+      const file = existsSync(join(dir, 'notes.md')) ? readFileSync(join(dir, 'notes.md'), 'utf8') : ''
+      check(file === notesWant, `v3 ${label}: notes.md idéntico byte a byte al bloque @b1 (${file.length} de ${notesWant.length} bytes)`)
+      check(d.run.final_text === finalWant, `v3 ${label}: la respuesta final llega intacta (${J((d.run.final_text ?? '').slice(0, 80))})`)
+      const md = await q.ev(`(() => { const f = ${cycle(runId)}.querySelector('[name=final]'); return { strong: f.querySelector('strong')?.textContent,
+        cells: [...f.querySelectorAll('td')].map((c) => c.textContent).join(','), pre: f.querySelector('pre code')?.textContent, raw: f.textContent.includes('@final') || f.textContent.includes('~~~~') } })()`)
+      check(md.strong === 'notes.md' && md.cells === 'notes.md,14' && md.pre === 'print({"type": "tool_calls", "calls": []})' && !md.raw,
+        `v3 ${label}: el panel muestra la respuesta con formato, sin las marcas del bloque (${J(md)})`)
+      const pr = await swEval(`self.agentHelper.rpc('projects.get', { project_id: ${J(projectId)} })`)
+      check(pr.memory === 'Goal: notas v3\nState: notes.md creado', `v3 ${label}: la memoria del bloque @memory se guarda (${J(pr.memory)})`)
+      if (name === 'c') await q.shot('33-v3')
+      await q.close()
+      await p.close()
+    }
+  }
+
   // Banco de pruebas del protocolo (TASK-048, ADR-0040): las ocho tareas de
   // scripts/bench.mjs, cada una en una conversación nueva de ChatGPT gratis
   // (variante A), en envío automático y "Sin preguntar", con un guion del

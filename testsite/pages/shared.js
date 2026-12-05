@@ -125,18 +125,32 @@ window.FakeChat = function FakeChat(ui) {
   })
 }
 
-// Renderiza Markdown mínimo: bloques ``` como <pre><code>, el resto texto.
-// Como en un chat real, las cercas solo cuentan al principio de una línea
-// (un ``` dentro del JSON de una respuesta no cierra el bloque).
+// Renderiza Markdown mínimo: bloques cercados como <pre><code>, el resto
+// texto. Como en un chat real (CommonMark), las cercas solo cuentan al
+// principio de una línea, son de tres o más ` o ~, y un bloque se cierra con
+// una cerca del mismo carácter, al menos igual de larga y sin lenguaje: un
+// ``` dentro de un bloque de ~~~~ es texto (protocolo v3, TASK-049). Un
+// bloque sin cerrar llega hasta el final.
 window.renderMarkdown = function renderMarkdown(text, h) {
   const out = []
-  const re = /^```(\w*)\n([\s\S]*?)(?:^```[ \t]*$|(?![\s\S]))/gm
-  let last = 0, m
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(h.p(text.slice(last, m.index)))
-    out.push(h.code(m[1], m[2].replace(/\n$/, '')))
-    last = re.lastIndex
+  const lines = text.split('\n')
+  const fence = (l) => /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l)
+  let prose = []
+  const flush = () => { if (prose.length) out.push(h.p(prose.join('\n'))); prose = [] }
+  for (let i = 0; i < lines.length; i++) {
+    const open = fence(lines[i])
+    if (!open || (open[1][0] === '`' && open[2].includes('`'))) { prose.push(lines[i]); continue }
+    flush()
+    const body = []
+    let j = i + 1
+    for (; j < lines.length; j++) {
+      const close = fence(lines[j])
+      if (close && close[1][0] === open[1][0] && close[1].length >= open[1].length && !close[2].trim()) break
+      body.push(lines[j])
+    }
+    out.push(h.code(open[2].trim().split(/\s/)[0], body.join('\n')))
+    i = j
   }
-  if (last < text.length) out.push(h.p(text.slice(last)))
+  flush()
   return out
 }

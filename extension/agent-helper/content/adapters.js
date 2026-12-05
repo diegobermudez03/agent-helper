@@ -343,8 +343,9 @@ function inspectPage() {
   return { site, adapter, variant, composer, state }
 }
 
-// Marca del protocolo v2 al principio de cada mensaje del motor (ADR-0018).
-const V2_MARK = /^\[agent-helper:2 run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\]/m
+// Marca del protocolo al principio de cada mensaje del motor (ADR-0018): :3
+// desde el protocolo v3 (TASK-049), :2 en conversaciones empezadas antes.
+const PROTOCOL_MARK = /^\[agent-helper:[23] run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\]/m
 
 // Mensajes del usuario con marca, en orden: {run, step, index} (index en
 // messages('user')). Con ellos el panel reconoce una conversación compatible
@@ -354,7 +355,7 @@ const V2_MARK = /^\[agent-helper:2 run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\
 function pageMarkers(variant) {
   const out = []
   variant.messages('user').forEach((m, index) => {
-    const g = V2_MARK.exec(messageText(m))
+    const g = PROTOCOL_MARK.exec(messageText(m))
     if (g) out.push({ run: g[1], step: Number(g[2]), index })
   })
   return out
@@ -438,24 +439,47 @@ function insertText(el, text) {
   return norm(composerText(el)) === norm(text)
 }
 
-// Texto de un mensaje del asistente tal como lo escribió el modelo: los
-// bloques de código renderizados vuelven a su cerca ```json, para que el
-// motor lea el JSON sin el formato que la página aplicó al resto.
+// Texto de un mensaje del asistente tal como lo escribió el modelo: cada
+// bloque de código renderizado vuelve a ser un bloque cercado con su texto
+// exacto, para que el motor lea el JSON de las llamadas y los bloques del
+// protocolo v3 (@final, @memory, @b1…) sin el formato que la página aplicó
+// al resto (TASK-049). El bloque va entre tildes, más que cualquier fila de
+// tildes de dentro: así las cercas ``` de una respuesta final o de un archivo
+// no lo cierran. La limpieza de la prosa (líneas vacías seguidas) no toca el
+// texto de los bloques: un archivo con dos líneas vacías llega igual.
 function messageText(node) {
   const copy = node.cloneNode(true)
   // Fuera: botones, lo oculto, y el razonamiento que algunos sitios muestran
   // junto a la respuesta (DeepThink de DeepSeek, model-thoughts de Gemini).
   for (const el of copy.querySelectorAll('button, [aria-hidden=true], [data-markdown-copy=exclude], .cdk-visually-hidden, .sr-only, .ds-think-content, model-thoughts')) el.remove()
-  // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
-  for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]'))
-    el.replaceWith(document.createTextNode('\n```json\n' + el.dataset.chatgptCopyCode.replace(/\n$/, '') + '\n```\n'))
-  for (const pre of copy.querySelectorAll('pre')) {
-    const code = pre.querySelector('code') ?? pre
-    pre.replaceWith(document.createTextNode('\n```json\n' + code.textContent.replace(/\n$/, '') + '\n```\n'))
+  const codes = []
+  const hold = (el, text, lang) => {
+    el.replaceWith(document.createTextNode(`\n\uE000${codes.length}\uE000\n`))
+    codes.push({ text: text.replace(/\n$/, ''), lang })
   }
+  // chatgpt.com guarda el código tal cual en data-chatgpt-copy-code.
+  for (const el of copy.querySelectorAll('[data-chatgpt-copy-code]')) hold(el, el.dataset.chatgptCopyCode, codeLang(el))
+  for (const pre of copy.querySelectorAll('pre')) hold(pre, (pre.querySelector('code') ?? pre).textContent, codeLang(pre))
   for (const br of copy.querySelectorAll('br')) br.replaceWith(document.createTextNode('\n'))
   for (const block of copy.querySelectorAll('p, div, li')) block.append(document.createTextNode('\n'))
-  return copy.textContent.replace(/\n{3,}/g, '\n\n').trim()
+  const prose = copy.textContent.replace(/\n{3,}/g, '\n\n').trim()
+  return prose.replace(/\uE000(\d+)\uE000/g, (_, i) => fenced(codes[i]))
+}
+
+// Lenguaje de un bloque de código renderizado (class="language-x"), si la
+// página lo conserva. Es informativo: las etiquetas del protocolo van en la
+// primera línea del bloque, que sobrevive aunque el sitio pierda el lenguaje.
+function codeLang(el) {
+  const code = el.matches('code') ? el : el.querySelector('code')
+  const m = /(?:^|\s)language-([\w+#.-]{1,32})(?:\s|$)/.exec(code?.className ?? '')
+  return m ? m[1] : ''
+}
+
+function fenced({ text, lang }) {
+  let n = 3
+  for (const m of text.matchAll(/^ {0,3}(~{3,})/gm)) n = Math.max(n, m[1].length + 1)
+  const f = '~'.repeat(n)
+  return `${f}${lang}\n${text}\n${f}`
 }
 
 // Diagnóstico para ajustar un adaptador cuando el sitio cambia: la forma de

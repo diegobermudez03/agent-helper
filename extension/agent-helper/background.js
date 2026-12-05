@@ -25,7 +25,7 @@
 // de contenido de su pestaña por un puerto (chrome.tabs.connect).
 
 const HOST = 'io.github.diegobermudez03.agent_helper'
-const PROTOCOL = 2
+const PROTOCOL = 3
 const TIMEOUT_MS = 70_000
 // host.pick_folder espera a que el usuario elija en el diálogo del sistema
 // (el host lo cierra a los 10 min).
