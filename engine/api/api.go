@@ -129,6 +129,10 @@ const (
 	// MethodSupportReport devuelve lo que el motor aporta al informe para
 	// soporte, ya sin datos personales.
 	MethodSupportReport = "support.report"
+	// MethodMetricsGet devuelve las métricas por tarea y los totales por
+	// sitio y plan (TASK-048, ADR-0040), sin textos de las tareas ni rutas.
+	// MetricsParams.ProjectID limita a un proyecto.
+	MethodMetricsGet = "metrics.get"
 
 	// Entorno de trabajo incluido (TASK-031, ADR-0031; Node en TASK-047,
 	// ADR-0035).
@@ -934,6 +938,73 @@ type EngineShutdownParams struct {
 type EngineShutdownResult struct {
 	Stopping bool `json:"stopping"`
 	Pending  bool `json:"pending"`
+}
+
+// MetricsParams pide las métricas (de un proyecto, o de todos si ProjectID
+// es vacío).
+type MetricsParams struct {
+	ProjectID string `json:"project_id,omitempty"`
+}
+
+// Metrics son las métricas por tarea (TASK-048, ADR-0040). Solo números,
+// estados y códigos: nunca el pedido, respuestas, nombres ni rutas. Text es
+// lo mismo en tablas Markdown, listo para copiar.
+type Metrics struct {
+	Engine   string         `json:"engine"`
+	Protocol int            `json:"protocol"`
+	Tasks    []TaskMetrics  `json:"tasks"`
+	Totals   []MetricsTotal `json:"totals"`
+	Text     string         `json:"text"`
+}
+
+// MetricsCounts son los números que se suman por tarea y por sitio y plan.
+type MetricsCounts struct {
+	// Messages son los mensajes al chat que tuvieron respuesta (en modelos
+	// locales, las respuestas); TooLong, los que el sitio rechazó por largo.
+	Messages   int   `json:"messages"`
+	TooLong    int   `json:"too_long"`
+	SentBytes  int64 `json:"sent_bytes"`
+	ReplyBytes int64 `json:"reply_bytes"`
+	// FormatErrors cuenta los errores de formato por código del protocolo
+	// ("unknown" en tareas anteriores a las métricas).
+	FormatErrors    map[string]int `json:"format_errors"`
+	MemoryReminders int            `json:"memory_reminders"`
+	Notes           int            `json:"notes"`
+	// Handoffs cuenta los traspasos a otra conversación por motivo (budget,
+	// provider, user, switch).
+	Handoffs          map[string]int `json:"handoffs"`
+	Actions           int            `json:"actions"`
+	AutoApproved      int            `json:"auto_approved"`
+	ApprovalsAsked    int            `json:"approvals_asked"`
+	ApprovalsRejected int            `json:"approvals_rejected"`
+	ActiveMs          int64          `json:"active_ms"`
+}
+
+// TaskMetrics es una tarea. Site es el sitio de su primer mensaje
+// ("chatgpt", "gemini", "ollama"…); Sites, todos en orden si siguió en otro.
+// Result es el estado y Reason el código del motivo (p. ej. contract,
+// limit_steps), sin el texto. Web: el sitio es un chat web (sesión
+// asistida); Paid solo tiene sentido ahí.
+type TaskMetrics struct {
+	Run       string   `json:"run"`
+	StartedAt int64    `json:"started_at"` // milisegundos Unix
+	Site      string   `json:"site"`
+	Sites     []string `json:"sites"`
+	Web       bool     `json:"web"`
+	Paid      bool     `json:"paid"`
+	Result    string   `json:"result"`
+	Reason    string   `json:"reason,omitempty"`
+	MetricsCounts
+}
+
+// MetricsTotal suma las tareas de un sitio y plan.
+type MetricsTotal struct {
+	Site      string `json:"site"`
+	Web       bool   `json:"web"`
+	Paid      bool   `json:"paid"`
+	Tasks     int    `json:"tasks"`
+	Completed int    `json:"completed"`
+	MetricsCounts
 }
 
 // SupportReport es la parte del motor del informe para soporte. Nunca lleva

@@ -25,11 +25,14 @@ const (
 
 // Step es una respuesta del modelo ya registrada. N empieza en 1.
 type Step struct {
-	RunID     string
-	N         int
-	Kind      StepKind
-	Raw       string
-	Feedback  string // corrección o recordatorio enviado al modelo (contract_error, memory_reminder)
+	RunID    string
+	N        int
+	Kind     StepKind
+	Raw      string
+	Feedback string // corrección o recordatorio enviado al modelo (contract_error, memory_reminder)
+	// Code es el código del error de formato (protocol.Code) de un paso
+	// contract_error (ADR-0040). Vacío en los demás y en los de antes.
+	Code      string
 	CreatedAt time.Time
 }
 
@@ -69,10 +72,21 @@ type Action struct {
 	// Guard: JSON con las fuentes externas leídas en la conversación cuando
 	// se propuso la acción; no vacío = pidió aprobación por eso aunque el
 	// modo de permisos no lo exigiera (ADR-0029).
-	Guard     string
+	Guard string
+	// Approval es lo que pasó con la aprobación del usuario (ADR-0040):
+	// vacío si no se le pidió, ApprovalAsked mientras espera, ApprovalApproved
+	// o ApprovalRejected cuando decidió.
+	Approval  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// Valores de Action.Approval.
+const (
+	ApprovalAsked    = "asked"
+	ApprovalApproved = "approved"
+	ApprovalRejected = "rejected"
+)
 
 // AppendStep registra una respuesta del modelo con sus acciones (en estado
 // pending) y guarda r, todo en la misma transacción. r.StepCount debe ser ya
@@ -80,8 +94,8 @@ type Action struct {
 func (tx *Tx) AppendStep(ctx context.Context, r *Run, expect RunState, st *Step, actions []*Action) error {
 	now := tx.s.ms()
 	st.RunID, st.N, st.CreatedAt = r.ID, r.StepCount, time.UnixMilli(now)
-	if _, err := tx.q.ExecContext(ctx, `INSERT INTO steps (run_id, n, kind, raw, feedback, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		st.RunID, st.N, st.Kind, st.Raw, st.Feedback, now); err != nil {
+	if _, err := tx.q.ExecContext(ctx, `INSERT INTO steps (run_id, n, kind, raw, feedback, code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		st.RunID, st.N, st.Kind, st.Raw, st.Feedback, st.Code, now); err != nil {
 		return err
 	}
 	for i, a := range actions {
@@ -97,7 +111,7 @@ func (tx *Tx) AppendStep(ctx context.Context, r *Run, expect RunState, st *Step,
 
 // Steps devuelve los pasos de una ejecución en orden.
 func (s *Store) Steps(ctx context.Context, runID string) ([]Step, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id, n, kind, raw, feedback, created_at FROM steps WHERE run_id = ? ORDER BY n`, runID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id, n, kind, raw, feedback, code, created_at FROM steps WHERE run_id = ? ORDER BY n`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +120,7 @@ func (s *Store) Steps(ctx context.Context, runID string) ([]Step, error) {
 	for rows.Next() {
 		var st Step
 		var created int64
-		if err := rows.Scan(&st.RunID, &st.N, &st.Kind, &st.Raw, &st.Feedback, &created); err != nil {
+		if err := rows.Scan(&st.RunID, &st.N, &st.Kind, &st.Raw, &st.Feedback, &st.Code, &created); err != nil {
 			return nil, err
 		}
 		st.CreatedAt = time.UnixMilli(created)
@@ -115,12 +129,12 @@ func (s *Store) Steps(ctx context.Context, runID string) ([]Step, error) {
 	return out, rows.Err()
 }
 
-const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), auto_approved, guard, created_at, updated_at`
+const actionCols = `id, run_id, step, idx, tool, args, state, coalesce(proposal, ''), coalesce(result, ''), auto_approved, guard, approval, created_at, updated_at`
 
 func scanAction(row interface{ Scan(...any) error }) (Action, error) {
 	var a Action
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &a.AutoApproved, &a.Guard, &created, &updated)
+	err := row.Scan(&a.ID, &a.RunID, &a.Step, &a.Idx, &a.Tool, &a.Args, &a.State, &a.Proposal, &a.Result, &a.AutoApproved, &a.Guard, &a.Approval, &created, &updated)
 	a.CreatedAt, a.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	return a, err
 }
@@ -157,8 +171,8 @@ func (tx *Tx) GetAction(ctx context.Context, id string) (Action, error) {
 	return a, err
 }
 
-// SaveAction guarda estado, propuesta, resultado, AutoApproved y Guard de a si el estado guardado
-// sigue siendo expect.
+// SaveAction guarda estado, propuesta, resultado, AutoApproved, Guard y
+// Approval de a si el estado guardado sigue siendo expect.
 func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	return s.direct().SaveAction(ctx, a, expect)
 }
@@ -166,8 +180,8 @@ func (s *Store) SaveAction(ctx context.Context, a *Action, expect ActionState) e
 // SaveAction es la versión transaccional de Store.SaveAction.
 func (tx *Tx) SaveAction(ctx context.Context, a *Action, expect ActionState) error {
 	now := tx.s.ms()
-	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), auto_approved = ?, guard = ?, updated_at = ?
-		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, a.AutoApproved, a.Guard, now, a.ID, expect)
+	res, err := tx.q.ExecContext(ctx, `UPDATE actions SET state = ?, proposal = nullif(?, ''), result = nullif(?, ''), auto_approved = ?, guard = ?, approval = ?, updated_at = ?
+		WHERE id = ? AND state = ?`, a.State, a.Proposal, a.Result, a.AutoApproved, a.Guard, a.Approval, now, a.ID, expect)
 	if err != nil {
 		return err
 	}

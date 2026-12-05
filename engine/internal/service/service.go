@@ -65,6 +65,10 @@ type Config struct {
 	Providers *Providers
 	// Limits son los límites de las ejecuciones nuevas (cero = por defecto).
 	Limits run.Limits
+	// HostEnv reemplaza la descripción del equipo que va en las
+	// instrucciones (TASK-042). nil = la detectada. Solo pruebas: fija el
+	// tamaño del primer mensaje (TASK-048).
+	HostEnv func() string
 	// Home es la carpeta personal: el directorio de los proyectos sin carpeta
 	// elegida y la base de las protecciones de rutas sensibles. Vacío =
 	// os.UserHomeDir().
@@ -165,13 +169,17 @@ func New(cfg Config) *Service {
 	if s.keys == nil {
 		s.keys = keyring.NewMemory()
 	}
+	hostEnv := cfg.HostEnv
+	if hostEnv == nil {
+		hostEnv = hostEnvText(cfg.PyEnv, cfg.NodeEnv)
+	}
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
 		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store)),
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
-		HostEnv:  hostEnvText(cfg.PyEnv, cfg.NodeEnv),
+		HostEnv:  hostEnv,
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
 			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
 			if err != nil {
@@ -328,6 +336,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPDisconnect:       handle(s.mcpDisconnect),
 		api.MethodEngineShutdown:      handle(s.shutdown),
 		api.MethodSupportReport:       handle(s.supportReport),
+		api.MethodMetricsGet:          handle(s.metrics),
 		api.MethodEnvStatus:           handle(s.envStatus),
 		api.MethodEnvRepair:           handle(s.envRepair),
 	}
@@ -746,7 +755,8 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	s.pruneUndo()
 	base := pr.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
-		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo})
+		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo,
+		PaidPlan: p.PaidPlan && budget > 0})
 	if err != nil {
 		unattach()
 		if strings.Contains(err.Error(), "out of range") {
@@ -964,7 +974,7 @@ func (s *Service) switchProvider(ctx context.Context, p api.NewConversationParam
 		return api.Run{}, err
 	}
 	sw := run.Switch{Provider: p.Provider, MaxMessageBytes: s.cfg.Providers.MaxMessageBytes(p.Provider),
-		ConversationBudget: s.cfg.Providers.ConversationBytes(p.Provider, p.PaidPlan)}
+		ConversationBudget: s.cfg.Providers.ConversationBytes(p.Provider, p.PaidPlan), PaidPlan: p.PaidPlan}
 	if err := s.runner.SwitchProvider(ctx, p.RunID, p.Step, sw); err != nil {
 		return api.Run{}, err
 	}

@@ -698,3 +698,49 @@ func TestMigrationFromV13AddsRemoteMCP(t *testing.T) {
 		t.Fatal("unknown transport accepted")
 	}
 }
+
+// TASK-048: una base del esquema 14 pasa al 15. Las acciones que esperaron
+// al usuario quedan como pedidas; los pasos de antes, sin código; y los
+// mensajes nuevos se registran con su sitio y plan.
+func TestMigrationFromV14AddsMetrics(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 14, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 0)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, handoff_step, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_reply', 2, 'send this', '/w/billing', -1, 1, 1)`,
+		`INSERT INTO steps (run_id, n, kind, raw, feedback, created_at) VALUES ('run_a', 1, 'contract_error', 'x', 'fix it', 1), ('run_a', 2, 'turn', '{}', '', 1)`,
+		`INSERT INTO actions (id, run_id, step, idx, tool, args, state, proposal, result, auto_approved, created_at, updated_at)
+			VALUES ('act_a', 'run_a', 2, 0, 'run_command', '{}', 'done', '{}', '{}', 0, 1, 1),
+			       ('act_b', 'run_a', 2, 1, 'run_command', '{}', 'done', '{}', '{}', 1, 1, 1),
+			       ('act_c', 'run_a', 2, 2, 'list_dir', '{}', 'done', NULL, '{}', 0, 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, _ := s.SchemaVersion(ctx); v < 15 {
+		t.Fatalf("schema = %d", v)
+	}
+	acts, err := s.Actions(ctx, "run_a")
+	if err != nil || acts[0].Approval != ApprovalAsked || acts[1].Approval != "" || acts[2].Approval != "" {
+		t.Fatalf("actions = %+v, %v", acts, err)
+	}
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.PaidPlan {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	if err := s.SetReply(ctx, "run_a", 2, "hola"); err != nil {
+		t.Fatal(err)
+	}
+	ex, err := s.Exchanges(ctx, "run_a")
+	if err != nil || len(ex) != 1 || ex[0].Provider != "assisted:chatgpt" || ex[0].SentBytes != len("send this") || ex[0].ReplyBytes != 4 || ex[0].Outcome != ExchangeReply || ex[0].Step != 2 {
+		t.Fatalf("exchanges = %+v, %v", ex, err)
+	}
+	m, err := s.Metrics(ctx, "prj_a")
+	if err != nil || len(m) != 1 || m[0].FormatErrors[""] != 1 || m[0].ApprovalsAsked != 1 || m[0].AutoApproved != 1 || m[0].Actions != 3 ||
+		m[0].Replies != 1 || m[0].Messages() != 2 || m[0].Site() != "assisted:chatgpt" {
+		t.Fatalf("metrics = %+v, %v", m, err)
+	}
+}

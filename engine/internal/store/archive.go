@@ -62,7 +62,7 @@ func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (proj
 		StepCount: r.StepCount, Retries: r.Retries, ActiveMs: r.ActiveMs, FinalText: r.FinalText, Intro: r.Intro, MaxMessageBytes: r.MaxMessageBytes,
 		MemoryBaseRev: r.MemoryBaseRev, MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal, ConversationBudget: r.ConversationBudget,
 		HandoffStep: r.HandoffStep, HandoffReason: r.HandoffReason, HandoffProvider: r.HandoffProvider, NotesStep: r.NotesStep, HandoffNotes: r.HandoffNotes,
-		UndoResult: r.UndoResult, CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
+		UndoResult: r.UndoResult, PaidPlan: r.PaidPlan, CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Steps: []projfile.Step{}, Actions: []projfile.Action{}, Events: []projfile.Event{}}
 	if !r.UndoneAt.IsZero() {
 		out.UndoneAt = r.UndoneAt.UnixMilli()
@@ -75,7 +75,7 @@ func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (proj
 		return out, err
 	}
 	for _, st := range steps {
-		out.Steps = append(out.Steps, projfile.Step{N: st.N, Kind: string(st.Kind), Raw: st.Raw, Feedback: st.Feedback, CreatedAt: st.CreatedAt.UnixMilli()})
+		out.Steps = append(out.Steps, projfile.Step{N: st.N, Kind: string(st.Kind), Raw: st.Raw, Feedback: st.Feedback, Code: st.Code, CreatedAt: st.CreatedAt.UnixMilli()})
 	}
 	acts, err := s.Actions(ctx, r.ID)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (proj
 	}
 	for _, ac := range acts {
 		out.Actions = append(out.Actions, projfile.Action{Step: ac.Step, Idx: ac.Idx, Tool: ac.Tool, Args: ac.Args, State: string(ac.State),
-			Proposal: ac.Proposal, Result: ac.Result, AutoApproved: ac.AutoApproved, Guard: ac.Guard,
+			Proposal: ac.Proposal, Result: ac.Result, AutoApproved: ac.AutoApproved, Guard: ac.Guard, Approval: ac.Approval,
 			CreatedAt: ac.CreatedAt.UnixMilli(), UpdatedAt: ac.UpdatedAt.UnixMilli()})
 	}
 	evs, err := s.Events(ctx, r.ID)
@@ -100,6 +100,14 @@ func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (proj
 	for _, h := range hs {
 		out.Handoffs = append(out.Handoffs, projfile.Handoff{Step: h.Step, Conversation: h.Conversation, Reason: h.Reason, PrevBytes: h.PrevBytes,
 			NotesBytes: h.NotesBytes, Provider: h.Provider, FromProvider: h.FromProvider, CreatedAt: h.At.UnixMilli()})
+	}
+	exs, err := s.Exchanges(ctx, r.ID)
+	if err != nil {
+		return out, err
+	}
+	for _, e := range exs {
+		out.Exchanges = append(out.Exchanges, projfile.Exchange{Step: e.Step, Provider: e.Provider, Paid: e.Paid, SentBytes: e.SentBytes,
+			ReplyBytes: e.ReplyBytes, Outcome: e.Outcome, CreatedAt: e.At.UnixMilli()})
 	}
 	return out, nil
 }
@@ -160,11 +168,11 @@ func (tx *Tx) importRun(ctx context.Context, projectID, chatID, workdir string, 
 	}
 	if _, err := tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries,
 			active_ms, final_text, intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step,
-			handoff_reason, handoff_provider, notes_step, handoff_notes, undone_at, undo_result, created_at, updated_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			handoff_reason, handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, projectID, chatID, r.Goal, r.Limits, r.Context, workdir, r.State, r.Reason, r.StepCount, r.Retries,
 		r.ActiveMs, r.FinalText, intro, r.MaxMessageBytes, r.MemoryBaseRev, r.MemorySavedRev, r.MemoryProposal, r.ConversationBudget, r.HandoffStep,
-		r.HandoffReason, r.HandoffProvider, r.NotesStep, r.HandoffNotes, nullMs(r.UndoneAt), r.UndoResult, r.CreatedAt, r.UpdatedAt, nullMs(r.FinishedAt)); err != nil {
+		r.HandoffReason, r.HandoffProvider, r.NotesStep, r.HandoffNotes, nullMs(r.UndoneAt), r.UndoResult, r.PaidPlan, r.CreatedAt, r.UpdatedAt, nullMs(r.FinishedAt)); err != nil {
 		return err
 	}
 	for _, e := range r.Events {
@@ -174,21 +182,27 @@ func (tx *Tx) importRun(ctx context.Context, projectID, chatID, workdir string, 
 		}
 	}
 	for _, st := range r.Steps {
-		if _, err := tx.q.ExecContext(ctx, `INSERT INTO steps (run_id, n, kind, raw, feedback, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			id, st.N, st.Kind, st.Raw, st.Feedback, st.CreatedAt); err != nil {
+		if _, err := tx.q.ExecContext(ctx, `INSERT INTO steps (run_id, n, kind, raw, feedback, code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, st.N, st.Kind, st.Raw, st.Feedback, st.Code, st.CreatedAt); err != nil {
 			return err
 		}
 	}
 	for _, ac := range r.Actions {
-		if _, err := tx.q.ExecContext(ctx, `INSERT INTO actions (id, run_id, step, idx, tool, args, state, proposal, result, auto_approved, guard, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, NewID("act"), id, ac.Step, ac.Idx, ac.Tool, ac.Args, ac.State,
-			nullStr(ac.Proposal), nullStr(ac.Result), ac.AutoApproved, ac.Guard, ac.CreatedAt, ac.UpdatedAt); err != nil {
+		if _, err := tx.q.ExecContext(ctx, `INSERT INTO actions (id, run_id, step, idx, tool, args, state, proposal, result, auto_approved, guard, approval, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, NewID("act"), id, ac.Step, ac.Idx, ac.Tool, ac.Args, ac.State,
+			nullStr(ac.Proposal), nullStr(ac.Result), ac.AutoApproved, ac.Guard, ac.Approval, ac.CreatedAt, ac.UpdatedAt); err != nil {
 			return err
 		}
 	}
 	for _, h := range r.Handoffs {
 		if _, err := tx.q.ExecContext(ctx, `INSERT INTO handoffs (chat_id, run_id, step, conversation, reason, prev_bytes, notes_bytes, provider, from_provider, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, chatID, id, h.Step, h.Conversation, h.Reason, h.PrevBytes, h.NotesBytes, h.Provider, h.FromProvider, h.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for _, e := range r.Exchanges {
+		if _, err := tx.q.ExecContext(ctx, `INSERT INTO exchanges (run_id, step, provider, paid, sent_bytes, reply_bytes, outcome, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, e.Step, e.Provider, e.Paid, e.SentBytes, e.ReplyBytes, e.Outcome, e.CreatedAt); err != nil {
 			return err
 		}
 	}

@@ -121,6 +121,7 @@ type Run struct {
 	HandoffNotes       string    `json:"handoff_notes,omitempty"`
 	UndoneAt           int64     `json:"undone_at,omitempty"`
 	UndoResult         string    `json:"undo_result,omitempty"`
+	PaidPlan           bool      `json:"paid_plan,omitempty"`
 	CreatedAt          int64     `json:"created_at"`
 	UpdatedAt          int64     `json:"updated_at"`
 	FinishedAt         int64     `json:"finished_at,omitempty"`
@@ -128,6 +129,19 @@ type Run struct {
 	Actions            []Action  `json:"actions"`
 	Events             []Event   `json:"events"`
 	Handoffs           []Handoff `json:"handoffs,omitempty"`
+	// Exchanges son los mensajes a chats web, para las métricas (ADR-0040).
+	Exchanges []Exchange `json:"exchanges,omitempty"`
+}
+
+// Exchange es un mensaje del motor a un chat web (solo números).
+type Exchange struct {
+	Step       int    `json:"step"`
+	Provider   string `json:"provider"`
+	Paid       bool   `json:"paid,omitempty"`
+	SentBytes  int    `json:"sent_bytes"`
+	ReplyBytes int    `json:"reply_bytes"`
+	Outcome    string `json:"outcome"`
+	CreatedAt  int64  `json:"created_at"`
 }
 
 // Step es una respuesta de la IA.
@@ -136,6 +150,7 @@ type Step struct {
 	Kind      string `json:"kind"`
 	Raw       string `json:"raw"`
 	Feedback  string `json:"feedback,omitempty"`
+	Code      string `json:"code,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 }
 
@@ -150,6 +165,7 @@ type Action struct {
 	Result       string `json:"result,omitempty"`
 	AutoApproved bool   `json:"auto_approved,omitempty"`
 	Guard        string `json:"guard,omitempty"`
+	Approval     string `json:"approval,omitempty"`
 	CreatedAt    int64  `json:"created_at"`
 	UpdatedAt    int64  `json:"updated_at"`
 }
@@ -289,6 +305,8 @@ var (
 	actionStates = []string{"pending", "awaiting_approval", "approved", "started", "done", "indeterminate"}
 	permModes    = []string{"ask", "accept_edits", "no_ask"}
 	intros       = []string{"full", "short"}
+	approvals    = []string{"", "asked", "approved", "rejected"}
+	outcomes     = []string{"reply", "too_long"}
 )
 
 func (a *Archive) check() error {
@@ -336,10 +354,15 @@ func (a *Archive) check() error {
 		acts := map[[2]int]bool{}
 		for _, ac := range r.Actions {
 			k := [2]int{ac.Step, ac.Idx}
-			if !steps[ac.Step] || acts[k] || ac.Tool == "" || !slices.Contains(actionStates, ac.State) {
+			if !steps[ac.Step] || acts[k] || ac.Tool == "" || !slices.Contains(actionStates, ac.State) || !slices.Contains(approvals, ac.Approval) {
 				return fmt.Errorf("task %q has a bad action %d.%d", r.Ref, ac.Step, ac.Idx)
 			}
 			acts[k] = true
+		}
+		for _, e := range r.Exchanges {
+			if e.Provider == "" || !slices.Contains(outcomes, e.Outcome) || e.SentBytes < 0 || e.ReplyBytes < 0 {
+				return fmt.Errorf("task %q has a bad message to the chat (step %d)", r.Ref, e.Step)
+			}
 		}
 	}
 	return nil

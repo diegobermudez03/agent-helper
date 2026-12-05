@@ -1,0 +1,48 @@
+package service
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/hostenv"
+	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
+)
+
+// firstMessageBytes es el tamaño medido del primer mensaje de un ciclo en un
+// chat web nuevo, con un pedido de un byte, sin memoria y con la
+// descripción del equipo de una instalación del kit en macOS (Python y Node
+// incluidos): instrucciones, equipo y herramientas. Es lo que cuesta empezar
+// cada conversación del proveedor (y cada traspaso). TASK-048 lo vigila para
+// que el protocolo v3 (TASK-049 a 051) se mida contra él: si cambia más de un
+// 10 %, actualízalo aquí y en docs/validacion/banco-protocolo.md.
+const firstMessageBytes = 8110
+
+// fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
+// el kit instalado, sin depender del equipo que corre la prueba.
+func fixedHostEnv() string {
+	return hostenv.Info{
+		OS: "macOS", Version: "26.1", Shell: "zsh",
+		Present: []string{"curl", "git", "python3", "sips", "textutil"},
+		Absent:  []string{"libreoffice", "node", "pandoc", "pdftotext"},
+		Bundled: &hostenv.Bundled{Usable: true, Version: "3.13.9", Libraries: pyenv.LibraryNames()},
+		Node:    &hostenv.BundledNode{Usable: true, Version: "26.14.0"},
+	}.Describe()
+}
+
+func TestFirstMessageSize(t *testing.T) {
+	h := newHarnessWith(t, 0, func(c *Config) { c.HostEnv = fixedHostEnv })
+	_, c := h.chat("assisted:chatgpt")
+	r := h.startRun(c.ID, "x")
+	d := h.waitState(r.ID, api.RunAwaitingReply)
+	got := len(d.Run.PendingPrompt)
+	if !strings.Contains(d.Run.PendingPrompt, "The user's computer: macOS 26.1") {
+		t.Fatalf("the first message lacks the computer:\n%s", d.Run.PendingPrompt)
+	}
+	p := d.Run.PendingPrompt
+	tools := len(p) - strings.Index(p, "\nTools (args;")
+	t.Logf("first message: %d bytes (computer %d, tools %d, rest %d)", got, len(fixedHostEnv()), tools, got-tools-len(fixedHostEnv()))
+	if diff := float64(got-firstMessageBytes) / float64(firstMessageBytes); diff > 0.10 || diff < -0.10 {
+		t.Fatalf("the first message is %d bytes; firstMessageBytes says %d (%+.0f%%). If the change is intended, update firstMessageBytes and docs/validacion/banco-protocolo.md", got, firstMessageBytes, diff*100)
+	}
+}

@@ -157,6 +157,10 @@ type Run struct {
 	// (JSON).
 	UndoneAt   time.Time
 	UndoResult string
+	// PaidPlan: el usuario dijo usar un plan de pago del sitio del chat
+	// (ADR-0026); en un cambio de sitio, el del sitio nuevo. Solo cuenta para
+	// las métricas (ADR-0040): los topes ya están en ConversationBudget.
+	PaidPlan   bool
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	FinishedAt time.Time // cero si no terminó
@@ -378,6 +382,8 @@ type NewRun struct {
 	// HandoffProvider es el proveedor al que pasa el chat.
 	HandoffReason   string
 	HandoffProvider string
+	// PaidPlan: ver Run.PaidPlan.
+	PaidPlan bool
 }
 
 // Valores de Run.Intro.
@@ -395,7 +401,7 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
 		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
 		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason, HandoffProvider: n.HandoffProvider, NotesStep: -1,
-		CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
+		PaidPlan: n.PaidPlan, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
 	}
 	if n.HandoffReason != "" {
 		r.HandoffStep = 0
@@ -424,9 +430,9 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 			return err
 		}
 		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, intro,
-			max_message_bytes, memory_base_rev, conversation_budget, handoff_step, handoff_reason, handoff_provider, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
-			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, now, now)
+			max_message_bytes, memory_base_rev, conversation_budget, handoff_step, handoff_reason, handoff_provider, paid_plan, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
+			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.PaidPlan, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -456,7 +462,7 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 
 const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
 	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
-	handoff_provider, notes_step, handoff_notes, undone_at, undo_result, created_at, updated_at, finished_at`
+	handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
@@ -465,7 +471,7 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
 		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
-		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.HandoffProvider, &r.NotesStep, &r.HandoffNotes, &undone, &r.UndoResult, &created, &updated, &finished)
+		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.HandoffProvider, &r.NotesStep, &r.HandoffNotes, &undone, &r.UndoResult, &r.PaidPlan, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
 	}
@@ -563,10 +569,10 @@ func (tx *Tx) SaveRun(ctx context.Context, r *Run, expect RunState) error {
 	}
 	res, err := tx.q.ExecContext(ctx, `UPDATE runs SET state = ?, reason = ?, step_count = ?, retries = ?, active_ms = ?,
 		final_text = ?, pending_prompt = ?, reply = ?, max_message_bytes = ?, memory_saved_rev = ?, memory_proposal = ?,
-		conversation_budget = ?, handoff_step = ?, handoff_reason = ?, handoff_provider = ?, notes_step = ?, handoff_notes = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
+		conversation_budget = ?, handoff_step = ?, handoff_reason = ?, handoff_provider = ?, notes_step = ?, handoff_notes = ?, paid_plan = ?, updated_at = ?, finished_at = ? WHERE id = ? AND state = ?`,
 		r.State, r.Reason, r.StepCount, r.Retries, r.ActiveMs, r.FinalText, r.PendingPrompt, r.Reply,
 		r.MaxMessageBytes, r.MemorySavedRev, r.MemoryProposal, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.NotesStep, r.HandoffNotes,
-		now, finished, r.ID, expect)
+		r.PaidPlan, now, finished, r.ID, expect)
 	if err != nil {
 		return err
 	}
@@ -624,20 +630,23 @@ func (s *Store) SetReply(ctx context.Context, runID string, step int, reply stri
 
 // countExchange suma el texto pendiente de la ejecución y su respuesta
 // (replyBytes) a la conversación actual del chat, o abre la siguiente si el
-// texto era un traspaso.
+// texto era un traspaso, y registra el mensaje para las métricas (ADR-0040).
 func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) error {
 	r, err := tx.GetRun(ctx, runID)
 	if err != nil {
 		return err
 	}
-	n := len(r.PendingPrompt) + replyBytes
-	if !r.NewConversation() {
-		_, err = tx.q.ExecContext(ctx, `UPDATE chats SET conversation_bytes = conversation_bytes + ? WHERE id = ?`, n, r.ChatID)
-		return err
-	}
 	var conv, prev int
 	var transport string
 	if err := tx.q.QueryRowContext(ctx, `SELECT conversation, conversation_bytes, transport FROM chats WHERE id = ?`, r.ChatID).Scan(&conv, &prev, &transport); err != nil {
+		return err
+	}
+	n := len(r.PendingPrompt) + replyBytes
+	if !r.NewConversation() {
+		if err := tx.addExchange(ctx, r, transport, replyBytes, ExchangeReply); err != nil {
+			return err
+		}
+		_, err = tx.q.ExecContext(ctx, `UPDATE chats SET conversation_bytes = conversation_bytes + ? WHERE id = ?`, n, r.ChatID)
 		return err
 	}
 	// Un cambio de proveedor (TASK-040): el chat sigue en el otro sitio.
@@ -648,6 +657,9 @@ func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) e
 	if to != "" {
 		from = transport
 		transport = to
+	}
+	if err := tx.addExchange(ctx, r, transport, replyBytes, ExchangeReply); err != nil {
+		return err
 	}
 	if _, err := tx.q.ExecContext(ctx, `UPDATE chats SET conversation = ?, conversation_bytes = ?, transport = ? WHERE id = ?`, conv+1, n, transport, r.ChatID); err != nil {
 		return err

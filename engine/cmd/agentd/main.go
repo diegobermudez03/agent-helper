@@ -20,6 +20,7 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
+	"github.com/diegobermudez03/agent-helper/engine/internal/metrics"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -47,6 +48,7 @@ const usage = `usage:
   agentd status  [--db <file>] <run-id>
   agentd cancel  [--db <file>] <run-id>
   agentd resolve [--db <file>] --action <id> --outcome applied|not_applied <run-id>
+  agentd stats   [--db <file>] [--project <id>] [--json]
 
 Run "agentd <command> -h" for the flags of each command.
 `
@@ -85,6 +87,8 @@ func (a *app) main(ctx context.Context, args []string) int {
 		return a.cmdCancel(ctx, args[1:])
 	case "resolve":
 		return a.cmdResolve(ctx, args[1:])
+	case "stats":
+		return a.cmdStats(ctx, args[1:])
 	case "-h", "--help", "help":
 		fmt.Fprint(a.stdout, usage)
 		return exitOK
@@ -515,6 +519,56 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 	if rn.FinalText != "" {
 		fmt.Fprintf(w, "final:   %s\n", rn.FinalText)
 	}
+	return exitOK
+}
+
+// cmdStats imprime las métricas por tarea y por sitio y plan (TASK-048,
+// ADR-0040): tablas Markdown o, con --json, el mismo resumen que metrics.get.
+func (a *app) cmdStats(ctx context.Context, args []string) int {
+	var c common
+	fs := a.flags("stats", &c, false)
+	project := fs.String("project", "", "only the tasks of this project id")
+	asJSON := fs.Bool("json", false, "print JSON instead of Markdown tables")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(a.stderr, "agentd stats: takes no arguments")
+		return exitUsage
+	}
+	if c.db == "" {
+		db, err := defaultDB()
+		if err != nil {
+			return a.fail(err)
+		}
+		c.db = db
+	}
+	if _, err := os.Stat(c.db); err != nil {
+		return a.fail(fmt.Errorf("database %s: %w", c.db, err))
+	}
+	st, err := store.Open(ctx, c.db, store.Options{})
+	if err != nil {
+		return a.fail(err)
+	}
+	defer st.Close()
+	if *project != "" {
+		if _, err := st.GetProject(ctx, *project); err != nil {
+			return a.fail(err)
+		}
+	}
+	m, err := metrics.Collect(ctx, st, *project)
+	if err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(a.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(m); err != nil {
+			return a.fail(err)
+		}
+		return exitOK
+	}
+	fmt.Fprint(a.stdout, m.Text)
 	return exitOK
 }
 

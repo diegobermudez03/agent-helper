@@ -228,6 +228,9 @@ type StartRequest struct {
 	// HandoffProvider es el proveedor al que pasa el chat.
 	HandoffReason   string
 	HandoffProvider string
+	// PaidPlan: el usuario usa un plan de pago del sitio (solo métricas,
+	// ADR-0040; los topes van en ConversationBudget).
+	PaidPlan bool
 }
 
 // Motivos de un traspaso a una conversación nueva (ADR-0023).
@@ -286,7 +289,8 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
 		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
 		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
-		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider})
+		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider,
+		PaidPlan: req.PaidPlan})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -436,10 +440,10 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 		return 0, fmt.Errorf("%w: the first message of a cycle cannot be split; shorten the request", ErrWrongState)
 	}
 	if run.NotesRequest() {
-		expect := run.State
+		expect, rejected := run.State, run
 		run.NotesStep, run.HandoffStep, run.HandoffReason, run.PendingPrompt = -1, step, HandoffBudget, ""
 		run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (the chat rejected the notes request; continuing without notes)", step+1)
-		if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
+		if err := r.saveTooLong(ctx, rejected, &run, expect); err != nil {
 			if _, changed := store.AsStateChanged(err); changed {
 				return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
 			}
@@ -456,10 +460,10 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 	if run.MaxMessageBytes > 0 && next >= run.MaxMessageBytes {
 		return 0, fmt.Errorf("%w: messages are already at the minimum size (%d bytes)", ErrWrongState, run.MaxMessageBytes)
 	}
-	expect := run.State
+	expect, rejected := run.State, run
 	run.MaxMessageBytes, run.PendingPrompt = next, ""
 	run.State, run.Reason = store.RunRunning, fmt.Sprintf("message_too_long: step %d, new limit %d bytes", step+1, next)
-	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
+	if err := r.saveTooLong(ctx, rejected, &run, expect); err != nil {
 		if _, changed := store.AsStateChanged(err); changed {
 			return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
 		}
@@ -467,6 +471,18 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 	}
 	r.emit(Event{Kind: EventState, Run: run})
 	return next, nil
+}
+
+// saveTooLong guarda run y registra, en la misma transacción, el mensaje que
+// el sitio rechazó por largo (rejected, la ejecución con ese texto pendiente)
+// para las métricas (ADR-0040).
+func (r *Runner) saveTooLong(ctx context.Context, rejected store.Run, run *store.Run, expect store.RunState) error {
+	return r.cfg.Store.Update(ctx, func(tx *store.Tx) error {
+		if err := tx.AddTooLong(ctx, rejected); err != nil {
+			return err
+		}
+		return tx.SaveRun(ctx, run, expect)
+	})
 }
 
 // NewConversation pasa el texto pendiente del paso step a una conversación
@@ -492,6 +508,8 @@ type Switch struct {
 	// del anterior (y lo que bajaron sus rechazos por largo) no valen ahí.
 	MaxMessageBytes    int
 	ConversationBudget int
+	// PaidPlan: el usuario usa un plan de pago de ese sitio (métricas).
+	PaidPlan bool
 }
 
 // SwitchProvider sigue la tarea en otro chat web (TASK-040, ADR-0034): el
@@ -530,7 +548,7 @@ func (r *Runner) handoff(ctx context.Context, runID string, step int, reason str
 	run.HandoffStep, run.HandoffReason, run.HandoffProvider, run.PendingPrompt = step, reason, "", ""
 	run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (%s)", step+1, reason)
 	if sw != nil {
-		run.HandoffProvider, run.MaxMessageBytes, run.ConversationBudget = sw.Provider, sw.MaxMessageBytes, sw.ConversationBudget
+		run.HandoffProvider, run.MaxMessageBytes, run.ConversationBudget, run.PaidPlan = sw.Provider, sw.MaxMessageBytes, sw.ConversationBudget, sw.PaidPlan
 		run.Reason = fmt.Sprintf("new_conversation: step %d (%s to %s)", step+1, reason, sw.Provider)
 	}
 	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
@@ -605,8 +623,9 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 	if err != nil {
 		return err
 	}
+	a.Approval = store.ApprovalRejected
 	if approve {
-		a.State = store.ActionApproved
+		a.State, a.Approval = store.ActionApproved, store.ApprovalApproved
 	} else if a.Tool != PatchTool {
 		msg := actionRejected
 		if a.Tool == CommandTool {
@@ -906,7 +925,7 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 		if pause {
 			next.State, next.Reason = store.RunPaused, fmt.Sprintf("%s: %d invalid replies in a row (%s)", ReasonContract, next.Retries, ce.Code)
 		}
-		step := &store.Step{Kind: store.StepContractError, Raw: clip(raw, maxStoredInvalidRaw, "\n[reply truncated]"), Feedback: ce.Feedback()}
+		step := &store.Step{Kind: store.StepContractError, Raw: clip(raw, maxStoredInvalidRaw, "\n[reply truncated]"), Feedback: ce.Feedback(), Code: string(ce.Code)}
 		if err := d.appendStep(&next, step, nil); err != nil {
 			return err
 		}
@@ -1228,8 +1247,9 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 		d.r.emit(Event{Kind: EventAutoApproved, Run: d.run, Action: a, Text: string(project.PermissionMode)})
 		return d.exec(ctx, a, all)
 	}
+	a.Approval = store.ApprovalAsked
 	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
-		a.Proposal, a.Guard = "", ""
+		a.Proposal, a.Guard, a.Approval = "", "", ""
 		return err
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
