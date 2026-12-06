@@ -59,12 +59,21 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 		t.Fatalf("la petición de notas lleva los resultados o las instrucciones:\n%s", ask)
 	}
 	handoff := c.prompts[2]
+	acts, _ := h.st.Actions(context.Background(), run.ID)
+	for _, want := range []string{
+		"Done so far in this task (2 replies of yours), each call with its action_id in brackets. To see a result again, call read_more {\"id\":\"<action_id>\"}",
+		"- step 1 [" + acts[0].ID + "]: read_files {\"files\":[{\"path\":\"a.go\"}]} → ok\n",
+		"@excerpt <action_id> <first line>-<last line>",
+	} {
+		if !strings.Contains(handoff+ask, want) {
+			t.Fatalf("el traspaso no trae %q:\n%s", want, handoff)
+		}
+	}
 	for _, want := range []string{
 		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_more {", "- project_history {",
 		"continues a task that started in another conversation with you (the previous conversation grew too long)",
 		"The user's message, which opened the task:\nfix it\n",
 		"Your notes, written at the end of the previous conversation:\n" + notes + "\n", "Project memory:\n- usa tabs",
-		"Done so far in this task (2 replies of yours):\n- step 1: read_files {\"files\":[{\"path\":\"a.go\"}]} → ok\n",
 		"The results of your last calls (step 1) follow.", "// TODO: uno", "Continue the task from where it stands",
 	} {
 		if !strings.Contains(handoff, want) {
@@ -249,10 +258,32 @@ func TestDoneListShowsExitCodeAndReason(t *testing.T) {
 		act(2, "run_command", protocol.ToolResult{Status: protocol.ResultDenied, Error: "The user rejected this command.", Reason: "usa docs"}),
 		act(2, "read_files", protocol.ToolResult{Status: protocol.ResultOK}),
 		act(3, "run_command", protocol.ToolResult{Status: protocol.ResultOK, ExitCode: &one}),
-	}, 4000)
+	}, 4000, false)
 	for _, want := range []string{"→ ok (exit_code 3)\n", "→ ok (timed out)\n", "→ denied: The user rejected this command.; reason: usa docs\n", "read_files {} → ok\n", "→ ok (exit_code 1)\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("falta %q en:\n%s", want, got)
 		}
+	}
+}
+
+// TASK-058: los extractos citados en las notas respetan su tope; pasado el
+// tope, el traspaso dice cómo leer el resultado con read_more.
+func TestExcerptsBudget(t *testing.T) {
+	big := strings.Repeat("0123456789\n", 400)
+	acts := []store.Action{
+		{ID: "act_aa", Tool: "run_command", State: store.ActionDone, Result: mustJSON(protocol.ToolResult{Status: protocol.ResultOK, Output: big})},
+		{ID: "act_bb", Tool: "run_command", State: store.ActionDone, Result: mustJSON(protocol.ToolResult{Status: protocol.ResultOK, Output: "uno\ndos\ntres\n"})},
+	}
+	if b := excerptBudget(16000); b != 2666 {
+		t.Fatalf("budget for 16000 = %d", b)
+	}
+	got := expandExcerpts("nota\n@excerpt act_aa\n@excerpt act_bb lines 2-3", acts, 2666)
+	if !strings.Contains(got, "[excerpt of act_aa (run_command), lines 1-400]\n0123456789") || !strings.Contains(got, "[excerpt truncated]") ||
+		!strings.Contains(got, `[excerpt act_bb omitted: the excerpts reached their limit; read it with read_more {"id":"act_bb"}]`) || len(got) > 2666+400 {
+		t.Fatalf("excerpts (%d bytes):\n%s", len(got), got)
+	}
+	got = expandExcerpts("@excerpt act_bb 2-3\n@excerpt act_bb 9-12", acts, 6000)
+	if !strings.Contains(got, "lines 2-3]\ndos\ntres\n[end of excerpt]") || !strings.Contains(got, "[excerpt act_bb: lines 9-12 are not in the result]") {
+		t.Fatalf("excerpts:\n%s", got)
 	}
 }

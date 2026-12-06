@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 )
 
 // RunState es el estado de una ejecución.
@@ -61,6 +64,10 @@ type Project struct {
 	Memory          string
 	MemoryRev       int64
 	MemoryUpdatedAt time.Time // cero si nunca se escribió
+	// MemorySectionTimes es cuándo cambió cada sección de la memoria
+	// (memsec.Names); falta la de una sección que no cambió desde
+	// TASK-058.
+	MemorySectionTimes map[string]time.Time
 	// PermissionMode decide qué acciones de sus ejecuciones se aprueban solas
 	// (ADR-0021). Se lee en cada propuesta: cambiarlo vale para las acciones
 	// que vengan, también en una ejecución en curso.
@@ -239,16 +246,18 @@ func (s *Store) GetProject(ctx context.Context, id string) (Project, error) {
 	return p, err
 }
 
-const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at`
+const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at, memory_section_times`
 
 func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	var created int64
 	var memAt sql.NullInt64
-	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &p.PermissionMode, &created); err != nil {
+	var times string
+	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &p.PermissionMode, &created, &times); err != nil {
 		return Project{}, err
 	}
 	p.CreatedAt = time.UnixMilli(created)
+	p.MemorySectionTimes = decodeSectionTimes(times)
 	if memAt.Valid {
 		p.MemoryUpdatedAt = time.UnixMilli(memAt.Int64)
 	}
@@ -316,6 +325,18 @@ func (s *Store) SetMemory(ctx context.Context, id, memory string, baseRev int64)
 	return rev, err
 }
 
+// ProjectMemory lee la memoria del proyecto y su revisión dentro de la
+// transacción.
+func (tx *Tx) ProjectMemory(ctx context.Context, id string) (string, int64, error) {
+	var mem string
+	var rev int64
+	err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_rev FROM projects WHERE id = ?`, id).Scan(&mem, &rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("project %s: %w", id, ErrNotFound)
+	}
+	return mem, rev, err
+}
+
 // SetMemory es la versión transaccional de Store.SetMemory. Si devuelve
 // ErrMemoryChanged no escribió nada.
 func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (int64, error) {
@@ -330,10 +351,48 @@ func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (
 	if rev != baseRev {
 		return 0, fmt.Errorf("%w (revision %d, expected %d)", ErrMemoryChanged, rev, baseRev)
 	}
+	var old, times string
+	if err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_section_times FROM projects WHERE id = ?`, id).Scan(&old, &times); err != nil {
+		return 0, err
+	}
+	now := tx.s.ms()
 	rev++
-	_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ? WHERE id = ?`,
-		memory, rev, tx.s.ms(), id)
+	_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ?, memory_section_times = ? WHERE id = ?`,
+		memory, rev, now, touchSections(times, old, memory, now), id)
 	return rev, err
+}
+
+// touchSections pone la hora now a las secciones que cambian de old a next
+// en el JSON times (memory_section_times).
+func touchSections(times, old, next string, now int64) string {
+	m := map[string]int64{}
+	_ = json.Unmarshal([]byte(times), &m)
+	for _, name := range memsec.Diff(old, next) {
+		m[name] = now
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func decodeSectionTimes(s string) map[string]time.Time {
+	var m map[string]int64
+	if json.Unmarshal([]byte(s), &m) != nil || len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]time.Time, len(m))
+	for k, v := range m {
+		out[k] = time.UnixMilli(v)
+	}
+	return out
+}
+
+func encodeSectionTimes(m map[string]time.Time) string {
+	out := make(map[string]int64, len(m))
+	for k, v := range m {
+		out[k] = v.UnixMilli()
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
 }
 
 // CreateChat crea una conversación en el proyecto.

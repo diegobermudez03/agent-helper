@@ -52,8 +52,8 @@ const notesAskChars = 4000
 // que se cierra. Va sin los resultados de sus últimas llamadas: los recibe
 // en la conversación nueva.
 func notesRequestText() string {
-	return fmt.Sprintf("Engine message (same conversation). This conversation is near the chat's length limit, so the task continues in a new conversation, where you will not see this one. Before it closes, write notes for yourself there: what the user wants, what is done, what is left (next steps), decisions taken, and facts you would otherwise have to look up again (paths, names, values, errors, commands that worked). The engine also sends there the user's message, the list of your tool calls and the results of your last calls (you will see them there, not here), so do not copy those. At most about %d characters. Do not call tools now.\n"+
-		"Reply with only your notes, between two lines of four tildes, with @notes as the first line:\n~~~~\n@notes\n<your notes>\n~~~~\n", notesAskChars)
+	return fmt.Sprintf("Engine message (same conversation). This conversation is near the chat's length limit, so the task continues in a new conversation, where you will not see this one. Before it closes, write notes for yourself there: what the user wants, what is done, what is left (next steps), decisions taken, and facts you would otherwise have to look up again (paths, names, values, errors, commands that worked). The engine also sends there the user's message, the list of your tool calls with their action_id (read_more {\"id\":\"<action_id>\"} shows a saved result again), the files changed, the last command and its exit code, and the results of your last calls (you will see them there, not here), so do not copy those. %s At most about %d characters. Do not call tools now.\n"+
+		"Reply with only your notes, between two lines of four tildes, with @notes as the first line:\n~~~~\n@notes\n<your notes>\n~~~~\n", excerptHelp(), notesAskChars)
 }
 
 // checkConversation decide, si la conversación del proveedor llegó a su
@@ -165,7 +165,7 @@ func (d *driver) handoffText(acts []store.Action, steps []store.Step) (string, e
 	b.WriteString("\n")
 	if notes != "" {
 		b.WriteString("\nYour notes, written at the end of the previous conversation:\n")
-		b.WriteString(notes)
+		b.WriteString(expandExcerpts(notes, acts, excerptBudget(r.MaxMessageBytes)))
 		b.WriteString("\n")
 	}
 	if context = strings.TrimSpace(context); context != "" {
@@ -173,16 +173,9 @@ func (d *driver) handoffText(acts []store.Action, steps []store.Step) (string, e
 		b.WriteString(clip(context, contextBytes, "\n[context truncated]"))
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "\nDone so far in this task (%d replies of yours):\n", r.StepCount)
-	b.WriteString(doneList(acts, doneBytes))
-	if files := changedPaths(acts); len(files) > 0 {
-		more := ""
-		if len(files) > handoffFiles {
-			more = fmt.Sprintf(" and %d more", len(files)-handoffFiles)
-			files = files[:handoffFiles]
-		}
-		fmt.Fprintf(&b, "Files changed in this task: %s%s\n", strings.Join(files, ", "), more)
-	}
+	fmt.Fprintf(&b, "\nDone so far in this task (%d replies of yours), each call with its action_id in brackets. To see a result again, call read_more {\"id\":\"<action_id>\"}: it returns the saved result without running anything again.\n", r.StepCount)
+	b.WriteString(doneList(acts, doneBytes, true))
+	b.WriteString(d.engineState(acts))
 	b.WriteString(newsLine(steps))
 	return b.String(), nil
 }
@@ -208,8 +201,9 @@ func newsLine(steps []store.Step) string {
 
 // doneList es una línea por llamada (herramienta, argumentos recortados y
 // resultado), de la más vieja a la más nueva, en limit bytes como mucho. Si
-// no caben, se omiten las más viejas.
-func doneList(acts []store.Action, limit int) string {
+// no caben, se omiten las más viejas. withIDs añade el action_id de cada
+// una (el traspaso: read_more lee su resultado guardado, TASK-058).
+func doneList(acts []store.Action, limit int, withIDs bool) string {
 	if len(acts) == 0 {
 		return "(no tool calls yet)\n"
 	}
@@ -230,7 +224,11 @@ func doneList(acts []store.Action, limit int) string {
 				status += "; reason: " + oneLine(res.Reason, handoffErrorBytes)
 			}
 		}
-		lines[i] = fmt.Sprintf("- step %d: %s %s → %s\n", a.Step, a.Tool, oneLine(a.Args, handoffArgsBytes), status)
+		id := ""
+		if withIDs {
+			id = " [" + a.ID + "]"
+		}
+		lines[i] = fmt.Sprintf("- step %d%s: %s %s → %s\n", a.Step, id, a.Tool, oneLine(a.Args, handoffArgsBytes), status)
 	}
 	size, first := 0, len(lines)
 	for first > 0 && size+len(lines[first-1]) <= limit {

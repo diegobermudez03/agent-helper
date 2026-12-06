@@ -46,6 +46,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -119,7 +120,11 @@ type Env struct {
 	// detuvo el usuario, TASK-054). Van en el siguiente resultado. Puede
 	// ser nil.
 	Notices func() string
-	Close   func() error
+	// Background describe los procesos en segundo plano que siguen vivos de
+	// la ejecución, uno por elemento, para el estado del traspaso
+	// (TASK-058). Puede ser nil.
+	Background func() []string
+	Close      func() error
 }
 
 // Config configura el Runner.
@@ -952,7 +957,7 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 				return err
 			}
 			if ok {
-				turn, perr = t, nil
+				turn, perr = t, protocol.Validate(t, d.env.Tools)
 			}
 		}
 	}
@@ -1037,22 +1042,36 @@ func (d *driver) appendStep(next *store.Run, st *store.Step, actions []*store.Ac
 }
 
 // appendFinal guarda el paso final y, en la misma transacción, la memoria
-// que propuso la IA: solo si la memoria del proyecto sigue en la revisión que
-// vio el ciclo. Si el usuario la cambió entretanto, la propuesta queda en la
-// ejecución (MemoryProposal) para que la persona decida.
+// que propuso la IA (TASK-058): solo las secciones que trae, sobre la
+// memoria guardada (memsec.Merge). Una Decisions más corta queda como
+// propuesta (MemoryProposal) y se guarda lo demás. Si el usuario cambió la
+// memoria desde la revisión que vio el ciclo, no se guarda nada: la memoria
+// fusionada queda como propuesta para que la persona decida.
 func (d *driver) appendFinal(next *store.Run, st *store.Step, memory *string) error {
 	d.tick(next)
 	expect := d.run.State
 	err := d.st.Update(d.bg, func(tx *store.Tx) error {
 		if memory != nil {
-			rev, err := tx.SetMemory(d.bg, next.ProjectID, *memory, next.MemoryBaseRev)
-			switch {
-			case errors.Is(err, store.ErrMemoryChanged):
-				next.MemoryProposal = *memory
-			case err != nil:
+			cur, rev, err := tx.ProjectMemory(d.bg, next.ProjectID)
+			if err != nil {
 				return err
+			}
+			u := memsec.Merge(cur, *memory)
+			switch {
+			case rev != next.MemoryBaseRev:
+				next.MemoryProposal = u.Proposal
+				if next.MemoryProposal == "" && u.Text != cur {
+					next.MemoryProposal = u.Text
+				}
+			case u.Text != cur:
+				saved, err := tx.SetMemory(d.bg, next.ProjectID, u.Text, rev)
+				if err != nil {
+					return err
+				}
+				next.MemorySavedRev = saved
+				next.MemoryProposal = u.Proposal
 			default:
-				next.MemorySavedRev = rev
+				next.MemoryProposal = u.Proposal
 			}
 		}
 		return tx.AppendStep(d.bg, next, expect, st, nil)

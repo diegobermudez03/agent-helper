@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/projfile"
 )
 
@@ -27,6 +29,12 @@ func (s *Store) ExportProject(ctx context.Context, id string) (*projfile.Archive
 		PermissionMode: string(p.PermissionMode), CreatedAt: p.CreatedAt.UnixMilli()}}
 	if !p.MemoryUpdatedAt.IsZero() {
 		a.Project.MemoryUpdatedAt = p.MemoryUpdatedAt.UnixMilli()
+	}
+	for k, v := range p.MemorySectionTimes {
+		if a.Project.MemorySectionTimes == nil {
+			a.Project.MemorySectionTimes = map[string]int64{}
+		}
+		a.Project.MemorySectionTimes[k] = v.UnixMilli()
 	}
 	chats, err := s.ListChats(ctx, id)
 	if err != nil {
@@ -132,9 +140,17 @@ func (s *Store) ImportProject(ctx context.Context, a *projfile.Archive, name, wo
 		memAt = sql.NullInt64{Int64: a.Project.MemoryUpdatedAt, Valid: true}
 		p.MemoryUpdatedAt = time.UnixMilli(a.Project.MemoryUpdatedAt)
 	}
+	for k, v := range a.Project.MemorySectionTimes {
+		if slices.Contains(memsec.Names, k) && v > 0 {
+			if p.MemorySectionTimes == nil {
+				p.MemorySectionTimes = map[string]time.Time{}
+			}
+			p.MemorySectionTimes[k] = time.UnixMilli(v)
+		}
+	}
 	err := s.Update(ctx, func(tx *Tx) error {
-		if _, err := tx.q.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Name, p.Workdir, p.Memory, p.MemoryRev, memAt, p.PermissionMode, p.CreatedAt.UnixMilli()); err != nil {
+		if _, err := tx.q.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at, memory_section_times)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Name, p.Workdir, p.Memory, p.MemoryRev, memAt, p.PermissionMode, p.CreatedAt.UnixMilli(), encodeSectionTimes(p.MemorySectionTimes)); err != nil {
 			return err
 		}
 		chats := map[string]string{}

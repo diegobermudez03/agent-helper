@@ -27,6 +27,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/nodeenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
@@ -497,7 +498,37 @@ func (s *Service) projectOut(p store.Project) api.Project {
 }
 
 func (s *Service) projectDetail(p store.Project) api.ProjectDetail {
-	return api.ProjectDetail{Project: s.projectOut(p), Memory: p.Memory}
+	out := api.ProjectDetail{Project: s.projectOut(p), Memory: p.Memory}
+	secs, _ := memsec.Parse(p.Memory)
+	for _, name := range memsec.Names {
+		if text := secs[name]; text != "" {
+			sec := api.MemorySection{Name: name, Text: text}
+			if at := p.MemorySectionTimes[name]; !at.IsZero() {
+				sec.UpdatedAt = at.UnixMilli()
+			}
+			out.MemorySections = append(out.MemorySections, sec)
+		}
+	}
+	return out
+}
+
+// memoryProposalReason dice por qué la memoria que propuso la IA no se
+// guardó sola: acorta las decisiones guardadas o el usuario editó la
+// memoria durante el ciclo.
+func (s *Service) memoryProposalReason(r store.Run) string {
+	if r.MemoryProposal == "" {
+		return ""
+	}
+	p, err := s.cfg.Store.GetProject(context.Background(), r.ProjectID)
+	if err != nil {
+		return ""
+	}
+	cur, _ := memsec.Parse(p.Memory)
+	prop, _ := memsec.Parse(r.MemoryProposal)
+	if memsec.Shrinks(cur[memsec.Decisions], prop[memsec.Decisions]) {
+		return "decisions"
+	}
+	return "conflict"
 }
 
 // checkWorkdir valida una carpeta elegida por el usuario y la devuelve
@@ -684,7 +715,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: strings.Contains(r.Context, contextHeader), // el mapa de la carpeta no es resumen
 		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
-		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal,
+		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal, MemoryProposalReason: s.memoryProposalReason(r),
 	}
 	out.Goal, out.Attachments = attachmentsOf(r.Goal)
 	if r.NewConversation() {
@@ -1193,6 +1224,7 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 		env := &run.Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
 		if procs != nil {
 			env.Notices = func() string { return procs.TakeNotices(r.ID) }
+			env.Background = func() []string { return procs.Running(r.ID) }
 		}
 		return env, nil
 	}

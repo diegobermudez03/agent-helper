@@ -33,7 +33,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 		case 2:
 			return final("Listo.")
 		case 3:
-			for _, want := range []string{protocol.Marker(run.ID, 3) + "\nEngine message (same conversation).", "changed files (a.go)", "Reply with only a @memory block", "send the @memory block empty", "Goal, State, Decisions, Next steps"} {
+			for _, want := range []string{protocol.Marker(run.ID, 3) + "\nEngine message (same conversation).", "changed files (a.go)", "Reply with only a @memory block", "send the @memory block empty", "## Goal, ## State, ## Decisions, ## Next steps"} {
 				if !strings.Contains(prompt, want) {
 					t.Fatalf("el recordatorio no trae %q:\n%s", want, prompt)
 				}
@@ -72,7 +72,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 		return ""
 	})
 	h.want(run, store.RunCompleted, "")
-	if p, _ := h.st.GetProject(ctx, h.project.ID); p.Memory != "Goal: arreglar a.go\nState: hecho" || run.MemorySavedRev != 0 {
+	if p, _ := h.st.GetProject(ctx, h.project.ID); p.Memory != "## Goal\narreglar a.go\n\n## State\nhecho" || run.MemorySavedRev != 0 {
 		t.Fatalf("memoria = %q (rev guardada %d)", p.Memory, run.MemorySavedRev)
 	}
 
@@ -104,4 +104,77 @@ func TestNoMemoryReminderOutsideWebChats(t *testing.T) {
 	}}
 	run := h.start(Limits{})
 	h.want(run, store.RunCompleted, "")
+}
+
+// TASK-058: la IA manda solo las secciones que cambian y el motor conserva
+// las demás. Una Decisions más corta no se guarda sola: queda como propuesta
+// y lo demás se guarda.
+func TestMemorySectionsMerge(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	stored := "## Goal\ntienda\n\n## State\ncarrito\n\n## Decisions\n- Go en el motor\n- SQLite\n- sin cgo\n\n## Next steps\npagos"
+	rev, err := h.st.SetMemory(ctx, h.project.ID, stored, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newChatSim(h)
+	cycle := func(memory string) store.Run {
+		t.Helper()
+		p, _ := h.st.GetProject(ctx, h.project.ID)
+		base := p.MemoryRev
+		run := c.start(StartRequest{MaxMessageBytes: 24000, MemoryBaseRev: &base})
+		return c.drive(run.ID, func(n int, prompt string) string { return finalWithMemory("Listo.", memory) })
+	}
+
+	// Solo State y Next steps: Goal y Decisions siguen.
+	run := cycle("## State\ncarrito y pagos\n\n## Next steps\nenvíos")
+	h.want(run, store.RunCompleted, "")
+	p, _ := h.st.GetProject(ctx, h.project.ID)
+	want := "## Goal\ntienda\n\n## State\ncarrito y pagos\n\n## Decisions\n- Go en el motor\n- SQLite\n- sin cgo\n\n## Next steps\nenvíos"
+	if p.Memory != want || run.MemorySavedRev != rev+1 || run.MemoryProposal != "" {
+		t.Fatalf("memoria = %q, run = saved %d proposal %q", p.Memory, run.MemorySavedRev, run.MemoryProposal)
+	}
+	goalAt := p.MemorySectionTimes["Goal"]
+	if p.MemorySectionTimes["State"].IsZero() || p.MemorySectionTimes["Next steps"].IsZero() || p.MemorySectionTimes["Decisions"] != goalAt {
+		t.Fatalf("tiempos = %v", p.MemorySectionTimes)
+	}
+
+	// Decisions más corta, junto con un cambio de State: State se guarda,
+	// Decisions queda como propuesta.
+	run = cycle("## State\npagos hechos\n\n## Decisions\n- Go en el motor")
+	h.want(run, store.RunCompleted, "")
+	p, _ = h.st.GetProject(ctx, h.project.ID)
+	if !strings.Contains(p.Memory, "## State\npagos hechos") || !strings.Contains(p.Memory, "- SQLite\n- sin cgo") {
+		t.Fatalf("memoria guardada = %q", p.Memory)
+	}
+	if run.MemorySavedRev == 0 || !strings.Contains(run.MemoryProposal, "## Decisions\n- Go en el motor\n\n## Next steps") ||
+		strings.Contains(run.MemoryProposal, "SQLite") || !strings.Contains(run.MemoryProposal, "pagos hechos") {
+		t.Fatalf("run = saved %d proposal %q", run.MemorySavedRev, run.MemoryProposal)
+	}
+
+	// Solo una Decisions más corta: nada se guarda, queda la propuesta.
+	before := p.MemoryRev
+	run = cycle("## Decisions\n")
+	h.want(run, store.RunCompleted, "")
+	p, _ = h.st.GetProject(ctx, h.project.ID)
+	if p.MemoryRev != before || run.MemorySavedRev != 0 || run.MemoryProposal == "" || strings.Contains(run.MemoryProposal, "## Decisions") {
+		t.Fatalf("rev %d→%d, run = saved %d proposal %q", before, p.MemoryRev, run.MemorySavedRev, run.MemoryProposal)
+	}
+
+	// Una sección que pasa de su tope es un error de formato.
+	c.prompts = nil
+	run = c.start(StartRequest{MaxMessageBytes: 24000})
+	run = c.drive(run.ID, func(n int, prompt string) string {
+		if n == 1 {
+			return finalWithMemory("Listo.", "## Goal\n"+strings.Repeat("x", 1100))
+		}
+		if !strings.Contains(prompt, "the Goal section of the memory is 1100 bytes, over its limit of 1024") {
+			t.Fatalf("corrección:\n%s", prompt)
+		}
+		return finalWithMemory("Listo.", "## Goal\ntienda online")
+	})
+	h.want(run, store.RunCompleted, "")
+	if p, _ := h.st.GetProject(ctx, h.project.ID); !strings.Contains(p.Memory, "## Goal\ntienda online") {
+		t.Fatalf("memoria = %q", p.Memory)
+	}
 }

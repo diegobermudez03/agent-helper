@@ -80,8 +80,12 @@ type Project struct {
 	Memory          string `json:"memory"`
 	MemoryRev       int64  `json:"memory_rev"`
 	MemoryUpdatedAt int64  `json:"memory_updated_at,omitempty"`
-	PermissionMode  string `json:"permission_mode"`
-	CreatedAt       int64  `json:"created_at"`
+	// MemorySectionTimes es cuándo cambió cada sección de la memoria, en ms
+	// (TASK-058). Opcional: los archivos de antes no lo traen y los lectores
+	// de antes lo ignoran, así que no sube Version.
+	MemorySectionTimes map[string]int64 `json:"memory_section_times,omitempty"`
+	PermissionMode     string           `json:"permission_mode"`
+	CreatedAt          int64            `json:"created_at"`
 }
 
 // Chat es un chat del proyecto. Ref lo enlaza con sus tareas dentro del

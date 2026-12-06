@@ -182,6 +182,7 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 	env := &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
 	if h.procs != nil {
 		env.Notices = func() string { return h.procs.TakeNotices(p.ID) }
+		env.Background = func() []string { return h.procs.Running(p.ID) }
 	}
 	return env, nil
 }

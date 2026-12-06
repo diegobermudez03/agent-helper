@@ -524,6 +524,14 @@ export interface Run {
     "memory_proposal"?: string;
 
     /**
+     * MemoryProposalReason dice por qué la propuesta no se guardó sola:
+     * "decisions" (acorta o quita decisiones guardadas, TASK-058; el resto
+     * de la memoria sí se guardó) o "conflict" (el usuario editó la memoria
+     * durante el ciclo).
+     */
+    "memory_proposal_reason"?: string;
+
+    /**
      * NewConversation: PendingPrompt (o el texto que se está armando) va a
      * una conversación nueva del sitio, con un traspaso. HandoffReason:
      * budget (la conversación creció demasiado), provider (el chat avisó

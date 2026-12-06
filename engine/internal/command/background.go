@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
@@ -671,4 +672,30 @@ func readLines(path string, start, maxLines, maxBytes int, completeOnly bool) (s
 		last = total
 	}
 	return body.String(), last, total, nil
+}
+
+// Running describe los procesos de la tarea que siguen vivos, uno por
+// elemento ("<process_id>: <comando>"), para el estado del traspaso
+// (TASK-058).
+func (ps *Procs) Running(runID string) []string {
+	var out []string
+	for _, p := range ps.List(runID) {
+		if p.Running {
+			out = append(out, fmt.Sprintf("%s: %s", p.ID, oneLineCommand(p.Command)))
+		}
+	}
+	return out
+}
+
+// oneLineCommand junta las líneas de un comando y lo acota a 200 bytes.
+func oneLineCommand(c string) string {
+	c = strings.Join(strings.Fields(c), " ")
+	if len(c) <= 200 {
+		return c
+	}
+	cut := 200
+	for cut > 0 && !utf8.RuneStart(c[cut]) {
+		cut--
+	}
+	return c[:cut] + "…"
 }

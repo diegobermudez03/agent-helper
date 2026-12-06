@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
@@ -94,7 +95,7 @@ func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
 	b.WriteString("~~~~\n@final\n<answer for the user>\n~~~~\n~~~~\n@memory\n<updated project memory>\n~~~~\n\n")
 	b.WriteString("Messages are scarce (the chat limits them), so:\n")
 	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob, find_files to locate a file by name).\n", protocol.MaxCallsPerTurn)
-	b.WriteString(`- The @memory block holds the project's notes across chats and assistants; it goes only with the final answer. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed): the complete updated text, which replaces the old one, with the sections Goal, State, Decisions and Next steps, in under about 3000 characters.
+	b.WriteString(`- The @memory block holds the project's notes across chats and assistants; it goes only with the final answer. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed). It has four sections, each under a "## " title: Goal, State, Decisions, Next steps. Send only the sections that changed, each complete; the engine keeps the others. Decisions only grows: add to it, and if you drop or shorten decisions the user must confirm. Limits: ` + memoryLimits() + `.
 - Paths are relative to the working folder. Read a file before patching it and copy old_text exactly.
 - run_command runs any terminal command in the user's shell (run, test, debug, install, git, curl…). Each command starts in the working folder (or its cwd): a cd does not carry over. Its status "ok" only means it ran; exit_code and timed_out say how it went. For files, prefer the file tools: the user sees a clear change.
 - ` + rejectRule + `
@@ -156,4 +157,14 @@ func hasMCP(defs []tools.Definition) bool {
 		}
 	}
 	return false
+}
+
+// memoryLimits describe el tope de cada sección de la memoria, en
+// caracteres aproximados (memsec.Limits está en bytes).
+func memoryLimits() string {
+	var parts []string
+	for _, name := range memsec.Names[1:] {
+		parts = append(parts, fmt.Sprintf("%s %d", name, memsec.Limits[name]))
+	}
+	return strings.Join(parts, ", ") + " bytes"
 }

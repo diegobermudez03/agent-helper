@@ -31,8 +31,10 @@ import (
 // instrucciones); la IA propone conectores (TASK-055): 11324 (+613:
 // mcp_search ~150, mcp_propose ~320 y la frase de cómo se añaden en las
 // instrucciones ~140); MCP completo (TASK-056): 11651 (+327: mcp_read ~310
-// y la frase de http_request sobre los binarios guardados).
-const firstMessageBytes = 11651
+// y la frase de http_request sobre los binarios guardados); memoria por
+// secciones (TASK-058): 11835 (+184: las secciones, que solo se mandan las
+// que cambian, Decisions solo crece y el tope de cada una).
+const firstMessageBytes = 11835
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Una base creada con el esquema 1 y con datos pasa al esquema 2 sin perder
@@ -791,5 +792,52 @@ func TestMigrationFromV15AddsTrustRules(t *testing.T) {
 	}
 	if list, _ := s.TrustRules(ctx, "prj_a"); len(list) != 1 {
 		t.Fatalf("tras quitar: %+v", list)
+	}
+}
+
+func TestMigrationFromV16AddsMemorySectionTimes(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 16, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, memory_updated_at, created_at) VALUES ('prj_a', 'billing', '/w/billing', 'notas viejas', 3, 5, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, _ := s.SchemaVersion(ctx); v < 17 {
+		t.Fatalf("schema = %d", v)
+	}
+	p, err := s.GetProject(ctx, "prj_a")
+	if err != nil || p.Memory != "notas viejas" || p.MemoryRev != 3 || p.MemorySectionTimes != nil {
+		t.Fatalf("proyecto migrado = %+v, %v", p, err)
+	}
+	if _, err := s.SetMemory(ctx, "prj_a", "notas viejas\n\n## Goal\ncobrar\n\n## Decisions\n- Go", 3); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.GetProject(ctx, "prj_a")
+	if len(p.MemorySectionTimes) != 2 || p.MemorySectionTimes["Goal"].IsZero() || p.MemorySectionTimes["Decisions"].IsZero() {
+		t.Fatalf("tiempos = %v", p.MemorySectionTimes)
+	}
+	first := p.MemorySectionTimes["Goal"]
+	time.Sleep(5 * time.Millisecond)
+	if _, err := s.SetMemory(ctx, "prj_a", "notas viejas\n\n## Goal\ncobrar\n\n## Decisions\n- Go\n- SQLite", 4); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.GetProject(ctx, "prj_a")
+	if !p.MemorySectionTimes["Goal"].Equal(first) || !p.MemorySectionTimes["Decisions"].After(first) {
+		t.Fatalf("solo Decisions debía cambiar: %v", p.MemorySectionTimes)
+	}
+	// Exportar e importar conserva los tiempos.
+	a, err := s.ExportProject(ctx, "prj_a")
+	if err != nil || len(a.Project.MemorySectionTimes) != 2 {
+		t.Fatalf("export = %+v, %v", a.Project, err)
+	}
+	q, err := s.ImportProject(ctx, a, "copia", "/w/copia", "/w/copia")
+	if err != nil || !q.MemorySectionTimes["Decisions"].Equal(p.MemorySectionTimes["Decisions"]) {
+		t.Fatalf("import = %+v, %v", q, err)
+	}
+	if again, _ := s.GetProject(ctx, q.ID); !again.MemorySectionTimes["Goal"].Equal(first) {
+		t.Fatalf("importado leído = %v", again.MemorySectionTimes)
 	}
 }

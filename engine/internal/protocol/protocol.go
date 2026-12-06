@@ -25,6 +25,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -226,6 +227,11 @@ func Validate(turn ModelTurn, cat Catalog) error {
 		}
 		if turn.Memory != nil && len(strings.TrimSpace(*turn.Memory)) > MaxMemoryBytes {
 			return contractErr(CodeMemoryTooLong, `"memory" is longer than %d bytes; keep only what matters for future work`, MaxMemoryBytes)
+		}
+		if turn.Memory != nil {
+			if name, n, limit := memsec.TooLong(*turn.Memory); name != "" {
+				return contractErr(CodeMemoryTooLong, `the %s section of the memory is %d bytes, over its limit of %d; shorten it, keeping only what matters for future work`, name, n, limit)
+			}
 		}
 		return nil
 	case TurnToolCalls:

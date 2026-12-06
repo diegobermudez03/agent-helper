@@ -276,6 +276,19 @@ type CreateProjectParams struct {
 type ProjectDetail struct {
 	Project
 	Memory string `json:"memory"`
+	// MemorySections es la memoria por secciones (TASK-058): Other (texto
+	// sin sección), Goal, State, Decisions y Next steps, en ese orden y
+	// solo las que tienen texto.
+	MemorySections []MemorySection `json:"memory_sections,omitempty"`
+}
+
+// MemorySection es una sección de la memoria del proyecto. UpdatedAt es
+// cuándo cambió por última vez, en ms; 0 si no cambió desde TASK-058 (vale
+// memory_updated_at).
+type MemorySection struct {
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
 }
 
 // UpdateProjectParams son los parámetros de projects.update. Los campos
@@ -547,6 +560,11 @@ type Run struct {
 	// el usuario la editó durante el ciclo. Para aceptarla:
 	// projects.set_memory con la revisión actual.
 	MemoryProposal string `json:"memory_proposal,omitempty"`
+	// MemoryProposalReason dice por qué la propuesta no se guardó sola:
+	// "decisions" (acorta o quita decisiones guardadas, TASK-058; el resto
+	// de la memoria sí se guardó) o "conflict" (el usuario editó la memoria
+	// durante el ciclo).
+	MemoryProposalReason string `json:"memory_proposal_reason,omitempty"`
 	// NewConversation: PendingPrompt (o el texto que se está armando) va a
 	// una conversación nueva del sitio, con un traspaso. HandoffReason:
 	// budget (la conversación creció demasiado), provider (el chat avisó

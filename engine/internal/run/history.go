@@ -192,7 +192,7 @@ func (r *Runner) historyDetail(ctx context.Context, t historyTask, c store.Chat)
 		b.WriteString("\n")
 	}
 	b.WriteString("Tool calls, oldest first:\n")
-	b.WriteString(doneList(acts, historyCallsBytes))
+	b.WriteString(doneList(acts, historyCallsBytes, false))
 	if files := changedPaths(acts); len(files) > 0 {
 		more := ""
 		if len(files) > historyDetailFiles {
