@@ -400,7 +400,7 @@ func TestSearchSkipsSecretsBinariesAndSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "src/util.go:2: // TODO: arreglar\n[1 matches in 1 files; examined 4 files; skipped 1 binary]\n"
+	want := "src/util.go:2: // TODO: arreglar\n[1 matches in 1 files; examined 4 files; skipped 1 binary]\n[skipped 1 ignored folder (node_modules); include_ignored: true to search them]\n"
 	if out.Text != want || out.Truncated {
 		t.Errorf("búsqueda:\n%s\nwant:\n%s", out.Text, want)
 	}
@@ -555,7 +555,7 @@ func TestRegisterAndExecute(t *testing.T) {
 	if err := w.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(reg.Names(), ","); got != "apply_patch,delete_path,list_dir,move_path,read_files,search_files" {
+	if got := strings.Join(reg.Names(), ","); got != "apply_patch,delete_path,find_files,list_dir,move_path,read_files,search_files" {
 		t.Fatalf("nombres = %s", got)
 	}
 	out, err := reg.Execute(ctx, "read_file", json.RawMessage(`{"path":"main.go","start_line":3.0,"end_line":4}`))

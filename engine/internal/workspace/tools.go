@@ -4,9 +4,12 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// Register añade list_dir, read_file, read_files, search_files, apply_patch,
+// Register añade list_dir, find_files, read_file, read_files, search_files, apply_patch,
 // delete_path y move_path al registro. Las descripciones están en inglés
 // porque las leen los modelos.
+// ignoredNote explica qué se ignora (ignore.go).
+const ignoredNote = "Skips ignored folders (.git, node_modules, dist, build, .venv, caches…) and the root .gitignore, and says what it skipped."
+
 func (w *Workspace) Register(reg *tools.Registry) error {
 	pathSchema := func(desc string) *tools.Schema {
 		return &tools.Schema{Type: "string", Description: desc, MaxLength: tools.Ptr(MaxPathChars)}
@@ -17,17 +20,29 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			"new_text": {Type: "string", Description: "Replacement text (empty to delete).", MaxLength: tools.Ptr(MaxEditChars)},
 		},
 	}}
+	ignoredSchema := &tools.Schema{Type: "boolean", Description: "Include ignored folders and files."}
 	contentSchema := &tools.Schema{Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)}
 	defs := []tools.Definition{
 		{
 			Name:        "list_dir",
-			Description: "List a directory. Directories end with '/', symlinks with '@'. With depth > 1 it also lists subdirectories (paths relative to the listed one); with glob it shows only matching files.",
+			Description: "List a directory. Directories end with '/', symlinks with '@'. With depth > 1 it also lists subdirectories (paths relative to the listed one); with glob it shows only matching files. " + ignoredNote,
 			Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
-				"path":  pathSchema("Directory to list. Default: project root."),
-				"depth": {Type: "integer", Description: "Levels to list. Default 1.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxListDepth))},
-				"glob":  {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the listed directory.", MaxLength: tools.Ptr(256)},
+				"path":            pathSchema("Directory to list. Default: project root."),
+				"depth":           {Type: "integer", Description: "Levels to list. Default 1.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxListDepth))},
+				"glob":            {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the listed directory.", MaxLength: tools.Ptr(256)},
+				"include_ignored": ignoredSchema,
 			}},
 			Run: tools.Typed(w.ListDir),
+		},
+		{
+			Name:        "find_files",
+			Description: "Find files and folders by name at any depth. Returns paths with sizes. Skips ignored folders like list_dir.",
+			Params: &tools.Schema{Type: "object", Required: []string{"pattern"}, Properties: map[string]*tools.Schema{
+				"pattern":         {Type: "string", Description: "Name or glob, e.g. *.pdf. With '/', matches the path; ** spans folders.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(256)},
+				"path":            pathSchema("Folder to search. Default: project root."),
+				"include_ignored": ignoredSchema,
+			}},
+			Run: tools.Typed(w.FindFiles),
 		},
 		{
 			// Alias de read_files para un archivo: se acepta, pero no sale en
@@ -60,15 +75,16 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
+			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets and ignored folders like list_dir. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
-				"query":          {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
-				"path":           pathSchema("Directory or file to search. Default: project root."),
-				"mode":           {Type: "string", Description: "literal (default) or regex (RE2 syntax).", Enum: []string{"literal", "regex"}},
-				"case_sensitive": {Type: "boolean", Description: "Default false."},
-				"glob":           {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the root.", MaxLength: tools.Ptr(256)},
-				"max_results":    {Type: "integer", Description: "Default 50 (fewer in chats with little context).", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
-				"context":        {Type: "integer", Description: "Lines to show before and after each match. Default 0.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxSearchContext))},
+				"query":           {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
+				"path":            pathSchema("Directory or file to search. Default: project root."),
+				"mode":            {Type: "string", Description: "literal (default) or regex (RE2 syntax).", Enum: []string{"literal", "regex"}},
+				"case_sensitive":  {Type: "boolean", Description: "Default false."},
+				"glob":            {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the root.", MaxLength: tools.Ptr(256)},
+				"max_results":     {Type: "integer", Description: "Default 50 (fewer in chats with little context).", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
+				"context":         {Type: "integer", Description: "Lines to show before and after each match. Default 0.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxSearchContext))},
+				"include_ignored": ignoredSchema,
 			}},
 			Run: tools.Typed(w.SearchFiles),
 		},

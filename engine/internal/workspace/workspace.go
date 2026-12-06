@@ -57,10 +57,6 @@ const (
 	sniffBytes = 8 << 10 // bytes iniciales donde se busca un NUL (binario)
 )
 
-// DefaultSkipDirs son directorios que search_files no recorre por ruido. No
-// son secretos: list_dir y read_file sí acceden a ellos.
-var DefaultSkipDirs = []string{".git", "node_modules"}
-
 // Kind clasifica los errores de las herramientas.
 type Kind string
 
@@ -121,7 +117,7 @@ type RootSpec struct {
 type Options struct {
 	// SecretPatterns sustituye a DefaultSecretPatterns (ver Denylist).
 	SecretPatterns []string
-	// SkipDirs sustituye a DefaultSkipDirs en search_files.
+	// SkipDirs sustituye a DefaultSkipDirs (ignore.go).
 	SkipDirs []string
 	// ApprovePatch decide cada apply_patch. Si es nil, apply_patch nunca
 	// escribe: sin aprobación no hay escritura.

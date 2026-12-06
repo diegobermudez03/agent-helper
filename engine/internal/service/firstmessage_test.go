@@ -22,8 +22,11 @@ import (
 // help); v3 con estado explícito (TASK-051): 9591 (+10: sale read_file y
 // read_output, entra read_more, read_files con rangos y run_command sin
 // carpeta persistente); apply_patch con files (TASK-053): 9848 (+257: la
-// firma de files y una frase).
-const firstMessageBytes = 9848
+// firma de files y una frase); carpetas grandes (TASK-052): 10408 (+560:
+// find_files ~250, include_ignored y la nota de ignorados en list_dir y
+// search_files ~150, el mapa de la carpeta de la prueba, que tiene un solo
+// archivo, ~120, y una pista en las instrucciones).
+const firstMessageBytes = 10408
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

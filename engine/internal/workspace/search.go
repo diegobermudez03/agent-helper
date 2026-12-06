@@ -29,13 +29,15 @@ type SearchArgs struct {
 	// Context son las líneas que se muestran antes y después de cada
 	// coincidencia (buscar y leer en una llamada).
 	Context int `json:"context"`
+	// IncludeIgnored busca también en lo ignorado (ignore.go).
+	IncludeIgnored bool `json:"include_ignored"`
 }
 
 // MaxSearchContext es el máximo de líneas de contexto por coincidencia.
 const MaxSearchContext = 10
 
 // SearchFiles busca texto línea a línea bajo una ruta. No sigue symlinks,
-// omite binarios, secretos, archivos grandes y DefaultSkipDirs. Se detiene al
+// omite binarios, secretos, archivos grandes y lo ignorado. Se detiene al
 // llegar a max_results, MaxSearchFiles, MaxSearchDirs, MaxSearchDuration o
 // MaxSearchOutputBytes.
 func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output, error) {
@@ -91,7 +93,11 @@ func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output
 			return tools.Output{}, err
 		}
 		if t.info.IsDir() {
+			s.ig = w.ignorer(root, a.IncludeIgnored)
 			err = s.walk(root, t.rel)
+			s.ignoredDirs += s.ig.dirs
+			s.ignoredFiles += s.ig.files
+			s.ignoredNames = append(s.ignoredNames, s.ig.names...)
 		} else {
 			err = s.file(root, t.rel, t.info)
 		}
@@ -119,6 +125,12 @@ type searcher struct {
 	// deadline acota el tiempo de la búsqueda: desde la carpeta personal, un
 	// árbol enorme no debe bloquear el turno.
 	deadline time.Time
+
+	// ig es el de la raíz que se recorre; lo saltado se suma en ignored*.
+	ig           *ignorer
+	ignoredDirs  int
+	ignoredFiles int
+	ignoredNames []string
 
 	dirs         int
 	out          strings.Builder
@@ -163,10 +175,10 @@ func (s *searcher) walk(r *root, dir string) error {
 		if s.w.secret(r, rel) || e.Type()&fs.ModeSymlink != 0 {
 			continue
 		}
+		if s.ig.ignored(rel, e.IsDir()) {
+			continue
+		}
 		if e.IsDir() {
-			if slices.Contains(s.w.skipDirs, e.Name()) {
-				continue
-			}
 			if err := s.walk(r, rel); err != nil {
 				return err
 			}
@@ -405,6 +417,8 @@ func (s *searcher) output() tools.Output {
 		fmt.Fprintf(&b, "; %d PDF/Word/Excel documents not checked (search out of time: search again with a narrower path or glob)", s.docsUnseen)
 	}
 	b.WriteString("]\n")
+	ig := ignorer{dirs: s.ignoredDirs, files: s.ignoredFiles, names: compactNames(s.ignoredNames)}
+	b.WriteString(ig.summary("search them"))
 	if s.stopReason != "" {
 		fmt.Fprintf(&b, "[truncated: stopped after %s; narrow the query, path or glob]\n", s.stopReason)
 	}

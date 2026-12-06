@@ -68,7 +68,7 @@ func TestListDirDepthAndGlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"src/\n", "src/util.go  (", "src/deep/\n", "node_modules/  [not expanded]", ".env  [excluded: secret]", "escape_dir@  [symlink]"} {
+	for _, want := range []string{"src/\n", "src/util.go  (", "src/deep/\n", "[skipped 1 ignored folder (node_modules); include_ignored: true to list them]", ".env  [excluded: secret]", "escape_dir@  [symlink]"} {
 		if !strings.Contains(out.Text, want) {
 			t.Errorf("depth 2: falta %q en:\n%s", want, out.Text)
 		}
@@ -82,7 +82,7 @@ func TestListDirDepthAndGlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Split(strings.TrimSpace(out.Text), "\n")
-	if len(got) != 4 || !strings.HasPrefix(got[0], ". (depth 3, 3 files matching *.go)") ||
+	if len(got) != 5 || !strings.HasPrefix(got[0], ". (depth 3, 3 files matching *.go)") ||
 		!strings.HasPrefix(got[1], "main.go") || !strings.HasPrefix(got[2], "src/deep/x.go") || !strings.HasPrefix(got[3], "src/util.go") {
 		t.Fatalf("glob:\n%s", out.Text)
 	}

@@ -121,6 +121,8 @@ type Service struct {
 	// xfers guarda los archivos de proyecto que se exportan o se suben a
 	// trozos (TASK-032).
 	xfers transfers
+	// maps guarda el mapa de la carpeta de cada proyecto (TASK-052).
+	maps folderMaps
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
@@ -189,7 +191,8 @@ func New(cfg Config) *Service {
 			if !useful {
 				text = ""
 			}
-			return text, err
+			// La conversación nueva tampoco ha visto la carpeta.
+			return withFolderMap(s.folderMap(ctx, pr), text), err
 		},
 	})
 	return s
@@ -616,7 +619,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
-		Driving: driving, DriverError: derr, WithSummary: r.Context != "",
+		Driving: driving, DriverError: derr, WithSummary: strings.Contains(r.Context, contextHeader), // el mapa de la carpeta no es resumen
 		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
 		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal,
 	}
@@ -745,6 +748,14 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 		}
 		if !useful {
 			context = ""
+		}
+	}
+	if intro == store.IntroFull || handoff != "" {
+		// Primer mensaje de una conversación: lleva el mapa de la carpeta si
+		// cabe (TASK-052).
+		withMap := withFolderMap(s.folderMap(ctx, pr), context)
+		if maxMsg <= 0 || len(goal)+len(withMap)+firstMessageOverhead <= maxMsg {
+			context = withMap
 		}
 	}
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {

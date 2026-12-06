@@ -21,11 +21,14 @@ type ListDirArgs struct {
 	Path  string `json:"path"`
 	Depth int    `json:"depth"`
 	Glob  string `json:"glob"`
+	// IncludeIgnored muestra también lo ignorado (ignore.go).
+	IncludeIgnored bool `json:"include_ignored"`
 }
 
 // ListDir lista una carpeta sin recursión, en orden alfabético. Marca las
 // carpetas con "/", los symlinks con "@" (sin revelar su destino) y los
-// secretos como excluidos, sin leerlos.
+// secretos como excluidos, sin leerlos. Salta lo ignorado (ignore.go) salvo
+// con include_ignored, y lo dice.
 func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, error) {
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
@@ -48,7 +51,7 @@ func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, e
 		return tools.Output{}, errf(KindNotDir, shown, "is not a directory; use read_files")
 	}
 	if a.Depth > 1 || a.Glob != "" {
-		return w.listTree(ctx, t, shown, max(a.Depth, 1), a.Glob)
+		return w.listTree(ctx, t, shown, max(a.Depth, 1), a.Glob, a.IncludeIgnored)
 	}
 	d, err := t.open()
 	if err != nil {
@@ -63,17 +66,25 @@ func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, e
 		return tools.Output{}, err
 	}
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	ig := w.ignorer(t.root, a.IncludeIgnored)
+	entries = slices.DeleteFunc(entries, func(e fs.DirEntry) bool {
+		rel := path.Join(t.rel, e.Name())
+		// Con include_ignored se lista todo, también .git.
+		return !ig.all && !w.secret(t.root, rel) && ig.ignored(rel, e.IsDir())
+	})
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s (%d entries)\n", shown, len(entries))
 	for i, e := range entries {
 		if i == MaxListEntries {
-			fmt.Fprintf(&out, "[truncated: showing %d of %d entries; list a subdirectory or use search_files]\n", MaxListEntries, len(entries))
+			fmt.Fprintf(&out, "[truncated: showing %d of %d entries; list a subdirectory, use find_files or search_files]\n", MaxListEntries, len(entries))
+			out.WriteString(ig.summary("list them"))
 			return tools.Output{Text: out.String(), Truncated: true}, nil
 		}
 		out.WriteString(w.describeEntry(t.root, t.rel, e))
 		out.WriteByte('\n')
 	}
+	out.WriteString(ig.summary("list them"))
 	return tools.Output{Text: out.String()}, nil
 }
 
@@ -110,8 +121,8 @@ func humanSize(n int64) string {
 
 // listTree lista una carpeta hasta depth niveles, una ruta relativa por
 // línea. Con glob muestra solo los archivos que coinciden. No sigue symlinks
-// ni entra en secretos ni en DefaultSkipDirs.
-func (w *Workspace) listTree(ctx context.Context, t target, shown string, depth int, glob string) (tools.Output, error) {
+// ni entra en secretos; salta lo ignorado salvo con include.
+func (w *Workspace) listTree(ctx context.Context, t target, shown string, depth int, glob string, include bool) (tools.Output, error) {
 	if depth > MaxListDepth {
 		return tools.Output{}, errf(KindInvalid, shown, "depth is at most %d", MaxListDepth)
 	}
@@ -121,7 +132,7 @@ func (w *Workspace) listTree(ctx context.Context, t target, shown string, depth 
 			return tools.Output{}, errf(KindInvalid, shown, "invalid glob %q", glob)
 		}
 	}
-	l := &lister{w: w, ctx: ctx, root: t.root, base: t.rel, depth: depth, glob: glob}
+	l := &lister{w: w, ctx: ctx, root: t.root, base: t.rel, depth: depth, glob: glob, ig: w.ignorer(t.root, include)}
 	if err := l.walk(t.rel, 1); err != nil && err != errStop {
 		return tools.Output{}, err
 	}
@@ -133,8 +144,9 @@ func (w *Workspace) listTree(ctx context.Context, t target, shown string, depth 
 	fmt.Fprintf(&out, "%s (depth %d, %d %s)\n", shown, depth, l.n, what)
 	out.WriteString(l.out.String())
 	if l.full {
-		fmt.Fprintf(&out, "[truncated: stopped at %d entries; list a subdirectory, lower depth or use glob]\n", MaxListEntries)
+		fmt.Fprintf(&out, "[truncated: stopped at %d entries; list a subdirectory, lower depth, use glob or find_files]\n", MaxListEntries)
 	}
+	out.WriteString(l.ig.summary("list them"))
 	return tools.Output{Text: out.String(), Truncated: l.full}, nil
 }
 
@@ -145,6 +157,7 @@ type lister struct {
 	base  string // carpeta listada, relativa a la raíz
 	depth int
 	glob  string
+	ig    *ignorer
 	out   strings.Builder
 	n     int
 	full  bool
@@ -168,7 +181,10 @@ func (l *lister) walk(dir string, level int) error {
 		rel := path.Join(dir, e.Name())
 		shown := strings.TrimPrefix(strings.TrimPrefix(rel, l.base), "/")
 		secret := l.w.secret(l.root, rel)
-		descend := e.IsDir() && !secret && level < l.depth && !slices.Contains(l.w.skipDirs, e.Name())
+		if !secret && l.ig.ignored(rel, e.IsDir()) {
+			continue
+		}
+		descend := e.IsDir() && !secret && level < l.depth
 		if l.glob == "" || (!e.IsDir() && !secret && l.match(shown)) {
 			if l.n == MaxListEntries {
 				l.full = true
@@ -176,9 +192,6 @@ func (l *lister) walk(dir string, level int) error {
 			}
 			line := l.w.describeEntry(l.root, dir, e)
 			line = shown + strings.TrimPrefix(line, e.Name())
-			if e.IsDir() && !secret && level < l.depth && !descend {
-				line += "  [not expanded]"
-			}
 			l.out.WriteString(line)
 			l.out.WriteByte('\n')
 			l.n++

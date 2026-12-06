@@ -35,7 +35,7 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 	// Cada respuesta con llamadas: sus herramientas, en orden ("" = final).
 	for name, want := range map[string][][]string{
 		"default": {{"read_files"}, {"apply_patch"}, nil},
-		"command": {{"run_command"}, {"run_command"}, {"run_command", "run_command"}, nil},
+		"command": {{"run_command"}, {"run_command"}, {"run_command"}, {"run_command"}, nil},
 	} {
 		f, err := os.Open("../../../testsite/scripts/" + name + ".json")
 		if err != nil {

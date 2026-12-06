@@ -38,6 +38,7 @@ export const TOOL_LABEL: Record<string, string> = {
   read_file: 'Leer archivo',
   read_files: 'Leer archivos',
   search_files: 'Buscar en archivos',
+  find_files: 'Buscar archivos por nombre',
   apply_patch: 'Editar archivo',
   run_command: 'Ejecutar comando',
   read_command_output: 'Leer salida de un comando',
