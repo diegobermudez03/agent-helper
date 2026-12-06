@@ -41,19 +41,19 @@ func checkTools(t *testing.T, c *Client) {
 	t.Helper()
 	ctx := context.Background()
 	ts, err := c.Tools(ctx)
-	if err != nil || len(ts) != 5 || !ts[0].ReadOnly() {
+	if err != nil || len(ts) != 8 || !ts[0].ReadOnly() {
 		t.Fatalf("tools = %v, %v", ts, err)
 	}
-	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`))
+	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`), nil)
 	if err != nil || res.IsError || !strings.HasPrefix(FormatResult(res), "hola") {
 		t.Fatalf("echo = %+v, %v", res, err)
 	}
-	res, err = c.Call(ctx, "fail", nil)
+	res, err = c.Call(ctx, "fail", nil, nil)
 	if err != nil || !res.IsError {
 		t.Fatalf("fail = %+v, %v", res, err)
 	}
 	var re *RPCError
-	if _, err := c.Call(ctx, "nope", nil); !errors.As(err, &re) || re.Code != -32602 {
+	if _, err := c.Call(ctx, "nope", nil, nil); !errors.As(err, &re) || re.Code != -32602 {
 		t.Fatalf("unknown tool: %v", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestHTTPStreamable(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); err != nil {
+				if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil); err != nil {
 					errs <- err
 				}
 			}()
@@ -91,13 +91,13 @@ func TestHTTPStreamable(t *testing.T) {
 		// Cancelar una llamada larga vuelve enseguida.
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		t0 := time.Now()
-		_, err := c.Call(ctx, "slow", json.RawMessage(`{"seconds":30}`))
+		_, err := c.Call(ctx, "slow", json.RawMessage(`{"seconds":30}`), nil)
 		cancel()
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(t0) > 5*time.Second {
 			t.Fatalf("cancel: %v after %v", err, time.Since(t0))
 		}
 		c.Close()
-		if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); !errors.Is(err, ErrClosed) {
+		if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil); !errors.Is(err, ErrClosed) {
 			t.Fatalf("after close: %v", err)
 		}
 	}
@@ -186,7 +186,7 @@ func TestHTTPAuth(t *testing.T) {
 	tokens := &fakeTokens{token: "expired", next: auth.IssueToken(s.URL)}
 	s.Auth = tokens
 	c := startRemote(t, s)
-	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`))
+	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`), nil)
 	if err != nil || FormatResult(res) != "hola (as tester)" || tokens.refreshes != 1 {
 		t.Fatalf("echo = %+v, %v, refreshes %d", res, err, tokens.refreshes)
 	}
@@ -195,7 +195,7 @@ func TestHTTPAuth(t *testing.T) {
 	tokens.mu.Lock()
 	tokens.next = ""
 	tokens.mu.Unlock()
-	if _, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"x"}`)); !errors.Is(err, ErrAuthRequired) {
+	if _, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"x"}`), nil); !errors.Is(err, ErrAuthRequired) {
 		t.Fatalf("revoked: %v", err)
 	}
 	for _, h := range srv.Authorizations() {
@@ -274,5 +274,21 @@ func TestParseChallenge(t *testing.T) {
 	}
 	if _, p := ParseChallenge(`Bearer realm="a \"quoted\" one"`); p["realm"] != `a "quoted" one` {
 		t.Fatalf("%v", p)
+	}
+}
+
+// Recursos, imagen, progreso y estructurado por HTTP (TASK-056): JSON (las
+// notificaciones convierten la respuesta en flujo), SSE y el transporte
+// antiguo.
+func TestResourcesFilesProgressHTTP(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		srv  *mcptest.Server
+		tr   string
+	}{{"json", &mcptest.Server{}, TransportHTTP}, {"sse", &mcptest.Server{SSE: true}, TransportHTTP}, {"legacy", &mcptest.Server{Legacy: true}, TransportSSE}} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := remote(t, c.srv, c.tr)
+			richChecks(t, newRich(t, s), s.Name)
+		})
 	}
 }

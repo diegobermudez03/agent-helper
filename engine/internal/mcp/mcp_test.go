@@ -1,17 +1,23 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
+	"github.com/diegobermudez03/agent-helper/engine/internal/mcp/mcptest"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -57,25 +63,25 @@ func TestClientToolsAndCalls(t *testing.T) {
 	}
 	ctx := context.Background()
 	ts, err := c.Tools(ctx)
-	if err != nil || len(ts) != 5 {
+	if err != nil || len(ts) != 8 {
 		t.Fatalf("tools = %v, %v", ts, err)
 	}
 	if !ts[0].ReadOnly() || ts[1].ReadOnly() || ts[1].Destructive() || !ts[2].Destructive() {
 		t.Fatalf("hints: %+v", ts)
 	}
-	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`))
+	res, err := c.Call(ctx, "echo", json.RawMessage(`{"text":"hola"}`), nil)
 	if err != nil || res.IsError || FormatResult(res) != "hola" {
 		t.Fatalf("echo = %+v, %v", res, err)
 	}
-	res, err = c.Call(ctx, "fail", nil)
+	res, err = c.Call(ctx, "fail", nil, nil)
 	if err != nil || !res.IsError || FormatResult(res) != "something broke" {
 		t.Fatalf("fail = %+v, %v", res, err)
 	}
-	res, err = c.Call(ctx, "picture", nil)
-	if err != nil || FormatResult(res) != "here is a picture\n[image image/png, 8 bytes, not shown]" {
+	res, err = c.Call(ctx, "picture", nil, nil)
+	if want := fmt.Sprintf("here is a picture\n[image image/png, %d bytes, not shown]", len(mcptest.Picture())); err != nil || FormatResult(res) != want {
 		t.Fatalf("picture = %q, %v", FormatResult(res), err)
 	}
-	_, err = c.Call(ctx, "nope", nil)
+	_, err = c.Call(ctx, "nope", nil, nil)
 	var re *RPCError
 	if !errors.As(err, &re) || re.Code != -32602 {
 		t.Fatalf("unknown tool err = %v", err)
@@ -90,12 +96,12 @@ func TestCallCancelAndClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	t0 := time.Now()
-	_, err := c.Call(ctx, "slow", json.RawMessage(`{"seconds":30}`))
+	_, err := c.Call(ctx, "slow", json.RawMessage(`{"seconds":30}`), nil)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(t0) > 5*time.Second {
 		t.Fatalf("cancel: %v after %v", err, time.Since(t0))
 	}
 	// Sigue vivo y responde.
-	if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); err != nil {
+	if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil); err != nil {
 		t.Fatalf("after cancel: %v", err)
 	}
 	pid := c.t.(*stdioTransport).cmd.Process.Pid
@@ -103,7 +109,7 @@ func TestCallCancelAndClose(t *testing.T) {
 	if alive(pid) {
 		t.Fatalf("process %d still alive after Close", pid)
 	}
-	if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`)); !errors.Is(err, ErrClosed) {
+	if _, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil); !errors.Is(err, ErrClosed) {
 		t.Fatalf("after close: %v", err)
 	}
 }
@@ -140,7 +146,7 @@ func TestShellLaunchKeepsArgs(t *testing.T) {
 	if c.Info().Name != "with space" {
 		t.Fatalf("name = %q", c.Info().Name)
 	}
-	res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"a b"}`))
+	res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"a b"}`), nil)
 	if err != nil || FormatResult(res) != "a b MCP_TEST_SECRET=s3cr3t" {
 		t.Fatalf("echo = %q, %v", FormatResult(res), err)
 	}
@@ -160,7 +166,7 @@ func TestPathFirstFindsServer(t *testing.T) {
 		s := Spec{ID: "srv_p", Name: "p", Command: "bundled-server", Args: []string{"--name", "p", "--env", "PATH"},
 			Env: []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}, Shell: shell, PathFirst: []string{dir}}
 		c := start(t, s)
-		res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`))
+		res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil)
 		if err != nil || !strings.HasPrefix(FormatResult(res), "x PATH="+dir+":") {
 			t.Fatalf("shell %q: echo = %q, %v", shell, FormatResult(res), err)
 		}
@@ -237,7 +243,7 @@ func TestProtocolTools(t *testing.T) {
 	}
 	ctx := context.Background()
 	out, err := reg.Execute(ctx, ListTool, json.RawMessage(`{}`))
-	if err != nil || !strings.Contains(out.Text, "- notes: 5 tools: echo, write_note, slow, fail, picture") || !strings.Contains(out.Text, "- other:") {
+	if err != nil || !strings.Contains(out.Text, "- notes: 8 tools: echo, write_note, slow, fail, picture, progress, structured, linked; has resources") || !strings.Contains(out.Text, "- other:") {
 		t.Fatalf("list = %q, %v", out.Text, err)
 	}
 	out, err = reg.Execute(ctx, ListTool, json.RawMessage(`{"server":"NOTES"}`))
@@ -367,5 +373,159 @@ func TestValidateArgs(t *testing.T) {
 	}
 	if got := Signature(schema); got != `{either: string|number, mode: "a"|"b", n*: integer, opt: string|null, ref: any, tags: [string]}` {
 		t.Errorf("signature = %s", got)
+	}
+}
+
+// richHarness es un Manager con un servidor y una carpeta de archivos, y el
+// progreso que recibe por acción (TASK-056).
+type richHarness struct {
+	m        *Manager
+	reg      *tools.Registry
+	dir      string
+	mu       sync.Mutex
+	progress []Progress
+	cleared  bool
+}
+
+func newRich(t *testing.T, s Spec) *richHarness {
+	h := &richHarness{dir: t.TempDir()}
+	specs := []Spec{s}
+	h.m = NewManager(ManagerConfig{ClientVersion: "t", Catalog: func(context.Context) ([]Spec, error) { return specs, nil },
+		Files: files.New(h.dir), OnProgress: func(ref tools.ActionRef, p *Progress) {
+			if ref.ActionID != "act_1" {
+				t.Errorf("progress for %+v", ref)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if p == nil {
+				h.cleared = true
+				return
+			}
+			h.progress = append(h.progress, *p)
+		}})
+	t.Cleanup(h.m.Close)
+	h.reg = tools.NewRegistry()
+	if err := h.m.Register(h.reg); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *richHarness) run(t *testing.T, tool, args string) (tools.Output, error) {
+	t.Helper()
+	def, _ := h.reg.Get(tool)
+	ctx := tools.WithAction(context.Background(), tools.ActionRef{RunID: "run_1", ActionID: "act_1"})
+	plan, err := def.Effect.Prepare(ctx, json.RawMessage(args))
+	if err != nil {
+		return tools.Output{}, err
+	}
+	raw, _ := json.Marshal(plan)
+	return def.Effect.Execute(ctx, raw)
+}
+
+var savedPath = regexp.MustCompile(`saved as file: (\S+?)\. Use it`)
+
+// richChecks recorre recursos, imagen, progreso y resultados estructurados
+// contra un servidor (stdio o HTTP).
+func richChecks(t *testing.T, h *richHarness, server string) {
+	ctx := context.Background()
+	out, err := h.reg.Execute(ctx, ListTool, json.RawMessage(`{"server":"`+server+`"}`))
+	if err != nil || !strings.Contains(out.Text, "- test://docs/readme Readme (text/markdown): Notes about the test server.") ||
+		!strings.Contains(out.Text, "- test://images/dot.png dot.png (image/png, ") || !strings.Contains(out.Text, `mcp_read {"server":"`+server+`"`) {
+		t.Fatalf("list resources = %q, %v", out.Text, err)
+	}
+	// Leer un recurso de texto.
+	def, _ := h.reg.Get(ReadTool)
+	if def.PermissionClass() != tools.ClassMCP || def.Effect == nil || !def.Guarded() {
+		t.Fatalf("mcp_read def = %+v", def)
+	}
+	plan, err := def.Effect.Prepare(ctx, json.RawMessage(`{"server":"`+server+`","uri":"test://docs/readme"}`))
+	if p, _ := plan.(*ReadPlan); err != nil || p.Name != "Readme" || p.MimeType != "text/markdown" || p.TimeoutSeconds != 60 {
+		t.Fatalf("read plan = %+v, %v", plan, err)
+	}
+	raw, _ := json.Marshal(plan)
+	if st, _ := def.Effect.Status(ctx, raw); st != tools.EffectNotApplied {
+		t.Fatalf("read status = %s", st)
+	}
+	out, err = h.run(t, ReadTool, `{"server":"`+server+`","uri":"test://docs/readme"}`)
+	if err != nil || out.Text != "[resource test://docs/readme (text/markdown)]\n"+mcptest.ReadmeText || out.External != "MCP "+server {
+		t.Fatalf("read readme = %+v, %v", out, err)
+	}
+	if _, err := h.run(t, ReadTool, `{"server":"`+server+`","uri":"test://nope"}`); err == nil || !strings.Contains(err.Error(), "Resource not found") {
+		t.Fatalf("read missing = %v", err)
+	}
+	// Recurso binario: se guarda con sus bytes exactos.
+	out, err = h.run(t, ReadTool, `{"server":"`+server+`","uri":"test://images/dot.png"}`)
+	checkSaved(t, h, out, err, "resource test://images/dot.png image/png")
+	// Imagen en el resultado de una herramienta.
+	out, err = h.run(t, CallTool, `{"server":"`+server+`","tool":"picture"}`)
+	checkSaved(t, h, out, err, "image image/png")
+	if !strings.HasPrefix(out.Text, "here is a picture\n") {
+		t.Fatalf("picture = %q", out.Text)
+	}
+	// Enlace a un recurso: dice cómo leerlo.
+	out, err = h.run(t, CallTool, `{"server":"`+server+`","tool":"linked"}`)
+	if err != nil || !strings.Contains(out.Text, `[resource link: readme.md test://docs/readme (text/markdown); read it with mcp_read {"server":"`+server+`","uri":"test://docs/readme"}]`) {
+		t.Fatalf("linked = %q, %v", out.Text, err)
+	}
+	// structuredContent aparte del texto.
+	out, err = h.run(t, CallTool, `{"server":"`+server+`","tool":"structured"}`)
+	if err != nil || out.Text != "the sum is 5\nStructured result (JSON):\n{\"sum\":5}" {
+		t.Fatalf("structured = %q, %v", out.Text, err)
+	}
+	// Progreso: llega mientras corre y el resultado trae el último.
+	out, err = h.run(t, CallTool, `{"server":"`+server+`","tool":"progress","arguments":{"steps":3,"delay_ms":50}}`)
+	if err != nil || out.Text != "done after 3 steps\n[last progress from the server: 3 of 3: step 3]" {
+		t.Fatalf("progress = %q, %v", out.Text, err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.progress) != 3 || h.progress[0] != (Progress{Progress: 1, Total: 3, Message: "step 1"}) || !h.cleared {
+		t.Fatalf("progress seen = %+v, cleared %v", h.progress, h.cleared)
+	}
+}
+
+func checkSaved(t *testing.T, h *richHarness, out tools.Output, err error, what string) {
+	t.Helper()
+	m := savedPath.FindStringSubmatch(out.Text)
+	if err != nil || m == nil || !strings.Contains(out.Text, "["+what+", ") {
+		t.Fatalf("saved = %q, %v", out.Text, err)
+	}
+	p := m[1]
+	if filepath.Dir(p) != filepath.Join(h.dir, "run_1") || filepath.Ext(p) != ".png" {
+		t.Fatalf("path = %s", p)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(b, mcptest.Picture()) {
+		t.Fatalf("saved bytes = %v, %v", b, err)
+	}
+	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", st.Mode())
+	}
+	if q, err := exec.Command("xattr", "-p", "com.apple.quarantine", p).CombinedOutput(); err == nil {
+		t.Fatalf("quarantine on the saved file: %s", q)
+	}
+}
+
+func TestResourcesFilesProgressStdio(t *testing.T) {
+	h := newRich(t, spec("rich"))
+	richChecks(t, h, "rich")
+}
+
+func TestNoResources(t *testing.T) {
+	// Sin carpeta de archivos ni acción: lo binario se describe sin guardar.
+	specs := []Spec{spec("plain")}
+	m := newManager(t, &specs)
+	res := &CallResult{Content: []Content{{Type: "image", MimeType: "image/png", Data: mcptest.PictureBase64}}, StructuredContent: json.RawMessage(`{"a":1}`)}
+	if got := m.format(context.Background(), "plain", res); !strings.Contains(got, "not shown") || !strings.Contains(got, `{"a":1}`) {
+		t.Fatalf("format = %q", got)
+	}
+	// El texto que ya es el JSON estructurado no se repite.
+	res = &CallResult{Content: []Content{{Type: "text", Text: "{ \"a\": 1 }"}}, StructuredContent: json.RawMessage(`{"a":1}`)}
+	if got := FormatResult(res); got != `{ "a": 1 }` {
+		t.Fatalf("dup = %q", got)
+	}
+	if got := FormatResult(&CallResult{StructuredContent: json.RawMessage(`{"a": 1}`)}); got != `{"a":1}` {
+		t.Fatalf("only structured = %q", got)
 	}
 }

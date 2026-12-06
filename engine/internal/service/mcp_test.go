@@ -65,7 +65,7 @@ func TestMCPOverAPI(t *testing.T) {
 	}
 	var test api.MCPTestResult
 	h.must(api.MethodMCPTest, api.MCPServerParams{ID: srv.ID}, &test)
-	if !test.OK || test.ServerName != "notes-server" || len(test.Tools) != 5 || !test.Tools[0].ReadOnly || !strings.Contains(test.Stderr, "starting") {
+	if !test.OK || test.ServerName != "notes-server" || len(test.Tools) != 8 || !test.Tools[0].ReadOnly || !strings.Contains(test.Stderr, "starting") {
 		t.Fatalf("test %+v", test)
 	}
 
@@ -84,7 +84,7 @@ func TestMCPOverAPI(t *testing.T) {
 	r := h.startRun(c.ID, "usa el MCP")
 
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
-	if !strings.Contains(d.Actions[0].Output, "- notes (notes-server): 5 tools: echo, write_note, slow, fail, picture") {
+	if !strings.Contains(d.Actions[0].Output, "- notes (notes-server): 8 tools: echo, write_note, slow, fail, picture, progress, structured, linked") {
 		t.Fatalf("mcp_list %+v", d.Actions[0])
 	}
 	if !strings.Contains(d.Actions[1].Output, "- write_note {path*: string, text*: string}: Write a note") {
@@ -123,7 +123,7 @@ func TestMCPOverAPI(t *testing.T) {
 	}
 	var list api.MCPServersResult
 	h.must(api.MethodMCPList, struct{}{}, &list)
-	if len(list.Servers) != 1 || !list.Servers[0].Running || list.Servers[0].Tools != 5 || list.Servers[0].ServerName != "notes-server" || !list.SecretsSupported {
+	if len(list.Servers) != 1 || !list.Servers[0].Running || list.Servers[0].Tools != 8 || list.Servers[0].ServerName != "notes-server" || !list.SecretsSupported {
 		t.Fatalf("list %+v", list)
 	}
 

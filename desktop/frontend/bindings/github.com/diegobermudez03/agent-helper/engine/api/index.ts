@@ -11,6 +11,7 @@ export type {
     Handoff,
     Header,
     Process,
+    Progress,
     Project,
     Proposal,
     ProposalFile,

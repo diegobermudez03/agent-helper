@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -92,6 +93,9 @@ type Config struct {
 	// UserAgent por defecto, si la IA no manda uno.
 	UserAgent string
 	Now       func() time.Time
+	// Files guarda los cuerpos binarios como archivos de la tarea
+	// (TASK-056). nil = se describen sin guardarlos.
+	Files *files.Store
 }
 
 // Client hace las peticiones.
@@ -121,7 +125,7 @@ func (c *Client) Register(reg *tools.Registry) error {
 		Name: Tool,
 		Description: "Make an HTTP request (an API call, a web page, a local server) and get the status, headers and body as text. " +
 			"The user sees the method, URL, headers and body before it is sent. Nothing is added for you: no cookies or credentials. " +
-			"Redirects to another site are not followed: you get the Location and can request it in a new call. Long bodies are cut; binary bodies are not shown (save them with curl via run_command).",
+			"Redirects to another site are not followed: you get the Location and can request it in a new call. Long bodies are cut; binary bodies (images, PDFs, archives) are saved as files and you get their path.",
 		Params: &tools.Schema{Type: "object", Required: []string{"method", "url"}, Properties: map[string]*tools.Schema{
 			"method":          {Type: "string", Description: "HTTP method.", Enum: Methods},
 			"url":             {Type: "string", Description: "Full http:// or https:// URL, query string included.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxURLChars)},
@@ -226,14 +230,60 @@ func (c *Client) Do(ctx context.Context, p *Plan) (tools.Output, error) {
 		return tools.Output{}, c.sendErr(ctx, p, err)
 	}
 	defer resp.Body.Close()
-	shown, total, complete, rerr := readBody(resp.Body)
-	if rerr != nil && !errors.Is(rerr, io.EOF) {
+	shown, err := io.ReadAll(io.LimitReader(resp.Body, MaxShownBody))
+	var saved string
+	var total int64
+	complete := true
+	if err == nil && len(shown) > 0 && c.cfg.Files != nil && !isText(resp.Header.Get("Content-Type"), shown) {
+		// Binario: se lee entero (hasta el tope de archivos) y se guarda.
+		var rest []byte
+		rest, err = io.ReadAll(io.LimitReader(resp.Body, files.MaxBytes-MaxShownBody+1))
+		all := append(shown, rest...)
+		total = int64(len(all))
+		if err == nil {
+			saved = c.save(ctx, resp, all)
+			if total > files.MaxBytes {
+				var n int64
+				n, err = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxCountedBody))
+				total += n
+				complete = false
+			}
+		}
+	} else if err == nil {
+		var n int64
+		total = int64(len(shown))
+		n, err = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxCountedBody-MaxShownBody+1))
+		total += n
+		complete = total <= MaxCountedBody
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
 		if ctx.Err() != nil {
 			return tools.Output{}, c.sendErr(ctx, p, ctx.Err())
 		}
-		return tools.Output{}, errf("the response body could not be read completely: %v", rerr)
+		return tools.Output{}, errf("the response body could not be read completely: %v", err)
 	}
-	return format(p, resp, shown, total, complete, c.cfg.Now().Sub(start)), nil
+	return format(p, resp, shown, total, complete, c.cfg.Now().Sub(start), saved), nil
+}
+
+// save guarda un cuerpo binario y devuelve la línea para la IA ("" si no
+// se guardó: format lo describe sin más).
+func (c *Client) save(ctx context.Context, resp *http.Response, body []byte) string {
+	if len(body) > files.MaxBytes {
+		return ""
+	}
+	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		mt = ""
+	}
+	name := resp.Request.URL.Path
+	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
+		name = params["filename"]
+	}
+	f, err := c.cfg.Files.Save(ctx, name, mt, body)
+	if err != nil {
+		return ""
+	}
+	return f.Describe("binary body")
 }
 
 func (c *Client) sendErr(ctx context.Context, p *Plan, err error) error {
@@ -257,19 +307,6 @@ func (c *Client) sendErr(ctx context.Context, p *Plan, err error) error {
 	return errf("request failed: %v", err)
 }
 
-// readBody lee hasta MaxShownBody para mostrar y sigue contando hasta
-// MaxCountedBody para informar del tamaño.
-func readBody(r io.Reader) (shown []byte, total int64, complete bool, err error) {
-	shown, err = io.ReadAll(io.LimitReader(r, MaxShownBody))
-	total = int64(len(shown))
-	if err != nil {
-		return shown, total, false, err
-	}
-	n, err := io.Copy(io.Discard, io.LimitReader(r, MaxCountedBody-MaxShownBody+1))
-	total += n
-	return shown, total, total <= MaxCountedBody, err
-}
-
 // Status dice, tras un corte, si se puede repetir la petición: los métodos
 // que no cambian nada sí; los demás quedan para el usuario.
 func (c *Client) Status(_ context.Context, p *Plan) (tools.EffectState, error) {
@@ -279,7 +316,7 @@ func (c *Client) Status(_ context.Context, p *Plan) (tools.EffectState, error) {
 	return tools.EffectUnknown, nil
 }
 
-func format(p *Plan, resp *http.Response, body []byte, total int64, complete bool, took time.Duration) tools.Output {
+func format(p *Plan, resp *http.Response, body []byte, total int64, complete bool, took time.Duration, saved string) tools.Output {
 	var out strings.Builder
 	fmt.Fprintf(&out, "HTTP %s (%s %s, %d ms)\n", resp.Status, p.Method, resp.Request.URL, took.Milliseconds())
 	if final := resp.Request.URL.String(); final != p.URL {
@@ -316,6 +353,8 @@ func format(p *Plan, resp *http.Response, body []byte, total int64, complete boo
 	switch {
 	case total == 0:
 		out.WriteString("[empty body]\n")
+	case saved != "":
+		out.WriteString(saved + "\n")
 	case !isText(ctype, body):
 		if ctype == "" {
 			ctype = "unknown type"

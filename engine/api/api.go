@@ -816,6 +816,11 @@ type Effect struct {
 	ArgumentsTruncated bool   `json:"arguments_truncated,omitempty"`
 	ReadOnly           bool   `json:"read_only,omitempty"`
 	Destructive        bool   `json:"destructive,omitempty"`
+	// Resource: la lectura de un recurso del servidor (mcp_read, TASK-056),
+	// con su nombre y su tipo si el servidor los lista. Tool queda vacío.
+	Resource         string `json:"resource,omitempty"`
+	ResourceName     string `json:"resource_name,omitempty"`
+	ResourceMimeType string `json:"resource_mime_type,omitempty"`
 
 	// Connector: un conector que propone la IA (kind "connector", TASK-055).
 	Connector *Connector `json:"connector,omitempty"`
@@ -933,6 +938,17 @@ type Action struct {
 	Guard []string `json:"guard,omitempty"`
 	// Reason es el motivo que el usuario escribió al rechazarla (TASK-051).
 	Reason string `json:"reason,omitempty"`
+	// Progress es el último progreso que mandó el servidor MCP mientras la
+	// acción corre (state started; TASK-056).
+	Progress *Progress `json:"progress,omitempty"`
+}
+
+// Progress es el progreso de una llamada a un conector en curso. Total es 0
+// si el servidor no lo sabe.
+type Progress struct {
+	Progress float64 `json:"progress"`
+	Total    float64 `json:"total,omitempty"`
+	Message  string  `json:"message,omitempty"`
 }
 
 // RunDetail responde a runs.get.

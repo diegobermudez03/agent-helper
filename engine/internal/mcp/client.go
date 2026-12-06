@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -188,15 +189,18 @@ type Client struct {
 	spec Spec
 	t    transport
 
-	mu       sync.Mutex
-	nextID   int64
-	pending  map[string]chan response
-	closed   bool
-	exitErr  error
-	tools    []Tool
-	toolsOK  bool
-	inflight int
-	lastUsed time.Time
+	mu      sync.Mutex
+	nextID  int64
+	pending map[string]chan response
+	closed  bool
+	exitErr error
+	tools   []Tool
+	toolsOK bool
+	// resources: el servidor declaró la capacidad de recursos.
+	resources bool
+	progress  map[string]func(Progress) // progressToken → quién escucha
+	inflight  int
+	lastUsed  time.Time
 
 	done     chan struct{} // se cierra cuando el transporte terminó
 	doneOnce sync.Once
@@ -204,7 +208,7 @@ type Client struct {
 }
 
 func newClient(spec Spec) *Client {
-	return &Client{spec: spec, pending: map[string]chan response{}, done: make(chan struct{}), lastUsed: time.Now()}
+	return &Client{spec: spec, pending: map[string]chan response{}, progress: map[string]func(Progress){}, done: make(chan struct{}), lastUsed: time.Now()}
 }
 
 // Start lanza el servidor (o se conecta a él) y hace el saludo de MCP
@@ -304,7 +308,8 @@ func (c *Client) initialize(ctx context.Context, clientVersion string) error {
 		ServerInfo      ServerInfo `json:"serverInfo"`
 		Instructions    string     `json:"instructions"`
 		Capabilities    struct {
-			Tools *json.RawMessage `json:"tools"`
+			Tools     *json.RawMessage `json:"tools"`
+			Resources *json.RawMessage `json:"resources"`
 		} `json:"capabilities"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
@@ -322,11 +327,12 @@ func (c *Client) initialize(ctx context.Context, clientVersion string) error {
 	if h, ok := c.t.(*httpTransport); ok {
 		h.setProtocol(res.ProtocolVersion)
 	}
+	c.mu.Lock()
 	if res.Capabilities.Tools == nil {
-		c.mu.Lock()
 		c.toolsOK = true // sin herramientas: no hace falta preguntar
-		c.mu.Unlock()
 	}
+	c.resources = res.Capabilities.Resources != nil && string(*res.Capabilities.Resources) != "null"
+	c.mu.Unlock()
 	return c.notify("notifications/initialized", nil)
 }
 
@@ -410,14 +416,30 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 	return all, nil
 }
 
+// Progress es una notificación de progreso del servidor
+// (notifications/progress) durante una petición. Total es 0 si el servidor
+// no lo sabe.
+type Progress struct {
+	Progress float64 `json:"progress"`
+	Total    float64 `json:"total,omitempty"`
+	Message  string  `json:"message,omitempty"`
+}
+
 // Call llama una herramienta (tools/call). Si ctx se cancela, avisa al
 // servidor (notifications/cancelled) y devuelve el error del contexto: la
-// llamada pudo haber ocurrido o no.
-func (c *Client) Call(ctx context.Context, tool string, args json.RawMessage) (*CallResult, error) {
+// llamada pudo haber ocurrido o no. onProgress, si no es nil, recibe las
+// notificaciones de progreso del servidor mientras la llamada corre.
+func (c *Client) Call(ctx context.Context, tool string, args json.RawMessage, onProgress func(Progress)) (*CallResult, error) {
 	if len(bytes.TrimSpace(args)) == 0 || string(bytes.TrimSpace(args)) == "null" {
 		args = json.RawMessage("{}")
 	}
-	raw, err := c.request(ctx, "tools/call", map[string]any{"name": tool, "arguments": args})
+	params := map[string]any{"name": tool, "arguments": args}
+	if onProgress != nil {
+		token := c.progressToken(onProgress)
+		defer c.dropProgress(token)
+		params["_meta"] = map[string]any{"progressToken": token}
+	}
+	raw, err := c.request(ctx, "tools/call", params)
 	if err != nil {
 		return nil, err
 	}
@@ -426,6 +448,118 @@ func (c *Client) Call(ctx context.Context, tool string, args json.RawMessage) (*
 		return nil, fmt.Errorf("tools/call: invalid result: %w", err)
 	}
 	return &res, nil
+}
+
+var progressSeq atomic.Int64
+
+func (c *Client) progressToken(fn func(Progress)) string {
+	token := "ah-" + strconv.FormatInt(progressSeq.Add(1), 10)
+	c.mu.Lock()
+	c.progress[token] = fn
+	c.mu.Unlock()
+	return token
+}
+
+func (c *Client) dropProgress(token string) {
+	c.mu.Lock()
+	delete(c.progress, token)
+	c.mu.Unlock()
+}
+
+// onProgress entrega una notificación de progreso a quien la espera.
+func (c *Client) onProgress(params json.RawMessage) {
+	var p struct {
+		Token    json.RawMessage `json:"progressToken"`
+		Progress float64         `json:"progress"`
+		Total    float64         `json:"total"`
+		Message  string          `json:"message"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return
+	}
+	var token string
+	if json.Unmarshal(p.Token, &token) != nil {
+		token = string(bytes.TrimSpace(p.Token)) // un servidor que lo devuelve como número
+	}
+	c.mu.Lock()
+	fn := c.progress[token]
+	c.mu.Unlock()
+	if fn != nil {
+		fn(Progress{Progress: p.Progress, Total: p.Total, Message: p.Message})
+	}
+}
+
+// Resource es un recurso del servidor (resources/list).
+type Resource struct {
+	URI         string `json:"uri"`
+	Name        string `json:"name,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	MimeType    string `json:"mimeType,omitempty"`
+	Size        int64  `json:"size,omitempty"`
+}
+
+// HasResources dice si el servidor declaró que tiene recursos.
+func (c *Client) HasResources() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.resources
+}
+
+// Resources lista los recursos del servidor (resources/list, con paginación
+// hasta max).
+func (c *Client) Resources(ctx context.Context, max int) ([]Resource, bool, error) {
+	if !c.HasResources() {
+		return nil, false, nil
+	}
+	var all []Resource
+	cursor := ""
+	for page := 0; page < 20; page++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		raw, err := c.request(ctx, "resources/list", params)
+		if err != nil {
+			return nil, false, fmt.Errorf("resources/list: %w", err)
+		}
+		var res struct {
+			Resources  []Resource `json:"resources"`
+			NextCursor string     `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return nil, false, fmt.Errorf("resources/list: invalid result: %w", err)
+		}
+		for _, r := range res.Resources {
+			if r.URI == "" {
+				continue
+			}
+			if len(all) == max {
+				return all, true, nil
+			}
+			all = append(all, r)
+		}
+		if res.NextCursor == "" || res.NextCursor == cursor {
+			break
+		}
+		cursor = res.NextCursor
+	}
+	return all, false, nil
+}
+
+// ReadResource lee un recurso (resources/read).
+func (c *Client) ReadResource(ctx context.Context, uri string) ([]ResourceValue, error) {
+	raw, err := c.request(ctx, "resources/read", map[string]any{"uri": uri})
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Contents []ResourceValue `json:"contents"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, fmt.Errorf("resources/read: invalid result: %w", err)
+	}
+	return res.Contents, nil
 }
 
 // request manda una petición y espera su respuesta.
@@ -503,10 +637,13 @@ func (c *Client) handle(line []byte) {
 	case m.Method != "" && len(m.ID) > 0:
 		c.answer(m)
 	case m.Method != "":
-		if m.Method == "notifications/tools/list_changed" {
+		switch m.Method {
+		case "notifications/tools/list_changed":
 			c.mu.Lock()
 			c.toolsOK, c.tools = false, nil
 			c.mu.Unlock()
+		case "notifications/progress":
+			c.onProgress(m.Params)
 		}
 	case len(m.ID) > 0:
 		key := string(bytes.Trim(bytes.TrimSpace(m.ID), `"`))

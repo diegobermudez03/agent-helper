@@ -103,7 +103,7 @@ func TestRemoteMCPSignIn(t *testing.T) {
 		t.Fatalf("mcp.list leaks a token: %s", raw)
 	}
 	h.must(api.MethodMCPTest, api.MCPServerParams{ID: s.ID}, &test)
-	if !test.OK || test.ServerName != "remote-notes" || len(test.Tools) != 5 {
+	if !test.OK || test.ServerName != "remote-notes" || len(test.Tools) != 8 {
 		t.Fatalf("test after sign-in %+v", test)
 	}
 
@@ -115,7 +115,7 @@ func TestRemoteMCPSignIn(t *testing.T) {
 	_, c1 := h.chat("script:r1")
 	r1 := h.startRun(c1.ID, "usa el conector")
 	d = h.waitState(r1.ID, api.RunAwaitingApproval)
-	if !strings.Contains(d.Actions[0].Output, "- notas (remote-notes): 5 tools: echo") {
+	if !strings.Contains(d.Actions[0].Output, "- notas (remote-notes): 8 tools: echo") {
 		t.Fatalf("mcp_list %+v", d.Actions[0])
 	}
 	if e := d.Actions[1].Effect; e == nil || e.Kind != "mcp" || e.Server != "notas" || e.Tool != "echo" {

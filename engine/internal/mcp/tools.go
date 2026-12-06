@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -18,6 +20,7 @@ import (
 const (
 	ListTool = "mcp_list"
 	CallTool = "mcp_call"
+	ReadTool = "mcp_read"
 )
 
 // Límites de lo que se muestra a la IA y de las llamadas.
@@ -31,6 +34,9 @@ const (
 	maxToolNames       = 80
 	maxPlanDesc        = 1 << 10
 	MaxArgsBytes       = 256 << 10
+	MaxURIChars        = 2048
+	maxResourcesShown  = 50
+	maxProgressMessage = 200
 )
 
 // ListArgs son los argumentos de mcp_list.
@@ -45,6 +51,23 @@ type CallArgs struct {
 	Tool           string          `json:"tool"`
 	Arguments      json.RawMessage `json:"arguments"`
 	TimeoutSeconds int             `json:"timeout_seconds"`
+}
+
+// ReadArgs son los argumentos de mcp_read.
+type ReadArgs struct {
+	Server         string `json:"server"`
+	URI            string `json:"uri"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
+
+// ReadPlan es una lectura de recurso validada, lista para aprobar.
+type ReadPlan struct {
+	ServerID       string `json:"server_id"`
+	Server         string `json:"server"`
+	URI            string `json:"uri"`
+	Name           string `json:"name,omitempty"`
+	MimeType       string `json:"mime_type,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
 }
 
 // CallPlan es una llamada validada, lista para aprobar: lo que ve el usuario
@@ -80,6 +103,20 @@ func (m *Manager) Register(reg *tools.Registry) error {
 		}},
 		Run:   tools.Typed(m.list),
 		Class: tools.ClassRead,
+	}); err != nil {
+		return err
+	}
+	if err := reg.Register(tools.Definition{
+		Name: ReadTool,
+		Description: "Read a resource of an MCP server (a file, document or record it exposes; mcp_list with server lists them, and tool results can link to them). " +
+			"Text comes back as text; images and other binary content are saved as files and you get their path.",
+		Params: &tools.Schema{Type: "object", Required: []string{"server", "uri"}, Properties: map[string]*tools.Schema{
+			"server":          {Type: "string", Description: "Server name.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(100)},
+			"uri":             {Type: "string", Description: "Resource URI, exactly as the server gave it.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxURIChars)},
+			"timeout_seconds": {Type: "integer", Description: "Default 60.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxCallTimeout / time.Second))},
+		}},
+		Effect: tools.TypedEffect(m.PrepareRead, m.ExecuteRead, m.readStatus),
+		Class:  tools.ClassMCP,
 	}); err != nil {
 		return err
 	}
@@ -209,6 +246,23 @@ func (m *Manager) list(ctx context.Context, a ListArgs) (tools.Output, error) {
 	for _, t := range ts {
 		fmt.Fprintf(&b, "- %s %s: %s%s\n", t.Name, Signature(t.InputSchema), clip(oneLine(t.Description), maxListDesc), hint(t))
 	}
+	if c.HasResources() {
+		rs, more, err := c.Resources(ctx, maxResourcesShown)
+		switch {
+		case err != nil:
+			fmt.Fprintf(&b, "Resources: could not list them (%v)\n", err)
+		case len(rs) == 0:
+			b.WriteString("Resources: none listed (tool results may still link to some)\n")
+		default:
+			fmt.Fprintf(&b, "Resources (read one with mcp_read {\"server\":%q,\"uri\":\"<uri>\"}):\n", s.Name)
+			for _, r := range rs {
+				b.WriteString("- " + describeResource(r) + "\n")
+			}
+			if more {
+				fmt.Fprintf(&b, "[more than %d resources; only the first %d are listed]\n", maxResourcesShown, maxResourcesShown)
+			}
+		}
+	}
 	// Las descripciones e instrucciones las escribe el servidor (ADR-0029).
 	return tools.Output{Text: b.String(), External: Source(s.Name, "")}, nil
 }
@@ -246,11 +300,43 @@ func (m *Manager) listServers(ctx context.Context) (tools.Output, error) {
 				label += " (" + info.Name + ")"
 			}
 			lines[i] = fmt.Sprintf("- %s: %d tools: %s", label, len(ts), toolNames(ts, maxToolNames))
+			if c.HasResources() {
+				lines[i] += "; has resources (mcp_list with \"server\" lists them)"
+			}
 		}()
 	}
 	wg.Wait()
 	return tools.Output{Text: "MCP servers connected by the user (mcp_list with \"server\" shows a server's tools and their arguments):\n" +
 		strings.Join(lines, "\n") + "\n"}, nil
+}
+
+func describeResource(r Resource) string {
+	s := r.URI
+	name := firstNonEmpty(r.Title, r.Name)
+	if name != "" && name != r.URI {
+		s += " " + clip(oneLine(name), 100)
+	}
+	var meta []string
+	if r.MimeType != "" {
+		meta = append(meta, r.MimeType)
+	}
+	if r.Size > 0 {
+		meta = append(meta, files.Size(int(min(r.Size, 1<<40))))
+	}
+	if len(meta) > 0 {
+		s += " (" + strings.Join(meta, ", ") + ")"
+	}
+	if d := strings.TrimSpace(r.Description); d != "" {
+		s += ": " + clip(oneLine(d), maxListDesc)
+	}
+	return s
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func findTool(ts []Tool, name string) (Tool, bool) {
@@ -370,9 +456,25 @@ func (m *Manager) Execute(ctx context.Context, p *CallPlan) (tools.Output, error
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
 	var res *CallResult
+	var last *Progress
+	var lastMu sync.Mutex
+	ref, hasRef := tools.ActionFrom(ctx)
+	live := hasRef && m.cfg.OnProgress != nil
+	onProgress := func(pr Progress) {
+		pr.Message = clip(oneLine(pr.Message), maxProgressMessage)
+		lastMu.Lock()
+		last = &pr
+		lastMu.Unlock()
+		if live {
+			m.cfg.OnProgress(ref, &pr)
+		}
+	}
+	if live {
+		defer m.cfg.OnProgress(ref, nil)
+	}
 	err = m.withClient(cctx, *spec, func(c *Client) error {
 		var err error
-		res, err = c.Call(cctx, p.Tool, p.Arguments)
+		res, err = c.Call(cctx, p.Tool, p.Arguments, onProgress)
 		return err
 	})
 	if err != nil {
@@ -396,16 +498,18 @@ func (m *Manager) Execute(ctx context.Context, p *CallPlan) (tools.Output, error
 		}
 		return tools.Output{}, errf("the call to %s/%s failed: %v", p.Server, p.Tool, err)
 	}
-	text := FormatResult(res)
+	text := m.format(ctx, p.Server, res)
+	if text == "" {
+		text = map[bool]string{true: "(no details)", false: "(the tool returned no content)"}[res.IsError]
+	}
+	lastMu.Lock()
+	if last != nil {
+		text += "\n" + describeProgress(*last)
+	}
+	lastMu.Unlock()
 	if res.IsError {
-		if text == "" {
-			text = "(no details)"
-		}
 		return tools.Output{}, &tools.ExternalError{Source: Source(p.Server, p.Tool),
 			Err: errf("the tool %s/%s reported an error: %s", p.Server, p.Tool, text)}
-	}
-	if text == "" {
-		text = "(the tool returned no content)"
 	}
 	return tools.Output{Text: text, External: Source(p.Server, p.Tool)}, nil
 }
@@ -419,40 +523,224 @@ func (m *Manager) status(_ context.Context, p *CallPlan) (tools.EffectState, err
 	return tools.EffectUnknown, nil
 }
 
-// FormatResult pasa el resultado de una herramienta a texto para la IA. Lo
-// binario (imágenes, audio, recursos con blob) se describe sin incluirlo.
+// describeProgress es la línea del último progreso que mandó el servidor.
+func describeProgress(p Progress) string {
+	s := "[last progress from the server: " + fmtNum(p.Progress)
+	if p.Total > 0 {
+		s += " of " + fmtNum(p.Total)
+	}
+	if p.Message != "" {
+		s += ": " + p.Message
+	}
+	return s + "]"
+}
+
+// FormatResult pasa el resultado de una herramienta a texto para la IA sin
+// guardar nada: lo binario se describe sin incluirlo.
 func FormatResult(r *CallResult) string {
+	return formatResult(context.Background(), nil, "", r)
+}
+
+func (m *Manager) format(ctx context.Context, server string, r *CallResult) string {
+	return formatResult(ctx, m.cfg.Files, server, r)
+}
+
+// formatResult pasa el resultado de una herramienta a texto para la IA. Lo
+// binario (imágenes, audio, recursos con blob) se guarda como archivo con
+// fs (TASK-056) y la IA recibe su ruta; sin fs, o si no se puede guardar,
+// se describe sin incluirlo. structuredContent va aparte, como JSON, salvo
+// que un texto del resultado ya sea ese mismo JSON.
+func formatResult(ctx context.Context, fs *files.Store, server string, r *CallResult) string {
 	var parts []string
 	for _, c := range r.Content {
 		switch c.Type {
 		case "text":
 			parts = append(parts, c.Text)
 		case "image", "audio":
-			parts = append(parts, fmt.Sprintf("[%s %s, %s, not shown]", c.Type, c.MimeType, size(base64Len(c.Data))))
+			parts = append(parts, binaryPart(ctx, fs, c.Type, c.Name, c.MimeType, c.Data))
 		case "resource_link":
-			parts = append(parts, fmt.Sprintf("[resource link: %s %s]", c.Name, c.URI))
+			parts = append(parts, resourceLink(server, c))
 		case "resource":
 			if c.Resource == nil {
 				continue
 			}
-			if c.Resource.Text != "" || c.Resource.Blob == "" {
-				parts = append(parts, fmt.Sprintf("[resource %s]\n%s", c.Resource.URI, c.Resource.Text))
-			} else {
-				parts = append(parts, fmt.Sprintf("[resource %s (%s, %s), not shown]", c.Resource.URI, c.Resource.MimeType, size(base64Len(c.Resource.Blob))))
-			}
+			parts = append(parts, resourceValue(ctx, fs, *c.Resource))
 		default:
 			parts = append(parts, fmt.Sprintf("[%s content, not shown]", c.Type))
 		}
 	}
-	if len(parts) == 0 && len(r.StructuredContent) > 0 {
-		var v any
-		if json.Unmarshal(r.StructuredContent, &v) == nil {
-			if b, err := json.Marshal(v); err == nil {
-				return string(b)
-			}
+	if sc := compactJSON(r.StructuredContent); sc != "" {
+		if len(parts) == 0 {
+			return sc
+		}
+		dup := false
+		for _, c := range r.Content {
+			dup = dup || (c.Type == "text" && compactJSON(json.RawMessage(c.Text)) == sc)
+		}
+		if !dup {
+			parts = append(parts, "Structured result (JSON):\n"+sc)
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+func compactJSON(raw json.RawMessage) string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return ""
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil || v == nil {
+		return ""
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func resourceLink(server string, c Content) string {
+	name := c.Name
+	if name == "" {
+		name = c.URI
+	}
+	s := fmt.Sprintf("[resource link: %s %s", clip(oneLine(name), 100), c.URI)
+	if c.MimeType != "" {
+		s += " (" + c.MimeType + ")"
+	}
+	if server != "" {
+		s += fmt.Sprintf(`; read it with mcp_read {"server":%q,"uri":%q}`, server, c.URI)
+	}
+	return s + "]"
+}
+
+// resourceValue es un recurso con su contenido (incrustado en un resultado
+// o leído con mcp_read).
+func resourceValue(ctx context.Context, fs *files.Store, v ResourceValue) string {
+	if v.Blob == "" {
+		head := "[resource " + v.URI
+		if v.MimeType != "" {
+			head += " (" + v.MimeType + ")"
+		}
+		return head + "]\n" + v.Text
+	}
+	return binaryPart(ctx, fs, "resource "+v.URI, v.URI, v.MimeType, v.Blob)
+}
+
+// binaryPart guarda datos en base64 como archivo y lo describe.
+func binaryPart(ctx context.Context, fs *files.Store, what, name, mimeType, data string) string {
+	n := base64Len(data)
+	if fs != nil {
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(data))
+		if err != nil {
+			return fmt.Sprintf("[%s %s, %s: the server sent invalid base64, not saved]", what, mimeType, size(n))
+		}
+		f, err := fs.Save(ctx, name, mimeType, raw)
+		if err == nil {
+			return f.Describe(what)
+		}
+		if !errors.Is(err, files.ErrUnavailable) {
+			return fmt.Sprintf("[%s %s, %s, not shown: could not save it (%v)]", what, mimeType, size(len(raw)), err)
+		}
+	}
+	return fmt.Sprintf("[%s %s, %s, not shown]", what, mimeType, size(n))
+}
+
+// PrepareRead valida la lectura de un recurso sin hacerla: el servidor
+// existe y tiene recursos.
+func (m *Manager) PrepareRead(ctx context.Context, a ReadArgs) (*ReadPlan, error) {
+	s, _, err := m.find(ctx, a.Server)
+	if err != nil {
+		return nil, err
+	}
+	uri := strings.TrimSpace(a.URI)
+	if uri == "" || len(uri) > MaxURIChars || strings.ContainsAny(uri, "\r\n\x00") {
+		return nil, errf("uri must be one line of at most %d characters, as the server gave it", MaxURIChars)
+	}
+	var c *Client
+	if err := m.withClient(ctx, s, func(cl *Client) error { c = cl; return nil }); err != nil {
+		return nil, startErr(s, err)
+	}
+	if !c.HasResources() {
+		return nil, errf("the MCP server %q has no resources; use its tools (mcp_list {\"server\":%q})", s.Name, s.Name)
+	}
+	timeout := a.TimeoutSeconds
+	if timeout == 0 {
+		timeout = int(DefaultCallTimeout / time.Second)
+	}
+	p := &ReadPlan{ServerID: s.ID, Server: s.Name, URI: uri, TimeoutSeconds: timeout}
+	// El nombre y el tipo, si el servidor lo lista (solo para la tarjeta).
+	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if rs, _, err := c.Resources(lctx, 500); err == nil {
+		for _, r := range rs {
+			if r.URI == uri {
+				p.Name, p.MimeType = clip(oneLine(firstNonEmpty(r.Title, r.Name)), 200), r.MimeType
+				break
+			}
+		}
+	}
+	return p, nil
+}
+
+// ExecuteRead lee el recurso aprobado.
+func (m *Manager) ExecuteRead(ctx context.Context, p *ReadPlan) (tools.Output, error) {
+	spec, err := m.specByID(ctx, p.ServerID, p.Server)
+	if err != nil {
+		return tools.Output{}, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSeconds)*time.Second)
+	defer cancel()
+	var contents []ResourceValue
+	err = m.withClient(cctx, spec, func(c *Client) error {
+		var err error
+		contents, err = c.ReadResource(cctx, p.URI)
+		return err
+	})
+	if err != nil {
+		var se *startError
+		var re *RPCError
+		switch {
+		case ctx.Err() != nil:
+			return tools.Output{}, ctx.Err()
+		case errors.As(err, &se) || errors.Is(err, ErrAuthRequired):
+			return tools.Output{}, startErr(spec, err)
+		case errors.Is(cctx.Err(), context.DeadlineExceeded):
+			return tools.Output{}, errf("reading %s from %s timed out after %d s", p.URI, p.Server, p.TimeoutSeconds)
+		case errors.As(err, &re):
+			return tools.Output{}, &tools.ExternalError{Source: Source(p.Server, ""),
+				Err: errf("the MCP server %q could not read %s: %s", p.Server, p.URI, re.Message)}
+		}
+		return tools.Output{}, errf("reading %s from %s failed: %v", p.URI, p.Server, err)
+	}
+	parts := make([]string, 0, len(contents))
+	for _, v := range contents {
+		parts = append(parts, resourceValue(ctx, m.cfg.Files, v))
+	}
+	text := strings.Join(parts, "\n")
+	if text == "" {
+		text = "(the resource is empty)"
+	}
+	return tools.Output{Text: text, External: Source(p.Server, "")}, nil
+}
+
+// readStatus: leer un recurso no cambia nada; tras un corte se repite.
+func (m *Manager) readStatus(context.Context, *ReadPlan) (tools.EffectState, error) {
+	return tools.EffectNotApplied, nil
+}
+
+// specByID busca el servidor de un plan aprobado.
+func (m *Manager) specByID(ctx context.Context, id, name string) (Spec, error) {
+	all, err := m.Servers(ctx)
+	if err != nil {
+		return Spec{}, err
+	}
+	for _, s := range all {
+		if s.ID == id {
+			return s, nil
+		}
+	}
+	return Spec{}, errf("the MCP server %q is no longer connected (the user removed or turned it off)", name)
 }
 
 // base64Len es el tamaño de los datos decodificados, sin decodificarlos.

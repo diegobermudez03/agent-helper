@@ -177,19 +177,50 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if user != "" {
 		extra = " (as " + user + ")"
 	}
-	reply := s.Tools.Respond(r.Context(), m, extra)
+	fl, _ := w.(http.Flusher)
+	var mu sync.Mutex
+	var notes [][]byte
+	event := func(b []byte) {
+		fmt.Fprintf(w, "event: message\ndata: %s\n\n", b)
+		if fl != nil {
+			fl.Flush()
+		}
+	}
+	if s.SSE {
+		w.Header().Set("Content-Type", "text/event-stream")
+		note, _ := json.Marshal(Msg{JSONRPC: "2.0", Method: "notifications/message", Params: json.RawMessage(`{"level":"info","data":"working"}`)})
+		event(note)
+	}
+	// Las notificaciones (progreso) van en vivo con SSE; en JSON, si hay
+	// alguna, la respuesta pasa a ser un flujo de eventos.
+	notify := func(n Msg) {
+		b, _ := json.Marshal(n)
+		mu.Lock()
+		defer mu.Unlock()
+		if s.SSE {
+			event(b)
+		} else {
+			notes = append(notes, b)
+		}
+	}
+	reply := s.Tools.RespondNotify(r.Context(), m, extra, notify)
 	if reply == nil {
 		return // cancelada
 	}
 	b, _ := json.Marshal(reply)
-	if !s.SSE {
+	mu.Lock()
+	defer mu.Unlock()
+	if !s.SSE && len(notes) == 0 {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(b)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	note, _ := json.Marshal(Msg{JSONRPC: "2.0", Method: "notifications/message", Params: json.RawMessage(`{"level":"info","data":"working"}`)})
-	fmt.Fprintf(w, "event: message\ndata: %s\n\n", note)
+	if !s.SSE {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, n := range notes {
+			event(n)
+		}
+	}
 	fmt.Fprintf(w, "id: 1\nevent: message\ndata: %s\n\n", b)
 }
 
@@ -268,7 +299,11 @@ func (s *Server) serveLegacyPost(w http.ResponseWriter, r *http.Request) {
 		extra = " (as " + user + ")"
 	}
 	go func() {
-		if reply := s.Tools.Respond(context.Background(), m, extra); reply != nil {
+		notify := func(n Msg) {
+			b, _ := json.Marshal(n)
+			ch <- b
+		}
+		if reply := s.Tools.RespondNotify(context.Background(), m, extra, notify); reply != nil {
 			b, _ := json.Marshal(reply)
 			ch <- b
 		}

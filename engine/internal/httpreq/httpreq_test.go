@@ -1,16 +1,21 @@
 package httpreq
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -224,5 +229,47 @@ func TestRegistered(t *testing.T) {
 	b, _ := json.Marshal(def.Params)
 	if !strings.Contains(string(b), `"headers":{"type":"object","description":"Request headers, name to value. Optional.","maxProperties":30,"additionalProperties":{"type":"string","maxLength":8192}}`) {
 		t.Fatalf("schema: %s", b)
+	}
+}
+
+// Un cuerpo binario se guarda entero como archivo de la tarea (TASK-056).
+func TestBinaryBodySaved(t *testing.T) {
+	blob := bytes.Repeat([]byte{0, 1, 2, 0xff, 'x'}, 60_000) // 300 KB, más que lo que se muestra
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/download":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="report final.pdf"`)
+			w.Write(blob)
+		case "/img/logo.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00binary"))
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	c := New(Config{Files: files.New(dir)})
+	actx := tools.WithAction(ctx, tools.ActionRef{RunID: "run_9", ActionID: "act_3"})
+	saved := regexp.MustCompile(`saved as file: (\S+?)\. Use it`)
+	for _, tc := range []struct {
+		path, ext string
+		body      []byte
+	}{{"/download", ".pdf", blob}, {"/img/logo.png", ".png", []byte("\x89PNG\r\n\x1a\n\x00\x00binary")}} {
+		out, err := c.Do(actx, prepare(t, c, Args{Method: "GET", URL: srv.URL + tc.path}))
+		m := saved.FindStringSubmatch(out.Text)
+		if err != nil || m == nil || out.Truncated || out.External == "" {
+			t.Fatalf("%s: %+v, %v", tc.path, out, err)
+		}
+		if filepath.Dir(m[1]) != filepath.Join(dir, "run_9") || filepath.Ext(m[1]) != tc.ext {
+			t.Fatalf("%s: path %s", tc.path, m[1])
+		}
+		if b, err := os.ReadFile(m[1]); err != nil || !bytes.Equal(b, tc.body) {
+			t.Fatalf("%s: saved %d bytes, %v", tc.path, len(b), err)
+		}
+	}
+	// Sin acción en el contexto (CLI): se describe sin guardar.
+	out, err := c.Do(ctx, prepare(t, c, Args{Method: "GET", URL: srv.URL + "/img/logo.png"}))
+	if err != nil || !strings.Contains(out.Text, "[binary body: 16 bytes, image/png; not shown") {
+		t.Fatalf("no action: %s, %v", out.Text, err)
 	}
 }

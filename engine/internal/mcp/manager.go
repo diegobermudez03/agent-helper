@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 // Catalog da los servidores habilitados, listos para lanzar (con su entorno
@@ -25,6 +28,12 @@ type ManagerConfig struct {
 	// IdleTimeout cierra un servidor sin uso. Por defecto 10 min.
 	IdleTimeout time.Duration
 	Logf        func(format string, args ...any)
+	// Files guarda el contenido binario de los resultados (imágenes, audio,
+	// recursos con blob; TASK-056). nil = se describe sin guardarlo.
+	Files *files.Store
+	// OnProgress recibe el progreso de una llamada en curso (la acción del
+	// contexto) y nil al terminar. Puede ser nil.
+	OnProgress func(ref tools.ActionRef, p *Progress)
 }
 
 // Manager mantiene en marcha los servidores que se usan: los lanza al

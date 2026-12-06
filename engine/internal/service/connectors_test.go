@@ -117,7 +117,7 @@ func TestProposeConnectorSameCycle(t *testing.T) {
 	d = h.waitState(r.ID, api.RunAwaitingApproval)
 	got := d.Actions[1]
 	if got.Status != "ok" || !strings.Contains(got.Output, `Connector "notas" is added and works (server remote-notes`) ||
-		!strings.Contains(got.Output, "5 tools: echo") || !strings.Contains(got.Output, `mcp_call {"server":"notas"`) || got.External != "connector notas" {
+		!strings.Contains(got.Output, "8 tools: echo") || !strings.Contains(got.Output, `mcp_call {"server":"notas"`) || got.External != "connector notas" {
 		t.Fatalf("proposal result %+v", got)
 	}
 	if got.Effect.Connector.Phase != "" || got.Effect.Connector.AuthURL != "" {

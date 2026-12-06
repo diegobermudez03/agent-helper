@@ -23,6 +23,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/connectors"
 	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
+	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
@@ -124,7 +125,12 @@ type Service struct {
 	runner *run.Runner
 	keys   keyring.Keyring
 	mcp    *mcp.Manager
-	auth   *authState
+	// files guarda lo binario que llega a las tareas (TASK-056); progress
+	// es el último progreso de cada llamada MCP en curso, por acción.
+	files      *files.Store
+	progressMu sync.Mutex
+	progress   map[string]api.Progress
+	auth       *authState
 	// connectors da mcp_search y mcp_propose; conns guarda los valores y la
 	// fase de las propuestas de conectores (TASK-055).
 	connectors *connectors.Connectors
@@ -190,12 +196,15 @@ func New(cfg Config) *Service {
 	if hostEnv == nil {
 		hostEnv = hostEnvText(cfg.PyEnv, cfg.NodeEnv)
 	}
-	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
+	s.files = files.New(filesDir(cfg.DataDir))
+	s.progress = map[string]api.Progress{}
+	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf,
+		Files: s.files, OnProgress: s.setProgress})
 	s.connectors = connectors.New(connectors.Config{Registry: cfg.MCPRegistry, Catalog: cfg.MCPCatalog, Installer: installer{s}})
 	s.procs = command.NewProcs(filepath.Join(cfg.DataDir, "procs"), cfg.Logf)
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.connectors, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.files, s.connectors, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
 		OnEvent:  s.onEvent,
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
@@ -872,6 +881,9 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	for _, a := range acts {
 		v := actionOut(a)
 		s.connectorLiveView(a, &v)
+		if a.State == store.ActionStarted {
+			v.Progress = s.progressOf(a.ID)
+		}
 		out.Actions = append(out.Actions, v)
 	}
 	for _, p := range s.procs.List(r.ID) {
@@ -958,6 +970,8 @@ func EffectView(a store.Action) *api.Effect {
 		return e
 	case mcp.CallTool:
 		return mcpEffect(a.Proposal)
+	case mcp.ReadTool:
+		return mcpReadEffect(a.Proposal)
 	case connectors.ProposeTool:
 		return connectorEffect(a.Proposal)
 	}
@@ -1097,7 +1111,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, nil, extract, nil, bundledEnv{}, nil, nil)
+	return openEnv(dataDir, "", nil, nil, nil, extract, nil, bundledEnv{}, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -1112,7 +1126,7 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
 // procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
 // sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
-func openEnv(dataDir, home string, m *mcp.Manager, conns *connectors.Connectors, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
+func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *connectors.Connectors, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
 	attached func(context.Context, string) ([]store.Attachment, error), procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
@@ -1164,7 +1178,7 @@ func openEnv(dataDir, home string, m *mcp.Manager, conns *connectors.Connectors,
 			err = cmds.Register(reg)
 		}
 		if err == nil {
-			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine}).Register(reg)
+			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine, Files: fs}).Register(reg)
 		}
 		if err == nil && m != nil {
 			err = m.Register(reg)

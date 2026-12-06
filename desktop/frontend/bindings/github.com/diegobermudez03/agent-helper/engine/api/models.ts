@@ -46,6 +46,12 @@ export interface Action {
      * Reason es el motivo que el usuario escribió al rechazarla (TASK-051).
      */
     "reason"?: string;
+
+    /**
+     * Progress es el último progreso que mandó el servidor MCP mientras la
+     * acción corre (state started; TASK-056).
+     */
+    "progress"?: Progress | null;
 }
 
 /**
@@ -245,6 +251,14 @@ export interface Effect {
     "destructive"?: boolean;
 
     /**
+     * Resource: la lectura de un recurso del servidor (mcp_read, TASK-056),
+     * con su nombre y su tipo si el servidor los lista. Tool queda vacío.
+     */
+    "resource"?: string;
+    "resource_name"?: string;
+    "resource_mime_type"?: string;
+
+    /**
      * Connector: un conector que propone la IA (kind "connector", TASK-055).
      */
     "connector"?: Connector | null;
@@ -308,6 +322,16 @@ export interface Process {
     "exit_code"?: number | null;
     "stopped_by"?: string;
     "ended_at"?: number;
+}
+
+/**
+ * Progress es el progreso de una llamada a un conector en curso. Total es 0
+ * si el servidor no lo sabe.
+ */
+export interface Progress {
+    "progress": number;
+    "total"?: number;
+    "message"?: string;
 }
 
 /**

@@ -36,8 +36,8 @@ func undoDir(dataDir string) string {
 }
 
 // pruneUndo borra en segundo plano las copias para deshacer de más de 30
-// días o, si ocupan demasiado, las más viejas. Nunca las de una tarea en
-// curso.
+// días o, si ocupan demasiado, las más viejas, y los archivos de las tareas
+// (pruneFiles). Nunca los de una tarea en curso.
 func (s *Service) pruneUndo() {
 	dir := undoDir(s.cfg.DataDir)
 	if dir == "" {
@@ -61,6 +61,7 @@ func (s *Service) pruneUndo() {
 		if n > 0 || err != nil {
 			s.cfg.Logf("undo copies: removed %d old tasks (%v)", n, err)
 		}
+		s.pruneFiles(keep)
 	}()
 }
 

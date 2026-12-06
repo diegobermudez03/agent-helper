@@ -1,7 +1,7 @@
 // Command mcp-testserver es un servidor MCP mínimo para las pruebas del motor
 // y de la extensión (TASK-023, TASK-035). Solo desarrollo: no va en el kit.
-// Las herramientas están en internal/mcp/mcptest (echo, write_note, slow,
-// fail, picture).
+// Las herramientas y los recursos están en internal/mcp/mcptest (echo,
+// write_note, slow, fail, picture, progress, structured, linked).
 //
 // Por defecto habla stdio. Opciones: --name <nombre del servidor>,
 // --exit-after-init (termina tras el saludo, para probar caídas), --noise
@@ -81,7 +81,9 @@ func main() {
 			continue
 		}
 		if m.Method == "tools/call" {
-			go func() { send(tools.Respond(context.Background(), m, "")) }()
+			go func() {
+				send(tools.RespondNotify(context.Background(), m, "", func(n mcptest.Msg) { send(&n) }))
+			}()
 			continue
 		}
 		send(tools.Respond(context.Background(), m, ""))
