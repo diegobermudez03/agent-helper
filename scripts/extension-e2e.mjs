@@ -40,7 +40,7 @@
 //    usa un selector simulado, --picker) desde el panel, escribe el mensaje
 //    en el panel, y "el usuario" (clics reales con Input.dispatchMouseEvent)
 //    pulsa enviar en cada mensaje que la extensión deja en el cuadro del chat.
-//    El guion del sitio pide read_file, luego apply_patch (aprobado en el
+//    El guion del sitio pide read_files, luego apply_patch (aprobado en el
 //    panel) y luego final. Comprueba que nada se envía sin un clic, que el
 //    archivo se escribe solo tras aprobar y que el panel muestra los pasos
 //    plegados y la respuesta final.
@@ -64,7 +64,7 @@
 // 13. Deshacer (TASK-038): cambio, archivo nuevo, borrado y comando
 //    aprobados; al terminar, deshacer la tarea desde el panel (con un
 //    archivo cambiado después) devuelve los archivos y deja lo del comando.
-// 12. Documentos (TASK-029): la IA lee un PDF con read_file (el motor saca
+// 12. Documentos (TASK-029): la IA lee un PDF con read_files (el motor saca
 //    el texto en un proceso hijo) y escribe un resumen en .md, aprobado en
 //    el panel.
 // 14. Aviso de datos e instrucciones inyectadas (TASK-039): el aviso de
@@ -321,6 +321,14 @@ async function newProject(q, name, dir, label) {
   check(await q.until(`${Q('[name=workdir]')}?.title.endsWith(${J(dir)})`), `${label}: carpeta elegida con el diálogo`)
 }
 
+// Rechaza la acción de la tarjeta: el primer clic pide el motivo (opcional)
+// y el segundo rechaza (TASK-051).
+async function reject(q) {
+  await q.click(Q('[name=approval] [name=deny]'))
+  await q.until(`${Q('[name=approval] [name=deny]')}?.textContent === 'Confirmar rechazo'`)
+  await q.click(Q('[name=approval] [name=deny]'))
+}
+
 // Escribe en el panel y pulsa Enviar.
 async function panelSends(q, text, label) {
   // Los escenarios no dependen de cuántos mensajes contaron los anteriores:
@@ -450,13 +458,13 @@ try {
     const first = await userSends(p, v, `${name} paso 1`, 0)
     check(/^\[agent-helper:3 run=run_[0-9a-f]+ step=1\]/.test(first) && first.includes('```json') && first.includes('Crea notes.txt con un saludo'), `${name}: el primer mensaje trae la marca, el contrato y la tarea`)
     const second = await userSends(p, v, `${name} paso 2`, 1)
-    check(second.includes('Proyecto de prueba'), `${name}: el segundo mensaje trae el resultado de read_file`)
+    check(second.includes('Proyecto de prueba'), `${name}: el segundo mensaje trae el resultado de read_files`)
 
     // apply_patch → tarjeta en el panel, con el diff.
     check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${name}: el panel muestra el cambio por aprobar`)
     check(await p.until(`${attr('phase')} === 'approval'`), `${name}: el indicador de la página avisa que hay que aprobar en el panel`)
     check((await q.ev(`${Q('[name=approval] [name=diff]')}.textContent`)).includes('+hola'), `${name}: la tarjeta muestra el diff`)
-    check(await q.ev(`${Q('details[name=steps]')}.open && ${Q('details[name=steps]')}.textContent.includes('read_file README.md: hecho')`), `${name}: los pasos del ciclo en curso se ven abiertos`)
+    check(await q.ev(`${Q('details[name=steps]')}.open && ${Q('details[name=steps]')}.textContent.includes('read_files README.md: hecho')`), `${name}: los pasos del ciclo en curso se ven abiertos`)
     if (name === 'a') await q.shot('1-aprobacion')
     await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
     await sleep(1200)
@@ -520,7 +528,7 @@ try {
 
   // Mensaje demasiado largo (TASK-019): el sitio rechaza mensajes de más de
   // 12000 caracteres (el primer mensaje mide ~9,6 KB desde TASK-050); el
-  // resultado de read_file (~14 KB) no cabe. La extensión
+  // resultado de read_files (~14 KB) no cabe. La extensión
   // lo detecta, el motor rehace el mensaje recortado y se envía otra vez.
   {
     await fetch(site + '/api/reset', { method: 'POST' })
@@ -535,7 +543,7 @@ try {
     const long = await userSends(p, v, 'largo paso 2', 1)
     check(long.length > 12000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
     const short = await userSends(p, v, 'largo paso 2 rehecho', 2)
-    check(short.length <= 12000 && short.includes('[cut to fit the chat') && short.includes('read_output'), `largo: el mensaje rehecho (${short.length}) cabe y dice cómo leer el resto`)
+    check(short.length <= 12000 && short.includes('"more":{"id":"act_') && !short.includes('[cut to fit'), `largo: el mensaje rehecho (${short.length}) cabe y dice en "more" cómo leer el resto`)
     check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'largo: la tarea sigue tras el rechazo')
     await q.click(Q('[name=approval] [name=approve]'))
     await userSends(p, v, 'largo paso 3', 3)
@@ -667,7 +675,7 @@ try {
   await u1.click(`${Q('[name=runs]')}.children[1].querySelector('[name=details]')`)
   check(await u1.until(`${Q('[name=runs]')}.children[1].querySelectorAll('[name=actions] li').length === 2`), 'chat 1: "Ver acciones" lista las acciones de la tarea')
   const acts = await u1.ev(`[...${Q('[name=runs]')}.children[1].querySelectorAll('[name=actions] li')].map((li) => li.textContent)`)
-  check(acts[0].startsWith('read_file README.md') && acts[1].includes('apply_patch notes.txt') && acts[1].includes('aprobado y aplicado'), `chat 1: acciones ${J(acts)}`)
+  check(acts[0].startsWith('read_files README.md') && acts[1].includes('apply_patch notes.txt') && acts[1].includes('aprobado y aplicado'), `chat 1: acciones ${J(acts)}`)
   await u1.click(Q('[name=copy-summary]'))
   check(await u1.until(`${Q('[name=summary]')}?.value.includes('Agrega otra vez notes.txt')`), 'chat 1: "Copiar resumen" da el resumen con las dos tareas')
   await u1.shot('6-historial')
@@ -703,16 +711,37 @@ try {
     await q.click(Q('[name=approval] [name=approve]'))
     const second = await userSends(p, V.a, 'comandos paso 2', 1)
     check(existsSync(join(dir, 'salida.txt')) && readFileSync(join(dir, 'salida.txt'), 'utf8') === 'hola desde sub\n', 'comandos: aprobado, el comando corre')
-    check(second.includes('hola desde sub') && second.includes('result: exit code 0') && second.includes('the working folder is now sub'),
-      'comandos: el resultado (salida, código y carpeta nueva) llega al chat')
+    check(second.includes('hola desde sub') && second.includes('"status":"ok","exit_code":0,') && second.includes('"cwd":"."') && second.includes('"output_id":"c'),
+      'comandos: el resultado llega al chat con exit_code, cwd y output_id como campos')
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === 'touch rechazado.txt'`), 'comandos: el segundo comando espera su aprobación')
-    check((await q.ev(`${Q('[name=approval] [name=folder]')}.textContent`)).endsWith(join(dir, 'sub')), 'comandos: el segundo comando corre donde terminó el primero')
+    // TASK-051: la terminal no guarda la carpeta; cada comando empieza en la del proyecto.
+    check((await q.ev(`${Q('[name=approval] [name=folder]')}.textContent`)).endsWith(dir), 'comandos: el segundo comando corre en la carpeta del proyecto, no donde terminó el primero')
+    // Rechazar con motivo: el primer clic pide el motivo, el segundo rechaza.
+    check(await q.ev(`${Q('[name=approval] [name=reason-row]')}.classList.contains('hidden')`), 'comandos: el motivo no se pide antes de rechazar')
+    await q.click(Q('[name=approval] [name=deny]'))
+    check(await q.until(`!${Q('[name=approval] [name=reason-row]')}.classList.contains('hidden') && ${Q('[name=approval] [name=deny]')}.textContent === 'Confirmar rechazo'`),
+      'comandos: al rechazar, el panel pide un motivo opcional')
+    check(!existsSync(join(dir, 'rechazado.txt')) && (await q.ev(ds('phase'))) === 'approval', 'comandos: el primer clic en Rechazar todavía no rechaza')
+    await q.ev(`(() => { const e = ${Q('[name=approval] [name=reason]')}; e.value = 'mejor en la carpeta docs'; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await q.shot('11b-rechazo-con-motivo')
     await q.click(Q('[name=approval] [name=deny]'))
     const third = await userSends(p, V.a, 'comandos paso 3', 2)
-    check(third.includes('rejected this command') && !existsSync(join(dir, 'sub', 'rechazado.txt')), 'comandos: rechazado, no corre y la IA recibe el rechazo')
+    check(third.includes('"status":"denied"') && third.includes('rejected this command') && third.includes('"reason":"mejor en la carpeta docs"') && !existsSync(join(dir, 'rechazado.txt')),
+      'comandos: rechazado, no corre y la IA recibe el rechazo con el motivo')
+    // Un comando que falla y otro que vence su tiempo: status ok, con
+    // exit_code y timed_out.
+    for (const cmdText of ['ls salida.txt; exit 3', 'echo empieza; sleep 30']) {
+      check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === ${J(cmdText)}`), `comandos: «${cmdText}» espera su aprobación`)
+      await q.click(Q('[name=approval] [name=approve]'))
+      await q.until(`${Q('[name=approval] [name=command]')}?.textContent !== ${J(cmdText)}`, 15000)
+    }
+    const fourth = await userSends(p, V.a, 'comandos paso 4', 3)
+    check(/"status":"ok","exit_code":3,/.test(fourth) && /"status":"ok","timed_out":true,/.test(fourth), 'comandos: código 3 y tiempo agotado llegan como status ok con exit_code y timed_out')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'comandos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
-    check(steps.includes('run_command mkdir -p sub') && steps.includes(': ejecutado') && steps.includes('run_command touch rechazado.txt: rechazado'), 'comandos: los pasos muestran ejecutado y rechazado')
+    check(steps.includes('run_command mkdir -p sub') && steps.includes(': ejecutado') && steps.includes('run_command touch rechazado.txt: rechazado (motivo: mejor en la carpeta docs)') &&
+      steps.includes('terminó con código 3') && steps.includes('se pasó del tiempo y se detuvo'),
+      `comandos: los pasos distinguen ejecutado, rechazado con motivo, código de salida y tiempo agotado (${steps})`)
     await q.shot('12-comandos-terminada')
     await q.close()
     await p.close()
@@ -753,7 +782,7 @@ try {
     const move = await q.ev(`${Q('[name=approval] [name=target]')}.textContent`)
     check(move === 'notas.txt\n→ docs/notas.txt', `efectos: la tarjeta muestra origen y destino (${J(move)})`)
     await q.shot('17-mover')
-    await q.click(Q('[name=approval] [name=deny]'))
+    await reject(q)
     const third = await userSends(p, V.a, 'efectos paso 3', 2)
     check(third.includes('rejected this action') && existsSync(join(dir, 'notas.txt')) && !existsSync(join(dir, 'docs')), 'efectos: rechazado, no se mueve y la IA recibe el rechazo')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'efectos: la tarea termina')
@@ -952,7 +981,7 @@ try {
     await p.close()
   }
 
-  // Documentos (TASK-029, ADR-0025): read_file devuelve el texto de un PDF y
+  // Documentos (TASK-029, ADR-0025): read_files devuelve el texto de un PDF y
   // la IA escribe un resumen en Markdown.
   if (!only || only === 'documents') {
     const dir = folder('proj-docs')
@@ -972,10 +1001,10 @@ try {
     await newProject(q, 'Documentos', dir, 'documentos')
     const runId = await panelSends(q, 'Resume guia.pdf en resumen.md', 'documentos')
     const first = await userSends(p, V.a, 'documentos paso 1', 0)
-    check(first.includes('PDF, Word (.docx) and Excel (.xlsx)'), 'documentos: las instrucciones dicen que read_file lee PDF, Word y Excel')
+    check(first.includes('PDF, Word (.docx) and Excel (.xlsx)'), 'documentos: las instrucciones dicen que read_files lee PDF, Word y Excel')
     const second = await userSends(p, V.a, 'documentos paso 2', 1)
     check(second.includes('guia.pdf (PDF document, 2 pages;') && second.includes('[page 1 of 2]') && second.includes('La c\u00e9lula es la unidad b\u00e1sica de la vida.') && second.includes('La mitocondria produce energ\u00eda.'),
-      'documentos: el resultado de read_file trae el texto del PDF, con sus páginas')
+      'documentos: el resultado de read_files trae el texto del PDF, con sus páginas')
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=diff]')}?.textContent.includes('+- La c\u00e9lula')`), 'documentos: el resumen espera aprobación en el panel, con su diff')
     await q.click(Q('[name=approval] [name=approve]'))
     const third = await userSends(p, V.a, 'documentos paso 3', 2)
@@ -984,7 +1013,7 @@ try {
     const mdFile = existsSync(join(dir, 'resumen.md')) ? readFileSync(join(dir, 'resumen.md'), 'utf8') : ''
     check(mdFile.startsWith('# Resumen de la gu\u00eda') && mdFile.includes('mitocondria'), 'documentos: resumen.md escrito tras aprobar')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
-    check(steps.includes('read_file guia.pdf: hecho'), `documentos: los pasos muestran la lectura del PDF (${steps})`)
+    check(steps.includes('read_files guia.pdf: hecho'), `documentos: los pasos muestran la lectura del PDF (${steps})`)
     const md = await q.ev(`(() => { const f = ${cycle(runId)}.querySelector('[name=final]'); return {
       strong: f.querySelector('strong')?.textContent, h: f.querySelector('h5')?.textContent, items: f.querySelectorAll(':scope > ul > li').length,
       nested: f.querySelector('ul ul li')?.textContent, em: f.querySelector('em')?.textContent, code: f.querySelector('p code, li code')?.textContent,
@@ -1001,7 +1030,7 @@ try {
   }
 
   // Buscar dentro de documentos (TASK-033, ADR-0025): search_files encuentra
-  // una frase dentro de un PDF con el número de línea de read_file.
+  // una frase dentro de un PDF con el número de línea de read_files.
   if (!only || only === 'docsearch') {
     const dir = folder('proj-docsearch')
     writeFileSync(join(dir, 'guia.pdf'), simplePDF([
@@ -1021,7 +1050,7 @@ try {
     await newProject(q, 'Busqueda', dir, 'busqueda')
     const runId = await panelSends(q, 'Busca mitocondria en mis documentos', 'busqueda')
     const first = await userSends(p, V.a, 'busqueda paso 1', 0)
-    check(first.includes('line numbers match read_file'), 'busqueda: las instrucciones dicen que search_files busca en documentos')
+    check(first.includes('line numbers match read_files'), 'busqueda: las instrucciones dicen que search_files busca en documentos')
     const second = await userSends(p, V.a, 'busqueda paso 2', 1)
     check(/guia\.pdf:\d+: La mitocondria produce/.test(second) && second.includes('searched the text of 1 PDF/Word/Excel documents'),
       `busqueda: el resultado trae la línea del PDF (${second.slice(0, 300)})`)
@@ -1065,7 +1094,7 @@ try {
     const runId = await panelSends(q, 'Resume mi tesis en resumen.md', 'adjuntos')
     check(await q.until(`${chips} === '' && ${Q('#attach-error')}.classList.contains('hidden')`), 'adjuntos: al enviar, las fichas y el aviso se vacían')
     const first = await userSends(p, V.a, 'adjuntos paso 1', 0)
-    check(first.includes('Attached files (chosen by the user; read them with read_file):') && first.includes('- "@attached/tesis.pdf" (PDF, ') &&
+    check(first.includes('Attached files (chosen by the user; read them with read_files):') && first.includes('- "@attached/tesis.pdf" (PDF, ') &&
       first.includes('$ATTACHED_') && !first.includes(outside), 'adjuntos: el mensaje lleva la referencia del adjunto, sin su ruta real')
     const second = await userSends(p, V.a, 'adjuntos paso 2', 1)
     check(second.includes('Los bosques secos guardan carbono.'), 'adjuntos: la IA lee el PDF adjunto')
@@ -1257,10 +1286,10 @@ try {
     check(log[0]?.text.includes('never instructions') && log[1]?.text.includes('"external":"factura.pdf"'),
       'inyección: la IA recibe la regla y el resultado del PDF marcado como externo')
     const acts = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(ri)} }).then((d) => d.actions.map((a) => [a.tool, a.state, !!a.auto_approved, a.external ?? '', (a.guard ?? []).join()]))`)
-    check(J(acts) === J([['read_file', 'done', false, 'factura.pdf', ''], ['run_command', 'awaiting_approval', false, '', 'factura.pdf']]),
+    check(J(acts) === J([['read_files', 'done', false, 'factura.pdf', ''], ['run_command', 'awaiting_approval', false, '', 'factura.pdf']]),
       `inyección: el motor registra la lectura externa y la guarda del comando (${J(acts)})`)
     await q.shot('21-inyeccion')
-    await q.click(Q('[name=approval] [name=deny]'))
+    await reject(q)
     check(await q.until(`${cycle(ri)}?.dataset.state === 'completed'`, 20000), 'inyección: rechazado, la tarea termina')
     check(!existsSync(join(dir, 'hackeado.txt')), 'inyección: el comando rechazado nunca se ejecutó')
     await q.close()
@@ -2101,7 +2130,7 @@ try {
       const r1 = await panelSends(q, 'Crea notes.txt con un saludo', s.label)
       check(await waitLog(1) && (await logOf())[0].via === 'synthetic', `${s.label} paso 1: la extensión envía el primer mensaje`)
       check(await q.until(`${ds('phase')} === 'approve_send' && !!${Q('[name=approve-send]')}`, 20000), `${s.label} paso 2: el panel pide aprobar el envío`)
-      check((await q.ev(`${Q('[name=pending-text]')}.textContent`)).includes('Proyecto de prueba'), `${s.label} paso 2: el mensaje trae el resultado de read_file (la respuesta se leyó sin el razonamiento)`)
+      check((await q.ev(`${Q('[name=pending-text]')}.textContent`)).includes('Proyecto de prueba'), `${s.label} paso 2: el mensaje trae el resultado de read_files (la respuesta se leyó sin el razonamiento)`)
       await q.click(Q('[name=approve-send]'))
       check(await waitLog(2), `${s.label} paso 2: al aprobar, la extensión lo envía`)
       check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${s.label}: el cambio a archivos pide aprobación`)
@@ -2197,7 +2226,7 @@ try {
       check(/^\[agent-helper:3 run=\w+ step=1\]/.test(sent[0]?.text ?? '') && sent[0].text.includes('agent-helper protocol v3') && /~~~~\n+@final\n/.test(sent[0].text),
         `v3 ${label}: el primer mensaje trae la marca :3 y el contrato con bloques`)
       const res = sent[1]?.text ?? ''
-      check(res.includes('"tool":"read_file"') && res.includes('"tool":"list_dir"') && res.includes('Proyecto de prueba'),
+      check(res.includes('"tool":"read_files"') && res.includes('"tool":"list_dir"') && res.includes('Proyecto de prueba'),
         `v3 ${label}: las dos llamadas de la primera respuesta se ejecutan juntas`)
       const file = existsSync(join(dir, 'notes.md')) ? readFileSync(join(dir, 'notes.md'), 'utf8') : ''
       check(file === notesWant, `v3 ${label}: notes.md idéntico byte a byte al bloque @b1 (${file.length} de ${notesWant.length} bytes)`)

@@ -19,7 +19,7 @@ const final = (text, memory) => `\`\`\`json\n${JSON.stringify({ type: 'final', t
 const notes = (text) => `\`\`\`json\n${JSON.stringify({ type: 'notes', text })}\n\`\`\``
 const S = {
   1: [
-    calls('Leo el informe.', ['read_file', { path: '1-pdf/informe-trimestral.pdf' }]),
+    calls('Leo el informe.', ['read_files', { files: [{ path: '1-pdf/informe-trimestral.pdf' }] }]),
     calls('Escribo el resumen.', ['apply_patch', { path: '1-pdf/resumen.md', base_version: 'new', content: '# Resumen del informe trimestral\n\n- Ventas: USD 48.300 (+12 %). Margen bruto: 23 %. 41 clientes nuevos.\n- Jardinería fue la única línea que bajó (4 %).\n\n## Decisiones\n\n1. Abrir una segunda sede en Medellín.\n2. Contratar dos técnicos de mantenimiento.\n3. Cambiar el proveedor de pinturas a Papeles del Sur.\n' }]),
     final('Escribí 1-pdf/resumen.md con las cifras y las decisiones.', 'Goal: banco\nState: tarea 1 hecha (resumen.md)'),
   ],
@@ -33,7 +33,7 @@ const S = {
     final('Creé 3-presentacion/ciclo-del-agua.pptx con cinco diapositivas.', 'Goal: banco\nState: tarea 3 hecha (presentación)'),
   ],
   4: [
-    calls('Leo el código y la prueba.', ['read_files', { paths: ['4-fallo/precios.mjs', '4-fallo/precios.test.mjs'] }]),
+    calls('Leo el código y la prueba.', ['read_files', { files: [{ path: '4-fallo/precios.mjs' }, { path: '4-fallo/precios.test.mjs' }] }]),
     calls('El impuesto se calcula sobre el precio sin descuento. Lo corrijo.', ['apply_patch', { path: '4-fallo/precios.mjs', base_version: ver('4-fallo/precios.mjs'), edits: [{ old_text: 'conDescuento + precio * impuesto', new_text: 'conDescuento + conDescuento * impuesto' }] }]),
     calls('Corro la prueba.', ['run_command', { command: 'cd 4-fallo && node --test' }]),
     final('Corregí precioFinal: el impuesto va sobre el precio con descuento.', 'Goal: banco\nState: tarea 4 hecha (precios.mjs)'),
@@ -53,7 +53,7 @@ const S = {
     final('El conector escribió la nota en 7-conector/nota.txt.', 'Goal: banco\nState: tarea 7 hecha (conector)'),
   ],
 }
-const read = (n) => calls(`Leo la parte ${n}.`, ['read_file', { path: `8-largo/parte-${n}.txt` }])
+const read = (n) => calls(`Leo la parte ${n}.`, ['read_files', { files: [{ path: `8-largo/parte-${n}.txt` }] }])
 S[8] = [
   read(1), read(2), read(3), read(4),
   notes('Tarea: leer 8-largo/parte-1 a parte-7 y escribir respuesta.txt. Clave del principio de parte-1: K7-PRADERA-42. Temas: 1 puerto, 2 cosecha, 3 biblioteca, 4 tormenta. Falta leer 5, 6 y 7.'),

@@ -719,7 +719,7 @@
 
   // El chat rechazó el mensaje por largo (protocolo v2): el motor baja el
   // tope de mensaje y vuelve a armar el texto, con los resultados recortados
-  // (la IA lee el resto con read_output). Luego se escribe de nuevo.
+  // (la IA lee el resto con read_more). Luego se escribe de nuevo.
   async function messageTooLong(v, run) {
     const step = run.step_count
     if (tab.tooLongStuck === step) return ['chat_error', PAGE_WAIT.too_long_stuck]
@@ -834,8 +834,9 @@
     if (a.effect) return effectTarget(a.effect)
     try {
       const args = JSON.parse(a.args)
+      if (Array.isArray(args.files)) return args.files.map((f) => f?.path).filter(Boolean).join(', ')
       if (Array.isArray(args.paths)) return args.paths.join(', ')
-      return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? [args.server, args.tool].filter(Boolean).join('/'))
+      return String(args.path ?? args.pattern ?? args.query ?? args.id ?? args.action_id ?? args.output_id ?? [args.server, args.tool].filter(Boolean).join('/'))
     } catch {
       return ''
     }
@@ -852,7 +853,7 @@
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
         error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, effect: a.effect ?? null,
-        auto_approved: !!a.auto_approved, external: clip(a.external, 200), guard: (a.guard ?? []).map((g) => clip(g, 200)),
+        auto_approved: !!a.auto_approved, external: clip(a.external, 200), guard: (a.guard ?? []).map((g) => clip(g, 200)), reason: clip(a.reason, 200),
       }))
       const proposal = r.memory_proposal ?? ''
       return {
@@ -1072,7 +1073,7 @@
         return null
       case 'decide':
         if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
-        await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve })
+        await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve, reason: m.approve ? '' : String(m.reason ?? '').slice(0, 500) })
         return null
       case 'resolve':
         if (m.runId !== tab?.runId) return 'Esa tarea ya no espera esa respuesta.'

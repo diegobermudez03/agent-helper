@@ -96,7 +96,7 @@ try {
     check(await p.until(`!!document.querySelector(${JSON.stringify(v.streaming)})`), `${name}: respuesta en curso (streaming) visible`)
     check(await p.until(`!document.querySelector(${JSON.stringify(v.streaming)}) && document.querySelectorAll(${JSON.stringify(v.asst)}).length === 1 && !!document.querySelector(${JSON.stringify(v.code)})`), `${name}: la respuesta termina con un bloque de código`)
     const reply = JSON.parse(await p.ev(`document.querySelector(${JSON.stringify(v.code)}).textContent`))
-    check(reply.type === 'tool_calls' && reply.calls[0].tool === 'read_file', `${name}: la primera respuesta es la llamada read_file del contrato`)
+    check(reply.type === 'tool_calls' && reply.calls[0].tool === 'read_files', `${name}: la primera respuesta es la llamada read_files del contrato`)
     const last = (await logOf()).at(-1)
     check(last.via === 'click' && last.text === 'primer mensaje', `${name}: el envío real quedó registrado como clic`)
     // Segunda y tercera respuesta del guion.

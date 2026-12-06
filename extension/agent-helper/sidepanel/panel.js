@@ -73,7 +73,8 @@ function actionLine(a) {
   else if (a.effect) result = { ok: a.auto_approved ? 'hecho sin preguntar' : 'aprobado y hecho', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
   else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
   const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
-  return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}`
+  const why = a.status === 'denied' && a.reason ? ` (motivo: ${short(a.reason, 120)})` : ''
+  return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}${why}`
 }
 
 function commandResult(a) {
@@ -500,39 +501,69 @@ const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP' 
 const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar' }
 const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : ' ' + e.path)
 
+// Motivos de rechazo en edición, por acción (TASK-051): sobreviven a que el
+// panel vuelva a dibujar la tarjeta.
+const rejecting = new Map()
+
 function approvalCard(run, a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
-    for (const b of card.querySelectorAll('button')) b.disabled = true
+    for (const b of card.querySelectorAll('button, input')) b.disabled = true
     status.textContent = yes ? (c ? 'Ejecutando…' : e ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
-    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes })
+    const reason = yes ? '' : (rejecting.get(a.id) ?? '').trim()
+    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes, reason })
     if (err) {
       status.textContent = err
-      for (const b of card.querySelectorAll('button')) b.disabled = false
-    }
+      for (const b of card.querySelectorAll('button, input')) b.disabled = false
+    } else rejecting.delete(a.id)
   }
+  // Rechazar pide primero un motivo opcional, que la IA recibe con el
+  // resultado; el segundo clic (o Enter) rechaza.
+  const draft = rejecting.get(a.id)
+  const reason = h('input', { name: 'reason', maxlength: '500', placeholder: 'Motivo para la IA (opcional)', value: draft ?? '' })
+  reason.addEventListener('input', () => rejecting.set(a.id, reason.value))
+  reason.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.isTrusted) {
+      ev.preventDefault()
+      decide(false)()
+    }
+  })
+  const reasonRow = h('div', { class: draft == null ? 'row hidden' : 'row', name: 'reason-row' }, reason)
+  const deny = btn('deny', draft == null ? 'Rechazar' : 'Confirmar rechazo', () => {
+    if (!rejecting.has(a.id)) {
+      rejecting.set(a.id, '')
+      reasonRow.classList.remove('hidden')
+      deny.textContent = 'Confirmar rechazo'
+      reason.focus()
+      return
+    }
+    decide(false)()
+  })
   // Un comando no tiene los límites de las operaciones de archivos: se
   // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
   const card = (e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
     h('h2', {}, effectHeading(e), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
     effectBody(e),
-    h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    reasonRow,
+    h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), deny),
     status) : c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
     h('h2', {}, 'Ejecutar un comando', h('span', { class: 'badge' }, 'terminal')),
     h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
     h('pre', { class: 'wrap', name: 'folder' }, c.dir),
     h('pre', { class: 'wrap', name: 'command' }, c.command),
     h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.'),
-    h('div', { class: 'row grow' }, btn('approve', 'Ejecutar', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    reasonRow,
+    h('div', { class: 'row grow' }, btn('approve', 'Ejecutar', decide(true), 'primary'), deny),
     status) : h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
     h('h2', {}, (p.create ? 'Crear ' : 'Cambiar ') + p.path, h('span', { class: 'badge' }, `+${p.added} −${p.removed}`)),
     h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
     h('pre', { name: 'diff' }, diffLines(p.diff)),
     p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.'),
-    h('div', { class: 'row grow' }, btn('approve', 'Aprobar el cambio', decide(true), 'primary'), btn('deny', 'Rechazar', decide(false))),
+    reasonRow,
+    h('div', { class: 'row grow' }, btn('approve', 'Aprobar el cambio', decide(true), 'primary'), deny),
     status))
   // Pide aprobación porque la IA leyó contenido de fuera (ADR-0029): va
   // arriba de la tarjeta, antes de los botones.
@@ -1694,8 +1725,9 @@ function target(a) {
   if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.path
   try {
     const args = JSON.parse(a.args)
+    if (Array.isArray(args.files)) return args.files.map((f) => f?.path).filter(Boolean).join(', ')
     if (Array.isArray(args.paths)) return args.paths.join(', ')
-    return String(args.path ?? args.pattern ?? args.query ?? args.action_id ?? [args.server, args.tool].filter(Boolean).join('/'))
+    return String(args.path ?? args.pattern ?? args.query ?? args.id ?? args.action_id ?? args.output_id ?? [args.server, args.tool].filter(Boolean).join('/'))
   } catch {
     return ''
   }

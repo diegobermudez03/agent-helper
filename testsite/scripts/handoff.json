@@ -1,8 +1,8 @@
 [
-  "Empiezo por el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"paths\": [\"README.md\"]}}]}\n```",
+  "Empiezo por el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"README.md\"}]}}]}\n```",
   "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {\"depth\": 2}}]}\n```",
   "Sigo donde iba.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"search_files\", \"args\": {\"query\": \"Proyecto\", \"context\": 1}}]}\n```",
-  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"paths\": [\"README.md\"]}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"README.md\"}]}}]}\n```",
   "```json\n{\"type\": \"final\", \"text\": \"Revisé el proyecto en tres conversaciones del chat.\"}\n```",
   "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {}}]}\n```",
   "```json\n{\"type\": \"final\", \"text\": \"Segundo ciclo terminado en otra conversación.\"}\n```"
