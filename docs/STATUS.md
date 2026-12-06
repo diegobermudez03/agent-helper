@@ -18,6 +18,8 @@ TASK-053 quedó hecha (aprobar por intención; ADR-0021 ampliado): `apply_patch`
 
 TASK-052 quedó hecha (carpetas grandes; ADR-0018, "Protocolo v3: carpetas grandes"): `list_dir`, `search_files` y la nueva `find_files` saltan dependencias, artefactos, entornos y lo del `.gitignore` de la raíz, y lo dicen; `find_files` busca por nombre a cualquier profundidad; el primer mensaje de cada conversación (y el traspaso) trae un mapa de la carpeta de hasta 1,5 KB con los archivos de instrucciones. Falta medir con el banco si ahorra mensajes de exploración (TASK-066).
 
+TASK-054 quedó hecha (procesos en segundo plano; ADR-0021, "Notas de implementación (TASK-054)"): `run_command {background: true}` deja un servidor o un proceso que observa archivos corriendo y devuelve su `process_id`; `process_read` lee la salida nueva y el estado; `process_stop` lo para. El panel los lista en "En marcha" con "Detener". Mueren al terminar la tarea, al cerrar el motor y, si el motor murió de golpe, al arrancar el siguiente; la IA recibe un aviso cuando uno termina sin que lo pidiera. Falta la tarea 6 del banco con chats reales (TASK-066).
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -85,7 +87,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Hecha | 050 |
 | TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Hecha | 051 |
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Hecha (banco real en 066) | 051 |
-| TASK-054 | Procesos en segundo plano | Pendiente | 051 |
+| TASK-054 | Procesos en segundo plano | Hecha (banco real en 066) | 051 |
 | TASK-055 | La IA propone un conector y sigue en el mismo ciclo | Pendiente | 050 |
 | TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Pendiente | 055 |
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Pendiente | 055 |
@@ -101,7 +103,16 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-054 (procesos en segundo plano), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-055 (la IA propone un conector y sigue en el mismo ciclo), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-054 quedó hecha (ADR-0021, "Notas de implementación (TASK-054)"; extensión 0.27.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
+
+- `run_command {background: true, wait_seconds?}`: misma aprobación, guarda y reglas que un comando; vuelve tras `wait_seconds` (5 por defecto) con `process_id`, `running` y la primera salida. Sin tiempo límite. Hasta 5 vivos por tarea.
+- `process_read {process_id, start_line?, wait_seconds?}` (líneas nuevas numeradas y estado) y `process_stop {process_id}` (SIGINT, 2 s, SIGKILL al grupo). Son de lectura: no piden aprobación.
+- Ciclo de vida: mueren al terminar, fallar o cancelar la tarea, al cerrar el motor y, si el motor murió de golpe, al arrancar el siguiente (registros en `<datos>/procs`, verificando que el pid sigue siendo el mismo proceso). Un proceso que termina sin que la IA lo pida le llega como `notice` en el siguiente resultado.
+- Panel: "En marcha" bajo los pasos, con el comando, la hora y "Detener" (`runs.stop_process`, solo desde el panel); la tarjeta de aprobación dice que queda en marcha.
+- Windows: Job Objects y la limpieza al arrancar, en TASK-043.
+- Primer mensaje: 10711 bytes (+303). Tarjeta del protocolo: 582 bytes (+28).
 
 TASK-052 quedó hecha (ADR-0018, "Protocolo v3: carpetas grandes"; sin cambio de API, base ni extensión):
 
@@ -230,16 +241,16 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-054 (procesos en segundo plano). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-055 (la IA propone un conector y sigue en el mismo ciclo). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
 Para Juan Diego:
 
 - Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
-- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.26.0.
-- Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.26.0) antes de las pruebas con v3: TASK-051, TASK-052 y TASK-053 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva).
+- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.27.0.
+- Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.27.0) antes de las pruebas con v3: TASK-051 a TASK-054 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva). En la tarea 6, si arranca el servidor con `background: true` y lo para con `process_stop` en vez de `&` y `kill`.
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.26.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.27.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").

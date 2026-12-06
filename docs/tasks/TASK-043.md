@@ -13,6 +13,7 @@ ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la 
 
 - Compilar y `go vet` en Windows (amd64 y arm64): `enginelink` (proceso del motor separado de Chrome: `CREATE_NEW_PROCESS_GROUP`/`DETACHED_PROCESS`), pruebas portables.
 - Árbol de procesos con Job Objects (`internal/command`, `internal/mcp`): cancelar o vencer un comando mata a todos sus hijos; interrupción suave con `CTRL_BREAK_EVENT` antes de matar.
+- Procesos en segundo plano (TASK-054, ADR-0021): `process_stop` y el fin de la tarea matan el Job Object entero; `killOrphan` y `procStartTime` de `proc_other.go` (hoy no hacen nada) deben reconocer y matar al arrancar los procesos que dejó un motor muerto (p. ej. guardar el pid y la hora de creación con `GetProcessTimes` y cerrar su Job Object o el árbol). Portar `internal/command/background_test.go` (hoy solo Unix) con su servidor de prueba (`commandtest`).
 - `run_command` con PowerShell (decidir `pwsh` si existe o `powershell.exe`, perfil o `-NoProfile`, salida en UTF-8) y con el `PATH` del usuario; el texto de la herramienta y la descripción del equipo (TASK-042) dicen qué shell es.
 - Rutas y seguridad (`internal/workspace`): mayúsculas/minúsculas sin distinguir en la lista de secretos, nombres cortos 8.3 (`PROGRA~1`), flujos alternativos (`archivo.txt:flujo`), nombres reservados (`CON`, `NUL`, `COM1`), unidades y rutas UNC, uniones (*junctions*) y enlaces simbólicos con `os.Root`; `CheckRoot` (`C:\Users`, `C:\`); secretos de la carpeta personal de Windows (`AppData`, `NTUSER.DAT*`, `.ssh`…). CRLF ya lo trata `apply_patch` (verificar).
 - Carpeta de datos: `%LOCALAPPDATA%\AgentHelper` (la decisión final en el ADR).
@@ -25,6 +26,7 @@ ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la 
 - [ ] En Windows: `cd engine && go test -race ./... && go vet ./...` en verde (las pruebas que dependen del IPC pueden quedar para TASK-044, marcadas).
 - [ ] Pruebas nuevas de escapes propios de Windows (8.3, flujos alternativos, uniones, mayúsculas en secretos).
 - [ ] Prueba de que cancelar un `run_command` con hijos (`powershell` que lanza otro proceso) no deja procesos.
+- [ ] Procesos en segundo plano en Windows: arrancar un servidor con hijos, pararlo con `process_stop`, terminar la tarea con uno vivo y reiniciar el motor con otro vivo no dejan procesos (TASK-054).
 - [ ] Marca de descarga (ADR-0029): un archivo con `Zone.Identifier` `ZoneId=3` cuenta como externo en `read_file` y `search_files` (`downloadmark_windows.go`, escrito sin probar); uno sin el flujo, no.
 - [ ] CLAUDE.md con una sección "Verificación en Windows" y aprendizajes.
 - [ ] ADR de las decisiones de Windows (shell, procesos, rutas).

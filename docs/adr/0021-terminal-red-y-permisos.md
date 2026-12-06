@@ -98,3 +98,22 @@ Amplía esta decisión según ADR-0039: el usuario aprueba lo que entiende (un c
 - **Métricas** (ADR-0040): `approval_stops` cuenta los pasos que esperaron al usuario; la tabla muestra "Aprobaciones pedidas/rechazadas (pausas)".
 - **Panel**: con dos o más acciones esperando sin guarda, una tarjeta "El agente quiere hacer N cosas" con la lista plegada, "Aprobar todo (N)" y "Revisar una por una" (que vuelve a las tarjetas sueltas). Las de guarda van siempre en su tarjeta.
 - El primer mensaje crece 257 bytes (9848; la firma de `apply_patch` y una línea de su descripción).
+
+## Notas de implementación (TASK-054, 2026-12-06): procesos en segundo plano
+
+La IA necesita levantar un servidor, un proceso que observa archivos o una compilación larga, seguir trabajando y pararlo; `run_command` bloqueaba hasta terminar o agotar el tiempo.
+
+- **`run_command {background: true, wait_seconds?}`**: misma herramienta, misma clase (comando), misma aprobación, guarda y reglas de confianza. Lanza el comando en su grupo de procesos, espera `wait_seconds` (5 por defecto, 0 a 120) o a que termine, y devuelve `process_id` (`p` + 4 hexadecimales), `running` y la salida hasta entonces con líneas numeradas. Si terminó en la espera, el resultado es el de un comando normal (`exit_code`). Sin tiempo límite: vive hasta que termine, lo pare la IA o el usuario, o termine la tarea. La salida completa va a la misma carpeta que las de los comandos (`output_id`, `read_more`); la de un proceso vivo no se borra al limpiar las viejas.
+- **`process_read {process_id, start_line?, wait_seconds?}`**: las líneas nuevas desde la última lectura (o desde `start_line`), numeradas, hasta 200 líneas o 16 KB (el resto con `more`), y el estado en campos (`running`, `exit_code`, `duration_ms`). Con `wait_seconds` espera antes a que termine (para una compilación). Una línea que el proceso aún escribe no se cuenta hasta que termina.
+- **`process_stop {process_id}`**: interrumpe el grupo (SIGINT, como Ctrl-C), espera 2 s y lo mata (SIGKILL). Devuelve la salida que la IA aún no había visto.
+- `process_read` y `process_stop` son de lectura (sin aprobación en ningún modo): solo ven procesos de la misma tarea, que la IA lanzó con un comando aprobado. Tras un corte se repiten sin riesgo.
+- **Límite**: 5 procesos vivos por tarea; el sexto da un error que pide parar uno.
+- **Ciclo de vida** (`command.Procs`, uno por motor, registros en `<datos>/procs/<tarea>/<id>.json`):
+  - Al terminar la tarea (completada, fallida o cancelada) el servicio mata lo que quede y olvida sus registros (`StopRun`, desde `run.Config.OnEvent`). Una tarea que espera al chat o una aprobación no ha terminado: sus procesos siguen.
+  - Al cerrar el motor (SIGTERM o `engine.shutdown`) se matan todos (`Close`).
+  - Si el motor murió de golpe (kill -9, corte de luz), el siguiente, al arrancar y antes de reanudar tareas, mata los grupos que siguen vivos (`Reap`). Un pid reutilizado por otro programa no se toca: si el líder sigue vivo, debe tener la misma hora de inicio (macOS: `sysctl kern.proc.pid`; Linux: `/proc/<pid>/stat`) y seguir siendo líder de su grupo.
+  - Un proceso que termina sin que la IA lo pida (salió solo, lo detuvo el usuario, se cerró el motor) deja un aviso que va en el campo `notice` del **primer resultado** que la tarea recibe después (`run.Env.Notices`). Si la IA ya lo vio terminar con `process_read`, `process_stop` o en la espera inicial, no hay aviso.
+- **Panel**: bajo los pasos de la tarea, "En marcha" lista los procesos vivos con el comando, la hora de inicio y "Detener" (clic real, `runs.stop_process`, solo desde el panel). La tarjeta de aprobación dice que el comando queda en marcha. `runs.get` trae `processes`.
+- **Guarda** (ADR-0029): si la IA lee contenido externo con un proceso vivo, la guarda vale para los comandos siguientes; no mata el proceso.
+- **Windows**: el grupo de procesos y `Reap` son de Unix. En Windows faltan Job Objects (TASK-043): hasta entonces `process_stop` y el fin de la tarea matan solo el proceso de la shell y `Reap` no mata nada.
+- Costo: el primer mensaje crece 303 bytes (10711; las dos herramientas y la frase de `background`); la tarjeta del protocolo, 28 (582 en el motor real, tope 600).

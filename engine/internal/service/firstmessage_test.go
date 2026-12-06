@@ -25,8 +25,11 @@ import (
 // firma de files y una frase); carpetas grandes (TASK-052): 10408 (+560:
 // find_files ~250, include_ignored y la nota de ignorados en list_dir y
 // search_files ~150, el mapa de la carpeta de la prueba, que tiene un solo
-// archivo, ~120, y una pista en las instrucciones).
-const firstMessageBytes = 10408
+// archivo, ~120, y una pista en las instrucciones); procesos en segundo
+// plano (TASK-054): 10711 (+303: process_read, process_stop y la frase de
+// background en run_command, que pierde dos frases repetidas en las
+// instrucciones).
+const firstMessageBytes = 10711
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.
