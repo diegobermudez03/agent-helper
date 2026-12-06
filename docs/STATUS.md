@@ -20,6 +20,8 @@ TASK-052 quedó hecha (carpetas grandes; ADR-0018, "Protocolo v3: carpetas grand
 
 TASK-054 quedó hecha (procesos en segundo plano; ADR-0021, "Notas de implementación (TASK-054)"): `run_command {background: true}` deja un servidor o un proceso que observa archivos corriendo y devuelve su `process_id`; `process_read` lee la salida nueva y el estado; `process_stop` lo para. El panel los lista en "En marcha" con "Detener". Mueren al terminar la tarea, al cerrar el motor y, si el motor murió de golpe, al arrancar el siguiente; la IA recibe un aviso cuando uno termina sin que lo pidiera. Falta la tarea 6 del banco con chats reales (TASK-066).
 
+TASK-055 quedó hecha (la IA propone conectores; ADR-0041): si ningún conector sirve, la IA busca uno con `mcp_search` (catálogo revisado y registro oficial de MCP) y lo ofrece con `mcp_propose`. El panel muestra qué servicio es, quién lo publica, si está revisado, qué datos ve y la URL o el comando exacto; al pulsar Conectar el motor lo guarda, abre el inicio de sesión si hace falta y devuelve a la IA sus herramientas en el mismo ciclo. Las claves se escriben en la tarjeta y van al llavero; la IA no las ve. Falta la prueba real de Juan Diego con un conector del catálogo.
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -88,7 +90,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Hecha | 051 |
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Hecha (banco real en 066) | 051 |
 | TASK-054 | Procesos en segundo plano | Hecha (banco real en 066) | 051 |
-| TASK-055 | La IA propone un conector y sigue en el mismo ciclo | Pendiente | 050 |
+| TASK-055 | La IA propone un conector y sigue en el mismo ciclo (ADR-0041) | Hecha (prueba real: Juan Diego) | 050 |
 | TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Pendiente | 055 |
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Pendiente | 055 |
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Pendiente | 050 |
@@ -103,7 +105,18 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-055 (la IA propone un conector y sigue en el mismo ciclo), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-056 (MCP completo: recursos, imágenes y binarios como archivos, progreso), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+Pendiente de Juan Diego para TASK-055: volver a ejecutar `scripts/register-host.sh` (motor nuevo), recargar la extensión 0.28.0 y, en un chat real con una conversación nueva, pedir una tarea que necesite un conector remoto del catálogo (p. ej. "busca mis tareas abiertas en Linear"); comprobar que la IA lo busca, lo propone, se inicia sesión y la tarea sigue.
+
+TASK-055 quedó hecha (ADR-0041; extensión 0.28.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
+
+- `mcp_search {query}`: catálogo revisado y registro oficial de MCP (solo cuando la IA busca; 10 s; resultados del registro marcados "NOT reviewed" y como contenido externo). La consulta solo admite texto de nombre.
+- `mcp_propose {id | url | command+args, secrets?, purpose?}`: no instala nada; deja una tarjeta en el panel con el servicio, quién lo publica, revisado o no, qué datos ve, la URL o el comando exacto y el paquete, los campos que pide (los secretos como contraseña) y un aviso si no está revisado o corre en el equipo. Si el usuario ya lo tiene, la IA recibe el nombre y usa `mcp_list`.
+- Clase de permiso `connector`: pregunta en todos los modos, con guarda de contenido externo; no entra en "Aprobar todo" ni admite reglas. Solo el panel la aprueba (`runs.approve_connector`); `runs.decide` solo la rechaza.
+- Al aprobar: se guarda, se prueba, se abre el inicio de sesión si hace falta (el panel abre la pestaña y muestra "Inicia sesión…") y la IA recibe "Connector … is added and works" con la lista de herramientas en el mismo ciclo. Las claves van del panel al llavero sin pasar por la propuesta, la base ni la IA.
+- El catálogo pasa al motor (`engine/internal/connectors/catalog.json`) y el panel lo pide con `mcp.catalog`. `agentd serve --mcp-registry <url|off>` (o `AGENTD_MCP_REGISTRY`).
+- Primer mensaje: 11324 bytes (+613). Tarjeta del protocolo: 577 bytes.
 
 TASK-054 quedó hecha (ADR-0021, "Notas de implementación (TASK-054)"; extensión 0.27.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 

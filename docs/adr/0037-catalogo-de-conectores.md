@@ -1,7 +1,7 @@
 # ADR-0037: Catálogo de conectores dentro de la extensión
 
 - Fecha: 2026-12-05
-- Estado: Aceptada (diseño de Claude dentro del alcance de TASK-036). Amplía ADR-0022 y ADR-0036.
+- Estado: Aceptada (diseño de Claude dentro del alcance de TASK-036). Amplía ADR-0022 y ADR-0036. Actualizada por ADR-0041: desde TASK-055 la lista vive en el motor (`engine/internal/connectors/catalog.json`) y el panel la pide con `mcp.catalog`; las entradas de desarrollo siguen en la extensión.
 
 ## Contexto
 
