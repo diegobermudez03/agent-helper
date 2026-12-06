@@ -21,8 +21,9 @@ import (
 // es la IA, la regla de rechazos, la línea de la tarjeta y la herramienta
 // help); v3 con estado explícito (TASK-051): 9591 (+10: sale read_file y
 // read_output, entra read_more, read_files con rangos y run_command sin
-// carpeta persistente).
-const firstMessageBytes = 9591
+// carpeta persistente); apply_patch con files (TASK-053): 9848 (+257: la
+// firma de files y una frase).
+const firstMessageBytes = 9848
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

@@ -54,7 +54,7 @@ func Build(rows []store.TaskMetrics) api.Metrics {
 		t.MetricsCounts = api.MetricsCounts{Messages: r.Messages(), TooLong: r.TooLong, SentBytes: r.SentBytes, ReplyBytes: r.ReplyBytes,
 			FormatErrors: map[string]int{}, MemoryReminders: r.MemoryReminders, Notes: r.Notes, Handoffs: map[string]int{},
 			Actions: r.Actions, AutoApproved: r.AutoApproved, ApprovalsAsked: r.ApprovalsAsked, ApprovalsRejected: r.ApprovalsRejected,
-			ActiveMs: r.ActiveMs}
+			ApprovalStops: r.ApprovalStops, ActiveMs: r.ActiveMs}
 		for code, n := range r.FormatErrors {
 			if code == "" {
 				code = "unknown"
@@ -113,6 +113,7 @@ func add(dst *api.MetricsCounts, src api.MetricsCounts) {
 	dst.AutoApproved += src.AutoApproved
 	dst.ApprovalsAsked += src.ApprovalsAsked
 	dst.ApprovalsRejected += src.ApprovalsRejected
+	dst.ApprovalStops += src.ApprovalStops
 	dst.ActiveMs += src.ActiveMs
 }
 
@@ -155,29 +156,29 @@ func Text(m api.Metrics) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Métricas de Agent Helper · motor %s · protocolo %d\n\n", m.Engine, m.Protocol)
 	fmt.Fprintf(&b, "Totales por sitio y plan (%d tareas)\n\n", len(m.Tasks))
-	b.WriteString("| Sitio | Plan | Tareas | Completadas | Mensajes | Msj/tarea | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Traspasos | Acciones | Aprobaciones pedidas/rechazadas | Tiempo activo |\n")
+	b.WriteString("| Sitio | Plan | Tareas | Completadas | Mensajes | Msj/tarea | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Traspasos | Acciones | Aprobaciones pedidas/rechazadas (pausas) | Tiempo activo |\n")
 	b.WriteString("|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---|---:|---|---:|\n")
 	for _, t := range m.Totals {
 		per := "-"
 		if t.Tasks > 0 {
 			per = fmt.Sprintf("%.1f", float64(t.Messages)/float64(t.Tasks))
 		}
-		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %s | %d | %s | %s | %s | %d | %d | %s | %d | %d/%d | %s |\n",
+		fmt.Fprintf(&b, "| %s | %s | %d | %d | %d | %s | %d | %s | %s | %s | %d | %d | %s | %d | %d/%d (%d) | %s |\n",
 			t.Site, plan(t.Web, t.Paid), t.Tasks, t.Completed, t.Messages, per, t.TooLong, kb(t.SentBytes), kb(t.ReplyBytes),
-			counted(t.FormatErrors), t.MemoryReminders, t.Notes, counted(t.Handoffs), t.Actions, t.ApprovalsAsked, t.ApprovalsRejected, dur(t.ActiveMs))
+			counted(t.FormatErrors), t.MemoryReminders, t.Notes, counted(t.Handoffs), t.Actions, t.ApprovalsAsked, t.ApprovalsRejected, t.ApprovalStops, dur(t.ActiveMs))
 	}
 	b.WriteString("\nTareas\n\n")
-	b.WriteString("| Tarea | Inicio | Sitio | Plan | Resultado | Mensajes | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Traspasos | Acciones | Aprobaciones pedidas/rechazadas | Tiempo activo |\n")
+	b.WriteString("| Tarea | Inicio | Sitio | Plan | Resultado | Mensajes | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Traspasos | Acciones | Aprobaciones pedidas/rechazadas (pausas) | Tiempo activo |\n")
 	b.WriteString("|---|---|---|---|---|---:|---:|---:|---:|---|---:|---:|---|---:|---|---:|\n")
 	for _, t := range m.Tasks {
 		result := t.Result
 		if t.Reason != "" && t.Result != string(store.RunCompleted) {
 			result += " (" + t.Reason + ")"
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %d | %d | %s | %s | %s | %d | %d | %s | %d | %d/%d | %s |\n",
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %d | %d | %s | %s | %s | %d | %d | %s | %d | %d/%d (%d) | %s |\n",
 			t.Run, time.UnixMilli(t.StartedAt).Format("2006-01-02 15:04"), strings.Join(t.Sites, " → "), plan(t.Web, t.Paid), result,
 			t.Messages, t.TooLong, kb(t.SentBytes), kb(t.ReplyBytes), counted(t.FormatErrors), t.MemoryReminders, t.Notes,
-			counted(t.Handoffs), t.Actions, t.ApprovalsAsked, t.ApprovalsRejected, dur(t.ActiveMs))
+			counted(t.Handoffs), t.Actions, t.ApprovalsAsked, t.ApprovalsRejected, t.ApprovalStops, dur(t.ActiveMs))
 	}
 	return b.String()
 }

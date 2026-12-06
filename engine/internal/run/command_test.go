@@ -23,7 +23,8 @@ func cmdArgs(c string) obj { return obj{"command": c} }
 
 // Nada corre sin aprobación; aprobado, el resultado llega al modelo. Cada
 // comando empieza en la carpeta del proyecto: el cd del primero no pasa al
-// segundo (TASK-051). Rechazado con motivo, el motivo llega a la IA.
+// segundo (TASK-051). Rechazado con motivo, el motivo llega a la IA. Los dos
+// comandos del paso esperan juntos (TASK-053).
 func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 	h := newHarness(t)
 	if err := os.Mkdir(filepath.Join(h.root, "sub"), 0o755); err != nil {
@@ -40,26 +41,24 @@ func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 	}
 	aw, _ := h.r.Awaiting(context.Background(), run.ID)
 	p, err := CommandPlanOf(aw[0])
-	if len(aw) != 1 || err != nil || p.Command != "cd sub && touch made.txt && echo hecho" || p.ShownDir != "." || p.TimeoutSeconds != 120 {
+	if len(aw) != 2 || err != nil || p.Command != "cd sub && touch made.txt && echo hecho" || p.ShownDir != "." || p.TimeoutSeconds != 120 {
 		t.Fatalf("awaiting %+v plan %+v %v", aw, p, err)
 	}
-	h.approveAll(run.ID, true)
-	run = h.resume(run.ID)
-	// El segundo comando espera su propia aprobación, en la carpeta del
-	// proyecto.
-	h.want(run, store.RunAwaitingApproval, ReasonApproval)
-	if _, err := os.Stat(filepath.Join(h.root, "sub", "made.txt")); err != nil {
-		t.Fatal("the approved command did not run")
-	}
-	aw, _ = h.r.Awaiting(context.Background(), run.ID)
+	// El segundo comando espera a la vez, en la carpeta del proyecto.
 	root, _ := filepath.EvalSymlinks(h.root)
-	if p, _ := CommandPlanOf(aw[0]); p == nil || p.ShownDir != "." || p.Dir != root {
+	if p, _ := CommandPlanOf(aw[1]); p == nil || p.ShownDir != "." || p.Dir != root {
 		t.Fatalf("second command folder: %+v", p)
 	}
-	if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, false, "  usa la carpeta\n docs  "); err != nil {
+	if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.r.Decide(context.Background(), run.ID, aw[1].ID, false, "  usa la carpeta\n docs  "); err != nil {
 		t.Fatal(err)
 	}
 	h.want(h.resume(run.ID), store.RunCompleted, "")
+	if _, err := os.Stat(filepath.Join(h.root, "sub", "made.txt")); err != nil {
+		t.Fatal("the approved command did not run")
+	}
 	if _, err := os.Stat(filepath.Join(h.root, "second.txt")); err == nil {
 		t.Fatal("a rejected command ran")
 	}

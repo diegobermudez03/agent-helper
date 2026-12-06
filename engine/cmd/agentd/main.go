@@ -406,7 +406,7 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 			if err != nil {
 				return false, a.fail(err)
 			}
-			fmt.Fprintf(a.stdout, "\nproposed change to %s (+%d -%d):\n%s", p.Path, p.Stats.Added, p.Stats.Removed, p.Diff)
+			fmt.Fprintf(a.stdout, "\nproposed change to %s (+%d -%d):\n%s", p.Label(), p.Stats.Added, p.Stats.Removed, p.FullDiff())
 		}
 		var ok bool
 		switch c.approve {

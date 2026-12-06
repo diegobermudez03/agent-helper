@@ -206,6 +206,12 @@ type Plan struct {
 	Dir            string `json:"dir"` // absoluta
 	ShownDir       string `json:"shown_dir"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
+	// el comando o prefijo permitido, su tipo y su alcance ("run" o
+	// "project"). Vacío si no la hubo.
+	Rule      string `json:"rule,omitempty"`
+	RuleMatch string `json:"rule_match,omitempty"`
+	RuleScope string `json:"rule_scope,omitempty"`
 
 	// Después de ejecutar. ExitCode es nil si venció o se detuvo.
 	OutputID   string `json:"output_id,omitempty"`

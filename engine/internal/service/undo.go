@@ -80,7 +80,15 @@ func (s *Service) undoSteps(ctx context.Context, runID string) (steps []workspac
 		case run.PatchTool, DeleteTool, MoveTool:
 			st := workspace.UndoStep{ActionID: a.ID, Tool: a.Tool}
 			if a.Tool == run.PatchTool {
-				if p, err := run.ProposalOf(a); err == nil {
+				p, err := run.ProposalOf(a)
+				if err == nil && p.Multi() {
+					// Un registro por archivo (TASK-053).
+					for i, f := range p.Files {
+						steps = append(steps, workspace.UndoStep{ActionID: workspace.PartActionID(a.ID, i+1), Tool: a.Tool, Path: f.Path})
+					}
+					continue
+				}
+				if err == nil {
 					st.Path = p.Path
 				}
 			} else if e := EffectView(a); e != nil {

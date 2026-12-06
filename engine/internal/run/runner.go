@@ -873,6 +873,11 @@ func (d *driver) loop(ctx context.Context) error {
 		if err := d.exec(ctx, &acts[i], acts); err != nil {
 			return err
 		}
+		if d.sideEffects(acts[i].Tool) && failedAction(acts[i]) {
+			if err := d.skipAfter(i, acts); err != nil {
+				return err
+			}
+		}
 	}
 	return d.modelStep(ctx, acts)
 }
@@ -1153,16 +1158,17 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 		d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
 		return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
 	case store.ActionPending:
-		switch {
-		case isPatch:
+		if isPatch || isCommand || effect != nil {
 			return d.propose(ctx, a, all)
-		case isCommand:
-			return d.proposeCommand(ctx, a, all)
-		case effect != nil:
-			return d.proposeEffect(ctx, a, all, effect)
 		}
 		return d.runTool(ctx, a)
 	case store.ActionApproved:
+		// Aprobada por el usuario junto con otras del paso (TASK-053): si
+		// desde entonces una anterior trajo contenido externo, la guarda
+		// vuelve a preguntar (ADR-0029).
+		if ask, err := d.guardSince(a, all); err != nil || ask {
+			return err
+		}
 		switch {
 		case isCommand:
 			return d.runCommand(ctx, a)
@@ -1228,66 +1234,81 @@ func (d *driver) runTool(ctx context.Context, a *store.Action) error {
 	return d.done(a, d.okResult(*a, out))
 }
 
-// propose valida el parche y lo deja esperando aprobación (o lo aplica si el
-// modo de permisos lo aprueba).
-func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Action) error {
-	if writes := countWrites(all); writes >= d.limits.MaxWrites {
-		return d.done(a, protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied,
-			Error: fmt.Sprintf("this run reached its limit of %d applied patches; finish with a final reply describing what is left", d.limits.MaxWrites)})
+// proposable indica si la herramienta pasa por propuesta (apply_patch,
+// run_command o una con Effect).
+func (d *driver) proposable(tool string) bool {
+	return (tool == PatchTool && d.env.Patcher != nil) || (tool == CommandTool && d.env.Commander != nil) || d.effectOf(tool) != nil
+}
+
+// plan prepara la propuesta de una acción con efectos y la deja en
+// a.Proposal. Si la acción no puede hacerse, devuelve el resultado que verá
+// la IA (y a.Proposal queda vacío); err es un error del motor o ctx.
+func (d *driver) plan(ctx context.Context, a *store.Action, all []store.Action) (*protocol.ToolResult, error) {
+	var plan any
+	var err error
+	switch {
+	case a.Tool == PatchTool:
+		if writes := countWrites(all, a.ID); writes >= d.limits.MaxWrites {
+			return &protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied,
+				Error: fmt.Sprintf("this run reached its limit of %d applied patches; finish with a final reply describing what is left", d.limits.MaxWrites)}, nil
+		}
+		var args workspace.PatchArgs
+		if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
+			res := errorResult(*a, fmt.Errorf("invalid arguments: %v", err))
+			return &res, nil
+		}
+		plan, err = d.env.Patcher.ProposePatch(ctx, args)
+	case a.Tool == CommandTool:
+		var args command.Args
+		if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
+			res := errorResult(*a, fmt.Errorf("invalid arguments: %v", err))
+			return &res, nil
+		}
+		plan, err = d.env.Commander.Prepare(args)
+	default:
+		plan, err = d.effectOf(a.Tool).Prepare(ctx, json.RawMessage(a.Args))
 	}
-	var args workspace.PatchArgs
-	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
-		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
-	}
-	p, err := d.env.Patcher.ProposePatch(ctx, args)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		return d.done(a, errorResult(*a, err))
+		res := errorResult(*a, err)
+		return &res, nil
 	}
-	a.Proposal = mustJSON(p)
-	return d.awaitOrApprove(ctx, a, all)
+	a.Proposal = mustJSON(plan)
+	return nil, nil
 }
 
-// proposeCommand valida el comando, fija su carpeta (la del proyecto o su
-// cwd) y lo deja esperando aprobación (o lo ejecuta si el modo de permisos
-// lo aprueba).
-func (d *driver) proposeCommand(ctx context.Context, a *store.Action, all []store.Action) error {
-	var args command.Args
-	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
-		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
-	}
-	p, err := d.env.Commander.Prepare(args)
+// propose prepara una acción con efectos y la deja esperando aprobación, o
+// la ejecuta si no la necesita (modo de permisos o regla de confianza).
+func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Action) error {
+	res, err := d.plan(ctx, a, all)
 	if err != nil {
-		return d.done(a, errorResult(*a, err))
+		return err
 	}
-	a.Proposal = mustJSON(p)
+	if res != nil {
+		return d.done(a, *res)
+	}
 	return d.awaitOrApprove(ctx, a, all)
 }
 
-// awaitOrApprove decide una propuesta ya preparada en a.Proposal con el modo
-// de permisos actual del proyecto: si lo pide, la deja esperando al usuario;
-// si no, la guarda aprobada (write-ahead del plan) y la ejecuta.
+// awaitOrApprove decide una propuesta ya preparada en a.Proposal: si pide al
+// usuario, la deja esperando junto con las siguientes del paso que también
+// lo pidan (proposeAhead); si no, la guarda aprobada (write-ahead del plan)
+// y la ejecuta.
 func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []store.Action) error {
-	project, err := d.st.GetProject(d.bg, d.run.ProjectID)
+	ask, how, err := d.needsUser(a, all)
 	if err != nil {
-		a.Proposal = ""
+		a.Proposal, a.Guard = "", ""
 		return err
 	}
-	// Tras leer contenido externo, las acciones de riesgo se aprueban a mano
-	// en cualquier modo (ADR-0029).
-	if a.Guard, err = d.guardFor(a, all); err != nil {
-		a.Proposal = ""
-		return err
-	}
-	if a.Guard == "" && !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
+	if !ask {
 		a.AutoApproved = true
 		if err := d.setAction(a, store.ActionApproved); err != nil {
 			a.Proposal, a.AutoApproved = "", false
 			return err
 		}
-		d.r.emit(Event{Kind: EventAutoApproved, Run: d.run, Action: a, Text: string(project.PermissionMode)})
+		d.r.emit(Event{Kind: EventAutoApproved, Run: d.run, Action: a, Text: how})
 		return d.exec(ctx, a, all)
 	}
 	a.Approval = store.ApprovalAsked
@@ -1296,7 +1317,137 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 		return err
 	}
 	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
+	if err := d.proposeAhead(ctx, a, all); err != nil {
+		return err
+	}
 	return d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// needsUser decide si una propuesta preparada espera al usuario. Primero la
+// guarda de contenido externo (ADR-0029), que ninguna regla salta; luego el
+// modo de permisos (ADR-0021) y las reglas de confianza de los comandos
+// (TASK-053). how dice qué la aprobó sola: el modo o "rule".
+func (d *driver) needsUser(a *store.Action, all []store.Action) (ask bool, how string, err error) {
+	project, err := d.st.GetProject(d.bg, d.run.ProjectID)
+	if err != nil {
+		return false, "", err
+	}
+	if a.Guard, err = d.guardFor(a, all); err != nil {
+		return false, "", err
+	}
+	if a.Guard != "" {
+		return true, "", nil
+	}
+	if !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
+		return false, string(project.PermissionMode), nil
+	}
+	ok, err := d.applyRule(a)
+	if err != nil || !ok {
+		return true, "", err
+	}
+	return false, "rule", nil
+}
+
+// proposeAhead prepara las acciones con efectos que siguen a a en su paso,
+// para que el usuario decida el paso entero de una vez (TASK-053): las que
+// piden aprobación quedan esperando también. Para en la primera que no se
+// pueda preparar ahora (quizá depende de las anteriores) y en la primera de
+// solo lectura (podría traer contenido externo que active la guarda). Las
+// que no piden aprobación vuelven a pending: se aprueban solas en su turno,
+// en orden.
+func (d *driver) proposeAhead(ctx context.Context, a *store.Action, all []store.Action) error {
+	i := 0
+	for i < len(all) && all[i].ID != a.ID {
+		i++
+	}
+	for j := i + 1; j < len(all); j++ {
+		b := &all[j]
+		if b.Step != a.Step || b.State != store.ActionPending || !d.proposable(b.Tool) {
+			return nil
+		}
+		res, err := d.plan(ctx, b, all)
+		if err != nil {
+			b.Proposal = ""
+			if ctx.Err() != nil {
+				return nil // se prepara al reanudar
+			}
+			return err
+		}
+		if res != nil {
+			b.Proposal = ""
+			return nil // el error se le da a la IA en su turno
+		}
+		ask, _, err := d.needsUser(b, all)
+		if err != nil {
+			b.Proposal, b.Guard = "", ""
+			return err
+		}
+		if !ask {
+			b.Proposal, b.Guard = "", ""
+			continue
+		}
+		b.Approval = store.ApprovalAsked
+		if err := d.setAction(b, store.ActionAwaitingApproval); err != nil {
+			b.Proposal, b.Guard, b.Approval = "", "", ""
+			return err
+		}
+		d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: b})
+	}
+	return nil
+}
+
+// guardSince vuelve a pedir aprobación para una acción que el usuario aprobó
+// antes de que se ejecutaran las anteriores de su paso, si alguna de ellas
+// trajo contenido externo: la guarda (ADR-0029) no se salta aprobando el
+// paso entero.
+func (d *driver) guardSince(a *store.Action, all []store.Action) (bool, error) {
+	if a.AutoApproved || a.Guard != "" || a.Approval != store.ApprovalApproved || !d.guarded(a.Tool) {
+		return false, nil
+	}
+	guard, err := d.guardFor(a, all)
+	if err != nil || guard == "" {
+		return false, err
+	}
+	a.Guard, a.Approval = guard, store.ApprovalAsked
+	if err := d.setAction(a, store.ActionAwaitingApproval); err != nil {
+		a.Guard, a.Approval = "", store.ApprovalApproved
+		return false, err
+	}
+	d.r.emit(Event{Kind: EventApprovalNeeded, Run: d.run, Action: a})
+	return true, d.stopAs(store.RunAwaitingApproval, fmt.Sprintf("%s: action %s", ReasonApproval, a.ID))
+}
+
+// failedAction indica si una acción terminada falló: error, o un comando que
+// salió con un código distinto de 0 o venció su tiempo. Un rechazo del
+// usuario no es un fallo.
+func failedAction(a store.Action) bool {
+	res := decodeResult(a)
+	if a.State != store.ActionDone || res == nil {
+		return false
+	}
+	return res.Status == protocol.ResultError || res.TimedOut || (res.ExitCode != nil && *res.ExitCode != 0)
+}
+
+// skipAfter cierra sin ejecutar las acciones del paso de acts[i] (que
+// falló) que el usuario aprobó y aún no empezaron: las aprobó contando con
+// que las anteriores salieran bien (TASK-053).
+func (d *driver) skipAfter(i int, acts []store.Action) error {
+	failed := acts[i]
+	for j := i + 1; j < len(acts); j++ {
+		b := &acts[j]
+		if b.Step != failed.Step {
+			break
+		}
+		if b.State != store.ActionApproved || b.AutoApproved {
+			continue
+		}
+		res := protocol.ToolResult{ActionID: b.ID, Tool: b.Tool, Status: protocol.ResultError,
+			Error: fmt.Sprintf("Not run: %s (%s) before it in this step failed, and the user had approved them together. Check that result first; call this again only if it still makes sense.", failed.ID, failed.Tool)}
+		if err := d.done(b, res); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // effectOf es el Effect de una herramienta del registro, o nil.
@@ -1305,20 +1456,6 @@ func (d *driver) effectOf(tool string) tools.Effect {
 		return def.Effect
 	}
 	return nil
-}
-
-// proposeEffect prepara el plan de una herramienta con Effect y lo deja
-// esperando aprobación (o lo ejecuta si el modo de permisos lo aprueba).
-func (d *driver) proposeEffect(ctx context.Context, a *store.Action, all []store.Action, e tools.Effect) error {
-	plan, err := e.Prepare(ctx, json.RawMessage(a.Args))
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return d.done(a, errorResult(*a, err))
-	}
-	a.Proposal = mustJSON(plan)
-	return d.awaitOrApprove(ctx, a, all)
 }
 
 // runEffect ejecuta el plan aprobado de una herramienta con Effect; la acción
@@ -1536,10 +1673,18 @@ func decodeResult(a store.Action) *protocol.ToolResult {
 	return &res
 }
 
-func countWrites(all []store.Action) int {
+// countWrites cuenta los parches aplicados y los que esperan aprobación o ya
+// la tienen (un paso puede proponer varios a la vez), sin contar la acción
+// self. Un parche de varios archivos cuenta como uno.
+func countWrites(all []store.Action, self string) int {
 	n := 0
 	for _, a := range all {
-		if a.Tool != PatchTool {
+		if a.Tool != PatchTool || a.ID == self {
+			continue
+		}
+		switch a.State {
+		case store.ActionAwaitingApproval, store.ActionApproved, store.ActionStarted:
+			n++
 			continue
 		}
 		if res := decodeResult(a); res != nil && res.Status == protocol.ResultOK {

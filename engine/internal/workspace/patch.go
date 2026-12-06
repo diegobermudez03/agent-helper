@@ -63,16 +63,36 @@ type Edit struct {
 
 // PatchArgs son los argumentos de apply_patch. Para modificar un archivo:
 // BaseVersion es la versión que mostró read_file y Edits los reemplazos. Para
-// crearlo: BaseVersion "new" y Content.
+// crearlo: BaseVersion "new" y Content. Files cambia varios archivos en una
+// sola propuesta (TASK-053): o Path, o Files, nunca los dos.
 type PatchArgs struct {
+	Path        string      `json:"path,omitempty"`
+	BaseVersion string      `json:"base_version,omitempty"`
+	Edits       []Edit      `json:"edits,omitempty"`
+	Content     *string     `json:"content,omitempty"`
+	Files       []FilePatch `json:"files,omitempty"`
+}
+
+// FilePatch es un archivo de un parche de varios archivos, con los mismos
+// campos que un parche de uno.
+type FilePatch struct {
 	Path        string  `json:"path"`
 	BaseVersion string  `json:"base_version"`
 	Edits       []Edit  `json:"edits,omitempty"`
 	Content     *string `json:"content,omitempty"`
 }
 
+// Límites de un parche de varios archivos.
+const (
+	MaxPatchFiles    = 20       // archivos por llamada
+	MaxPatchSetBytes = 16 << 20 // contenido nuevo sumado de todos
+)
+
 // Proposal es un parche validado y listo para aprobar. Contiene todo lo
-// necesario para aplicarlo después, incluso tras reiniciar el motor.
+// necesario para aplicarlo después, incluso tras reiniciar el motor. Un
+// parche de varios archivos es una Proposal con Files (una por archivo, en
+// orden) y Stats sumadas; sus demás campos van vacíos. Parts da siempre la
+// lista de archivos.
 type Proposal struct {
 	Root        string     `json:"root"`         // nombre de la raíz
 	Path        string     `json:"path"`         // ruta como la ve el modelo
@@ -83,6 +103,35 @@ type Proposal struct {
 	NewContent  []byte     `json:"new_content"`
 	Diff        string     `json:"diff"` // unificado, completo, para la UI
 	Stats       diff.Stats `json:"stats"`
+	// Files: los archivos de un parche de varios (TASK-053).
+	Files []*Proposal `json:"files,omitempty"`
+}
+
+// Parts son los archivos de la propuesta: los de Files o ella misma.
+func (p *Proposal) Parts() []*Proposal {
+	if len(p.Files) > 0 {
+		return p.Files
+	}
+	return []*Proposal{p}
+}
+
+// Multi indica un parche de varios archivos.
+func (p *Proposal) Multi() bool { return len(p.Files) > 0 }
+
+// Label nombra lo que cambia: la ruta, o "N files (a, b, …)".
+func (p *Proposal) Label() string {
+	if !p.Multi() {
+		return p.Path
+	}
+	names := make([]string, 0, 3)
+	for i, f := range p.Files {
+		if i == 3 {
+			names = append(names, "…")
+			break
+		}
+		names = append(names, f.Path)
+	}
+	return fmt.Sprintf("%d files (%s)", len(p.Files), strings.Join(names, ", "))
 }
 
 // ApproveFunc decide si se aplica una propuesta. Devuelve false si el usuario
@@ -90,7 +139,54 @@ type Proposal struct {
 type ApproveFunc func(ctx context.Context, p *Proposal) (bool, error)
 
 // ProposePatch valida el parche y calcula el resultado sin escribir nada.
+// Con Files valida todos los archivos: si uno falla, no hay propuesta.
 func (w *Workspace) ProposePatch(ctx context.Context, a PatchArgs) (*Proposal, error) {
+	if len(a.Files) == 0 {
+		if strings.TrimSpace(a.Path) == "" {
+			return nil, errf(KindInvalid, "", `apply_patch needs "path" (one file) or "files" (several)`)
+		}
+		if strings.TrimSpace(a.BaseVersion) == "" {
+			return nil, errf(KindInvalid, a.Path, `base_version is missing: use the version shown by read_files, or "new" to create the file`)
+		}
+		return w.proposeFile(ctx, FilePatch{Path: a.Path, BaseVersion: a.BaseVersion, Edits: a.Edits, Content: a.Content})
+	}
+	if a.Path != "" || a.BaseVersion != "" || len(a.Edits) > 0 || a.Content != nil {
+		return nil, errf(KindInvalid, "", `send either "path" with its fields (one file) or "files" (several), not both`)
+	}
+	if len(a.Files) > MaxPatchFiles {
+		return nil, errf(KindInvalid, "", "files has %d entries; the limit is %d per call", len(a.Files), MaxPatchFiles)
+	}
+	set := &Proposal{}
+	seen := map[string]string{}
+	total := 0
+	for i, f := range a.Files {
+		if strings.TrimSpace(f.Path) == "" || strings.TrimSpace(f.BaseVersion) == "" {
+			return nil, errf(KindInvalid, f.Path, "files[%d] needs path and base_version", i)
+		}
+		p, err := w.proposeFile(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		key := p.Root + "\x00" + p.Rel
+		if prev, ok := seen[key]; ok {
+			return nil, errf(KindInvalid, p.Path, "appears twice in files (also as %q); put all its edits in one entry", prev)
+		}
+		seen[key] = f.Path
+		if total += len(p.NewContent); total > MaxPatchSetBytes {
+			return nil, errf(KindTooLarge, p.Path, "the files together would be more than %d bytes; split the change into several calls", MaxPatchSetBytes)
+		}
+		set.Files = append(set.Files, p)
+		set.Stats.Added += p.Stats.Added
+		set.Stats.Removed += p.Stats.Removed
+	}
+	if len(set.Files) == 1 {
+		return set.Files[0], nil
+	}
+	return set, nil
+}
+
+// proposeFile valida el parche de un archivo.
+func (w *Workspace) proposeFile(ctx context.Context, a FilePatch) (*Proposal, error) {
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
 		return nil, err
@@ -150,34 +246,74 @@ func (w *Workspace) ProposePatch(ctx context.Context, a PatchArgs) (*Proposal, e
 
 // ApplyPatch escribe una propuesta aprobada. Falla con KindStale o
 // KindConflict si el archivo cambió, se borró, se creó o ahora resuelve a otro
-// destino desde que se propuso el parche. Devuelve la versión nueva.
+// destino desde que se propuso el parche. Devuelve la versión nueva (vacía en
+// un parche de varios archivos: cada uno tiene la suya en Files).
+//
+// Un parche de varios archivos comprueba todos antes de escribir el primero:
+// si uno falla, no escribe ninguno. Si una escritura falla a mitad, devuelve
+// los ya escritos a su contenido anterior. Un archivo que ya tiene el
+// contenido nuevo (el motor se cortó a mitad) no se vuelve a escribir.
 func (w *Workspace) ApplyPatch(ctx context.Context, p *Proposal) (string, error) {
+	if p.Multi() {
+		return "", w.applySet(ctx, p)
+	}
+	pw, err := w.prepareWrite(p)
+	if err != nil {
+		return "", err
+	}
+	if err := pw.check(); err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := w.commitWrite(ctx, pw); err != nil {
+		return "", err
+	}
+	return p.NewVersion, nil
+}
+
+// pendingWrite es un archivo de un parche ya resuelto, listo para escribir.
+type pendingWrite struct {
+	p     *Proposal
+	r     *root
+	t     target
+	shown string
+	perm  fs.FileMode
+	check func() error
+	old   []byte   // contenido anterior que vio check (archivo existente)
+	dirs  []string // carpetas que faltaban (archivo nuevo)
+	slot  string   // carpeta de deshacer usada
+	part  int      // 1… en un parche de varios archivos
+}
+
+// prepareWrite resuelve el destino de una propuesta de un archivo y arma la
+// comprobación de que sigue como cuando se propuso.
+func (w *Workspace) prepareWrite(p *Proposal) (*pendingWrite, error) {
 	if Version(p.NewContent) != p.NewVersion {
-		return "", errf(KindInvalid, p.Path, "proposal content does not match its version")
+		return nil, errf(KindInvalid, p.Path, "proposal content does not match its version")
 	}
 	r, rel, err := w.locate(p.Path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if r == nil || r.name != p.Root || rel == "." {
-		return "", errf(KindConflict, p.Path, "the path no longer refers to the same root; propose the patch again")
+		return nil, errf(KindConflict, p.Path, "the path no longer refers to the same root; propose the patch again")
 	}
 	t, exists, err := w.resolveForWrite(r, rel)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	shown := w.display(r, t.rel)
 	if t.rel != p.Rel {
-		return "", errf(KindConflict, shown, "the path now resolves to a different file; propose the patch again")
+		return nil, errf(KindConflict, shown, "the path now resolves to a different file; propose the patch again")
 	}
-
-	perm := fs.FileMode(newFilePerm)
-	var check func() error
+	pw := &pendingWrite{p: p, r: r, t: t, shown: shown, perm: fs.FileMode(newFilePerm)}
 	if p.Create {
 		if exists {
-			return "", errf(KindConflict, shown, "the file was created after the patch was proposed; read it and patch it instead")
+			return nil, errf(KindConflict, shown, "the file was created after the patch was proposed; read it and patch it instead")
 		}
-		check = func() error {
+		pw.check = func() error {
 			_, err := r.r.Lstat(osPath(t.rel))
 			switch {
 			case err == nil:
@@ -187,52 +323,160 @@ func (w *Workspace) ApplyPatch(ctx context.Context, p *Proposal) (string, error)
 			}
 			return nil
 		}
-	} else {
-		if !exists {
-			return "", errf(KindConflict, shown, "the file was deleted after the patch was proposed")
+		return pw, nil
+	}
+	if !exists {
+		return nil, errf(KindConflict, shown, "the file was deleted after the patch was proposed")
+	}
+	pw.perm = t.info.Mode().Perm()
+	pw.check = func() error {
+		cur, err := w.resolve(r, t.rel)
+		if err != nil {
+			var e *Error
+			if errors.As(err, &e) && e.Kind == KindNotFound {
+				return errf(KindConflict, shown, "the file was deleted after the patch was proposed")
+			}
+			return err
 		}
-		perm = t.info.Mode().Perm()
-		check = func() error {
-			cur, err := w.resolve(r, t.rel)
-			if err != nil {
-				var e *Error
-				if errors.As(err, &e) && e.Kind == KindNotFound {
-					return errf(KindConflict, shown, "the file was deleted after the patch was proposed")
-				}
-				return err
-			}
-			old, err := w.readForPatch(cur, shown)
-			if err != nil {
-				return err
-			}
-			if Version(old) != p.BaseVersion {
-				return errf(KindStale, shown, "the file changed after the patch was proposed; read it again and redo the patch")
-			}
-			return nil
+		old, err := w.readForPatch(cur, shown)
+		if err != nil {
+			return err
 		}
+		if Version(old) != p.BaseVersion {
+			return errf(KindStale, shown, "the file changed after the patch was proposed; read it again and redo the patch")
+		}
+		pw.old = old
+		return nil
 	}
-	if err := check(); err != nil {
-		return "", err
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if slot := w.undoSlot(ctx); slot != "" {
-		if err := w.recordPatch(ctx, slot, r, t, p); err != nil {
-			return "", err
+	return pw, nil
+}
+
+// commitWrite guarda el registro de deshacer y escribe el archivo.
+func (w *Workspace) commitWrite(ctx context.Context, pw *pendingWrite) error {
+	p, r, t := pw.p, pw.r, pw.t
+	if pw.slot = w.undoSlot(ctx); pw.slot != "" {
+		if err := w.recordPatch(ctx, pw.slot, r, t, p); err != nil {
+			return err
 		}
 	}
 	if p.Create {
+		pw.dirs = missingDirs(r, t.rel)
 		if dir := path.Dir(t.rel); dir != "." {
 			if err := r.r.MkdirAll(osPath(dir), newDirPerm); err != nil {
-				return "", ioErr(shown, err)
+				return ioErr(pw.shown, err)
 			}
 		}
 	}
-	if err := writeAtomic(r.r, t.rel, p.NewContent, perm, p.Create, check, shown); err != nil {
-		return "", err
+	return writeAtomic(r.r, t.rel, p.NewContent, pw.perm, p.Create, pw.check, pw.shown)
+}
+
+// PartActionID es el identificador con que se guarda para deshacer el
+// archivo n (desde 1) de un parche de varios archivos: un registro por
+// archivo (ADR-0028), en <UndoDir>/<run>/<acción>-f<n>.
+func PartActionID(actionID string, n int) string {
+	return fmt.Sprintf("%s-f%d", actionID, n)
+}
+
+// applySet escribe un parche de varios archivos (ver ApplyPatch).
+func (w *Workspace) applySet(ctx context.Context, p *Proposal) error {
+	ref, hasRef := tools.ActionFrom(ctx)
+	var writes []*pendingWrite
+	for i, f := range p.Files {
+		if st, err := w.PatchStatus(ctx, f); err == nil && st == PatchApplied {
+			continue // escrito antes de un corte
+		}
+		pw, err := w.prepareWrite(f)
+		if err != nil {
+			return untouched(err)
+		}
+		if err := pw.check(); err != nil {
+			return untouched(err)
+		}
+		pw.part = i + 1
+		writes = append(writes, pw)
 	}
-	return p.NewVersion, nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for k, pw := range writes {
+		wctx := ctx
+		if hasRef {
+			wctx = tools.WithAction(ctx, tools.ActionRef{RunID: ref.RunID, ActionID: PartActionID(ref.ActionID, pw.part)})
+		}
+		if err := w.commitWrite(wctx, pw); err != nil {
+			if failed := w.rollback(writes[:k+1]); len(failed) > 0 {
+				return errf(KindIO, pw.shown, "%s; the files written before it could not be put back: %s", strings.TrimPrefix(err.Error(), pw.shown+": "), strings.Join(failed, ", "))
+			}
+			return untouched(err)
+		}
+	}
+	return nil
+}
+
+// untouched añade al error de un parche de varios archivos que ninguno
+// cambió.
+func untouched(err error) error {
+	var e *Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	c := *e
+	c.Message += " (this patch changed none of its files)"
+	return &c
+}
+
+// rollback devuelve a su contenido anterior los archivos de un parche de
+// varios archivos que ya se escribieron (el último puede no haberse escrito).
+// Devuelve los que no pudo devolver.
+func (w *Workspace) rollback(writes []*pendingWrite) []string {
+	var failed []string
+	for i := len(writes) - 1; i >= 0; i-- {
+		pw := writes[i]
+		st, err := w.PatchStatus(context.Background(), pw.p)
+		if err == nil && st == PatchNotApplied {
+			if pw.slot != "" {
+				os.RemoveAll(pw.slot)
+			}
+			continue
+		}
+		if err != nil || st != PatchApplied {
+			failed = append(failed, pw.shown)
+			continue
+		}
+		isNew := func() error {
+			cur, err := w.resolve(pw.r, pw.t.rel)
+			if err != nil {
+				return err
+			}
+			data, err := w.readForPatch(cur, pw.shown)
+			if err != nil {
+				return err
+			}
+			if Version(data) != pw.p.NewVersion {
+				return errf(KindConflict, pw.shown, "changed meanwhile")
+			}
+			return nil
+		}
+		if pw.p.Create {
+			err = isNew()
+			if err == nil {
+				err = pw.r.r.Remove(osPath(pw.t.rel))
+			}
+			if err == nil {
+				removeEmptyDirs(pw.r, pw.dirs)
+			}
+		} else {
+			err = writeAtomic(pw.r.r, pw.t.rel, pw.old, pw.perm, false, isNew, pw.shown)
+		}
+		if err != nil {
+			failed = append(failed, pw.shown)
+			continue
+		}
+		if pw.slot != "" {
+			os.RemoveAll(pw.slot)
+		}
+	}
+	return failed
 }
 
 // recordPatch guarda, antes de escribir, lo necesario para deshacer el
@@ -499,26 +743,52 @@ func (w *Workspace) patchTool(ctx context.Context, a PatchArgs) (tools.Output, e
 // RejectedError es el error que recibe el modelo cuando el usuario no aprueba
 // una propuesta. IsDenied lo reconoce.
 func RejectedError(p *Proposal) error {
-	return errf(KindRejected, p.Path, "the user rejected this patch, so nothing was written; do not repeat it or a variant of it: take a clearly different way, or ask in your final answer what to change")
+	return errf(KindRejected, p.Label(), "the user rejected this patch, so nothing was written; do not repeat it or a variant of it: take a clearly different way, or ask in your final answer what to change")
 }
 
 // AppliedOutput es el resultado de apply_patch que ve el modelo tras aplicar
 // la propuesta: versión nueva y diff acotado.
 func AppliedOutput(p *Proposal, version string) tools.Output {
-	verb := "Patched"
-	if p.Create {
-		verb = "Created"
-	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s %s (+%d -%d lines). New version: %s (use it as base_version for the next patch to this file).\n",
-		verb, p.Path, p.Stats.Added, p.Stats.Removed, version)
-	d, truncated := p.Diff, false
+	if p.Multi() {
+		fmt.Fprintf(&out, "Changed %d files (+%d -%d lines). New versions (use them as base_version for the next patch to each file):\n", len(p.Files), p.Stats.Added, p.Stats.Removed)
+		for _, f := range p.Files {
+			verb := "patched"
+			if f.Create {
+				verb = "created"
+			}
+			fmt.Fprintf(&out, "- %s: %s, +%d -%d, version %s\n", f.Path, verb, f.Stats.Added, f.Stats.Removed, f.NewVersion)
+		}
+	} else {
+		verb := "Patched"
+		if p.Create {
+			verb = "Created"
+		}
+		fmt.Fprintf(&out, "%s %s (+%d -%d lines). New version: %s (use it as base_version for the next patch to this file).\n",
+			verb, p.Path, p.Stats.Added, p.Stats.Removed, version)
+	}
+	d, truncated := p.FullDiff(), false
 	if len(d) > MaxPatchOutputBytes {
 		d, truncated = string(trimToRune([]byte(d[:MaxPatchOutputBytes]))), true
 		d += "\n[diff truncated]"
 	}
 	out.WriteString(d)
 	return tools.Output{Text: out.String(), Truncated: truncated}
+}
+
+// FullDiff es el diff de todos los archivos de la propuesta, uno tras otro.
+func (p *Proposal) FullDiff() string {
+	if !p.Multi() {
+		return p.Diff
+	}
+	var b strings.Builder
+	for _, f := range p.Files {
+		b.WriteString(f.Diff)
+		if !strings.HasSuffix(f.Diff, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
 }
 
 // PatchState dice si una propuesta ya está escrita en disco.
@@ -533,9 +803,32 @@ const (
 // PatchStatus compara el archivo actual con la propuesta. Sirve para
 // reconciliar después de un corte: si el proceso murió durante ApplyPatch, el
 // bucle sabe si la escritura ocurrió sin repetirla a ciegas.
+//
+// En un parche de varios archivos: aplicado si lo están todos; desconocido si
+// alguno tiene otra versión; si no, sin aplicar (también si solo faltan
+// algunos: ApplyPatch escribe los que faltan).
 func (w *Workspace) PatchStatus(ctx context.Context, p *Proposal) (PatchState, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if p.Multi() {
+		applied := 0
+		for _, f := range p.Files {
+			st, err := w.PatchStatus(ctx, f)
+			if err != nil {
+				return "", err
+			}
+			switch st {
+			case PatchUnknown:
+				return PatchUnknown, nil
+			case PatchApplied:
+				applied++
+			}
+		}
+		if applied == len(p.Files) {
+			return PatchApplied, nil
+		}
+		return PatchNotApplied, nil
 	}
 	r, rel, err := w.locate(p.Path)
 	if err != nil {

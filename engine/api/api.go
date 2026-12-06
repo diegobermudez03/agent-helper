@@ -82,10 +82,13 @@ const (
 	MethodRunsStart      = "runs.start"
 	MethodRunsGet        = "runs.get"
 	MethodRunsDecide     = "runs.decide"
-	MethodRunsResolve    = "runs.resolve"
-	MethodRunsCancel     = "runs.cancel"
-	MethodRunsResume     = "runs.resume"
-	MethodRunsReply      = "runs.reply"
+	// MethodRunsDecideAll aprueba de una vez varias acciones que esperan
+	// (las de un paso, TASK-053). No admite las que tienen guarda.
+	MethodRunsDecideAll = "runs.decide_all"
+	MethodRunsResolve   = "runs.resolve"
+	MethodRunsCancel    = "runs.cancel"
+	MethodRunsResume    = "runs.resume"
+	MethodRunsReply     = "runs.reply"
 	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
 	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
 	MethodRunsMessageTooLong = "runs.message_too_long"
@@ -121,6 +124,14 @@ const (
 	// MethodMCPDisconnect cierra la sesión de un servidor remoto: borra sus
 	// tokens del llavero (y pide al servidor que los invalide si sabe cómo).
 	MethodMCPDisconnect = "mcp.disconnect"
+
+	// Reglas de confianza para comandos (TASK-053, ADR-0021). Se crean al
+	// aprobar un comando (DecideParams.Trust).
+	// MethodPermissionsRules lista las reglas de un proyecto (las de siempre
+	// y las de tareas sin terminar).
+	MethodPermissionsRules = "permissions.rules"
+	// MethodPermissionsRemoveRule quita una regla.
+	MethodPermissionsRemoveRule = "permissions.remove_rule"
 
 	// Actualizaciones e informe para soporte (TASK-041, ADR-0030).
 	// MethodEngineShutdown pide al motor que se cierre para que arranque el
@@ -704,6 +715,20 @@ type Proposal struct {
 	Removed int    `json:"removed"`
 	// DiffTruncated: el diff se recortó para la vista.
 	DiffTruncated bool `json:"diff_truncated,omitempty"`
+	// Files son los archivos de un parche de varios (TASK-053), cada uno
+	// con su diff. Entonces Path es un resumen ("3 files (a, b, c)"), Diff
+	// va vacío y Added/Removed suman todos.
+	Files []ProposalFile `json:"files,omitempty"`
+}
+
+// ProposalFile es un archivo de un parche de varios archivos.
+type ProposalFile struct {
+	Path          string `json:"path"`
+	Create        bool   `json:"create"`
+	Diff          string `json:"diff"`
+	Added         int    `json:"added"`
+	Removed       int    `json:"removed"`
+	DiffTruncated bool   `json:"diff_truncated,omitempty"`
 }
 
 // Command es un comando de terminal (run_command) que espera (o esperó)
@@ -721,6 +746,20 @@ type Command struct {
 	ExitCode   *int  `json:"exit_code,omitempty"`
 	TimedOut   bool  `json:"timed_out,omitempty"`
 	DurationMS int64 `json:"duration_ms,omitempty"`
+	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
+	// el comando o prefijo, su tipo (exact o prefix) y su alcance (run o
+	// project).
+	Rule      string `json:"rule,omitempty"`
+	RuleMatch string `json:"rule_match,omitempty"`
+	RuleScope string `json:"rule_scope,omitempty"`
+	// Trust son las reglas que admite mientras espera aprobación: el
+	// comando exacto (TrustExact) y el prefijo de programa y subcomando
+	// (TrustPrefix, vacío si no tiene). TrustWhy dice por qué no admite
+	// ninguna: sudo, shell (tubería a una shell), redirect (escribe fuera
+	// de la carpeta) o guard (la IA leyó contenido externo).
+	TrustExact  string `json:"trust_exact,omitempty"`
+	TrustPrefix string `json:"trust_prefix,omitempty"`
+	TrustWhy    string `json:"trust_why,omitempty"`
 }
 
 // Effect es otra acción con efectos que espera (o esperó) aprobación
@@ -819,6 +858,53 @@ type DecideParams struct {
 	// Reason es el motivo opcional de un rechazo, en una línea: le llega a
 	// la IA con el resultado (TASK-051). Se ignora al aprobar.
 	Reason string `json:"reason,omitempty"`
+	// Trust, al aprobar un comando, guarda una regla para no volver a
+	// preguntar por los iguales (TASK-053).
+	Trust *TrustParams `json:"trust,omitempty"`
+}
+
+// TrustParams pide, al aprobar un comando, permitir los iguales sin
+// preguntar en esa carpeta. Match: exact o prefix. Scope: run (hasta
+// terminar la tarea) o project (siempre en el proyecto).
+type TrustParams struct {
+	Match string `json:"match"`
+	Scope string `json:"scope"`
+}
+
+// DecideAllParams son los parámetros de runs.decide_all: las acciones que el
+// usuario aprobó juntas.
+type DecideAllParams struct {
+	RunID     string   `json:"run_id"`
+	ActionIDs []string `json:"action_ids"`
+}
+
+// TrustRule es una regla de confianza de un proyecto.
+type TrustRule struct {
+	ID string `json:"id"`
+	// RunID no vacío: vale solo hasta que termine esa tarea.
+	RunID   string `json:"run_id,omitempty"`
+	Match   string `json:"match"`
+	Command string `json:"command"`
+	// Dir es la carpeta absoluta; ShownDir, relativa a la del proyecto.
+	Dir       string `json:"dir"`
+	ShownDir  string `json:"shown_dir"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// RulesParams son los parámetros de permissions.rules.
+type RulesParams struct {
+	ProjectID string `json:"project_id"`
+}
+
+// RulesResult responde a permissions.rules.
+type RulesResult struct {
+	Rules []TrustRule `json:"rules"`
+}
+
+// RemoveRuleParams son los parámetros de permissions.remove_rule.
+type RemoveRuleParams struct {
+	ProjectID string `json:"project_id"`
+	RuleID    string `json:"rule_id"`
 }
 
 // ResolveParams son los parámetros de runs.resolve: lo que el usuario
@@ -995,7 +1081,10 @@ type MetricsCounts struct {
 	AutoApproved      int            `json:"auto_approved"`
 	ApprovalsAsked    int            `json:"approvals_asked"`
 	ApprovalsRejected int            `json:"approvals_rejected"`
-	ActiveMs          int64          `json:"active_ms"`
+	// ApprovalStops son las veces (pasos) que la tarea esperó al usuario:
+	// con "Aprobar todo" una pausa cubre varias aprobaciones (TASK-053).
+	ApprovalStops int   `json:"approval_stops"`
+	ActiveMs      int64 `json:"active_ms"`
 }
 
 // TaskMetrics es una tarea. Site es el sitio de su primer mensaje

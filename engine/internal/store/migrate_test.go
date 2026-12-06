@@ -744,3 +744,52 @@ func TestMigrationFromV14AddsMetrics(t *testing.T) {
 		t.Fatalf("metrics = %+v, %v", m, err)
 	}
 }
+
+func TestMigrationFromV15AddsTrustRules(t *testing.T) {
+	ctx := context.Background()
+	file := rawAtVersion(t, 15, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'billing', '/w/billing', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 0)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, pending_prompt, workdir, handoff_step, created_at, updated_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'awaiting_approval', 1, '', '/w/billing', -1, 1, 1),
+			       ('run_b', 'prj_a', 'chat_a', 'old', '{}', 'completed', 1, '', '/w/billing', -1, 1, 1)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, _ := s.SchemaVersion(ctx); v < 16 {
+		t.Fatalf("schema = %d", v)
+	}
+	p, err := s.AddTrustRule(ctx, TrustRule{ProjectID: "prj_a", Match: "prefix", Command: "go test", Dir: "/w/billing", ShownDir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.AddTrustRule(ctx, TrustRule{ProjectID: "prj_a", Match: "prefix", Command: "go test", Dir: "/w/billing", ShownDir: "."})
+	if err != nil || again.ID != p.ID {
+		t.Fatalf("repetida: %+v %v", again, err)
+	}
+	if _, err := s.AddTrustRule(ctx, TrustRule{ProjectID: "prj_a", RunID: "run_a", Match: "exact", Command: "make", Dir: "/w/billing", ShownDir: "."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTrustRule(ctx, TrustRule{ProjectID: "prj_a", RunID: "run_b", Match: "exact", Command: "make", Dir: "/w/billing", ShownDir: "."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTrustRule(ctx, TrustRule{ProjectID: "prj_a", Match: "glob", Command: "*", Dir: "/w", ShownDir: "."}); err == nil {
+		t.Fatal("aceptó un tipo de regla desconocido")
+	}
+	list, err := s.TrustRules(ctx, "prj_a")
+	if err != nil || len(list) != 2 || list[0].ID != p.ID || list[0].RunID != "" || list[1].RunID != "run_a" {
+		t.Fatalf("reglas = %+v, %v", list, err)
+	}
+	if err := s.RemoveTrustRule(ctx, "prj_a", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveTrustRule(ctx, "prj_a", p.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("quitar dos veces: %v", err)
+	}
+	if list, _ := s.TrustRules(ctx, "prj_a"); len(list) != 1 {
+		t.Fatalf("tras quitar: %+v", list)
+	}
+}

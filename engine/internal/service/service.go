@@ -298,47 +298,50 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList:       handle(s.providers),
-		api.MethodProjectsList:        handle(s.projects),
-		api.MethodProjectsAdd:         handle(s.addProject),
-		api.MethodProjectsCreate:      handle(s.createProject),
-		api.MethodProjectsGet:         handle(s.getProject),
-		api.MethodProjectsUpdate:      handle(s.updateProject),
-		api.MethodProjectsSetMemory:   handle(s.setMemory),
-		api.MethodProjectsSummary:     handle(s.summary),
-		api.MethodProjectsHistory:     handle(s.history),
-		api.MethodProjectsCheckFiles:  handle(s.checkFiles),
-		api.MethodProjectsAttachments: handle(s.attachments),
-		api.MethodProjectsDetach:      handle(s.detach),
-		api.MethodProjectsExport:      handle(s.exportProject),
-		api.MethodProjectsExportChunk: handle(s.exportChunk),
-		api.MethodProjectsUpload:      handle(s.uploadProject),
-		api.MethodProjectsImport:      handle(s.importProject),
-		api.MethodChatsList:           handle(s.chats),
-		api.MethodChatsCreate:         handle(s.createChat),
-		api.MethodRunsList:            handle(s.runs),
-		api.MethodRunsStart:           handle(s.startRun),
-		api.MethodRunsGet:             handle(s.getRun),
-		api.MethodRunsDecide:          handle(s.decide),
-		api.MethodRunsResolve:         handle(s.resolve),
-		api.MethodRunsCancel:          handle(s.cancel),
-		api.MethodRunsResume:          handle(s.resume),
-		api.MethodRunsReply:           handle(s.reply),
-		api.MethodRunsMessageTooLong:  handle(s.messageTooLong),
-		api.MethodRunsNewConversation: handle(s.newConversation),
-		api.MethodRunsUndoPreview:     handle(s.undoPreview),
-		api.MethodRunsUndo:            handle(s.undo),
-		api.MethodMCPList:             handle(s.mcpList),
-		api.MethodMCPSave:             handle(s.mcpSave),
-		api.MethodMCPRemove:           handle(s.mcpRemove),
-		api.MethodMCPTest:             handle(s.mcpTest),
-		api.MethodMCPConnect:          handle(s.mcpConnect),
-		api.MethodMCPDisconnect:       handle(s.mcpDisconnect),
-		api.MethodEngineShutdown:      handle(s.shutdown),
-		api.MethodSupportReport:       handle(s.supportReport),
-		api.MethodMetricsGet:          handle(s.metrics),
-		api.MethodEnvStatus:           handle(s.envStatus),
-		api.MethodEnvRepair:           handle(s.envRepair),
+		api.MethodProvidersList:         handle(s.providers),
+		api.MethodProjectsList:          handle(s.projects),
+		api.MethodProjectsAdd:           handle(s.addProject),
+		api.MethodProjectsCreate:        handle(s.createProject),
+		api.MethodProjectsGet:           handle(s.getProject),
+		api.MethodProjectsUpdate:        handle(s.updateProject),
+		api.MethodProjectsSetMemory:     handle(s.setMemory),
+		api.MethodProjectsSummary:       handle(s.summary),
+		api.MethodProjectsHistory:       handle(s.history),
+		api.MethodProjectsCheckFiles:    handle(s.checkFiles),
+		api.MethodProjectsAttachments:   handle(s.attachments),
+		api.MethodProjectsDetach:        handle(s.detach),
+		api.MethodProjectsExport:        handle(s.exportProject),
+		api.MethodProjectsExportChunk:   handle(s.exportChunk),
+		api.MethodProjectsUpload:        handle(s.uploadProject),
+		api.MethodProjectsImport:        handle(s.importProject),
+		api.MethodChatsList:             handle(s.chats),
+		api.MethodChatsCreate:           handle(s.createChat),
+		api.MethodRunsList:              handle(s.runs),
+		api.MethodRunsStart:             handle(s.startRun),
+		api.MethodRunsGet:               handle(s.getRun),
+		api.MethodRunsDecide:            handle(s.decide),
+		api.MethodRunsDecideAll:         handle(s.decideAll),
+		api.MethodPermissionsRules:      handle(s.rules),
+		api.MethodPermissionsRemoveRule: handle(s.removeRule),
+		api.MethodRunsResolve:           handle(s.resolve),
+		api.MethodRunsCancel:            handle(s.cancel),
+		api.MethodRunsResume:            handle(s.resume),
+		api.MethodRunsReply:             handle(s.reply),
+		api.MethodRunsMessageTooLong:    handle(s.messageTooLong),
+		api.MethodRunsNewConversation:   handle(s.newConversation),
+		api.MethodRunsUndoPreview:       handle(s.undoPreview),
+		api.MethodRunsUndo:              handle(s.undo),
+		api.MethodMCPList:               handle(s.mcpList),
+		api.MethodMCPSave:               handle(s.mcpSave),
+		api.MethodMCPRemove:             handle(s.mcpRemove),
+		api.MethodMCPTest:               handle(s.mcpTest),
+		api.MethodMCPConnect:            handle(s.mcpConnect),
+		api.MethodMCPDisconnect:         handle(s.mcpDisconnect),
+		api.MethodEngineShutdown:        handle(s.shutdown),
+		api.MethodSupportReport:         handle(s.supportReport),
+		api.MethodMetricsGet:            handle(s.metrics),
+		api.MethodEnvStatus:             handle(s.envStatus),
+		api.MethodEnvRepair:             handle(s.envRepair),
 	}
 }
 
@@ -373,7 +376,7 @@ func toIPC(err error) error {
 	switch {
 	case errors.As(err, &ie):
 		return ie
-	case errors.As(err, &inv):
+	case errors.As(err, &inv), errors.Is(err, run.ErrInvalid):
 		code = api.CodeInvalid
 	case errors.Is(err, store.ErrNotFound):
 		code = api.CodeNotFound
@@ -824,16 +827,16 @@ func actionOut(a store.Action) api.Action {
 	if a.Tool == run.CommandTool {
 		if p, err := run.CommandPlanOf(a); err == nil {
 			out.Command = &api.Command{Command: p.Command, Dir: p.Dir, ShownDir: p.ShownDir, TimeoutSeconds: p.TimeoutSeconds,
-				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS}
+				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Rule: p.Rule, RuleMatch: p.RuleMatch, RuleScope: p.RuleScope}
+			if a.State == store.ActionAwaitingApproval {
+				trustView(out.Command, a)
+			}
 		}
 	} else if e := EffectView(a); e != nil {
 		out.Effect = e
 	} else if a.Proposal != "" {
 		if p, err := run.ProposalOf(a); err == nil {
-			out.Proposal = &api.Proposal{
-				Path: p.Path, Create: p.Create, Diff: clip(p.Diff, maxViewDiff, "\n[diff truncated]\n"),
-				Added: p.Stats.Added, Removed: p.Stats.Removed, DiffTruncated: len(p.Diff) > maxViewDiff,
-			}
+			out.Proposal = proposalView(p)
 		}
 	}
 	return out
@@ -889,16 +892,6 @@ const (
 	MoveTool    = "move_path"
 	maxViewBody = 8 << 10
 )
-
-func (s *Service) decide(ctx context.Context, p api.DecideParams) (api.Run, error) {
-	if p.Approve {
-		p.Reason = ""
-	}
-	if err := s.runner.Decide(ctx, p.RunID, p.ActionID, p.Approve, p.Reason); err != nil {
-		return api.Run{}, err
-	}
-	return s.continueRun(ctx, p.RunID)
-}
 
 func (s *Service) resolve(ctx context.Context, p api.ResolveParams) (api.Run, error) {
 	if err := s.runner.Resolve(ctx, p.RunID, p.ActionID, p.Applied); err != nil {

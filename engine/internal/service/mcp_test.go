@@ -98,12 +98,12 @@ func TestMCPOverAPI(t *testing.T) {
 	if d.Actions[2].State != "awaiting_approval" {
 		t.Fatalf("echo state %s", d.Actions[2].State)
 	}
+	// Las dos llamadas del paso esperan juntas (TASK-053): aprobar la
+	// primera no ejecuta nada hasta decidir la segunda.
 	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: d.Actions[2].ID, Approve: true}, nil)
-
 	d = h.waitState(r.ID, api.RunAwaitingApproval)
-	// El servidor recibió su secreto y su entorno.
-	if d.Actions[2].Status != "ok" || d.Actions[2].Output != "hola NOTES_TOKEN=s3cr3t" {
-		t.Fatalf("echo done %+v", d.Actions[2])
+	if d.Actions[2].State != "approved" || d.Actions[3].State != "awaiting_approval" {
+		t.Fatalf("after the first decision: %s %s", d.Actions[2].State, d.Actions[3].State)
 	}
 	e = d.Actions[3].Effect
 	if e == nil || e.Tool != "write_note" || e.ReadOnly || e.Destructive || !strings.Contains(e.Arguments, note) {
@@ -116,6 +116,10 @@ func TestMCPOverAPI(t *testing.T) {
 	d = h.waitState(r.ID, api.RunCompleted)
 	if b, err := os.ReadFile(note); err != nil || string(b) != "desde MCP" {
 		t.Fatalf("note %q %v", b, err)
+	}
+	// El servidor recibió su secreto y su entorno.
+	if d.Actions[2].Status != "ok" || d.Actions[2].Output != "hola NOTES_TOKEN=s3cr3t" {
+		t.Fatalf("echo done %+v", d.Actions[2])
 	}
 	var list api.MCPServersResult
 	h.must(api.MethodMCPList, struct{}{}, &list)

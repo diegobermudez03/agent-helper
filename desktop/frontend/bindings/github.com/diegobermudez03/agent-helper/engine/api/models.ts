@@ -96,6 +96,26 @@ export interface Command {
     "exit_code"?: number | null;
     "timed_out"?: boolean;
     "duration_ms"?: number;
+
+    /**
+     * Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
+     * el comando o prefijo, su tipo (exact o prefix) y su alcance (run o
+     * project).
+     */
+    "rule"?: string;
+    "rule_match"?: string;
+    "rule_scope"?: string;
+
+    /**
+     * Trust son las reglas que admite mientras espera aprobación: el
+     * comando exacto (TrustExact) y el prefijo de programa y subcomando
+     * (TrustPrefix, vacío si no tiene). TrustWhy dice por qué no admite
+     * ninguna: sudo, shell (tubería a una shell), redirect (escribe fuera
+     * de la carpeta) o guard (la IA leyó contenido externo).
+     */
+    "trust_exact"?: string;
+    "trust_prefix"?: string;
+    "trust_why"?: string;
 }
 
 /**
@@ -239,6 +259,25 @@ export interface Proposal {
     /**
      * DiffTruncated: el diff se recortó para la vista.
      */
+    "diff_truncated"?: boolean;
+
+    /**
+     * Files son los archivos de un parche de varios (TASK-053), cada uno
+     * con su diff. Entonces Path es un resumen ("3 files (a, b, c)"), Diff
+     * va vacío y Added/Removed suman todos.
+     */
+    "files"?: ProposalFile[] | null;
+}
+
+/**
+ * ProposalFile es un archivo de un parche de varios archivos.
+ */
+export interface ProposalFile {
+    "path": string;
+    "create": boolean;
+    "diff": string;
+    "added": number;
+    "removed": number;
     "diff_truncated"?: boolean;
 }
 

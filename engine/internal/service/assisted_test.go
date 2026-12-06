@@ -30,7 +30,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 	first := d.Run.PendingPrompt
-	for _, want := range []string{"```json", "crea notes.txt", "apply_patch {base_version*: string", "read_files {", "read_more {"} {
+	for _, want := range []string{"```json", "crea notes.txt", "apply_patch {base_version: string", "files: [{base_version*: string", "read_files {", "read_more {"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("first prompt lacks %q:\n%s", want, first)
 		}

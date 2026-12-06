@@ -10,6 +10,7 @@ export type {
     Header,
     Project,
     Proposal,
+    ProposalFile,
     Provider,
     ProvidersResult,
     Run,

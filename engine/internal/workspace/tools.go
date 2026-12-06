@@ -11,6 +11,13 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 	pathSchema := func(desc string) *tools.Schema {
 		return &tools.Schema{Type: "string", Description: desc, MaxLength: tools.Ptr(MaxPathChars)}
 	}
+	editsSchema := &tools.Schema{Type: "array", Description: "Replacements, applied to the current file.", MaxItems: tools.Ptr(MaxPatchEdits), Items: &tools.Schema{
+		Type: "object", Required: []string{"old_text", "new_text"}, Properties: map[string]*tools.Schema{
+			"old_text": {Type: "string", Description: "Exact text to replace; must appear once.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxEditChars)},
+			"new_text": {Type: "string", Description: "Replacement text (empty to delete).", MaxLength: tools.Ptr(MaxEditChars)},
+		},
+	}}
+	contentSchema := &tools.Schema{Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)}
 	defs := []tools.Definition{
 		{
 			Name:        "list_dir",
@@ -67,19 +74,23 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name: "apply_patch",
-			Description: "Change a text file by replacing exact blocks of text, or create a new file. The user reviews the diff before anything is written. " +
+			Description: "Change text files by replacing exact blocks of text, or create new files. The user reviews the diff before anything is written. " +
 				"To edit: base_version is the version shown by read_files, and each edits[].old_text must be copied exactly from the file (without line numbers) and match only once; include nearby lines if needed. " +
-				`To create a file: base_version "new" and "content". If the file changed since you read it, the patch is refused: read it again.`,
-			Params: &tools.Schema{Type: "object", Required: []string{"path", "base_version"}, Properties: map[string]*tools.Schema{
+				`To create a file: base_version "new" and "content". If a file changed since you read it, the patch is refused: read it again. ` +
+				`Several files in one review: send "files" (each entry with path, base_version and edits or content) instead of path; if one fails, none is written.`,
+			Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 				"path":         pathSchema("File to change or create, relative to the project root."),
 				"base_version": {Type: "string", Description: `Version from the read_files header, or "new" to create a file.`, MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
-				"edits": {Type: "array", Description: "Replacements, applied to the current file.", MaxItems: tools.Ptr(MaxPatchEdits), Items: &tools.Schema{
-					Type: "object", Required: []string{"old_text", "new_text"}, Properties: map[string]*tools.Schema{
-						"old_text": {Type: "string", Description: "Exact text to replace; must appear once.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxEditChars)},
-						"new_text": {Type: "string", Description: "Replacement text (empty to delete).", MaxLength: tools.Ptr(MaxEditChars)},
+				"edits":        editsSchema,
+				"content":      contentSchema,
+				"files": {Type: "array", Description: "Several files in one review.", MaxItems: tools.Ptr(MaxPatchFiles), Items: &tools.Schema{
+					Type: "object", Required: []string{"path", "base_version"}, Properties: map[string]*tools.Schema{
+						"path":         pathSchema("File to change or create."),
+						"base_version": {Type: "string", Description: `Version from read_files, or "new".`, MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
+						"edits":        editsSchema,
+						"content":      contentSchema,
 					},
 				}},
-				"content": {Type: "string", Description: `Full content of a new file (only with base_version "new").`, MaxLength: tools.Ptr(MaxEditChars)},
 			}},
 			Run:         tools.Typed(w.patchTool),
 			SideEffects: true,

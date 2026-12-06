@@ -98,9 +98,12 @@ type TaskMetrics struct {
 	AutoApproved      int
 	ApprovalsAsked    int
 	ApprovalsRejected int
-	ActiveMs          int64
-	CreatedAt         time.Time
-	FinishedAt        time.Time // cero si no terminó
+	// ApprovalStops son los pasos en que el motor esperó al usuario: con
+	// "Aprobar todo" (TASK-053) una pausa cubre varias acciones.
+	ApprovalStops int
+	ActiveMs      int64
+	CreatedAt     time.Time
+	FinishedAt    time.Time // cero si no terminó
 }
 
 // Messages son los mensajes que la tarea gastó del chat: cada respuesta
@@ -229,9 +232,9 @@ func (s *Store) Metrics(ctx context.Context, projectID string) ([]TaskMetrics, e
 		}); err != nil {
 		return nil, err
 	}
-	if err := each(`SELECT run_id, count(*), sum(auto_approved), sum(approval <> ''), sum(approval = 'rejected') FROM actions`+scope+` GROUP BY run_id`,
+	if err := each(`SELECT run_id, count(*), sum(auto_approved), sum(approval <> ''), sum(approval = 'rejected'), count(DISTINCT CASE WHEN approval <> '' THEN step END) FROM actions`+scope+` GROUP BY run_id`,
 		func(m *TaskMetrics, r interface{ Scan(...any) error }) error {
-			return r.Scan(&m.Actions, &m.AutoApproved, &m.ApprovalsAsked, &m.ApprovalsRejected)
+			return r.Scan(&m.Actions, &m.AutoApproved, &m.ApprovalsAsked, &m.ApprovalsRejected, &m.ApprovalStops)
 		}); err != nil {
 		return nil, err
 	}
@@ -264,6 +267,7 @@ func merge(dst *TaskMetrics, src TaskMetrics) {
 	dst.AutoApproved += src.AutoApproved
 	dst.ApprovalsAsked += src.ApprovalsAsked
 	dst.ApprovalsRejected += src.ApprovalsRejected
+	dst.ApprovalStops += src.ApprovalStops
 }
 
 // prefixed lee la primera columna (el id de la ejecución) y pasa las demás a

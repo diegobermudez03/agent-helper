@@ -91,14 +91,15 @@ func TestPermissionModes(t *testing.T) {
 		if exists(h, "new.txt") {
 			t.Fatal("patch applied without approval")
 		}
-		h.approveAll(run.ID, true)
-		run = h.resume(run.ID)
-		h.want(run, store.RunAwaitingApproval, ReasonApproval)
-		if !exists(h, "new.txt") || exists(h, "copy.txt") {
-			t.Fatal("the command ran without approval")
+		// El parche y el comando esperan juntos (TASK-053).
+		if aw, _ := h.r.Awaiting(context.Background(), run.ID); len(aw) != 2 {
+			t.Fatalf("awaiting %+v", aw)
 		}
 		h.approveAll(run.ID, true)
 		h.want(h.resume(run.ID), store.RunCompleted, "")
+		if h.read("copy.txt") != "hola\n" {
+			t.Fatal("the command did not run after the patch")
+		}
 		for _, a := range h.actions(run.ID) {
 			if a.AutoApproved {
 				t.Fatalf("%s marked auto-approved", a.Tool)

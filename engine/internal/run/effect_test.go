@@ -42,20 +42,22 @@ func TestDeleteAndMoveNeedApproval(t *testing.T) {
 	}
 	aw, _ := h.r.Awaiting(context.Background(), run.ID)
 	var plan workspace.DeletePlan
-	if len(aw) != 1 || aw[0].Tool != "delete_path" || json.Unmarshal([]byte(aw[0].Proposal), &plan) != nil || plan.Path != "old.txt" || plan.Kind != workspace.EntryFile {
+	if len(aw) != 2 || aw[0].Tool != "delete_path" || aw[1].Tool != "move_path" || json.Unmarshal([]byte(aw[0].Proposal), &plan) != nil || plan.Path != "old.txt" || plan.Kind != workspace.EntryFile {
 		t.Fatalf("awaiting %+v plan %+v", aw, plan)
 	}
 	if _, err := ProposalOf(aw[0]); err == nil {
 		t.Fatal("a delete plan decoded as a patch proposal")
 	}
-	h.approveAll(run.ID, true)
-	run = h.resume(run.ID)
-	h.want(run, store.RunAwaitingApproval, ReasonApproval)
-	if h.exists("old.txt") || !h.exists("keep.txt") {
-		t.Fatal("delete did not run, or the move ran without approval")
+	if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true, ""); err != nil {
+		t.Fatal(err)
 	}
-	h.approveAll(run.ID, false)
+	if err := h.r.Decide(context.Background(), run.ID, aw[1].ID, false, ""); err != nil {
+		t.Fatal(err)
+	}
 	h.want(h.resume(run.ID), store.RunCompleted, "")
+	if h.exists("old.txt") {
+		t.Fatal("delete did not run")
+	}
 	if !h.exists("keep.txt") || h.exists("docs") {
 		t.Fatal("a rejected move happened")
 	}
