@@ -24,6 +24,8 @@ TASK-055 quedó hecha (la IA propone conectores; ADR-0041): si ningún conector 
 
 TASK-056 quedó hecha en el motor y la extensión (MCP completo; ADR-0022 actualizado): la IA lista y lee los recursos de un conector con `mcp_read`, las imágenes y los binarios (de conectores y de `http_request`) se guardan como archivos de la tarea y la IA recibe su ruta, el panel muestra el progreso de una llamada larga y `structuredContent` llega aparte del texto. Juan Diego lo probó con el servidor `everything` en un chat real: recursos de texto y binarios, imagen guardada y operación larga con progreso.
 
+TASK-058 quedó hecha en código (memoria por secciones y traspaso con estado del motor; ADR-0026 ampliado): la memoria se actualiza por secciones y `Decisions` no se acorta sin confirmación; el traspaso lleva el `action_id` de cada llamada, el estado que mantiene el motor y los extractos que cita la IA. Falta la medición con el banco (Juan Diego).
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -95,7 +97,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-055 | La IA propone un conector y sigue en el mismo ciclo (ADR-0041) | Hecha (prueba real: Juan Diego) | 050 |
 | TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Hecha | 055 |
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Hecha en código (conexión real: Juan Diego) | 055 |
-| TASK-058 | Memoria por secciones y traspaso con estado del motor | Pendiente | 050 |
+| TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
 | TASK-061 | Carpeta elegida al crear el proyecto y primer uso guiado (F3-X) | Pendiente | — |
@@ -107,7 +109,13 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-058 (memoria por secciones y traspaso con estado del motor), en macOS. TASK-061 y TASK-062 pueden ir en paralelo. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda), en macOS. TASK-060, TASK-061 y TASK-062 pueden ir en paralelo. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-058 quedó hecha en código (ADR-0026, sección "Memoria por secciones y traspaso con estado del motor"; esquema 17, extensión 0.31.0, sin cambio de `ipc.ProtocolVersion`):
+
+- La IA manda solo las secciones de la memoria que cambian (Goal, State, Decisions, Next steps) y el motor conserva las demás. Una `Decisions` más corta no se guarda sola: el panel la ofrece como propuesta ("La IA quiere quitar o acortar decisiones…") y el resto se guarda. Cada sección tiene su tope y el panel muestra la fecha de su último cambio.
+- El traspaso lleva el `action_id` de cada llamada (con `read_more` la IA relee un resultado sin repetir la herramienta), el estado que mantiene el motor (archivos cambiados, último comando con su código, acciones esperando aprobación, procesos en marcha, conectores usados) y los extractos que la IA cita en sus notas con `@excerpt <action_id> <desde>-<hasta>`.
+- Primer mensaje 11 835 bytes (+184); petición de notas 1 136 bytes (+~360). Falta medir con el banco (tarea 8) si bajan las llamadas repetidas tras un traspaso.
 
 TASK-057 quedó hecha en código (ADR-0037, "Actualización 2026-12-06"; extensión 0.30.0, sin cambio de esquema ni de `ipc.ProtocolVersion`). Investigación en [docs/research/conectores-oficina.md](research/conectores-oficina.md):
 
@@ -271,7 +279,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-058 (memoria por secciones y traspaso con estado del motor). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda). TASK-060, TASK-061 y TASK-062 no dependen de ella y pueden ir en paralelo.
 
 Para Juan Diego:
 
@@ -281,6 +289,7 @@ Para Juan Diego:
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
+- TASK-058: tras `scripts/register-host.sh` y recargar la extensión 0.31.0, en la tarea 8 del banco con ChatGPT gratis, mirar tras cada cambio de conversación si la IA vuelve a leer lo que ya había leído o usa `read_more` con el `action_id`, y si sus notas citan extractos (`@excerpt`). Mirar también en el panel que la memoria salga por secciones y que una decisión quitada pida confirmación.
 - TASK-057: con el motor y la extensión 0.30.0 al día, abrir Conectores → Catálogo de conectores y pulsar "Añadir y conectar" en Canva, Trello, Todoist y Miro con una cuenta gratuita. Luego pedir en un chat una tarea pequeña con cada uno (p. ej. "lista mis tableros de Trello"). Decirme cuáles fallan al iniciar sesión y con qué mensaje. Leer también la sección D8 de `docs/research/conectores-oficina.md` (Zapier para correo: ¿se evalúa o no?).
 
 Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.30.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.

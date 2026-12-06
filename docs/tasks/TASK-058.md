@@ -1,6 +1,6 @@
 # TASK-058: Memoria por secciones y traspaso con estado del motor
 
-- Estado: Pendiente
+- Estado: Hecha en código (banco con chats reales, tarea 8: Juan Diego)
 - Fase: F3-P
 - Depende de: TASK-050
 - Modelo sugerido: Opus, esfuerzo medio
@@ -19,12 +19,23 @@ Que cambiar de conversación no obligue a releer lo ya leído ni dependa solo de
 
 ## Criterios de aceptación
 
-- [ ] Pruebas del runner: actualizar una sección conserva las otras; una versión más corta de `Decisions` queda como propuesta y no se guarda sola.
-- [ ] Prueba: tras un traspaso, `read_more` con un `action_id` de la conversación anterior devuelve el resultado guardado y no crea una acción de lectura de archivo.
-- [ ] E2E (`E2E_ONLY=notes` ampliado): el traspaso lleva archivos cambiados, última verificación y un extracto citado.
-- [ ] Banco de TASK-048, tarea 8: llamadas repetidas tras el traspaso bajan frente a la medición anterior.
+- [x] Pruebas del runner: actualizar una sección conserva las otras; una versión más corta de `Decisions` queda como propuesta y no se guarda sola.
+- [x] Prueba: tras un traspaso, `read_more` con un `action_id` de la conversación anterior devuelve el resultado guardado y no crea una acción de lectura de archivo.
+- [x] E2E (`E2E_ONLY=notes` ampliado): el traspaso lleva archivos cambiados, última verificación y un extracto citado.
+- [ ] Banco de TASK-048, tarea 8: llamadas repetidas tras el traspaso bajan frente a la medición anterior. Lo mide Juan Diego con chats reales (no hay medición anterior de v3 todavía: se compara con la de TASK-050 cuando exista).
 
 ## Evidencia
+
+2026-12-06, macOS. Diseño en ADR-0026, sección "Memoria por secciones y traspaso con estado del motor".
+
+- Paquete nuevo `engine/internal/memsec` (leer, fusionar y escribir la memoria por secciones; `Decisions` más corta; topes): `cd engine && go test -race ./internal/memsec/` → ok.
+- Runner: `go test -race ./internal/run/ -run 'MemorySections|HandoffCarries|HandoffWhen|MemoryReminder'` → ok. `TestMemorySectionsMerge` (una sección conserva las otras, `Decisions` más corta queda como propuesta con el resto guardado, solo `Decisions` más corta no guarda nada, sección por encima de su tope = `memory_too_long`). `TestHandoffCarriesEngineStateAndRereadsWithoutRepeating` (archivos cambiados, último comando con `exit_code 3`, proceso en segundo plano, `action_id` por llamada, extracto citado con números de línea del archivo, cita de un id ajeno; `read_more` con el id de la conversación anterior devuelve el resultado y queda un solo `read_files`).
+- Store: esquema 17 (`projects.memory_section_times`); `TestMigrationFromV16AddsMemorySectionTimes` (fechas solo de las secciones que cambian, exportar e importar las conserva) → ok.
+- Servicio: `TestMemorySectionsOverSocket` (`projects.get` con `memory_sections` y fechas, `memory_proposal_reason: "decisions"`) → ok. Primer mensaje 11 835 bytes (+184, `TestFirstMessageSize` actualizado); petición de notas 1 136 bytes.
+- Motor completo: `cd engine && go test -race ./... && go vet ./... && gofmt -l .` → ok, sin salida de gofmt.
+- App: bindings regenerados, `cd desktop/frontend && pnpm exec tsc --noEmit` → ok.
+- Chrome real: `E2E_ONLY=notes node scripts/extension-e2e.mjs` → passed (el traspaso trae "State kept by the engine" con `resumen.md` y `echo verificado → exit_code 0`, el `action_id` de cada llamada y el extracto `1\t# Proyecto de prueba` citado por la IA; el panel muestra la memoria en cuatro secciones con "Cambió <fecha>"). Captura revisada. Batería completa (`node scripts/extension-e2e.mjs`): 1240 comprobaciones bien; dos escenarios esperaban lo de antes y se ajustaron: `largo` (el primer mensaje real, ~11,9 KB, ya no cabía en `maxlen=12000`: pasa a 13000) y `v3` (la memoria se guarda en forma canónica); `E2E_ONLY=v3` → passed tras el ajuste.
+- Extensión 0.31.0. El sitio de pruebas acepta `{{ACTION:<herramienta>}}` en un guion: el `action_id` del primer resultado de esa herramienta en la conversación.
 
 ## Notas
 

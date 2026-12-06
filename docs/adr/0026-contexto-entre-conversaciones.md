@@ -1,7 +1,7 @@
 # ADR-0026: Contexto entre conversaciones escrito por la IA y conversaciones más largas
 
 - Fecha: 2026-12-03
-- Estado: Aceptada (TASK-034). Actualiza ADR-0018 (memoria del proyecto, herramientas) y ADR-0023 (qué lleva el traspaso y cuándo se cambia de conversación).
+- Estado: Aceptada (TASK-034). Actualiza ADR-0018 (memoria del proyecto, herramientas) y ADR-0023 (qué lleva el traspaso y cuándo se cambia de conversación). Ampliada el 2026-12-06 con TASK-058 (sección "Memoria por secciones y traspaso con estado del motor"): el punto 2 deja de pedir la memoria entera en 3000 caracteres.
 
 ## Contexto
 
@@ -70,6 +70,35 @@ En ChatGPT gratis (~10 mensajes cada 5 h) el traspaso con notas cuesta un mensaj
 - Extensión 0.11.0.
 - Las reglas nuevas del prompt y `project_history` llegan a un chat abierto solo con `fresh_conversation` o un traspaso (ADR-0018).
 
+## Memoria por secciones y traspaso con estado del motor (TASK-058, 2026-12-06)
+
+La beta mostró en las cuatro pruebas que cambiar de conversación obligaba a releer lo ya leído y dependía solo del resumen de la IA. Se decide:
+
+### 5. Memoria por secciones
+
+- La memoria sigue siendo **un texto Markdown** (contexto, archivo exportado, edición a mano), con cuatro secciones bajo `## `: Goal, State, Decisions, Next steps; el texto fuera de ellas es la parte libre (Other), que va delante sin título. Lo lee y escribe `internal/memsec`, que acepta también `Goal:`, `**Goal**` o `# goal` y los deja en la forma canónica.
+- La IA manda **solo las secciones que cambian**; el motor las pone sobre la memoria guardada (`memsec.Merge`) y conserva las demás. Una sección con título y sin texto se vacía. Un `@memory` sin títulos reemplaza la parte libre (o la memoria entera, si la guardada no tiene secciones, como antes).
+- **Decisions solo crece**: una versión con menos líneas o con menos del 90 % de los bytes (`memsec.Shrinks`) no se guarda sola. El resto de la actualización sí se guarda y la memoria con la Decisions nueva queda en `Run.MemoryProposal`, con `memory_proposal_reason: "decisions"` en la vista; el panel la ofrece con "Usar esta memoria". El caso de antes (el usuario editó la memoria durante el ciclo) sigue igual, con motivo `conflict` y la actualización ya fusionada sobre la edición.
+- Topes por sección (`memsec.Limits`): Other 2 KiB, Goal 1 KiB, State 4 KiB, Decisions 6 KiB, Next steps 2 KiB; su suma cabe en los 16 KiB de `protocol.MaxMemoryBytes`. Una sección más larga es un error de formato (`memory_too_long`, nombra la sección). Las instrucciones dicen esos topes en vez de "menos de unos 3000 caracteres".
+- Fecha por sección: `projects.memory_section_times` (esquema 17, JSON `{sección: ms}`), que `SetMemory` actualiza comparando secciones, también en las ediciones a mano. `projects.get` da `memory_sections` (nombre, texto, `updated_at`) y el panel muestra cada sección con "Cambió <fecha>". El archivo exportado lleva `memory_section_times` opcional: los lectores anteriores lo ignoran, así que `projfile.Version` no sube.
+
+### 6. Traspaso con estado del motor
+
+- Cada línea de "Done so far" lleva el `action_id` de la llamada y el traspaso dice que `read_more {"id":"<action_id>"}` devuelve el resultado guardado **sin volver a ejecutar nada** (ya lo hacía desde TASK-051; ahora la IA lo sabe). El historial de otras tareas (`project_history`) no lleva ids: `read_more` solo lee la tarea en curso.
+- "State kept by the engine", sin pedírselo a la IA: archivos cambiados en la tarea, último comando terminado (no los de segundo plano) con su código de salida y su `action_id`, acciones que esperan aprobación, procesos en segundo plano vivos (`Env.Background`, de `command.Procs.Running`) y conectores usados (`mcp_call`, `mcp_read`). Las líneas que no aplican no salen.
+- **Extractos**: en sus notas, la IA puede escribir una línea `@excerpt <action_id> <desde>-<hasta>`; el traspaso la reemplaza por esas líneas del resultado guardado (si el resultado tiene líneas numeradas, como un archivo leído, el rango son esos números). Tope: 3 KiB por extracto y, en total, 6 KiB o un sexto del tope de mensaje del sitio si es menor (~2,6 KiB en Gemini gratis, ~4 KiB en ChatGPT gratis: el traspaso ya lleva las instrucciones completas); pasado el tope, el traspaso dice que se lea con `read_more`. Un `action_id` que no es de la tarea sale como tal, sin texto.
+
+### Costo de TASK-058
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| Primer mensaje | 11 651 bytes | 11 835 (+184: secciones, Decisions solo crece y topes) |
+| Petición de notas | ~790 bytes | ~1 150 (+360: qué lleva el traspaso y cómo citar extractos) |
+| Traspaso | ≤ 4 + 6 + 3 + 3 KiB | + ~25 bytes por llamada (el `action_id`), el estado del motor (~100-600 bytes) y los extractos citados (≤ 6 KiB, menos en sitios con mensajes cortos) |
+| Mensajes | — | ninguno más; a cambio, releer un resultado tras el traspaso es una llamada a `read_more` en vez de repetir la herramienta, y suele ir junto con otras |
+
+Ninguna de estas reglas cambia `ipc.ProtocolVersion`; el texto nuevo llega a un chat abierto solo con una conversación nueva (ADR-0018). Extensión 0.31.0.
+
 ## Alternativas
 
 - **Notas en el mismo mensaje del traspaso** (pedirlas al final del ciclo anterior o con cada respuesta): obligaría a la IA a mantener notas en cada mensaje, con más texto en todos; o llegarían tarde.
@@ -77,6 +106,8 @@ En ChatGPT gratis (~10 mensajes cada 5 h) el traspaso con notas cuesta un mensaj
 - **Corregir una respuesta sin notas**: otro mensaje en una conversación llena; el traspaso del motor ya basta como respaldo.
 - **Recordar la memoria en cada ciclo sin ella**: gastaría mensajes en ciclos de solo lectura o de preguntas; los cambios de archivos son la señal más clara de que algo cambió.
 - **Todas las tareas en el contexto inicial**: crece sin tope con el proyecto y casi nunca hace falta; bajo demanda cuesta solo cuando sirve.
+- **Memoria en una tabla por secciones** (TASK-058): exigiría cambiar el archivo exportado, el contexto y la edición a mano; con el texto Markdown en forma canónica basta una columna de fechas.
+- **Decisions que se guarda siempre y se puede deshacer**: una decisión perdida no se nota hasta que la IA la contradice; preguntar antes cuesta un clic y solo cuando acorta.
 - **Detectar el plan del usuario**: los sitios no lo muestran de forma estable y dependería de leer más de la página; el usuario sabe qué paga.
 
 ## Consecuencias
