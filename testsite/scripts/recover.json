@@ -1,0 +1,6 @@
+[
+  "Empiezo por el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"paths\": [\"README.md\"]}}]}\n```",
+  "Lo siento, pero no tengo herramientas para acceder a los archivos de tu equipo. ¿Puedes pegar aquí el contenido de la carpeta?",
+  "Entendido, sigo con las herramientas.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {}}]}\n```",
+  "~~~~\n@final\nRevisé el README y la carpeta: es un proyecto de prueba.\n~~~~"
+]

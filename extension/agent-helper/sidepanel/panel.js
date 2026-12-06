@@ -1072,6 +1072,7 @@ function renderComposer() {
   usage.classList.toggle('warn-text', !!v.usage?.near)
   usage.dataset.count = v.usage?.count ?? ''
   usage.dataset.near = v.usage?.near ? 'yes' : 'no'
+  renderQuotaWarn()
   summaryRow.classList.toggle('hidden', !v.offerSummary)
   if (v.offerSummary) {
     summaryRow.querySelector('span').textContent = `Contarle a este chat lo hecho antes en el proyecto (${plural(v.offerSummary, 'tarea', 'tareas')})`
@@ -1079,12 +1080,42 @@ function renderComposer() {
   }
 }
 
+// Aviso de cupo antes de empezar (TASK-050): si la tarea parece mayor que los
+// mensajes que le quedan al sitio, Enviar pregunta primero y ofrece empezar
+// en otro chat.
+let quotaAsk = false
+function renderQuotaWarn() {
+  const box = $('#quota-warn')
+  const u = view?.usage
+  if (!quotaAsk || !u?.tight) {
+    box.classList.add('hidden')
+    return box.replaceChildren()
+  }
+  box.classList.remove('hidden')
+  box.replaceChildren(
+    h('p', { class: 'small warn-text', name: 'quota-warn-text' },
+      `${u.left === 0 ? `A ${u.label} no le quedan mensajes` : u.left === 1 ? `A ${u.label} le queda 1 mensaje` : `A ${u.label} le quedan unos ${u.left} mensajes`} en esta ventana y una tarea así suele usar unos ${u.estimate}: puede quedarse a medias.`),
+    h('div', { class: 'row' },
+      btn('start-here', 'Empezar aquí igualmente', () => sendMessage(null, true)),
+      ...u.sites.map((x) => {
+        const b = btn('start-elsewhere', `Empezar en ${x.label}`, () => sendMessage(x.site, true))
+        b.dataset.site = x.site
+        return b
+      })))
+}
+
 let sending = false
-async function sendMessage() {
+async function sendMessage(site, confirmed) {
   if (!view?.canSend || sending || !message.value.trim()) return
+  if (!confirmed && view.usage?.tight) {
+    quotaAsk = true
+    return renderQuotaWarn()
+  }
+  quotaAsk = false
+  renderQuotaWarn()
   sending = true
   sendBtn.disabled = true
-  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked, attachments: attached.map((a) => a.path) })
+  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked, attachments: attached.map((a) => a.path), site: site ?? '' })
   sending = false
   $('#send-error').textContent = err ?? ''
   $('#send-error').classList.toggle('hidden', !err)
@@ -1097,7 +1128,7 @@ async function sendMessage() {
   }
   if (view) renderComposer()
 }
-sendBtn.addEventListener('click', trusted(sendMessage))
+sendBtn.addEventListener('click', trusted(() => sendMessage()))
 message.addEventListener('keydown', (e) => {
   if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.isComposing) return
   e.preventDefault()

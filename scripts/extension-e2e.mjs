@@ -27,6 +27,7 @@
 //   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un proyecto e importarlo con otro nombre (~30 s)
 //   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
 //   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
+//   E2E_ONLY=recover node scripts/extension-e2e.mjs       # la IA pierde el protocolo y lo recupera, tarjeta en cada mensaje, cupo de mensajes (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor y carpetas de proyecto en /tmp; el host
 //    se registra en ese perfil para el id fijo de la extensión.
@@ -177,6 +178,7 @@ execFileSync(join(root, 'scripts/register-host.sh'),
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
 let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
+let clearUsage = async () => {} // borra los mensajes contados por sitio (TASK-050)
 const chrome = spawn(chromeBin, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
@@ -321,9 +323,14 @@ async function newProject(q, name, dir, label) {
 
 // Escribe en el panel y pulsa Enviar.
 async function panelSends(q, text, label) {
+  // Los escenarios no dependen de cuántos mensajes contaron los anteriores:
+  // con el cupo de ChatGPT gratis casi gastado, el panel avisaría antes de
+  // empezar (TASK-050; lo prueba E2E_ONLY=recover).
+  await clearUsage()
   await q.ev(setField('message', text))
   check(await q.until(`!${Q('[name=send]')}.disabled`), `${label}: se puede enviar desde el panel`)
   await q.click(Q('[name=send]'))
+  if (await q.until(`!!${Q('[name=start-here]')} || !!${ds('runId')}`) && (await q.ev(`!!${Q('[name=start-here]')}`))) await q.click(Q('[name=start-here]'))
   check(await q.until(`${Q('[name=message]')}.value === '' && !!${ds('runId')}`), `${label}: el mensaje abre un ciclo y el cuadro del panel se vacía`)
   return q.ev(ds('runId'))
 }
@@ -379,6 +386,7 @@ try {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed')
     return r.result.value
   }
+  clearUsage = () => swEval(`chrome.storage.local.remove('usage')`)
   // Recién adjuntado, el service worker puede no tener aún sus APIs
   // ("chrome is not defined"): se espera a que las tenga.
   for (let i = 0; i < 50; i++) {
@@ -511,22 +519,23 @@ try {
   }
 
   // Mensaje demasiado largo (TASK-019): el sitio rechaza mensajes de más de
-  // 9000 caracteres; el resultado de read_file (~14 KB) no cabe. La extensión
+  // 12000 caracteres (el primer mensaje mide ~9,6 KB desde TASK-050); el
+  // resultado de read_file (~14 KB) no cabe. La extensión
   // lo detecta, el motor rehace el mensaje recortado y se envía otra vez.
   {
     await fetch(site + '/api/reset', { method: 'POST' })
     const v = V.a
     const dir = folder('proj-long')
     writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n' + 'Una línea larga de relleno para que el resultado no quepa en un mensaje.\n'.repeat(190))
-    const p = await openChat('/a/?chunk=5&maxlen=9000&conv=long', 'largo')
+    const p = await openChat('/a/?chunk=5&maxlen=12000&conv=long', 'largo')
     const q = await openPanel(p.tabId, 'largo')
     await newProject(q, 'Largo', dir, 'largo')
     await panelSends(q, 'Crea notes.txt con un saludo', 'largo')
     await userSends(p, v, 'largo paso 1', 0)
     const long = await userSends(p, v, 'largo paso 2', 1)
-    check(long.length > 9000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
+    check(long.length > 12000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
     const short = await userSends(p, v, 'largo paso 2 rehecho', 2)
-    check(short.length <= 9000 && short.includes('[cut to fit the chat') && short.includes('read_output'), `largo: el mensaje rehecho (${short.length}) cabe y dice cómo leer el resto`)
+    check(short.length <= 12000 && short.includes('[cut to fit the chat') && short.includes('read_output'), `largo: el mensaje rehecho (${short.length}) cabe y dice cómo leer el resto`)
     check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'largo: la tarea sigue tras el rechazo')
     await q.click(Q('[name=approval] [name=approve]'))
     await userSends(p, v, 'largo paso 3', 3)
@@ -2200,6 +2209,144 @@ try {
       const pr = await swEval(`self.agentHelper.rpc('projects.get', { project_id: ${J(projectId)} })`)
       check(pr.memory === 'Goal: notas v3\nState: notes.md creado', `v3 ${label}: la memoria del bloque @memory se guarda (${J(pr.memory)})`)
       if (name === 'c') await q.shot('33-v3')
+      await q.close()
+      await p.close()
+    }
+  }
+
+  // Protocolo presente en toda la conversación (TASK-050): la IA responde en
+  // prosa que no tiene herramientas a mitad de tarea, recibe las
+  // instrucciones completas y termina; cada mensaje del motor lleva la
+  // tarjeta y el cupo de mensajes que queda. Si pierde el protocolo dos
+  // veces seguidas, el envío automático se detiene y el panel ofrece seguir
+  // en una conversación nueva o en otro chat. Antes de empezar una tarea que
+  // no cabe en el cupo que le queda al sitio, el panel ofrece empezarla en
+  // otro chat.
+  if (!only || only === 'recover') {
+    await ackNotices(['chatgpt', 'gemini'])
+    const setAuto = async (q, label) => {
+      const summary = `${Q('#send-settings summary')}.textContent`
+      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
+        await q.click(Q('[data-mode=auto] input'))
+        if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
+        await q.until(`${summary}.startsWith('Envío: Automático')`)
+      }
+      await q.ev(setField('interval', '3'))
+      await q.click(Q('[name=set-interval]'))
+      check(await q.until(`${summary} === 'Envío: Automático · 3 s entre mensajes'`), `${label}: envío automático`)
+    }
+    const waitEnd = async (q, runId) => {
+      let st = ''
+      for (let ms = 0; ms < 60000; ms += 250) {
+        st = await q.ev(`${cycle(runId)}?.dataset.state`).catch(() => '')
+        if (st === 'completed' || st === 'failed' || st === 'cancelled') break
+        await sleep(250)
+      }
+      return st
+    }
+    // La variante C registra los saltos de línea doblados.
+    const cardRE = /\n+---\n+agent-helper protocol: reply with tool calls[^]*help \{"tool":"<name>"\} shows a tool's arguments\.\s*(About \d+ more messages[^\n]*\s*)?$/
+
+    // 1. Prosa a mitad de tarea: reenvío de las instrucciones y fin.
+    {
+      const dir = folder('proj-recover')
+      await fetch(site + '/api/reset', { method: 'POST' })
+      await swEval(`chrome.storage.local.remove('usage')`)
+      const p = await openChat('/c/?chunk=5&accept_synthetic=1&script=recover&conv=rec1', 'recuperar')
+      const q = await openPanel(p.tabId, 'recuperar', { newWindow: true })
+      await newProject(q, 'Recuperar', dir, 'recuperar')
+      await setAuto(q, 'recuperar')
+      const runId = await panelSends(q, 'Revisa el proyecto', 'recuperar')
+      const st = await waitEnd(q, runId)
+      check(st === 'completed', `recuperar: la tarea termina tras perder el protocolo (${st})`)
+      const sent = await logOf()
+      const d = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} })`)
+      check(sent.length === 4 && d.contract_errors === 1, `recuperar: cuatro mensajes y una corrección (${sent.length}, ${d.contract_errors})`)
+      check((sent[0]?.text ?? '').includes('agent-helper protocol v3') && (sent[0]?.text ?? '').includes('About 9 more messages are left in this chat'),
+        'recuperar: el primer mensaje trae las instrucciones y el cupo que queda (10 en ChatGPT gratis)')
+      check(cardRE.test(sent[1]?.text ?? '') && (sent[1]?.text ?? '').includes('About 8 more messages are left'), 'recuperar: el mensaje de resultados termina con la tarjeta del protocolo y el cupo')
+      const rec = sent[2]?.text ?? ''
+      check(rec.includes('did not follow the agent-helper protocol') && rec.includes('Tools (args') && rec.includes('Continue the task from where it stands') && cardRE.test(rec),
+        'recuperar: tras la prosa, el motor reenvía las instrucciones completas')
+      check(cardRE.test(sent[3]?.text ?? ''), 'recuperar: el mensaje siguiente vuelve a la tarjeta')
+      check(d.run.final_text === 'Revisé el README y la carpeta: es un proyecto de prueba.', `recuperar: respuesta final (${J(d.run.final_text)})`)
+      await q.shot('34-recuperar')
+      await q.close()
+      await p.close()
+    }
+
+    // 2. Dos respuestas seguidas sin protocolo: no se envía nada solo y el
+    // panel ofrece seguir en una conversación nueva.
+    {
+      const dir = folder('proj-lost')
+      await fetch(site + '/api/reset', { method: 'POST' })
+      const p = await openChat('/c/?chunk=5&accept_synthetic=1&script=lost&shared_count=1&conv=lost1', 'perdido')
+      const q = await openPanel(p.tabId, 'perdido', { newWindow: true })
+      await newProject(q, 'Perdido', dir, 'perdido')
+      await setAuto(q, 'perdido')
+      const runId = await panelSends(q, 'Lista la carpeta', 'perdido')
+      const offered = await q.until(`${ds('phase')} === 'approve_send' && ${Q('[name=live]')}?.textContent.includes('no siguió el formato del protocolo dos veces seguidas') &&
+        !!${Q('[name=new-conversation]')} && !!${Q('[name=switch-site][data-site=gemini]')} && !!${Q('[name=approve-send]')}`, 30000)
+      if (!check(offered, 'perdido: tras dos respuestas sin protocolo, el panel dice por qué y ofrece enviar la corrección, una conversación nueva u otro chat'))
+        console.log('  estado:', J(await q.ev(`({ phase: ${ds('phase')}, live: ${Q('[name=live]')}?.textContent, status: ${Q('#status')}?.innerText })`)))
+      await q.shot('35-perdido-aviso')
+      await sleep(4000)
+      check((await logOf()).length === 2, 'perdido: en automático, la corrección no se envía sola')
+      await q.click(Q('[name=new-conversation]'))
+      const st = await waitEnd(q, runId)
+      check(st === 'completed', `perdido: en la conversación nueva la tarea termina (${st})`)
+      const sent = await logOf()
+      const d = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} })`)
+      check(sent.length === 3 && (sent[2]?.text ?? '').includes('Tools (args') && J((d.handoffs ?? []).map((x) => x.reason)) === J(['user']),
+        `perdido: la conversación nueva recibe las instrucciones completas con un traspaso pedido por el usuario (${sent.length}, ${J(d.handoffs)})`)
+      await q.shot('35-perdido')
+      await q.close()
+      await p.close()
+    }
+
+    // 3. Cupo: a ChatGPT le queda un mensaje y la tarea suele usar más; el
+    // panel avisa y la tarea empieza en Gemini.
+    {
+      const dir = folder('proj-quota')
+      await fetch(site + '/api/reset', { method: 'POST' })
+      await swEval(`chrome.storage.local.set({ usage: { chatgpt: { at: Array(9).fill(Date.now()), limitAt: 0 } } })`)
+      const p = await openChat('/c/?chunk=5&accept_synthetic=1&script=quota&count_key=q1&conv=q1', 'cupo')
+      const q = await openPanel(p.tabId, 'cupo', { newWindow: true })
+      await newProject(q, 'Cupo', dir, 'cupo')
+      await q.ev(setField('message', 'Resume el proyecto'))
+      check(await q.until(`!${Q('[name=send]')}.disabled`), 'cupo: se puede enviar')
+      await q.click(Q('[name=send]'))
+      check(await q.until(`${Q('[name=quota-warn-text]')}?.textContent === 'A ChatGPT le queda 1 mensaje en esta ventana y una tarea así suele usar unos 6: puede quedarse a medias.' &&
+        !!${Q('[name=start-here]')} && !!${Q('[name=start-elsewhere][data-site=gemini]')} && !${ds('runId')}`),
+        'cupo: antes de empezar, el panel avisa que la tarea no cabe en el cupo y ofrece otro chat')
+      check((await logOf()).length === 0, 'cupo: nada se envió todavía')
+      await q.shot('36-cupo-aviso')
+      await q.click(Q('[name=start-elsewhere][data-site=gemini]'))
+      let gt = null
+      for (let t = 0; t < 10000 && !gt; t += 200) {
+        gt = (await cdp('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && x.url.includes('/g/?') && x.url.includes('count_key=q1'))
+        if (!gt) await sleep(200)
+      }
+      if (check(!!gt, 'cupo: se abre una pestaña de Gemini')) {
+        const g = await attach(gt.targetId)
+        check(await g.until(`${attr('variant')} === 'gemini-web' && !!${attr('tabId')}`), 'cupo: la extensión reconoce la pestaña de Gemini')
+        g.tabId = Number(await g.ev(attr('tabId')))
+        const qg = await openPanel(g.tabId, 'cupo Gemini', { newWindow: true })
+        const runId = await qg.ev(ds('runId'))
+        check(!!runId && (await waitEnd(qg, runId)) === 'completed', 'cupo: la tarea empieza y termina en Gemini')
+        const sent = await logOf()
+        const d = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} })`)
+        check(sent.length === 1 && sent[0].variant === 'g' && sent[0].text.includes('Resume el proyecto') && !sent[0].text.includes('usage window') && d.run.final_text === 'Empecé en Gemini.',
+          `cupo: un solo mensaje, a Gemini, sin el cupo de ChatGPT (${J(sent.map((x) => x.variant))})`)
+        const cs = await swEval(`self.agentHelper.rpc('chats.list', { project_id: ${J(d.run.project_id)} })`)
+        check(cs.chats.length === 1 && cs.chats[0].provider === 'assisted:gemini', `cupo: el chat pasa a Gemini (${J(cs.chats.map((c) => c.provider))})`)
+        check(await q.until(`${Q('#send-hint')}.textContent.includes('Gemini') || ${cycle(runId)}?.dataset.state === 'completed'`), 'cupo: la pestaña de ChatGPT dice dónde sigue la tarea')
+        await q.shot('36-cupo')
+        await qg.close()
+        await g.close()
+      }
+      await swEval(`chrome.storage.local.remove('usage')`)
       await q.close()
       await p.close()
     }

@@ -152,8 +152,21 @@
     const count = (u.at ?? []).filter((t) => now - t < win).length
     const quota = prefsFor(site).paid ? null : q.free
     const limitAt = u.limitAt && now - u.limitAt < win ? u.limitAt : 0
-    return { count, windowH: q.windowH, quota, limitAt, near: !!limitAt || (quota != null && count >= Math.ceil(quota * 0.8)) }
+    // Mensajes que le quedan al sitio (TASK-050): van en runs.start para que
+    // la IA lo sepa en cada mensaje.
+    const left = quota != null ? Math.max(quota - count, 0) : null
+    return { count, windowH: q.windowH, quota, left, limitAt, near: !!limitAt || (quota != null && count >= Math.ceil(quota * 0.8)) }
   }
+  // Mensajes que suele usar una tarea en este chat (TASK-050): la mediana de
+  // las últimas que terminaron; sin historial, TASK_MESSAGES_DEFAULT.
+  const TASK_MESSAGES_DEFAULT = 6
+  function taskEstimate() {
+    const done = chat.runs.filter((r) => r.state === 'completed' && r.step_count > 0).slice(-5).map((r) => r.step_count).sort((a, b) => a - b)
+    return done.length ? done[Math.floor((done.length - 1) / 2)] : TASK_MESSAGES_DEFAULT
+  }
+  // La IA respondió dos veces seguidas sin seguir el protocolo, la primera
+  // corrección ya con las instrucciones completas (TASK-050).
+  const protocolLost = (run) => run.state === 'awaiting_reply' && !run.new_conversation && (run.format_errors_in_row ?? 0) >= 2
   // Otros sitios donde seguir una tarea.
   const otherSites = (site) => Object.entries(ADAPTERS).filter(([s]) => s !== site).map(([s, a]) => ({ site: s, label: a.label }))
 
@@ -406,7 +419,10 @@
 
   // ---- Ejecución en curso -------------------------------------------------
 
-  async function startRun(text, withSummary, attachments) {
+  // site: empezar la tarea en otro chat web (TASK-050): el aviso de cupo lo
+  // ofrece antes de empezar. El motor la empieza para ese sitio y una
+  // pestaña suya se queda con ella, como al seguir en otro chat (TASK-040).
+  async function startRun(text, withSummary, attachments, site) {
     text = String(text ?? '').trim()
     if (!text) return 'Escribe un mensaje.'
     if (!projectId()) return 'Elige un proyecto.'
@@ -426,7 +442,12 @@
     const fresh = !pageMarkers(page.variant).length
     // provider: si la tarea anterior siguió en otro sitio, el motor pasa el
     // chat a este en una conversación nueva (TASK-040).
-    const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh, paid_plan: prefsFor(page.site).paid, provider: page.adapter.provider }
+    const target = site && site !== page.site ? siteTarget(site) : null
+    if (site && site !== page.site && (!ADAPTERS[site] || !target)) return 'Elige otro chat.'
+    const runSite = target ? site : page.site
+    const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh || !!target, paid_plan: prefsFor(runSite).paid, provider: ADAPTERS[runSite].provider }
+    const left = usageOf(runSite)?.left
+    if (left != null) params.messages_left = left
     // Archivos elegidos en el panel (ADR-0033): el service worker solo deja
     // pasar rutas que el usuario eligió en el diálogo del sistema.
     if (Array.isArray(attachments) && attachments.length) params.attachments = attachments.map(String)
@@ -437,6 +458,10 @@
       if (err.code !== 'chat_busy' && err.code !== 'not_found') throw err
       chatId = await newChat()
       run = await rpc('runs.start', { chat_id: chatId, ...params })
+    }
+    if (target) {
+      tab = { ...tab, chatId, projectId: pid }
+      return openSiteTab(run, site, target)
     }
     // El primer mensaje (step_count 0; la marca lleva step_count + 1) lleva
     // lo que el usuario acaba de escribir en el panel: pulsar Enviar ahí ya es
@@ -563,8 +588,14 @@
       if (p.effective !== 'manual') await rejectSite(page, 'no aceptó el envío hecho por la extensión')
       return manual
     }
-    if (p.effective === 'manual') return manual
+    if (p.effective === 'manual')
+      return protocolLost(run) ? ['prompt_inserted', 'La IA no siguió el formato del protocolo dos veces seguidas. Puedes enviar la corrección desde el chat, o seguir en una conversación nueva o en otro chat.'] : manual
     if (tab.hold) return ['send_stopped', 'Envío detenido. Pulsa "Seguir" o envía tú el mensaje en el chat.', { canContinue: true }]
+    // La IA dejó de seguir el protocolo dos veces seguidas (TASK-050): la
+    // corrección no se envía sola; el usuario elige entre enviarla, una
+    // conversación nueva u otro chat.
+    if (protocolLost(run) && tab.approvedStep !== step)
+      return ['approve_send', 'La IA no siguió el formato del protocolo dos veces seguidas. Puedes enviar la corrección, seguir en una conversación nueva o en otro chat.', { canApproveSend: true }]
     if (p.mode === 'approve' && tab.approvedStep !== step)
       return ['approve_send', 'Revisa el mensaje y pulsa "Enviar al chat" en el panel.', { canApproveSend: true }]
     // El intervalo empieza cuando el mensaje queda listo (se suma al
@@ -654,6 +685,14 @@
         throw err
       }
     }
+    return openSiteTab(run, site, target)
+  }
+
+  // Abre una pestaña del sitio que se queda con la ejecución (TASK-040) y
+  // suelta esta.
+  async function openSiteTab(run, site, target) {
+    const a = ADAPTERS[site]
+    const step = run.step_count
     // Estado de la pestaña nueva: la ejecución, con la conversación que se
     // abre para el traspaso. El primer mensaje del ciclo lo escribió el
     // usuario; el traspaso de un paso posterior se aprueba en "aprobar y
@@ -776,8 +815,10 @@
       // El texto pide a la IA notas antes de pasar a otra conversación.
       notesRequest: !!run.notes_request,
       canNewConversation: run.state === 'awaiting_reply' && !run.new_conversation && !run.reply_delivered && NEW_CONV_PHASES.has(phase) && opts.canNewConversation !== false,
-      // Otros sitios donde seguir la tarea (TASK-040).
-      switchTo: run.state === 'awaiting_reply' && !run.reply_delivered && SWITCH_PHASES.has(phase) ? otherSites(page.site) : [],
+      // Otros sitios donde seguir la tarea (TASK-040), también cuando la IA
+      // perdió el protocolo (TASK-050).
+      switchTo: run.state === 'awaiting_reply' && !run.reply_delivered && (SWITCH_PHASES.has(phase) || (protocolLost(run) && NEW_CONV_PHASES.has(phase))) ? otherSites(page.site) : [],
+      protocolLost: protocolLost(run),
       // El mensaje que se va a enviar, para revisarlo en el panel.
       pending: SHOW_PENDING.has(phase) ? clip(run.pending_prompt ?? '', PREVIEW_CHARS) : '',
       pendingChars: SHOW_PENDING.has(phase) ? (run.pending_prompt ?? '').length : 0,
@@ -863,10 +904,19 @@
       moved,
       // Mensajes del agente a este sitio en su ventana, y aviso si está cerca
       // de su cupo estimado (TASK-040).
-      usage: use && page.adapter ? { ...use, label: page.adapter.label, others: use.near ? otherSites(page.site).map((x) => x.label) : [] } : null,
+      // Con tight, la tarea que se empiece parece mayor que el cupo que queda
+      // (TASK-050): el panel avisa antes de empezar y ofrece otro chat.
+      usage: use && page.adapter ? usageView(page, use) : null,
       send: sendView(page),
       error: engineError,
     }
+  }
+
+  function usageView(page, use) {
+    const estimate = taskEstimate()
+    const tight = use.left != null && !use.limitAt && estimate > use.left
+    const others = use.near || tight ? otherSites(page.site) : []
+    return { ...use, label: page.adapter.label, others: others.map((x) => x.label), sites: tight ? others : [], estimate, tight }
   }
 
   function sendView(page) {
@@ -928,7 +978,7 @@
         typePath = !!m.value
         return null
       case 'send':
-        return startRun(m.text, m.withSummary, m.attachments)
+        return startRun(m.text, m.withSummary, m.attachments, m.site ? String(m.site) : '')
       case 'insert':
         insertRequested = true
         return null
