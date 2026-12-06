@@ -94,7 +94,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-054 | Procesos en segundo plano | Hecha (banco real en 066) | 051 |
 | TASK-055 | La IA propone un conector y sigue en el mismo ciclo (ADR-0041) | Hecha (prueba real: Juan Diego) | 050 |
 | TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Hecha | 055 |
-| TASK-057 | Catálogo de conectores para trabajo de oficina | Pendiente | 055 |
+| TASK-057 | Catálogo de conectores para trabajo de oficina | Hecha en código (conexión real: Juan Diego) | 055 |
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Pendiente | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
@@ -107,7 +107,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-057 (catálogo de conectores para trabajo de oficina), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-058 (memoria por secciones y traspaso con estado del motor), en macOS. TASK-061 y TASK-062 pueden ir en paralelo. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-057 quedó hecha en código (ADR-0037, "Actualización 2026-12-06"; extensión 0.30.0, sin cambio de esquema ni de `ipc.ProtocolVersion`). Investigación en [docs/research/conectores-oficina.md](research/conectores-oficina.md):
+
+- Entran al catálogo Canva, Trello, Todoist y Miro.
+- Quedan como "aún no disponible", con su motivo: Google (Gmail, Calendar, Drive), Microsoft (Outlook, Teams, OneDrive), Slack, Asana, Dropbox y Box. La IA los ve marcados así en `mcp_search` y el panel los lista al final del catálogo.
+- Dato para D8: de lo que pidió la beta, solo Canva (por confirmar) y Sentry se conectan con un inicio de sesión sencillo. Correo, Drive y mensajería de empresa no. La única vía encontrada al correo con cuenta personal es Zapier como intermediario (decisión de Juan Diego, en el documento).
+- Falta que Juan Diego conecte cada entrada nueva una vez.
 
 TASK-056 quedó hecha (ADR-0022, "Actualización 2026-12-06"; extensión 0.29.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 
@@ -264,7 +271,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-057 (catálogo de conectores para trabajo de oficina). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-058 (memoria por secciones y traspaso con estado del motor). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
 Para Juan Diego:
 
@@ -274,6 +281,8 @@ Para Juan Diego:
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.29.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
+- TASK-057: con el motor y la extensión 0.30.0 al día, abrir Conectores → Catálogo de conectores y pulsar "Añadir y conectar" en Canva, Trello, Todoist y Miro con una cuenta gratuita. Luego pedir en un chat una tarea pequeña con cada uno (p. ej. "lista mis tableros de Trello"). Decirme cuáles fallan al iniciar sesión y con qué mensaje. Leer también la sección D8 de `docs/research/conectores-oficina.md` (Zapier para correo: ¿se evalúa o no?).
+
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.30.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").

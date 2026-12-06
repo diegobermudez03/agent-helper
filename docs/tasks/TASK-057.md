@@ -1,6 +1,6 @@
 # TASK-057: Catálogo de conectores para trabajo de oficina
 
-- Estado: Pendiente
+- Estado: Hecha en código (conexión real de las entradas nuevas: Juan Diego)
 - Fase: F3-P
 - Depende de: TASK-055
 - Modelo sugerido: Opus, esfuerzo medio (investigación con búsqueda web)
@@ -18,11 +18,23 @@ Que el catálogo responda a lo que pide un empleado de oficina. La beta pregunt�
 
 ## Criterios de aceptación
 
-- [ ] Documento de investigación con al menos correo, calendario, almacenamiento, diseño y mensajería evaluados.
+- [x] Documento de investigación con al menos correo, calendario, almacenamiento, diseño y mensajería evaluados.
 - [ ] Cada entrada nueva conectada y usada una vez por Juan Diego desde el panel.
-- [ ] `E2E_ONLY=catalog` en verde con el catálogo ampliado.
+- [x] `E2E_ONLY=catalog` en verde con el catálogo ampliado.
 
 ## Evidencia
+
+2026-12-06 (ADR-0037, "Actualización 2026-12-06"; extensión 0.30.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
+
+- Investigación en [docs/research/conectores-oficina.md](../research/conectores-oficina.md): sondeo directo de 21 servidores (metadatos de OAuth, sin registrar nada) y documentación oficial de cada uno. Correo, calendario y almacenamiento de Google y Microsoft, Slack, Asana, Dropbox y Box no cumplen el criterio de inicio de sesión sencillo.
+- Catálogo (`engine/internal/connectors/catalog.json`; la lista pasó al motor con TASK-055, no está en `sidepanel/catalog.js`): entradas nuevas para Canva, Trello, Todoist y Miro, todas remotas con inicio de sesión. Sentry suma "logs" y "registros" a sus palabras de búsqueda.
+- "Aún no disponible" (`engine/internal/connectors/unavailable.json`): Google (Gmail, Calendar, Drive), Microsoft (Outlook, Teams, OneDrive), Slack, Asana, Dropbox y Box, cada uno con su motivo. `mcp_search` los devuelve marcados `NOT AVAILABLE` con la orden de no prometerlos; `mcp_propose` los rechaza con el motivo; `mcp.catalog` trae `unavailable` y el panel los lista al final del catálogo, sin botón de añadir. Las palabras de menos de tres letras ya no cuentan en la búsqueda del catálogo.
+- Panel: los enlaces fuera de las respuestas usan el color de acento (en tema oscuro salían casi invisibles).
+- Pruebas: `cd engine && go test -race ./...`, `go vet ./...` y `gofmt -l .` limpios (`TestUnavailable` nuevo; `TestSearchAndProposeFromRegistry` comprueba `unavailable` en `mcp.catalog`). `E2E_ONLY=catalog node scripts/extension-e2e.mjs` pasa: trae los cuatro de oficina, la sección de no disponibles con Google, Microsoft y Slack, sin botón de añadir; capturas `43-catalogo` y `43b-catalogo-no-disponibles` revisadas.
+- Todas las URL de documentación del catálogo y de la lista de no disponibles responden 200 (comprobado con curl el 2026-12-06).
+- Sin cambio en las instrucciones ni en la tarjeta del protocolo: la descripción de las herramientas no cambia, solo su resultado.
+
+Pendiente de Juan Diego: conectar y usar una vez cada entrada nueva desde el panel (Canva, Trello, Todoist, Miro). Si el servidor rechaza el registro del motor, la entrada pasa a `unavailable.json` con el motivo. Canva es la más dudosa (su guía para desarrolladores habla de crear una app).
 
 ## Notas
 
