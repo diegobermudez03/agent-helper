@@ -530,23 +530,23 @@ try {
   }
 
   // Mensaje demasiado largo (TASK-019): el sitio rechaza mensajes de más de
-  // 12000 caracteres (el primer mensaje mide ~9,6 KB desde TASK-050); el
-  // resultado de read_files (~14 KB) no cabe. La extensión
+  // 13000 caracteres (el primer mensaje mide ~11,9 KB con el mapa de la
+  // carpeta desde TASK-058); el resultado de read_files (~16 KB) no cabe. La extensión
   // lo detecta, el motor rehace el mensaje recortado y se envía otra vez.
   {
     await fetch(site + '/api/reset', { method: 'POST' })
     const v = V.a
     const dir = folder('proj-long')
-    writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n' + 'Una línea larga de relleno para que el resultado no quepa en un mensaje.\n'.repeat(190))
-    const p = await openChat('/a/?chunk=5&maxlen=12000&conv=long', 'largo')
+    writeFileSync(join(dir, 'README.md'), '# Proyecto de prueba\n' + 'Una línea larga de relleno para que el resultado no quepa en un mensaje.\n'.repeat(220))
+    const p = await openChat('/a/?chunk=5&maxlen=13000&conv=long', 'largo')
     const q = await openPanel(p.tabId, 'largo')
     await newProject(q, 'Largo', dir, 'largo')
     await panelSends(q, 'Crea notes.txt con un saludo', 'largo')
     await userSends(p, v, 'largo paso 1', 0)
     const long = await userSends(p, v, 'largo paso 2', 1)
-    check(long.length > 12000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
+    check(long.length > 13000, `largo: el mensaje con el resultado entero (${long.length}) supera el tope del sitio`)
     const short = await userSends(p, v, 'largo paso 2 rehecho', 2)
-    check(short.length <= 12000 && short.includes('"more":{"id":"act_') && !short.includes('[cut to fit'), `largo: el mensaje rehecho (${short.length}) cabe y dice en "more" cómo leer el resto`)
+    check(short.length <= 13000 && short.includes('"more":{"id":"act_') && !short.includes('[cut to fit'), `largo: el mensaje rehecho (${short.length}) cabe y dice en "more" cómo leer el resto`)
     check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'largo: la tarea sigue tras el rechazo')
     await q.click(Q('[name=approval] [name=approve]'))
     await userSends(p, v, 'largo paso 3', 3)
@@ -2225,6 +2225,9 @@ try {
     const pn = await openChat('/a/?chunk=5&accept_synthetic=1&script=notes&shared_count=1&conv=nt1', 'notas')
     const qn = await openPanel(pn.tabId, 'notas', { newWindow: true })
     await newProject(qn, 'Notas', dirN, 'notas')
+    // Sin preguntar: el guion cambia un archivo y corre un comando, que el
+    // traspaso debe nombrar (TASK-058).
+    await swEval(`self.agentHelper.rpc('projects.update', { project_id: ${J(await qn.ev(ds('projectId')))}, permission_mode: 'no_ask' })`)
     if (!(await qn.ev(`${Q('#send-settings')}.open`))) await qn.click(Q('#send-settings summary'))
     if (!(await qn.ev(`${summary}.startsWith('Envío: Automático')`))) {
       await qn.click(Q('[data-mode=auto] input'))
@@ -2260,6 +2263,11 @@ try {
       handoffN.includes('Your notes, written at the end of the previous conversation') && handoffN.includes('Dato clave: README.md es el único documento') &&
       handoffN.includes('the previous conversation grew too long') && handoffN.includes('The results of your last calls (step 2) follow.') && handoffN.includes('README.md'),
       'notas: el traspaso lleva las instrucciones, las notas de la IA y los resultados del paso 2')
+    check(handoffN.includes('State kept by the engine:\n- Files changed in this task: resumen.md\n- Last command: echo verificado → exit_code 0 (step 2) [act_') &&
+      /- step 1 \[act_[0-9a-f]+\]: read_files /.test(handoffN) && handoffN.includes('call read_more {"id":"<action_id>"}'),
+      'notas: el traspaso lleva el estado del motor (archivo cambiado, último comando con su código) y el action_id de cada llamada (TASK-058)')
+    check(/\[excerpt of act_[0-9a-f]+ \(read_files\), lines 1-1\]\n1\t# Proyecto de prueba\n\[end of excerpt\]/.test(handoffN) && !handoffN.includes('@excerpt act_'),
+      'notas: el traspaso pega el extracto que la IA citó en sus notas')
     const dn = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rn)} })`)
     check(J((dn.handoffs ?? []).map((x) => [x.step, x.conversation, x.reason, x.notes_bytes > 0])) === J([[3, 2, 'budget', true]]),
       `notas: el motor registra un traspaso por tamaño con notas (${J(dn.handoffs)})`)
@@ -2268,6 +2276,10 @@ try {
     check(await qn.until(`${cycle(rn)}.querySelector('[name=handoff][data-notes=yes]')?.textContent.includes('con notas que la IA escribió')`),
       'notas: el panel muestra el cambio de conversación con las notas de la IA')
     await qn.shot('22-traspaso-con-notas')
+    if (!(await qn.ev(`${Q('[name=memory]')}.open`))) await qn.click(Q('[name=memory] summary'))
+    check(await qn.until(`[...document.querySelectorAll('[name=memory-section]')].map((e) => e.dataset.section).join() === 'Goal,State,Decisions,Next steps' && ${Q('[name=memory-section][data-section=State] [name=memory-updated]')}?.textContent.startsWith('Cambió ')`),
+      'notas: el panel muestra la memoria por secciones con la fecha de cada una')
+    await qn.shot('22b-memoria-por-secciones')
 
     // Plan de pago: el ajuste se guarda por sitio y el ciclo siguiente usa
     // el tope del plan de pago (128 KB en ChatGPT).
@@ -2524,7 +2536,7 @@ try {
       check(md.strong === 'notes.md' && md.cells === 'notes.md,14' && md.pre === 'print({"type": "tool_calls", "calls": []})' && !md.raw,
         `v3 ${label}: el panel muestra la respuesta con formato, sin las marcas del bloque (${J(md)})`)
       const pr = await swEval(`self.agentHelper.rpc('projects.get', { project_id: ${J(projectId)} })`)
-      check(pr.memory === 'Goal: notas v3\nState: notes.md creado', `v3 ${label}: la memoria del bloque @memory se guarda (${J(pr.memory)})`)
+      check(pr.memory === '## Goal\nnotas v3\n\n## State\nnotes.md creado', `v3 ${label}: la memoria del bloque @memory se guarda (${J(pr.memory)})`)
       if (name === 'c') await q.shot('33-v3')
       await q.close()
       await p.close()

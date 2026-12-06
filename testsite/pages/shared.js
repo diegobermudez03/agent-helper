@@ -54,7 +54,17 @@ window.FakeChat = function FakeChat(ui) {
 
   async function reply(n) {
     if (state === 'error') return ui.showError('Algo salió mal. Inténtalo de nuevo.')
-    const text = replies[n] ?? 'No tengo más respuestas guionadas.'
+    // {{ACTION:<herramienta>}}: el action_id del primer resultado de esa
+    // herramienta en los mensajes de esta conversación (TASK-058: las notas
+    // citan un extracto por action_id, que cambia en cada ejecución).
+    const text = (replies[n] ?? 'No tengo más respuestas guionadas.').replace(/\{\{ACTION:([a-z_]+)\}\}/g, (all, tool) => {
+      const re = new RegExp(`"action_id":"(act_[0-9a-f]+)","tool":"${tool}"`)
+      for (const m of saved) {
+        const hit = m.role === 'user' && re.exec(m.text)
+        if (hit) return hit[1]
+      }
+      return all
+    })
     busy = true
     ui.setBusy(true)
     const node = ui.addMessage('assistant', '')

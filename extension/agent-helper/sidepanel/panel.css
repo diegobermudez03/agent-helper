@@ -37,6 +37,8 @@ label.check{display:flex;gap:6px;align-items:flex-start;color:var(--fg)}
 label.check input{width:auto;margin:2px 0 0}
 details>summary{cursor:pointer;color:var(--muted);font-size:12px}
 .notice{margin:8px 12px 0;padding:8px 10px;border-radius:8px;background:var(--soft)}
+.memory-section{margin-top:8px}
+.memory-head{justify-content:space-between;gap:8px;align-items:baseline}
 .memory pre{white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--code);padding:6px 8px;border-radius:6px;margin:4px 0 0;font:12px/1.4 ui-monospace,Menlo,monospace}
 
 /* Chat */

@@ -884,6 +884,7 @@
         with_summary: !!r.with_summary, memory_saved: !!r.memory_saved_rev, created_at: r.created_at, actions,
         handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0, provider: x.provider ?? '', from_provider: x.from_provider ?? '' })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
+        memory_proposal_reason: r.memory_proposal_reason ?? '',
         undone_at: r.undone_at ?? 0, undo: r.undo ?? null,
         // Procesos en segundo plano (TASK-054): mueren al terminar la tarea.
         processes: (details.get(r.id)?.processes ?? []).map((x) => ({ id: x.id, command: clip(x.command, 300), shown_dir: x.shown_dir ?? '',
@@ -915,6 +916,7 @@
       project: project && project.id === projectId()
         ? {
           id: project.id, name: project.name, workdir: project.workdir, workdir_is_home: project.workdir_is_home, memory: project.memory, memory_rev: project.memory_rev,
+          memory_sections: project.memory_sections ?? [], memory_updated_at: project.memory_updated_at ?? 0,
           permission_mode: project.permission_mode || 'ask',
         }
         : null,

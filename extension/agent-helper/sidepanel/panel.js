@@ -180,7 +180,33 @@ async function rpc(method, params) {
 
 let creating = false
 let projectError = ''
-const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del proyecto'), h('pre', { name: 'memory-text' }))
+const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del proyecto'), h('div', { name: 'memory-sections' }))
+
+// Memoria por secciones (TASK-058): cada una con la fecha de su último
+// cambio. Una sección sin fecha propia no cambió desde que la memoria se
+// guarda por secciones: vale la del último cambio de la memoria.
+const MEMORY_SECTION = { Other: 'Notas', Goal: 'Objetivo', State: 'Estado', Decisions: 'Decisiones', 'Next steps': 'Próximos pasos' }
+let memoryShown = null
+function renderMemory(p) {
+  const secs = p.memory_sections?.length ? p.memory_sections : (p.memory?.trim() ? [{ name: 'Other', text: p.memory }] : [])
+  const key = JSON.stringify([secs, p.memory_updated_at])
+  if (key === memoryShown) return
+  memoryShown = key
+  memoryBox.querySelector('summary').textContent = secs.length ? 'Memoria del proyecto' : 'Memoria del proyecto (vacía)'
+  const box = memoryBox.querySelector('[name=memory-sections]')
+  if (!secs.length) {
+    box.replaceChildren(h('p', { class: 'muted small' }, 'Aún vacía. La IA la completa al terminar cada tarea.'))
+    return
+  }
+  box.replaceChildren(...secs.map((x) => {
+    const at = x.updated_at || p.memory_updated_at
+    return h('section', { class: 'memory-section', name: 'memory-section', 'data-section': x.name },
+      h('div', { class: 'row memory-head' },
+        h('strong', {}, MEMORY_SECTION[x.name] ?? x.name),
+        at && h('span', { class: 'muted small', name: 'memory-updated' }, `Cambió ${when(at)}`)),
+      h('pre', { name: 'memory-text' }, x.text))
+  }))
+}
 let lastProjectKey = ''
 
 function keepInputs(container, build) {
@@ -273,10 +299,7 @@ function renderProject() {
     })
   }
   if (p) {
-    const text = p.memory?.trim() ? p.memory : 'Aún vacía. La IA la completa al terminar cada tarea.'
-    const pre = memoryBox.querySelector('pre')
-    if (pre.textContent !== text) pre.textContent = text
-    memoryBox.querySelector('summary').textContent = p.memory?.trim() ? 'Memoria del proyecto' : 'Memoria del proyecto (vacía)'
+    renderMemory(p)
   }
 }
 
@@ -837,7 +860,9 @@ function memoryCard(run) {
   }
   return h('div', { class: 'card', name: 'memory-proposal' },
     h('h2', {}, 'Memoria propuesta'),
-    h('p', { class: 'muted small' }, 'La IA propuso esta memoria del proyecto, pero la memoria cambió mientras trabajaba y no la guardé.'),
+    h('p', { class: 'muted small', name: 'proposal-reason' }, run.memory_proposal_reason === 'decisions'
+      ? 'La IA quiere quitar o acortar decisiones ya guardadas. Guardé el resto de la memoria; las decisiones cambian solo si lo confirmas.'
+      : 'La IA propuso esta memoria del proyecto, pero la memoria cambió mientras trabajaba y no la guardé.'),
     h('pre', { name: 'proposal' }, run.memory_proposal),
     h('div', { class: 'row grow' }, btn('accept-memory', 'Usar esta memoria', act('acceptMemory'), 'primary'), btn('dismiss-memory', 'Descartar', act('dismissMemory'))),
     status)
