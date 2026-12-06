@@ -21,6 +21,7 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+	"github.com/diegobermudez03/agent-helper/engine/internal/connectors"
 	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
@@ -108,7 +109,13 @@ type Config struct {
 	// NodeEnv es el Node incluido (ADR-0035): node, npm y npx para los
 	// comandos y los servidores MCP de npx. nil = sin Node incluido.
 	NodeEnv *nodeenv.Env
-	Logf    func(format string, args ...any)
+	// MCPRegistry es el registro de servidores MCP en el que busca
+	// mcp_search (TASK-055): vacío = el oficial, "off" = ninguno.
+	// MCPCatalog reemplaza el catálogo revisado (pruebas; nil = el del
+	// motor).
+	MCPRegistry string
+	MCPCatalog  []connectors.Entry
+	Logf        func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -118,6 +125,10 @@ type Service struct {
 	keys   keyring.Keyring
 	mcp    *mcp.Manager
 	auth   *authState
+	// connectors da mcp_search y mcp_propose; conns guarda los valores y la
+	// fase de las propuestas de conectores (TASK-055).
+	connectors *connectors.Connectors
+	conns      connectorState
 	// xfers guarda los archivos de proyecto que se exportan o se suben a
 	// trozos (TASK-032).
 	xfers transfers
@@ -180,10 +191,11 @@ func New(cfg Config) *Service {
 		hostEnv = hostEnvText(cfg.PyEnv, cfg.NodeEnv)
 	}
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
+	s.connectors = connectors.New(connectors.Config{Registry: cfg.MCPRegistry, Catalog: cfg.MCPCatalog, Installer: installer{s}})
 	s.procs = command.NewProcs(filepath.Join(cfg.DataDir, "procs"), cfg.Logf)
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.connectors, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
 		OnEvent:  s.onEvent,
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
@@ -363,6 +375,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodRunsGet:               handle(s.getRun),
 		api.MethodRunsDecide:            handle(s.decide),
 		api.MethodRunsDecideAll:         handle(s.decideAll),
+		api.MethodRunsApproveConnector:  handle(s.approveConnector),
 		api.MethodPermissionsRules:      handle(s.rules),
 		api.MethodPermissionsRemoveRule: handle(s.removeRule),
 		api.MethodRunsResolve:           handle(s.resolve),
@@ -380,6 +393,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPTest:               handle(s.mcpTest),
 		api.MethodMCPConnect:            handle(s.mcpConnect),
 		api.MethodMCPDisconnect:         handle(s.mcpDisconnect),
+		api.MethodMCPCatalog:            handle(s.mcpCatalogList),
 		api.MethodEngineShutdown:        handle(s.shutdown),
 		api.MethodSupportReport:         handle(s.supportReport),
 		api.MethodMetricsGet:            handle(s.metrics),
@@ -856,7 +870,9 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 		}
 	}
 	for _, a := range acts {
-		out.Actions = append(out.Actions, actionOut(a))
+		v := actionOut(a)
+		s.connectorLiveView(a, &v)
+		out.Actions = append(out.Actions, v)
 	}
 	for _, p := range s.procs.List(r.ID) {
 		v := api.Process{ID: p.ID, Command: p.Command, ShownDir: p.Cwd, StartedAt: p.StartedAt.UnixMilli(), Running: p.Running,
@@ -942,6 +958,8 @@ func EffectView(a store.Action) *api.Effect {
 		return e
 	case mcp.CallTool:
 		return mcpEffect(a.Proposal)
+	case connectors.ProposeTool:
+		return connectorEffect(a.Proposal)
 	}
 	return nil
 }
@@ -1079,13 +1097,14 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract, nil, bundledEnv{}, nil, nil)
+	return openEnv(dataDir, "", nil, nil, extract, nil, bundledEnv{}, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
 // si el directorio es la carpeta personal, se excluyen sus zonas sensibles,
 // workspace.HomeSecretPatterns) y con las herramientas MCP del motor
-// (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
+// (mcp_list y mcp_call) si m no es nil, y las de añadir conectores
+// (mcp_search y mcp_propose) si conns no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
 // papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
 // y el Node incluidos (nil = ninguno; ADR-0031, ADR-0035). attached da los archivos de fuera de
@@ -1093,7 +1112,7 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
 // procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
 // sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
-func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
+func openEnv(dataDir, home string, m *mcp.Manager, conns *connectors.Connectors, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
 	attached func(context.Context, string) ([]store.Attachment, error), procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
@@ -1149,6 +1168,9 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 		}
 		if err == nil && m != nil {
 			err = m.Register(reg)
+		}
+		if err == nil && conns != nil {
+			err = conns.Register(reg)
 		}
 		if err != nil {
 			ws.Close()

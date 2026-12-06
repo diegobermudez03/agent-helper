@@ -126,12 +126,74 @@ export interface Command {
 }
 
 /**
+ * Connector es un conector propuesto por la IA (mcp_propose): qué servicio
+ * es, quién lo publica, qué datos ve y qué se ejecuta, para aprobarlo.
+ */
+export interface Connector {
+    "name": string;
+    "title"?: string;
+    "publisher"?: string;
+    "summary"?: string;
+    "sees"?: string;
+    "docs"?: string;
+
+    /**
+     * Source: catalog, registry, url o command. Reviewed: está en el
+     * catálogo revisado.
+     */
+    "source": string;
+    "source_id"?: string;
+    "reviewed": boolean;
+
+    /**
+     * Kind: remote o local.
+     */
+    "kind": string;
+    "transport": string;
+    "url"?: string;
+    "headers"?: { [_ in string]?: string } | null;
+    "command"?: string;
+    "args"?: string[] | null;
+    "env"?: { [_ in string]?: string } | null;
+    "package"?: string;
+    "package_url"?: string;
+
+    /**
+     * Needs son los valores que el usuario escribe al aprobar.
+     */
+    "needs"?: ConnectorNeed[] | null;
+    "login"?: boolean;
+    "purpose"?: string;
+
+    /**
+     * Mientras se conecta (acción en marcha): Phase "testing" o "signin";
+     * con signin, AuthURL es la página de inicio de sesión que abre el
+     * panel y AuthServer su host.
+     */
+    "phase"?: string;
+    "auth_url"?: string;
+    "auth_server"?: string;
+}
+
+/**
+ * ConnectorNeed es un valor que pide el conector: una variable de entorno
+ * o una cabecera (Header). Secret: se escribe como contraseña.
+ */
+export interface ConnectorNeed {
+    "name": string;
+    "hint"?: string;
+    "secret"?: boolean;
+    "required"?: boolean;
+    "header"?: boolean;
+}
+
+/**
  * Effect es otra acción con efectos que espera (o esperó) aprobación
  * (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
  */
 export interface Effect {
     /**
-     * Kind: "delete", "move", "http" o "mcp".
+     * Kind: "delete", "move", "http", "mcp" o "connector".
      */
     "kind": string;
 
@@ -181,6 +243,11 @@ export interface Effect {
     "arguments_truncated"?: boolean;
     "read_only"?: boolean;
     "destructive"?: boolean;
+
+    /**
+     * Connector: un conector que propone la IA (kind "connector", TASK-055).
+     */
+    "connector"?: Connector | null;
 }
 
 /**

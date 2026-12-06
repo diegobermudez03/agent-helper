@@ -138,7 +138,7 @@ func (m *Manager) launch(e *entry, spec Spec) {
 		return
 	}
 	e.client = c
-	m.cfg.Logf("mcp %s: started (%s %s)", spec.Name, c.Info().Name, c.Info().Version)
+	m.cfg.Logf("mcp %q: started (%q %q)", spec.Name, c.Info().Name, c.Info().Version)
 }
 
 // Status es el estado de un servidor para la vista.
@@ -277,7 +277,7 @@ func (m *Manager) reap() {
 			}
 			m.mu.Unlock()
 			for _, c := range idle {
-				m.cfg.Logf("mcp %s: stopped (idle)", c.spec.Name)
+				m.cfg.Logf("mcp %q: stopped (idle)", c.spec.Name)
 				c.Close()
 			}
 		}

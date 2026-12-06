@@ -37,6 +37,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	trashMode := fs.String("trash", envOr("AGENTD_TRASH", "system"), "where delete_path sends what it deletes: system (the OS trash, when there is one) or off (development only: delete; the engine keeps its copy to undo); default $AGENTD_TRASH or system")
 	uvPath := fs.String("uv", envOr("AGENTD_UV", "auto"), "uv binary that prepares the bundled Python: auto (uv next to agentd, as installed), a path, or off (no bundled Python); default $AGENTD_UV or auto")
 	nodeMode := fs.String("node", envOr("AGENTD_NODE", "auto"), "bundled Node.js (node, npm, npx for MCP servers and commands), downloaded from nodejs.org the first time: auto (on when the installation brings uv next to agentd), on or off; default $AGENTD_NODE or auto")
+	mcpRegistry := fs.String("mcp-registry", envOr("AGENTD_MCP_REGISTRY", ""), "MCP registry where mcp_search looks for connectors: empty (the official one), another URL with the same API, or off; default $AGENTD_MCP_REGISTRY or the official one")
 	nodeMirror := fs.String("node-mirror", envOr("AGENTD_NODE_MIRROR", nodeenv.DefaultBaseURL), "where the bundled Node.js is downloaded from (a mirror of nodejs.org/dist with the same files); default $AGENTD_NODE_MIRROR or nodejs.org")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -180,9 +181,10 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		LogFiles:    []string{filepath.Join(*dir, ipc.LogName), filepath.Join(*dir, ipc.HostLogName)},
 		KeyringName: *keys,
 		// El Python incluido (TASK-031, ADR-0031) vive junto a la base.
-		PyEnv:   pyenv.New(pyenv.Config{UV: *uvPath, Dir: filepath.Join(dataDir, "pyenv"), Env: command.FilterEnv(os.Environ()), Logf: logger.Printf}),
-		NodeEnv: nodeEnv,
-		Logf:    logger.Printf,
+		PyEnv:       pyenv.New(pyenv.Config{UV: *uvPath, Dir: filepath.Join(dataDir, "pyenv"), Env: command.FilterEnv(os.Environ()), Logf: logger.Printf}),
+		NodeEnv:     nodeEnv,
+		MCPRegistry: *mcpRegistry,
+		Logf:        logger.Printf,
 	})
 	for name, h := range svc.Methods() {
 		methods[name] = h

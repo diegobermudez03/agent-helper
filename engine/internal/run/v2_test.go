@@ -297,7 +297,7 @@ func TestWebPromptMentionsMCPOnlyWhenOffered(t *testing.T) {
 		t.Fatal("sin herramientas MCP no debería mencionarlas")
 	}
 	defs = append(defs, tools.Definition{Name: "mcp_list", Description: "x", Params: &tools.Schema{Type: "object"}})
-	if !strings.Contains(WebSystemPrompt(defs), "MCP servers") {
+	if !strings.Contains(WebSystemPrompt(defs), "MCP connectors") {
 		t.Fatal("con herramientas MCP debería mencionarlas")
 	}
 }

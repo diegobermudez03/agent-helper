@@ -84,7 +84,7 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 	// La tarjeta del protocolo nombra todas las herramientas del motor real
 	// y sigue por debajo de 600 bytes (TASK-050).
 	card := d.Run.PendingPrompt[strings.LastIndex(d.Run.PendingPrompt, "---\nagent-helper protocol:"):]
-	if len(card) >= 600 || !strings.Contains(card, "process_read, process_stop") {
+	if len(card) >= 600 || !strings.Contains(card, "process_read process_stop") || !strings.Contains(card, "mcp_propose mcp_search") {
 		t.Fatalf("card of %d bytes:\n%s", len(card), card)
 	}
 

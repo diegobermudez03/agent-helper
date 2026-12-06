@@ -26,6 +26,11 @@ func (s *Service) decide(ctx context.Context, p api.DecideParams) (api.Run, erro
 	if p.Approve {
 		p.Reason = ""
 	}
+	if p.Approve {
+		if err := s.rejectConnectorApproval(ctx, p.RunID, p.ActionID); err != nil {
+			return api.Run{}, err
+		}
+	}
 	if p.Trust != nil {
 		if !p.Approve {
 			return api.Run{}, invalid("trust goes only with approve")
@@ -45,6 +50,9 @@ func (s *Service) decide(ctx context.Context, p api.DecideParams) (api.Run, erro
 func (s *Service) decideAll(ctx context.Context, p api.DecideAllParams) (api.Run, error) {
 	if len(p.ActionIDs) == 0 || len(p.ActionIDs) > 200 {
 		return api.Run{}, invalid("action_ids must have between 1 and 200 actions")
+	}
+	if err := s.rejectConnectorApproval(ctx, p.RunID, p.ActionIDs...); err != nil {
+		return api.Run{}, err
 	}
 	if err := s.runner.DecideAll(ctx, p.RunID, p.ActionIDs); err != nil {
 		return api.Run{}, err

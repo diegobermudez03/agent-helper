@@ -48,7 +48,7 @@ type Definition struct {
 // cosa) y las que declaran Guard.
 func (d Definition) Guarded() bool {
 	switch d.PermissionClass() {
-	case ClassCommand, ClassNetwork, ClassMCP:
+	case ClassCommand, ClassNetwork, ClassMCP, ClassConnector:
 		return true
 	}
 	return d.Guard
@@ -63,6 +63,9 @@ const (
 	ClassCommand    Class = "command"     // comandos de terminal
 	ClassNetwork    Class = "network"     // peticiones HTTP
 	ClassMCP        Class = "mcp"         // herramientas de un servidor MCP
+	// ClassConnector: añadir un conector (TASK-055, ADR-0041). Ningún modo
+	// de permisos la aprueba solo: siempre la decide el usuario en el panel.
+	ClassConnector Class = "connector"
 )
 
 // PermissionClass es la clase efectiva de la definición.

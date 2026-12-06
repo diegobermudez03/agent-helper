@@ -5,6 +5,8 @@ export type {
     Action,
     Chat,
     Command,
+    Connector,
+    ConnectorNeed,
     Effect,
     Handoff,
     Header,

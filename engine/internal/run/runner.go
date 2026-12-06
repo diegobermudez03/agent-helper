@@ -172,6 +172,8 @@ func NeedsApproval(m store.PermissionMode, c tools.Class) bool {
 	switch c {
 	case tools.ClassRead:
 		return false
+	case tools.ClassConnector:
+		return true // añadir un conector, en cualquier modo (ADR-0041)
 	case tools.ClassFileChange:
 		return m != store.PermissionAcceptEdits && m != store.PermissionNoAsk
 	}

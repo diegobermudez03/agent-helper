@@ -72,7 +72,7 @@ func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
 		for _, name := range m.SecretNames {
 			v, err := s.keys.Get(secretKey(m.ID, name))
 			if err != nil {
-				s.cfg.Logf("mcp %s: secret %s: %v", m.Name, name, err)
+				s.cfg.Logf("mcp %q: secret %s: %v", m.Name, name, err)
 				continue
 			}
 			h[name] = v
@@ -103,7 +103,7 @@ func (s *Service) mcpSpec(m store.MCPServer, base []string) mcp.Spec {
 	for _, name := range m.SecretNames {
 		v, err := s.keys.Get(secretKey(m.ID, name))
 		if err != nil {
-			s.cfg.Logf("mcp %s: secret %s: %v", m.Name, name, err)
+			s.cfg.Logf("mcp %q: secret %s: %v", m.Name, name, err)
 			continue
 		}
 		set(name, v)
@@ -326,7 +326,7 @@ func (s *Service) mcpSave(ctx context.Context, p api.SaveMCPParams) (api.MCPServ
 			kerr = s.keys.Set(secretKey(saved.ID, k), *v)
 		}
 		if kerr != nil {
-			s.cfg.Logf("mcp %s: secret %s: %v", saved.Name, k, kerr)
+			s.cfg.Logf("mcp %q: secret %s: %v", saved.Name, k, kerr)
 			failed = append(failed, k)
 		}
 	}
@@ -339,7 +339,7 @@ func (s *Service) mcpSave(ctx context.Context, p api.SaveMCPParams) (api.MCPServ
 	if prev != nil || !saved.Enabled {
 		s.mcp.Stop(saved.ID)
 	}
-	s.cfg.Logf("mcp server %s saved (enabled=%v)", saved.Name, saved.Enabled)
+	s.cfg.Logf("mcp server %q saved (enabled=%v)", saved.Name, saved.Enabled)
 	if len(failed) > 0 {
 		slices.Sort(failed)
 		return api.MCPServer{}, fmt.Errorf("the server was saved, but these secrets could not be stored in the system keychain: %s", strings.Join(failed, ", "))
@@ -358,13 +358,13 @@ func (s *Service) mcpRemove(ctx context.Context, p api.MCPServerParams) (struct{
 	s.mcp.Stop(p.ID)
 	for _, name := range m.SecretNames {
 		if err := s.keys.Delete(secretKey(m.ID, name)); err != nil {
-			s.cfg.Logf("mcp %s: delete secret %s: %v", m.Name, name, err)
+			s.cfg.Logf("mcp %q: delete secret %s: %v", m.Name, name, err)
 		}
 	}
 	if isRemote(m) {
 		s.forgetAuth(m.ID)
 	}
-	s.cfg.Logf("mcp server %s removed", m.Name)
+	s.cfg.Logf("mcp server %q removed", m.Name)
 	return struct{}{}, nil
 }
 

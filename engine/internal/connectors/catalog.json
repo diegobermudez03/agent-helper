@@ -1,0 +1,32 @@
+[
+  {
+    "name": "notion", "title": "Notion", "publisher": "Notion Labs", "kind": "remote", "transport": "http", "url": "https://mcp.notion.com/mcp", "needs": "login",
+    "summary": "Buscar, leer y editar páginas y bases de datos de tu espacio de Notion.",
+    "sees": "Las páginas y bases de datos de Notion a las que tu cuenta tiene acceso.", "docs": "https://developers.notion.com/docs/mcp",
+    "keywords": "notes wiki docs pages database notas páginas"
+  },
+  {
+    "name": "linear", "title": "Linear", "publisher": "Linear", "kind": "remote", "transport": "http", "url": "https://mcp.linear.app/mcp", "needs": "login",
+    "summary": "Consultar y crear incidencias, proyectos y comentarios en Linear.",
+    "sees": "Las incidencias, proyectos y equipos de tu espacio de Linear.", "docs": "https://linear.app/docs/mcp",
+    "keywords": "issues tickets project management incidencias tareas"
+  },
+  {
+    "name": "sentry", "title": "Sentry", "publisher": "Sentry", "kind": "remote", "transport": "http", "url": "https://mcp.sentry.dev/mcp", "needs": "login",
+    "summary": "Revisar errores y problemas de tus proyectos en Sentry.",
+    "sees": "Los errores, eventos y proyectos de tus organizaciones de Sentry.", "docs": "https://docs.sentry.io/product/sentry-mcp/",
+    "keywords": "errors monitoring crashes errores"
+  },
+  {
+    "name": "context7", "title": "Context7", "publisher": "Upstash", "kind": "remote", "transport": "http", "url": "https://mcp.context7.com/mcp", "needs": "none",
+    "summary": "Documentación al día de bibliotecas y frameworks de programación, para que la IA no la invente.",
+    "sees": "Solo lo que pida la IA (nombres de bibliotecas y preguntas de documentación); no ve tus archivos.", "docs": "https://github.com/upstash/context7",
+    "keywords": "documentation library framework api docs documentación programación"
+  },
+  {
+    "name": "fetch", "title": "Fetch (leer páginas web)", "publisher": "Model Context Protocol", "kind": "local", "command": "uvx", "args": ["mcp-server-fetch"], "needs": "uv",
+    "summary": "Descarga una página web y la convierte en texto para que la IA la lea.",
+    "sees": "El contenido de las direcciones que la IA pida abrir, desde tu equipo.", "docs": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+    "keywords": "web page url browse internet página web"
+  }
+]

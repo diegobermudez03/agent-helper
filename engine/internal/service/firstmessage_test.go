@@ -28,8 +28,10 @@ import (
 // archivo, ~120, y una pista en las instrucciones); procesos en segundo
 // plano (TASK-054): 10711 (+303: process_read, process_stop y la frase de
 // background en run_command, que pierde dos frases repetidas en las
-// instrucciones).
-const firstMessageBytes = 10711
+// instrucciones); la IA propone conectores (TASK-055): 11324 (+613:
+// mcp_search ~150, mcp_propose ~320 y la frase de cómo se añaden en las
+// instrucciones ~140).
+const firstMessageBytes = 11324
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

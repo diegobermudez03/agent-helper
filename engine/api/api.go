@@ -85,8 +85,13 @@ const (
 	// MethodRunsDecideAll aprueba de una vez varias acciones que esperan
 	// (las de un paso, TASK-053). No admite las que tienen guarda.
 	MethodRunsDecideAll = "runs.decide_all"
-	MethodRunsResolve   = "runs.resolve"
-	MethodRunsCancel    = "runs.cancel"
+	// MethodRunsApproveConnector aprueba un conector que propuso la IA
+	// (mcp_propose, TASK-055, ADR-0041) con los valores que el usuario
+	// escribió en la tarjeta (van al llavero, nunca a la IA). Es la única
+	// forma de aprobarlo: runs.decide solo lo rechaza. Solo desde el panel.
+	MethodRunsApproveConnector = "runs.approve_connector"
+	MethodRunsResolve          = "runs.resolve"
+	MethodRunsCancel           = "runs.cancel"
 	// MethodRunsStopProcess detiene un proceso en segundo plano de la tarea
 	// (TASK-054): el botón "Detener" del panel.
 	MethodRunsStopProcess = "runs.stop_process"
@@ -127,6 +132,9 @@ const (
 	// MethodMCPDisconnect cierra la sesión de un servidor remoto: borra sus
 	// tokens del llavero (y pide al servidor que los invalide si sabe cómo).
 	MethodMCPDisconnect = "mcp.disconnect"
+	// MethodMCPCatalog devuelve el catálogo revisado de conectores (ADR-0037,
+	// ADR-0041): el que muestra el panel y en el que busca mcp_search.
+	MethodMCPCatalog = "mcp.catalog"
 
 	// Reglas de confianza para comandos (TASK-053, ADR-0021). Se crean al
 	// aprobar un comando (DecideParams.Trust).
@@ -772,7 +780,7 @@ type Command struct {
 // Effect es otra acción con efectos que espera (o esperó) aprobación
 // (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
 type Effect struct {
-	// Kind: "delete", "move", "http" o "mcp".
+	// Kind: "delete", "move", "http", "mcp" o "connector".
 	Kind string `json:"kind"`
 
 	// Borrar y mover. Path es lo que se borra o el origen; To, el destino.
@@ -808,6 +816,87 @@ type Effect struct {
 	ArgumentsTruncated bool   `json:"arguments_truncated,omitempty"`
 	ReadOnly           bool   `json:"read_only,omitempty"`
 	Destructive        bool   `json:"destructive,omitempty"`
+
+	// Connector: un conector que propone la IA (kind "connector", TASK-055).
+	Connector *Connector `json:"connector,omitempty"`
+}
+
+// Connector es un conector propuesto por la IA (mcp_propose): qué servicio
+// es, quién lo publica, qué datos ve y qué se ejecuta, para aprobarlo.
+type Connector struct {
+	Name      string `json:"name"`
+	Title     string `json:"title,omitempty"`
+	Publisher string `json:"publisher,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+	Sees      string `json:"sees,omitempty"`
+	Docs      string `json:"docs,omitempty"`
+	// Source: catalog, registry, url o command. Reviewed: está en el
+	// catálogo revisado.
+	Source   string `json:"source"`
+	SourceID string `json:"source_id,omitempty"`
+	Reviewed bool   `json:"reviewed"`
+	// Kind: remote o local.
+	Kind       string            `json:"kind"`
+	Transport  string            `json:"transport"`
+	URL        string            `json:"url,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Command    string            `json:"command,omitempty"`
+	Args       []string          `json:"args,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	Package    string            `json:"package,omitempty"`
+	PackageURL string            `json:"package_url,omitempty"`
+	// Needs son los valores que el usuario escribe al aprobar.
+	Needs   []ConnectorNeed `json:"needs,omitempty"`
+	Login   bool            `json:"login,omitempty"`
+	Purpose string          `json:"purpose,omitempty"`
+	// Mientras se conecta (acción en marcha): Phase "testing" o "signin";
+	// con signin, AuthURL es la página de inicio de sesión que abre el
+	// panel y AuthServer su host.
+	Phase      string `json:"phase,omitempty"`
+	AuthURL    string `json:"auth_url,omitempty"`
+	AuthServer string `json:"auth_server,omitempty"`
+}
+
+// ConnectorNeed es un valor que pide el conector: una variable de entorno
+// o una cabecera (Header). Secret: se escribe como contraseña.
+type ConnectorNeed struct {
+	Name     string `json:"name"`
+	Hint     string `json:"hint,omitempty"`
+	Secret   bool   `json:"secret,omitempty"`
+	Required bool   `json:"required,omitempty"`
+	Header   bool   `json:"header,omitempty"`
+}
+
+// ApproveConnectorParams aprueba una propuesta de conector. Values son los
+// valores que el usuario escribió, por nombre (Connector.Needs).
+type ApproveConnectorParams struct {
+	RunID    string            `json:"run_id"`
+	ActionID string            `json:"action_id"`
+	Values   map[string]string `json:"values,omitempty"`
+}
+
+// MCPCatalogResult responde a mcp.catalog.
+type MCPCatalogResult struct {
+	Entries []CatalogEntry `json:"entries"`
+}
+
+// CatalogEntry es un conector del catálogo revisado (los nombres de campo
+// son los de la extensión, ADR-0037).
+type CatalogEntry struct {
+	Name        string   `json:"name"`
+	Title       string   `json:"title"`
+	Publisher   string   `json:"publisher"`
+	Summary     string   `json:"summary"`
+	Sees        string   `json:"sees"`
+	Docs        string   `json:"docs,omitempty"`
+	Kind        string   `json:"kind"`
+	Transport   string   `json:"transport,omitempty"`
+	URL         string   `json:"url,omitempty"`
+	Command     string   `json:"command,omitempty"`
+	Args        []string `json:"args,omitempty"`
+	Needs       string   `json:"needs"`
+	TokenHeader string   `json:"tokenHeader,omitempty"`
+	TokenHint   string   `json:"tokenHint,omitempty"`
 }
 
 // Header es una cabecera de una petición HTTP.
