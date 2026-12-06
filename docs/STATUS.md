@@ -22,7 +22,7 @@ TASK-054 quedó hecha (procesos en segundo plano; ADR-0021, "Notas de implementa
 
 TASK-055 quedó hecha (la IA propone conectores; ADR-0041): si ningún conector sirve, la IA busca uno con `mcp_search` (catálogo revisado y registro oficial de MCP) y lo ofrece con `mcp_propose`. El panel muestra qué servicio es, quién lo publica, si está revisado, qué datos ve y la URL o el comando exacto; al pulsar Conectar el motor lo guarda, abre el inicio de sesión si hace falta y devuelve a la IA sus herramientas en el mismo ciclo. Las claves se escriben en la tarjeta y van al llavero; la IA no las ve. Falta la prueba real de Juan Diego con un conector del catálogo.
 
-TASK-056 quedó hecha en el motor y la extensión (MCP completo; ADR-0022 actualizado): la IA lista y lee los recursos de un conector con `mcp_read`, las imágenes y los binarios (de conectores y de `http_request`) se guardan como archivos de la tarea y la IA recibe su ruta, el panel muestra el progreso de una llamada larga y `structuredContent` llega aparte del texto. Falta la prueba con el servidor `everything` de ejemplo (Juan Diego).
+TASK-056 quedó hecha en el motor y la extensión (MCP completo; ADR-0022 actualizado): la IA lista y lee los recursos de un conector con `mcp_read`, las imágenes y los binarios (de conectores y de `http_request`) se guardan como archivos de la tarea y la IA recibe su ruta, el panel muestra el progreso de una llamada larga y `structuredContent` llega aparte del texto. Juan Diego lo probó con el servidor `everything` en un chat real: recursos de texto y binarios, imagen guardada y operación larga con progreso.
 
 Estado anterior, que sigue siendo cierto:
 
@@ -93,7 +93,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Hecha (banco real en 066) | 051 |
 | TASK-054 | Procesos en segundo plano | Hecha (banco real en 066) | 051 |
 | TASK-055 | La IA propone un conector y sigue en el mismo ciclo (ADR-0041) | Hecha (prueba real: Juan Diego) | 050 |
-| TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Hecha (prueba con `everything`: Juan Diego) | 055 |
+| TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Hecha | 055 |
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Pendiente | 055 |
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Pendiente | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
@@ -108,8 +108,6 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 ## Tarea activa
 
 Ninguna en curso. La siguiente es TASK-057 (catálogo de conectores para trabajo de oficina), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
-
-Pendiente de Juan Diego para TASK-056: volver a ejecutar `scripts/register-host.sh` (motor nuevo), recargar la extensión 0.29.0, añadir en Conectores el servidor de ejemplo `everything` (`npx -y @modelcontextprotocol/server-everything`) y, en una conversación nueva, pedir a la IA que liste sus recursos, lea uno de texto y uno binario, y llame a la herramienta de imagen (`getTinyImage` o similar) y a la larga (`longRunningOperation`): comprobar la ruta del archivo guardado y el progreso en el panel.
 
 TASK-056 quedó hecha (ADR-0022, "Actualización 2026-12-06"; extensión 0.29.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 
@@ -276,6 +274,6 @@ Para Juan Diego:
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.29.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.29.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
