@@ -68,7 +68,7 @@ Replanificación de ADR-0039, con la [auditoría](auditoria/2026-12-05-beta-y-pr
 Orden:
 
 1. Medir: métricas por tarea y banco de ocho tareas (TASK-048, hecha, ADR-0040; sustituye a TASK-025). Línea base v2 de Juan Diego.
-2. Protocolo v3, una sola versión: formato de respuesta sin JSON para textos largos y lector tolerante (TASK-049); instrucciones presentes en toda la conversación y presupuestos por sitio y plan (TASK-050); estado de ejecución explícito y herramientas unificadas (TASK-051).
+2. Protocolo v3, una sola versión: formato de respuesta sin JSON para textos largos y lector tolerante (TASK-049, hecha); instrucciones presentes en toda la conversación y presupuestos por sitio y plan (TASK-050, hecha el 2026-12-06: tarjeta del protocolo, `help`, recuperación, topes por sitio y plan, cupo de mensajes; los topes se confirman con el banco); estado de ejecución explícito y herramientas unificadas (TASK-051).
 3. Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza (TASK-053).
 4. Capacidades, por impacto: carpetas grandes (TASK-052), procesos en segundo plano (TASK-054), la IA propone conectores (TASK-055), MCP completo (TASK-056), catálogo de oficina (TASK-057), memoria por secciones y traspaso con estado (TASK-058), web legible y búsqueda (TASK-059), PowerPoint y fórmulas de Excel (TASK-060).
 5. Segunda beta con el banco (TASK-066).

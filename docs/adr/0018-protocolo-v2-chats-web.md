@@ -1,7 +1,7 @@
 # ADR-0018: Protocolo v2 para chats web
 
 - Fecha: 2026-12-01
-- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`. TASK-049 (2026-12-05) añade el formato de respuesta del protocolo v3: ver "Protocolo v3: bloques" al final.
+- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`. TASK-049 (2026-12-05) añade el formato de respuesta del protocolo v3: ver "Protocolo v3: bloques" al final. TASK-050 (2026-12-06) cambia "instrucciones una sola vez por conversación": ver "Protocolo v3: tarjeta, recuperación y presupuestos".
 
 ## Contexto
 
@@ -94,3 +94,42 @@ En la beta (ADR-0039), cerrar una tarea con una respuesta larga dentro de `{"typ
 - **Cuatro acentos graves (` ```` `) en vez de tildes**: más conocido por los modelos, pero si el modelo escribe tres por costumbre, la primera cerca de dentro cierra el bloque. Con tildes no pasa nunca. El lector acepta los dos; la elección se confirma en los sitios reales (Juan Diego, `docs/validacion/protocolo-v3-sitios.md`).
 - **Ejecutar los fragmentos de una respuesta cortada que estén completos**: más avance por mensaje, pero una respuesta cortada no dice qué más quería hacer la IA. Se mantiene: los fragmentos nunca se ejecutan.
 - **Reparar comillas sin escapar**: no se sabe dónde acaba la cadena; una reparación equivocada ejecutaría otra cosa.
+
+## Protocolo v3: tarjeta, recuperación y presupuestos (TASK-050, 2026-12-06)
+
+### Contexto
+
+En la beta (ADR-0039), ChatGPT gratis acabó respondiendo en prosa que no tenía herramientas. Las instrucciones iban una vez por conversación y los mensajes siguientes solo cerraban con una línea de formato: cuando el chat olvida el principio de la conversación o pasa a un modelo menor, nada le recuerda que trabaja con herramientas. Además todos los sitios recibían los mismos topes de lectura, aunque el contexto de Gemini gratis es una fracción del de un plan de pago.
+
+### Decisión
+
+- **Tarjeta del protocolo** (`run.ProtocolCard`, 576 bytes con las 15 herramientas): cierra cada mensaje del motor después del primero de la conversación (resultados, correcciones, recordatorio de memoria y el primero de un ciclo con intro corta). Dice el formato de las dos respuestas, nombra todas las herramientas y que `help` da sus argumentos. Sustituye a la línea de cierre y a `WebCycleReminder`; un ciclo en la misma conversación empieza con `WebCycleIntro` ("New cycle in this conversation: same protocol, same tools.") y la tarjeta. No la llevan el primer mensaje de una conversación ni un traspaso (llevan las instrucciones completas) ni la petición de notas (pide otro formato).
+- **`help`**: herramienta de lectura, sin efectos, registrada por el runner como `read_output`. Sin argumentos lista cada herramienta con su firma y su primera frase; con `tool`, su descripción completa y cada argumento (también los de objetos anidados). El primer mensaje sigue llevando el catálogo completo.
+- **Recuperación**: si la respuesta a un chat web no trae ningún bloque del protocolo (`no_json`) o pide una herramienta que no existe (`unknown_tool`), la corrección lleva las instrucciones completas (`run.RecoveryFeedback`, empieza con "Your last reply did not follow the agent-helper protocol"), **una vez por conversación del proveedor**: la ejecución desde su último traspaso y, si empezó con intro corta, las ejecuciones anteriores del chat que siguieron en esa conversación (como la guarda de ADR-0029). Las demás correcciones son las cortas de siempre. Los modelos que no son chats web no la reciben.
+- **Si vuelve a fallar**: `api.Run.format_errors_in_row` (respuestas seguidas sin protocolo, en `awaiting_reply`). Desde 2, la extensión no envía la corrección sola en ningún modo de envío: el panel dice "La IA no siguió el formato del protocolo dos veces seguidas" y ofrece enviar la corrección, seguir en una conversación nueva (traspaso `user`, con las instrucciones completas) o en otro chat (TASK-040). A la tercera seguida, el motor pausa como antes (`MaxContractRetries`).
+- **Presupuesto por sitio y plan** (`service.SiteBudget`): tamaño de conversación, líneas por lectura, coincidencias por búsqueda y bytes por resultado. Van en los límites de la ejecución (`run.Limits`: `max_read_lines`, `max_search_results`, `max_tool_output_bytes`, JSON ya guardado con la ejecución, sin cambio de esquema) y llegan a las herramientas en el contexto (`tools.Budget`): solo bajan los topes de cada herramienta. Valores provisionales hasta medirlos con el banco (TASK-048); los de pago y DeepSeek son los topes propios de las herramientas:
+
+  | Sitio y plan | Conversación | Líneas | Coincidencias | Bytes por resultado |
+  |---|---|---|---|---|
+  | ChatGPT gratis | 64000 | 250 | 30 | 20 KiB |
+  | ChatGPT de pago | 128000 | 400 | 50 (hasta 100) | 96 KiB |
+  | Gemini gratis | 64000 | 200 | 25 | 14 KiB |
+  | Gemini de pago | 320000 | 400 | 50 (hasta 100) | 96 KiB |
+  | DeepSeek | 160000 | 400 | 50 (hasta 100) | 96 KiB |
+
+  En los planes gratis, un resultado cabe en un mensaje (24000 y 16000 bytes) con el texto del motor: leer más no sirve (se recortaría para el chat y la IA gastaría otro mensaje en `read_output`) y llena antes la conversación.
+- **Cupo de mensajes**: `runs.start {messages_left}` (la extensión lo estima con `SITE_QUOTA`; hoy solo ChatGPT gratis, 10 cada 5 h) va en los límites. Cada mensaje dice a la IA cuántos quedan después de él ("About N more messages are left in this chat's usage window: group calls and finish before they run out"; con 1, cerrar en la respuesta siguiente; con 0, cerrar ya). Deja de decirse si la tarea pasa a otro sitio a mitad del ciclo.
+- **Aviso antes de empezar**: si la tarea parece mayor que el cupo que queda (mediana de mensajes de las últimas cinco tareas terminadas del chat, 6 sin historial), Enviar pregunta primero y ofrece "Empezar aquí igualmente" o "Empezar en Gemini/DeepSeek": el motor empieza el ciclo para ese sitio (`runs.start {provider}`) y una pestaña suya se queda con la tarea, como al seguir en otro chat.
+- **Quién es la IA**: las instrucciones ya no dicen "coding agent": un asistente que trabaja en el equipo del usuario (documentos, hojas de cálculo, archivos, programas, servicios conectados y también código), responde en el idioma del usuario y escribe la respuesta final para alguien que no vio los pasos.
+- **Rechazos**: una acción rechazada por el usuario no se repite ni en una variante (otra vía clara o preguntar en la respuesta final); una llamada fallida (`status "error"`) se corrige y se repite. Los textos de rechazo del motor dicen lo mismo.
+- **Sin cambio de versión**: `ipc.ProtocolVersion` sigue en 3. `messages_left` y `format_errors_in_row` son campos opcionales; extensión 0.24.0.
+- **Costo**: el primer mensaje pasa de 8884 a 9581 bytes (+697: quién es la IA, la regla de rechazos, la línea de la tarjeta y `help`). Cada mensaje siguiente, +465 bytes (la tarjeta, 576, en lugar de la línea de cierre, 111). La recuperación cuesta las instrucciones completas (~9,5 KB) una vez, en vez de un mensaje perdido.
+
+### Alternativas
+
+- **Instrucciones completas en cada mensaje**: ~9,5 KB por mensaje en un contexto de 64 KB (descartada en ADR-0039).
+- **Tarjeta solo cada N mensajes**: más barata, pero el olvido llega cuando llega; la tarjeta corta en todos es predecible y fácil de medir.
+- **Reenviar las instrucciones en cada error de formato**: un error de comillas no es haber olvidado el protocolo; costaría ~9,5 KB por descuido.
+- **Pausar tras la segunda pérdida**: obliga a reanudar a mano para poder elegir; quedarse esperando con la corrección lista deja elegir en un clic y no gasta mensajes.
+- **Leer el aviso de "modelo menor" de cada sitio**: el motor no sabe qué modelo responde; un adaptador podría leer el aviso como lee el de límite. Va aparte: hay que observarlo en cada sitio real y la recuperación ya cubre la consecuencia.
+- **Topes de lectura por proveedor también al cambiar de sitio a mitad del ciclo**: los límites se fijan al crear la ejecución; al pasar a otro sitio se ajusta el tamaño de conversación y el de mensaje, no los de lectura (límite conocido, menor).

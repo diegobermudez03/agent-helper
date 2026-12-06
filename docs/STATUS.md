@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-05
+Actualizado: 2026-12-06
 
 ## Hito actual
 
@@ -9,6 +9,8 @@ Actualizado: 2026-12-05
 TASK-048 quedó hecha (ADR-0040): el motor mide cada tarea y hay un banco de ocho tareas para comparar el protocolo antes y después. Falta la línea base del v2 con chats reales, que corre Juan Diego (desde TASK-049, con el commit `6dc3c0f`).
 
 TASK-049 quedó hecha (protocolo v3, primera parte; ADR-0018 actualizado): la respuesta final, la memoria y los textos largos de un archivo van en bloques sin escapar, y el lector arregla sin gastar mensaje los errores de la beta (dos objetos JSON, saltos de línea sin escapar). Falta comprobarlo en los sitios reales y medirlo con el banco (Juan Diego).
+
+TASK-050 quedó hecha (protocolo v3, segunda parte; ADR-0018 actualizado): cada mensaje del motor recuerda el protocolo con una tarjeta corta, la IA puede pedir `help`, si pierde el protocolo recibe las instrucciones otra vez (una vez por conversación) y los topes de lectura y el cupo de mensajes dependen del sitio y el plan. Falta la tarea 8 del banco en ChatGPT gratis real (Juan Diego).
 
 Estado anterior, que sigue siendo cierto:
 
@@ -73,7 +75,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (Windows en 043/046) | 031 |
 | TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P, ADR-0040) | Hecha (línea base: Juan Diego) | — |
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Hecha (sitios reales y banco: Juan Diego) | 048 |
-| TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Pendiente | 049 |
+| TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Hecha (banco real: Juan Diego) | 049 |
 | TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Pendiente | 050 |
 | TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Pendiente | 051 |
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Pendiente | 051 |
@@ -93,7 +95,18 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-050 (protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
+Ninguna en curso. La siguiente es TASK-051 (protocolo v3: estado de ejecución explícito y herramientas unificadas), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
+
+TASK-050 quedó hecha (ADR-0018, sección "Protocolo v3: tarjeta, recuperación y presupuestos"; extensión 0.24.0, sin cambios de esquema ni de `ipc.ProtocolVersion`):
+
+- Tarjeta del protocolo (576 bytes) al final de cada mensaje del motor después del primero de la conversación; sustituye al recordatorio de ciclo. En el banco simulado cuesta un 4,6 % de los bytes enviados.
+- Herramienta `help`: lista las herramientas con su firma o explica una.
+- Si la IA responde sin protocolo o pide una herramienta que no existe, recibe las instrucciones completas una vez por conversación. Con dos errores seguidos, la extensión no envía sola: el panel dice por qué y ofrece enviar la corrección, una conversación nueva u otro chat.
+- Topes por sitio y plan: ChatGPT gratis 250 líneas por lectura, 30 resultados y 20 KB por salida; Gemini gratis 200, 25 y 14 KB; de pago y DeepSeek, sin topes propios. Conversación: 64 KB en los gratis.
+- La IA sabe cuántos mensajes le quedan al sitio en cada mensaje, y el panel avisa antes de empezar si la tarea parece no caber, con "Empezar en <otro chat>".
+- Las instrucciones dejan de decir "coding agent": asistente en el equipo del usuario, responde en su idioma, respuesta final para quien no vio los pasos; regla de rechazos (no repetir lo rechazado; corregir y repetir lo fallido).
+- Primer mensaje: 9581 bytes (+697).
+- El aviso de "el sitio pasó a un modelo menor" va aparte (necesita leer el aviso en cada sitio real).
 
 TASK-049 quedó hecha (ADR-0018, sección "Protocolo v3: bloques"; extensión 0.23.0, `ipc.ProtocolVersion` 3, sin cambios de esquema):
 
@@ -187,15 +200,15 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-050 (protocolo v3, instrucciones en toda la conversación y presupuestos por plan). Después TASK-051. TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-051 (protocolo v3, estado de ejecución explícito y herramientas unificadas). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
 Para Juan Diego:
 
 - Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
-- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.23.0.
-- Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base.
+- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.24.0.
+- Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.23.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.24.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
