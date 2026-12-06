@@ -65,3 +65,21 @@ ADR-0016 decidió que el motor ejecuta los servidores MCP, que se configuran des
 - Migración 0007. Extensión 0.7.0 (métodos `mcp.*` permitidos en el service worker).
 - HTTP con OAuth + PKCE llegó en TASK-035 (ADR-0036); los conectores de fábrica (catálogo) siguen en F3 (TASK-036).
 - Límite conocido: un proceso que el servidor mande a otra sesión (`setsid`) escapa del grupo, como en `run_command`.
+
+## Actualización 2026-12-06: recursos, binarios como archivos y progreso (TASK-056)
+
+La beta encontró tres huecos: un recurso llegaba como enlace que la IA no podía abrir, una imagen como una descripción y el progreso de una operación larga se perdía.
+
+### Decisión
+
+- **Recursos.** El cliente guarda si el servidor declara la capacidad `resources`. `mcp_list` sin servidor añade "has resources"; con servidor lista hasta 50 (`resources/list`, con paginación) con URI, nombre, tipo, tamaño y descripción, y cómo leerlos. Herramienta nueva `mcp_read {server, uri, timeout_seconds?}` (`resources/read`): clase `mcp`, pasa por propuesta y modo de permisos como `mcp_call` (con la guarda de contenido externo, ADR-0029), porque la URI la elige la IA y viaja al servidor. Tras un corte se repite (leer no cambia nada). La tarjeta del panel ("Leer de un conector") muestra la URI y, si el servidor la lista, su nombre y su tipo (`Effect.resource`, `resource_name`, `resource_mime_type`; `tool` vacío). Un `resource_link` en un resultado dice cómo leerlo: `read it with mcp_read {"server":…,"uri":…}`.
+- **Binarios como archivos.** Las imágenes, el audio y los recursos con `blob` (de `mcp_call` o `mcp_read`) y el cuerpo binario de `http_request` se guardan en `<carpeta de datos>/files/<tarea>/<acción>-<n>-<nombre>.<ext>` (paquete `internal/files`; 0600, sin sobrescribir, sin cuarentena, hasta 32 MB). La IA recibe tipo, tamaño y ruta, y la usa con `run_command` (p. ej. copiarla a la carpeta del proyecto, con aprobación). Sin tarea en el contexto (el CLI) se describen como antes. La limpieza periódica de las copias de deshacer también borra las carpetas de tareas terminadas de más de 7 días o, si pasan de 1 GB, las más viejas (`pruneFiles`). Enseñar la imagen a un modelo con visión queda fuera (roadmap, "Después").
+- **Progreso.** `mcp_call` manda `_meta.progressToken` y el cliente entrega `notifications/progress` a quien llamó (también por HTTP: llegan en el flujo de eventos de la respuesta). El último progreso de cada acción en curso vive en memoria en el servicio y sale en `Action.progress` (`{progress, total?, message?}`) mientras la acción está `started`; el panel lo muestra en una tarjeta con barra si hay total. El resultado para la IA termina con `[last progress from the server: …]`.
+- **Resultados estructurados.** `structuredContent` va aparte del texto, como `Structured result (JSON): …`, salvo que un texto del resultado ya sea ese mismo JSON (la especificación pide repetirlo como texto). Sin contenido, el JSON es el resultado, como antes.
+- Todo lo que devuelven `mcp_read` y `mcp_call` sigue marcado como externo (ADR-0029).
+
+### Consecuencias
+
+- El prompt cambia (`mcp_read` y una frase de `http_request`): primer mensaje 11651 bytes (+327); la tarjeta del protocolo nombra `mcp_read` y mide 586 bytes. Llega a un chat abierto solo con una conversación nueva (ADR-0018).
+- Sin migración ni cambio de `ipc.ProtocolVersion`; campos nuevos opcionales en la API. Extensión 0.29.0.
+- El servidor de prueba (`internal/mcp/mcptest`) tiene recursos (`test://docs/readme`, `test://images/dot.png`), una imagen PNG real y las herramientas `progress`, `structured` y `linked`.
