@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 // Limits son los topes de una ejecución. Se fijan al crearla y se guardan con
@@ -23,6 +25,24 @@ type Limits struct {
 	MaxContractRetries int `json:"max_contract_retries"`
 	// MaxWrites: parches aplicados por ejecución.
 	MaxWrites int `json:"max_writes"`
+
+	// Presupuesto del chat (TASK-050): lo fija el servicio según el sitio y
+	// el plan. Cero = sin presupuesto (el tope de cada herramienta).
+	//
+	// MaxReadLines: líneas por lectura de un archivo.
+	MaxReadLines int `json:"max_read_lines,omitempty"`
+	// MaxSearchResults: coincidencias por búsqueda.
+	MaxSearchResults int `json:"max_search_results,omitempty"`
+	// MessagesLeft: mensajes que le quedaban al sitio en su ventana de uso
+	// al empezar el ciclo, contando el primero (lo estima la extensión; nil
+	// = sin cupo conocido). La IA lo sabe en cada mensaje, descontados los
+	// ya enviados.
+	MessagesLeft *int `json:"messages_left,omitempty"`
+}
+
+// budget es el presupuesto de lectura que reciben las herramientas.
+func (l Limits) budget() tools.Budget {
+	return tools.Budget{ReadLines: l.MaxReadLines, SearchResults: l.MaxSearchResults, OutputBytes: l.MaxToolOutputBytes}
 }
 
 // DefaultLimits son los límites cuando el llamador no indica otros.
@@ -88,6 +108,11 @@ func (l Limits) Validate() error {
 		return nil
 	}
 	h := hardLimits
+	if l.MessagesLeft != nil {
+		if err := check("messages_left", int64(*l.MessagesLeft), 0, 100000); err != nil {
+			return err
+		}
+	}
 	for _, c := range []struct {
 		name      string
 		v, lo, hi int64
@@ -98,6 +123,8 @@ func (l Limits) Validate() error {
 		{"max_transcript_bytes", int64(l.MaxTranscriptBytes), 16 << 10, int64(h.MaxTranscriptBytes)},
 		{"max_contract_retries", int64(l.MaxContractRetries), 0, int64(h.MaxContractRetries)},
 		{"max_writes", int64(l.MaxWrites), 0, int64(h.MaxWrites)},
+		{"max_read_lines", int64(l.MaxReadLines), 0, 100000},
+		{"max_search_results", int64(l.MaxSearchResults), 0, 100000},
 	} {
 		if err := check(c.name, c.v, c.lo, c.hi); err != nil {
 			return err

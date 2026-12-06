@@ -82,7 +82,10 @@ func TestMessageTooLongOverSocket(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(big), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := h.startRun(c.ID, "lee big.txt")
+	// Con plan de pago: sin presupuesto de lectura, el resultado no cabe en
+	// un mensaje y se recorta para el chat.
+	var r api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "lee big.txt", PaidPlan: true}, &r)
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 	if d.Run.MaxMessageBytes != 16000 {
 		t.Fatalf("tope de gemini: %d", d.Run.MaxMessageBytes)
@@ -119,7 +122,7 @@ func TestFirstMessageTooLargeForSite(t *testing.T) {
 // runs.new_conversation rehace el texto pendiente como traspaso.
 func TestConversationHandoffOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
-	h.svc.cfg.Providers.ConversationOverride = 9000
+	h.svc.cfg.Providers.ConversationOverride = 11000
 	p, c := h.chat("assisted:chatgpt")
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
 		t.Fatal(err)
@@ -139,7 +142,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	h.reply(d, `{"type":"final","text":"main.go está bien."}`, api.RunCompleted)
 	var chats api.ChatsResult
 	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
-	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 9000 {
+	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 11000 {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
 
@@ -155,7 +158,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 		t.Fatalf("traspasos = %+v, run = %+v", d2.Handoffs, d2.Run)
 	}
 	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
-	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 9000 {
+	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 11000 {
 		t.Fatalf("chat tras el traspaso = %+v", chats.Chats[0])
 	}
 
@@ -271,26 +274,28 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 		t.Fatalf("otro paso: %v", err)
 	}
 
-	waitNew := func(prev string) api.RunDetail {
+	// Con el presupuesto de lectura de ChatGPT gratis el resultado cabe en
+	// los dos sitios: el texto puede no cambiar, el proveedor sí.
+	waitNew := func(provider string) api.RunDetail {
 		t.Helper()
 		var x api.RunDetail
 		for range 200 {
 			x = h.waitState(r.ID, api.RunAwaitingReply)
-			if x.Run.PendingPrompt != prev {
+			if x.Run.HandoffProvider == provider && x.Run.PendingPrompt != "" {
 				return x
 			}
 		}
-		t.Fatal("el texto pendiente no cambió")
+		t.Fatalf("el texto pendiente no cambió: %+v", x.Run)
 		return x
 	}
 	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:deepseek"}, nil)
-	d2 := waitNew(d.Run.PendingPrompt)
+	d2 := waitNew("assisted:deepseek")
 	if !d2.Run.NewConversation || d2.Run.HandoffReason != "switch" || d2.Run.HandoffProvider != "assisted:deepseek" || d2.Run.MaxMessageBytes != 24000 || d2.Run.ConversationBudget != 160000 {
 		t.Fatalf("a DeepSeek: %+v", d2.Run)
 	}
 	// Ya es un traspaso, y aun así se puede elegir otro sitio (con plan de pago).
 	h.must(api.MethodRunsNewConversation, api.NewConversationParams{RunID: r.ID, Step: 1, Reason: "switch", Provider: "assisted:gemini", PaidPlan: true}, nil)
-	d3 := waitNew(d2.Run.PendingPrompt)
+	d3 := waitNew("assisted:gemini")
 	pp := d3.Run.PendingPrompt
 	if d3.Run.HandoffProvider != "assisted:gemini" || d3.Run.MaxMessageBytes != 16000 || d3.Run.ConversationBudget != 320000 || len(pp) > 16000 {
 		t.Fatalf("a Gemini (%d bytes): %+v", len(pp), d3.Run)

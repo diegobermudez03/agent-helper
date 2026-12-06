@@ -24,7 +24,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name: "read_file",
-			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns at most 400 lines per call; when output is truncated it says which start_line to use next. " +
+			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns up to 400 lines per call (fewer in chats with little context); when output is truncated it says which start_line to use next. " +
 				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way (pages, headings, tables and sheet rows marked); they are read-only and have no version.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":       pathSchema("File to read, relative to the project root."),
@@ -50,7 +50,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 				"mode":           {Type: "string", Description: "literal (default) or regex (RE2 syntax).", Enum: []string{"literal", "regex"}},
 				"case_sensitive": {Type: "boolean", Description: "Default false."},
 				"glob":           {Type: "string", Description: "Only files whose name matches, e.g. *.go. With '/', matches the path from the root.", MaxLength: tools.Ptr(256)},
-				"max_results":    {Type: "integer", Description: "Default 50.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
+				"max_results":    {Type: "integer", Description: "Default 50 (fewer in chats with little context).", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxSearchResults))},
 				"context":        {Type: "integer", Description: "Lines to show before and after each match. Default 0.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxSearchContext))},
 			}},
 			Run: tools.Typed(w.SearchFiles),

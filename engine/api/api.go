@@ -504,6 +504,12 @@ type Run struct {
 	// ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
 	// motor aún no la procesa. No hay que volver a enviarla.
 	ReplyDelivered bool `json:"reply_delivered,omitempty"`
+	// FormatErrorsInRow: respuestas seguidas del chat que no siguieron el
+	// protocolo, con State awaiting_reply (PendingPrompt es la corrección).
+	// Desde 2 (la primera corrección ya llevó las instrucciones completas si
+	// la IA las había perdido, TASK-050), el panel ofrece seguir en una
+	// conversación nueva o en otro chat.
+	FormatErrorsInRow int `json:"format_errors_in_row,omitempty"`
 	// WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
 	// resumen del trabajo anterior).
 	WithSummary bool `json:"with_summary,omitempty"`
@@ -636,6 +642,10 @@ type StartRunParams struct {
 	// una conversación nueva de ese sitio, con todo lo de un primer ciclo, y
 	// el chat pasa a ese proveedor cuando el sitio responde.
 	Provider string `json:"provider,omitempty"`
+	// MessagesLeft son los mensajes que le quedan al sitio en su ventana de
+	// uso, contando el primero del ciclo, si la extensión conoce su cupo
+	// (TASK-050; ausente = no se sabe). La IA lo sabe en cada mensaje.
+	MessagesLeft *int `json:"messages_left,omitempty"`
 }
 
 // MessageTooLongParams son los parámetros de runs.message_too_long. Step es

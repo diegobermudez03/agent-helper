@@ -499,7 +499,7 @@ func (w *Workspace) patchTool(ctx context.Context, a PatchArgs) (tools.Output, e
 // RejectedError es el error que recibe el modelo cuando el usuario no aprueba
 // una propuesta. IsDenied lo reconoce.
 func RejectedError(p *Proposal) error {
-	return errf(KindRejected, p.Path, "the user rejected this patch; ask what to change or try another approach")
+	return errf(KindRejected, p.Path, "the user rejected this patch, so nothing was written; do not repeat it or a variant of it: take a clearly different way, or ask in your final answer what to change")
 }
 
 // AppliedOutput es el resultado de apply_patch que ve el modelo tras aplicar

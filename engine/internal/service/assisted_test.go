@@ -44,12 +44,14 @@ func TestAssistedRunOverSocket(t *testing.T) {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
 
-	// El chat contesta en prosa: el motor pide corrección en el siguiente texto.
+	// El chat contesta en prosa: perdió el protocolo, así que la corrección
+	// lleva las instrucciones completas (TASK-050).
 	d = h.reply(d, "Claro, primero voy a mirar la carpeta.", api.RunAwaitingReply)
-	if d.ContractErrors != 1 || d.Run.StepCount != 1 || len(d.Actions) != 0 {
+	if d.ContractErrors != 1 || d.Run.StepCount != 1 || len(d.Actions) != 0 || d.Run.FormatErrorsInRow != 1 {
 		t.Fatalf("after invalid reply: %+v", d)
 	}
-	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the protocol") || strings.Contains(p, "read_file {") {
+	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the agent-helper protocol") ||
+		!strings.Contains(p, "read_file {") || !strings.Contains(p, "The user's computer:") || !strings.HasSuffix(p, "shows a tool's arguments.\n") {
 		t.Fatalf("correction prompt:\n%s", p)
 	}
 

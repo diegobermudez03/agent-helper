@@ -17,8 +17,10 @@ import (
 // que el protocolo v3 (TASK-049 a 051) se mida contra él: si cambia más de un
 // 10 %, actualízalo aquí y en docs/validacion/banco-protocolo.md. v2: 8110
 // bytes; v3 con bloques (TASK-049): 8884 (+774, el contrato con sus dos
-// ejemplos nuevos).
-const firstMessageBytes = 8884
+// ejemplos nuevos); v3 con la tarjeta y help (TASK-050): 9581 (+697: quién
+// es la IA, la regla de rechazos, la línea de la tarjeta y la herramienta
+// help).
+const firstMessageBytes = 9581
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

@@ -296,11 +296,12 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("run: %+v", r)
 	}
-	// El primer prompt enseña el contrato; tras la respuesta inválida, el
-	// siguiente trae la corrección para copiar de vuelta.
+	// El primer prompt enseña el contrato; tras la respuesta en prosa, el
+	// siguiente trae la corrección con las instrucciones completas
+	// (TASK-050) para copiar de vuelta.
 	for _, want := range []string{
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
-		"Your last reply did not follow the protocol: reply contains no tool calls",
+		"Your last reply did not follow the agent-helper protocol (reply contains no tool calls",
 		"Results of your tool calls", "Fixed add.",
 		"it changed files (main.go) and your final answer has no project memory",
 	} {

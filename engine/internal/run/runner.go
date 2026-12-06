@@ -352,6 +352,11 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 			return run, err
 		}
 	}
+	if !env.Tools.Has(HelpTool) {
+		if err := env.Tools.Register(helpDef(env.Tools)); err != nil {
+			return run, err
+		}
+	}
 	if !env.Tools.Has(ProjectHistoryTool) {
 		if err := env.Tools.Register(r.historyDef(run)); err != nil {
 			return run, err
@@ -612,8 +617,8 @@ func CommandPlanOf(a store.Action) (*command.Plan, error) {
 // commandRejected y actionRejected son lo que recibe el modelo cuando el
 // usuario no aprueba un comando u otra acción con efectos.
 const (
-	commandRejected = "The user rejected this command, so it did not run. Do not run it again unchanged: try another way or ask the user in your final reply."
-	actionRejected  = "The user rejected this action, so it did not happen. Do not repeat it unchanged: try another way or ask the user in your final reply."
+	commandRejected = "The user rejected this command, so it did not run. Do not run it again or a variant of it: take a clearly different way, or ask in your final answer how to go on."
+	actionRejected  = "The user rejected this action, so it did not happen. Do not repeat it or a variant of it: take a clearly different way, or ask in your final answer how to go on."
 )
 
 // Decide registra la decisión del usuario sobre una propuesta (parche o
@@ -934,7 +939,13 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 		if pause {
 			next.State, next.Reason = store.RunPaused, fmt.Sprintf("%s: %d invalid replies in a row (%s)", ReasonContract, next.Retries, ce.Code)
 		}
-		step := &store.Step{Kind: store.StepContractError, Raw: clip(raw, maxStoredInvalidRaw, "\n[reply truncated]"), Feedback: ce.Feedback(), Code: string(ce.Code)}
+		feedback := ce.Feedback()
+		if !pause {
+			if feedback, err = d.contractFeedback(ce); err != nil {
+				return err
+			}
+		}
+		step := &store.Step{Kind: store.StepContractError, Raw: clip(raw, maxStoredInvalidRaw, "\n[reply truncated]"), Feedback: feedback, Code: string(ce.Code)}
 		if err := d.appendStep(&next, step, nil); err != nil {
 			return err
 		}
@@ -1042,12 +1053,18 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	if d.r.cfg.HostEnv != nil {
 		hostEnv = d.r.cfg.HostEnv()
 	}
-	web := WebSystemPromptEnv(defs, hostEnv)
+	web, short := WebSystemPromptEnv(defs, hostEnv), false
 	if d.run.Intro == store.IntroShort && !d.run.NewConversation() {
-		web = WebCycleReminder()
+		web, short = WebCycleIntro, true
 	}
-	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, Tools: defs,
-		RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
+	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, WebShort: short, WebCard: ProtocolCard(defs),
+		Tools: defs, RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
+	if req.QuotaKnown, err = d.quotaApplies(); err != nil {
+		return model.Request{}, 0, err
+	} else if req.QuotaKnown {
+		// Cupo al empezar el ciclo menos los mensajes ya enviados y este.
+		req.MessagesLeft = *d.limits.MessagesLeft - d.run.StepCount - 1
+	}
 	if d.run.NewConversation() && d.run.StepCount > 0 {
 		if req.Handoff, err = d.handoffText(acts, steps); err != nil {
 			return model.Request{}, 0, err
@@ -1178,7 +1195,7 @@ func (d *driver) runTool(ctx context.Context, a *store.Action) error {
 	if err := d.r.crashPoint("tool_started"); err != nil {
 		return err
 	}
-	out, err := d.env.Tools.Execute(ctx, a.Tool, json.RawMessage(a.Args))
+	out, err := d.env.Tools.Execute(tools.WithBudget(ctx, d.limits.budget()), a.Tool, json.RawMessage(a.Args))
 	if err != nil && ctx.Err() != nil {
 		if d.sideEffects(a.Tool) {
 			return d.indeterminate(a)

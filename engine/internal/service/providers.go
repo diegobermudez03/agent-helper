@@ -15,6 +15,7 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
+	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 )
 
 // Providers resuelve el proveedor guardado en un chat ("assisted:<sitio>",
@@ -51,25 +52,62 @@ const (
 // (runs.message_too_long). Gemini gratis tiene ~32k tokens de contexto, así
 // que sus mensajes van más cortos.
 //
-// conversation es el tamaño de una conversación (texto enviado y recibido)
-// con el que el motor sigue en una nueva con un traspaso (ADR-0023), antes de
-// que el sitio olvide el principio (las instrucciones) o la rechace. Ninguno
-// está medido (TASK-025): ChatGPT gratis, ~16-27k tokens según la fuente;
-// Gemini gratis, ~32k tokens; DeepSeek, ~128k tokens. paidConversation es el
-// de un plan de pago del sitio (ADR-0026): ChatGPT Plus, ~32-54k tokens;
-// Google AI Plus, 128k (Pro y Ultra, 1M). 0 = el sitio no tiene plan de pago
-// para el chat web. Con ~3-4 bytes por token y margen para lo que el sitio
-// añade (instrucciones propias, razonamiento), cada tope queda bastante por
-// debajo del contexto.
+// free y paid son el presupuesto del sitio en su plan gratuito y en uno de
+// pago (ADR-0026, TASK-050); paid nil = el sitio no tiene plan de pago para
+// el chat web.
 var assistedSites = []struct {
-	name, label      string
-	maxMessage       int
-	conversation     int
-	paidConversation int
+	name, label string
+	maxMessage  int
+	free, paid  *SiteBudget
 }{
-	{"chatgpt", "ChatGPT", 24000, 64000, 128000},
-	{"gemini", "Gemini", 16000, 64000, 320000},
-	{"deepseek", "DeepSeek", 24000, 160000, 0},
+	{"chatgpt", "ChatGPT", 24000, &SiteBudget{64000, 250, 30, 20 << 10}, &SiteBudget{128000, 0, 0, 0}},
+	{"gemini", "Gemini", 16000, &SiteBudget{64000, 200, 25, 14 << 10}, &SiteBudget{320000, 0, 0, 0}},
+	{"deepseek", "DeepSeek", 24000, &SiteBudget{160000, 0, 0, 0}, nil},
+}
+
+// SiteBudget es lo que cabe en un chat web según su contexto estimado
+// (TASK-050). Cero = sin tope propio (el del motor o la herramienta).
+//
+// Conversation es el tamaño de una conversación (texto enviado y recibido)
+// con el que el motor sigue en una nueva con un traspaso (ADR-0023), antes
+// de que el sitio olvide el principio (las instrucciones) o la rechace.
+// Ninguno está medido aún (lo mide el banco de TASK-048): ChatGPT gratis,
+// ~16-27k tokens según la fuente; Gemini gratis, ~32k tokens; DeepSeek,
+// ~128k tokens; ChatGPT Plus, ~32-54k tokens; Google AI Plus, 128k (Pro y
+// Ultra, 1M). Con ~3-4 bytes por token y margen para lo que el sitio añade
+// (instrucciones propias, razonamiento), cada tope queda bastante por debajo
+// del contexto.
+//
+// ReadLines, SearchResults y OutputBytes acotan cada lectura, búsqueda y
+// resultado en los chats de contexto pequeño: un resultado debe caber en un
+// mensaje (maxMessage, menos el texto del motor) y no comerse una parte
+// grande de la conversación. Leer de más cuesta contexto; leer de menos,
+// mensajes (otra lectura): los valores son provisionales hasta medirlos con
+// el banco.
+type SiteBudget struct {
+	Conversation  int
+	ReadLines     int
+	SearchResults int
+	OutputBytes   int
+}
+
+// apply baja los topes de lectura de una ejecución al presupuesto del sitio
+// (los de la configuración del motor, si son menores, se quedan).
+func (b SiteBudget) apply(l run.Limits) run.Limits {
+	if b.ReadLines > 0 && (l.MaxReadLines == 0 || b.ReadLines < l.MaxReadLines) {
+		l.MaxReadLines = b.ReadLines
+	}
+	if b.SearchResults > 0 && (l.MaxSearchResults == 0 || b.SearchResults < l.MaxSearchResults) {
+		l.MaxSearchResults = b.SearchResults
+	}
+	if b.OutputBytes > 0 {
+		out := l.MaxToolOutputBytes
+		if out == 0 {
+			out = run.DefaultLimits().MaxToolOutputBytes
+		}
+		l.MaxToolOutputBytes = min(out, b.OutputBytes)
+	}
+	return l
 }
 
 // MaxMessageBytes es el tope de cada mensaje para el proveedor (0 = sin
@@ -92,22 +130,31 @@ func (p *Providers) MaxMessageBytes(spec string) int {
 // historial completo en cada llamada). paid pide el del plan de pago del
 // sitio, si lo tiene. ConversationOverride lo reemplaza para los chats web.
 func (p *Providers) ConversationBytes(spec string, paid bool) int {
+	return p.Budget(spec, paid).Conversation
+}
+
+// Budget es el presupuesto del proveedor en el plan indicado (paid: el de
+// pago, si el sitio lo tiene). Modelos locales y simulados: sin presupuesto.
+// ConversationOverride reemplaza el tamaño de conversación de los chats web.
+func (p *Providers) Budget(spec string, paid bool) SiteBudget {
 	kind, name, _ := strings.Cut(spec, ":")
 	if kind != kindAssisted {
-		return 0
+		return SiteBudget{}
 	}
 	for _, s := range assistedSites {
-		if s.name == name {
-			if p.ConversationOverride > 0 {
-				return p.ConversationOverride
-			}
-			if paid && s.paidConversation > 0 {
-				return s.paidConversation
-			}
-			return s.conversation
+		if s.name != name {
+			continue
 		}
+		b := *s.free
+		if paid && s.paid != nil {
+			b = *s.paid
+		}
+		if p.ConversationOverride > 0 {
+			b.Conversation = p.ConversationOverride
+		}
+		return b
 	}
-	return 0
+	return SiteBudget{}
 }
 
 func (p *Providers) ollamaURL() string {

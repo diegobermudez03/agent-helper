@@ -630,7 +630,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 		}
 	}
 	if r.State == store.RunAwaitingReply {
-		out.PendingPrompt, out.ReplyDelivered = r.PendingPrompt, r.Reply != ""
+		out.PendingPrompt, out.ReplyDelivered, out.FormatErrorsInRow = r.PendingPrompt, r.Reply != "", r.Retries
 	}
 	if !r.FinishedAt.IsZero() {
 		out.FinishedAt = r.FinishedAt.UnixMilli()
@@ -700,7 +700,8 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 			switchTo = transport
 		}
 	}
-	budget := s.cfg.Providers.ConversationBytes(transport, p.PaidPlan)
+	site := s.cfg.Providers.Budget(transport, p.PaidPlan)
+	budget := site.Conversation
 	handoff := ""
 	if switchTo != "" {
 		handoff = run.HandoffSwitch
@@ -726,6 +727,11 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	limits := s.cfg.Limits
 	if p.MaxSteps != 0 {
 		limits.MaxSteps = p.MaxSteps
+	}
+	limits = site.apply(limits)
+	if p.MessagesLeft != nil && s.cfg.Providers.MaxMessageBytes(transport) > 0 {
+		left := min(max(*p.MessagesLeft, 0), 1000)
+		limits.MessagesLeft = &left
 	}
 	maxMsg := s.cfg.Providers.MaxMessageBytes(transport)
 	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {

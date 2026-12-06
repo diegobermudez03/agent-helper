@@ -62,16 +62,17 @@ func (w *Workspace) SearchFiles(ctx context.Context, a SearchArgs) (tools.Output
 			return tools.Output{}, errf(KindInvalid, "", "invalid glob %q", a.Glob)
 		}
 	}
+	budget := tools.BudgetFrom(ctx)
 	limit := a.MaxResults
 	if limit <= 0 {
-		limit = DefaultSearchResults
+		limit = tools.Cap(DefaultSearchResults, budget.SearchResults)
 	}
-	limit = min(limit, MaxSearchResults)
+	limit = min(limit, tools.Cap(MaxSearchResults, budget.SearchResults))
 	if a.Context < 0 || a.Context > MaxSearchContext {
 		return tools.Output{}, errf(KindInvalid, "", "context must be between 0 and %d", MaxSearchContext)
 	}
 
-	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit, context: a.Context, deadline: time.Now().Add(w.searchTime)}
+	s := &searcher{w: w, ctx: ctx, re: re, glob: glob, limit: limit, context: a.Context, deadline: time.Now().Add(w.searchTime), maxOut: tools.Cap(MaxSearchOutputBytes, budget.OutputBytes)}
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
 		return tools.Output{}, err
@@ -113,6 +114,8 @@ type searcher struct {
 	glob    string
 	limit   int
 	context int
+	// maxOut es MaxSearchOutputBytes o el presupuesto de la ejecución.
+	maxOut int
 	// deadline acota el tiempo de la búsqueda: desde la carpeta personal, un
 	// árbol enorme no debe bloquear el turno.
 	deadline time.Time
@@ -341,10 +344,10 @@ func (s *searcher) lines(r *root, rel string, lines [][]byte) error {
 	return nil
 }
 
-// write añade una entrada a la salida si cabe en MaxSearchOutputBytes.
+// write añade una entrada a la salida si cabe en maxOut.
 func (s *searcher) write(entry string) error {
-	if s.out.Len()+len(entry) > MaxSearchOutputBytes {
-		s.stopReason = fmt.Sprintf("output reached %d bytes", MaxSearchOutputBytes)
+	if s.out.Len()+len(entry) > s.maxOut {
+		s.stopReason = fmt.Sprintf("output reached %d bytes", s.maxOut)
 		return errStop
 	}
 	s.out.WriteString(entry)

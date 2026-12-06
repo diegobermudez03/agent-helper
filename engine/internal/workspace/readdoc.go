@@ -123,7 +123,9 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	if start > total {
 		return tools.Output{}, errf(KindInvalid, shown, "start_line %d is past the end of the document text (%d lines)", start, total)
 	}
-	end := min(start+MaxReadLines-1, total)
+	budget := tools.BudgetFrom(ctx)
+	maxBytes := tools.Cap(MaxReadBytes, budget.OutputBytes)
+	end := min(start+tools.Cap(MaxReadLines, budget.ReadLines)-1, total)
 	if a.EndLine != 0 {
 		end = min(a.EndLine, end)
 	}
@@ -131,7 +133,7 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	lastShown := start - 1
 	for i := start; i <= end; i++ {
 		entry := fmt.Sprintf("%d\t%s\n", i, lines[i-1])
-		if body.Len()+len(entry) > MaxReadBytes {
+		if body.Len()+len(entry) > maxBytes {
 			break
 		}
 		body.WriteString(entry)

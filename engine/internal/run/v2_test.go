@@ -69,13 +69,15 @@ func finalWithMemory(text, memory string) string {
 // resultsIn extrae el JSON de resultados de un mensaje del motor.
 func resultsIn(t *testing.T, prompt string) []protocol.ToolResult {
 	t.Helper()
-	start := strings.Index(prompt, "[{")
-	end := strings.LastIndex(prompt, "}]")
-	if start < 0 || end < 0 {
+	// Los resultados van en una línea, tras su encabezado (la tarjeta del
+	// protocolo, después, también trae "}]").
+	_, after, ok := strings.Cut(prompt, "Results of your tool calls, as JSON:\n")
+	line, _, _ := strings.Cut(after, "\n")
+	if !ok || !strings.HasPrefix(line, "[{") {
 		t.Fatalf("sin resultados en:\n%s", prompt)
 	}
 	var res []protocol.ToolResult
-	if err := json.Unmarshal([]byte(prompt[start:end+2]), &res); err != nil {
+	if err := json.Unmarshal([]byte(line), &res); err != nil {
 		t.Fatal(err)
 	}
 	return res
@@ -189,7 +191,7 @@ func TestLargeResultArrivesInParts(t *testing.T) {
 	}
 	h.write("big.txt", body.String()) // ~35 KB
 	c := newChatSim(h)
-	const limit = 8000
+	const limit = 10000 // el primer mensaje (instrucciones completas) ocupa ~8,5 KB
 	run := c.start(StartRequest{MaxMessageBytes: limit})
 
 	var readID string

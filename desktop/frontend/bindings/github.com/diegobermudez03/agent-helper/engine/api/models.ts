@@ -318,6 +318,15 @@ export interface Run {
     "reply_delivered"?: boolean;
 
     /**
+     * FormatErrorsInRow: respuestas seguidas del chat que no siguieron el
+     * protocolo, con State awaiting_reply (PendingPrompt es la corrección).
+     * Desde 2 (la primera corrección ya llevó las instrucciones completas si
+     * la IA las había perdido, TASK-050), el panel ofrece seguir en una
+     * conversación nueva o en otro chat.
+     */
+    "format_errors_in_row"?: number;
+
+    /**
      * WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
      * resumen del trabajo anterior).
      */

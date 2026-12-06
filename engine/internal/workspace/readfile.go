@@ -57,7 +57,9 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	if a.EndLine != 0 && a.EndLine < start {
 		return tools.Output{}, errf(KindInvalid, shown, "end_line (%d) is before start_line (%d)", a.EndLine, start)
 	}
-	end := start + MaxReadLines - 1
+	budget := tools.BudgetFrom(ctx)
+	maxBytes := tools.Cap(MaxReadBytes, budget.OutputBytes)
+	end := start + tools.Cap(MaxReadLines, budget.ReadLines) - 1
 	if a.EndLine != 0 {
 		end = min(a.EndLine, end)
 	}
@@ -106,7 +108,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		if cut {
 			entry += fmt.Sprintf(" … [line cut at %d bytes]", MaxLineBytes)
 		}
-		if body.Len()+len(entry)+1 > MaxReadBytes {
+		if body.Len()+len(entry)+1 > maxBytes {
 			budgetHit = true
 			continue
 		}

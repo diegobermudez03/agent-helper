@@ -85,8 +85,15 @@ func ManualPrompt(req Request) string {
 			b.WriteString(m.Content)
 			b.WriteString("\n")
 		}
-		b.WriteString("\nStart now. ")
-		b.WriteString(replyAsk)
+		b.WriteString("\n")
+		b.WriteString(quotaLine(req))
+		b.WriteString("Start now. ")
+		if req.WebShort && req.WebCard != "" {
+			b.WriteString("\n")
+			b.WriteString(req.WebCard)
+		} else {
+			b.WriteString(replyAsk)
+		}
 		return b.String()
 	}
 	if req.Handoff != "" {
@@ -99,7 +106,8 @@ func ManualPrompt(req Request) string {
 	}
 	// Lo que no son resultados se escribe tal cual; los resultados se
 	// ajustan al espacio que queda.
-	var fixed int
+	closing := closingOf(req)
+	fixed := len(closing)
 	for _, m := range req.Messages[last+1:] {
 		if m.Role != RoleTool {
 			fixed += len(m.Content) + 1
@@ -111,7 +119,7 @@ func ManualPrompt(req Request) string {
 			b.WriteString("Results of your tool calls, as JSON:\n")
 			content := m.Content
 			if req.MaxMessageBytes > 0 && m.Results != nil {
-				budget := req.MaxMessageBytes - b.Len() - fixed - len(replyAsk) - len(handoffAsk) - 2
+				budget := req.MaxMessageBytes - b.Len() - fixed - len(handoffAsk) - 2
 				content = fitResults(m.Results, budget)
 			}
 			b.WriteString(content)
@@ -125,8 +133,33 @@ func ManualPrompt(req Request) string {
 	if req.Handoff != "" {
 		b.WriteString(handoffAsk)
 	}
-	b.WriteString(replyAsk)
+	b.WriteString(closing)
 	return b.String()
+}
+
+// closingOf es lo que cierra un mensaje que no es el primero del ciclo: la
+// tarjeta del protocolo (o, sin ella, la línea de siempre) y los mensajes que
+// le quedan al chat. Un traspaso lleva las instrucciones completas: basta la
+// línea.
+func closingOf(req Request) string {
+	if req.WebCard == "" || req.Handoff != "" {
+		return replyAsk + quotaLine(req)
+	}
+	return req.WebCard + quotaLine(req)
+}
+
+// quotaLine dice a la IA cuántos mensajes le quedan al chat en su ventana de
+// uso, si el sitio tiene un cupo conocido (TASK-050).
+func quotaLine(req Request) string {
+	switch {
+	case !req.QuotaKnown:
+		return ""
+	case req.MessagesLeft <= 0:
+		return "This chat is at its estimated message limit: finish now with your final answer, saying what is left to do.\n"
+	case req.MessagesLeft == 1:
+		return "About 1 more message is left in this chat's usage window: finish with your final answer in your next reply.\n"
+	}
+	return fmt.Sprintf("About %d more messages are left in this chat's usage window: group calls and finish before they run out.\n", req.MessagesLeft)
 }
 
 // handoffAsk cierra un traspaso: seguir el ciclo, no empezarlo de nuevo.

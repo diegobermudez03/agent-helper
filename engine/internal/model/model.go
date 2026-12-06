@@ -36,12 +36,23 @@ type Request struct {
 	// Si está vacío, usar System.
 	NativeSystem string
 	// WebSystem es el prompt corto para el chat web de un proveedor
-	// (adaptador manual y sesión asistida). Si está vacío, usar System. En un
-	// ciclo que sigue en un chat que ya recibió el protocolo, es solo un
-	// recordatorio.
+	// (adaptador manual y sesión asistida). Si está vacío, usar System. Con
+	// WebShort (un ciclo que sigue en un chat que ya recibió el protocolo)
+	// es solo una línea y el mensaje termina con WebCard.
 	WebSystem string
-	Messages  []Message
-	Tools     []tools.Definition
+	WebShort  bool
+	// WebCard es la tarjeta del protocolo (TASK-050): cierra cada mensaje
+	// a un chat web después del primero de la conversación, para que la IA
+	// no pierda el formato si olvida el principio. Vacía: la línea de
+	// siempre.
+	WebCard string
+	// QuotaKnown: el sitio tiene un cupo de mensajes conocido y
+	// MessagesLeft son los que le quedan después de este mensaje (puede ser
+	// 0 o menos: el cupo estimado se acabó).
+	QuotaKnown   bool
+	MessagesLeft int
+	Messages     []Message
+	Tools        []tools.Definition
 
 	// RunID y Step (el número del paso que se pide, desde 1) forman la marca
 	// del protocolo v2 en los mensajes a un chat web. Sin RunID no hay marca.
