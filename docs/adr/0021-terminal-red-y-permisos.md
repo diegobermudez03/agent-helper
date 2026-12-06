@@ -1,7 +1,7 @@
 # ADR-0021: Terminal completa, red y modos de permisos; nada específico de un lenguaje
 
 - Fecha: 2026-12-01
-- Estado: Aceptada (alcance decidido por Juan Diego; diseño de Claude). Reemplaza ADR-0006 (ejecutor de pruebas acotado a `go test`) y la línea "Terminal" de los permisos de `PROJECT.md`. Se apoya en ADR-0016 (modos de envío) y ADR-0018 (protocolo v2).
+- Estado: Aceptada (alcance decidido por Juan Diego; diseño de Claude). Reemplaza ADR-0006 (ejecutor de pruebas acotado a `go test`) y la línea "Terminal" de los permisos de `PROJECT.md`. Se apoya en ADR-0016 (modos de envío) y ADR-0018 (protocolo v2). La terminal con carpeta persistente, el formato del resultado de `run_command` y `read_command_output` los reemplaza ADR-0018, sección "Protocolo v3: estado explícito y herramientas unificadas" (TASK-051): cada comando empieza en la carpeta del proyecto, el resultado lleva `exit_code`, `timed_out` y `duration_ms` como campos y el resto se lee con `read_more`.
 
 ## Contexto
 

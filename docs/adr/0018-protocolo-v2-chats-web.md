@@ -133,3 +133,28 @@ En la beta (ADR-0039), ChatGPT gratis acabó respondiendo en prosa que no tenía
 - **Pausar tras la segunda pérdida**: obliga a reanudar a mano para poder elegir; quedarse esperando con la corrección lista deja elegir en un clic y no gasta mensajes.
 - **Leer el aviso de "modelo menor" de cada sitio**: el motor no sabe qué modelo responde; un adaptador podría leer el aviso como lee el de límite. Va aparte: hay que observarlo en cada sitio real y la recuperación ya cubre la consecuencia.
 - **Topes de lectura por proveedor también al cambiar de sitio a mitad del ciclo**: los límites se fijan al crear la ejecución; al pasar a otro sitio se ajusta el tamaño de conversación y el de mensaje, no los de lectura (límite conocido, menor).
+
+## Protocolo v3: estado explícito y herramientas unificadas (TASK-051, 2026-12-06)
+
+### Contexto
+
+En la beta (ADR-0039) fallaron llamadas por estado implícito: un comando buscó `fixture/fixture` porque la terminal seguía en la carpeta donde había terminado el comando anterior y las herramientas de archivos parten de la raíz del proyecto; y `status: ok` llegaba con código de salida 1 o con el tiempo agotado, escrito solo dentro del texto. Además había tres formas de leer más (`read_file` con `start_line`, `read_output` y `read_command_output`), cada una con su aviso dentro del texto cortado.
+
+### Decisión
+
+- **Terminal sin estado**: cada `run_command` empieza en la carpeta del proyecto, o en su `cwd` (relativa a la carpeta del proyecto, absoluta o `~/…`). Un `cd` no pasa al comando siguiente. Se retiran el `trap` que guardaba la carpeta final, `Plan.EndDir` y la línea del traspaso que anunciaba la carpeta de la terminal; `api.Command.end_dir` desaparece y entra `duration_ms`.
+- **Resultado estructurado** de un comando: `exit_code` (-1 si lo mató una señal; ausente si venció o se detuvo), `timed_out`, `duration_ms`, `cwd` (como la ve la IA) y `output_id` son campos del resultado, antes de `output`. `status` describe la llamada: `ok` (el comando corrió, aunque saliera con error o vencido), `error` (no se pudo correr) o `denied`. El texto es solo la salida (primeras y últimas líneas, con "[lines A-B of N omitted]" donde faltan); ya no repite el comando ni la carpeta.
+- **Recorte en su campo**: el aviso de que un resultado se cortó va en `more`, que son los argumentos de `read_more`: `{id, offset}` (resultado recortado para caber en el mensaje del chat), `{id, start_line}` (líneas omitidas de la salida guardada de un comando) o `{path, start_line}` (un archivo que se leyó hasta su tope). Nunca dentro del texto cortado. En `read_files`, la cabecera de cada archivo dice además "more from start_line N" (puede haber varios archivos a medias; `more` lleva el primero). Leer por partes un resultado recortado devuelve en la última parte el `more` del resultado original.
+- **`read_more`** reemplaza a `read_output` y `read_command_output`: con un `id` de salida de comando (`c<fecha>-<hora>-<hex>`) lee por líneas; con otro `id`, el resultado guardado de esa acción por bytes; con `path`, sigue el archivo con `read_files`. Lo registra el runner, como `help`.
+- **`read_files {files:[{path, start_line?, end_line?}]}`** es la única herramienta de lectura de archivos, con un intervalo por archivo (hasta 10 por llamada). `paths` deja de existir.
+- **Alias ocultos**: `read_file`, `read_output` y `read_command_output` se siguen aceptando y ejecutando, pero no salen en las instrucciones, la tarjeta, `help` ni la lista de un error de herramienta desconocida (`tools.Definition.Hidden`). La clase de permiso y los efectos de una herramienta se buscan con `Registry.Get`, que también ve las ocultas.
+- **Rechazo con motivo**: en la tarjeta de aprobación, el primer clic en "Rechazar" muestra una línea opcional ("Motivo para la IA (opcional)") y el segundo clic (o Enter) rechaza. `runs.decide {reason}` (hasta 500 caracteres, en una línea; se ignora al aprobar) llega a la IA en el resultado (`status: "denied"`, `reason`). Las instrucciones dicen que siga el motivo al buscar otra vía. El panel muestra el motivo en los pasos.
+- **Sin cambio de versión**: `ipc.ProtocolVersion` sigue en 3 (TASK-049 a 051 forman la misma versión, para que un chat abierto cambie de instrucciones una sola vez). Extensión 0.25.0.
+- **Costo**: el primer mensaje pasa de 9581 a 9591 bytes (+10). La tarjeta baja de 576 a ~542 bytes (13 herramientas en lugar de 15). Un resultado de comando ya no repite el comando: sus campos (~80 bytes) ocupan menos que la cabecera de texto que reemplazan (~90 bytes más el comando).
+
+### Alternativas
+
+- **Mantener la carpeta de la terminal y anunciarla en cada resultado**: el error de la beta vino de que la IA no lo tuvo en cuenta; sin estado no hay nada que recordar, y `cwd` cubre trabajar en una subcarpeta.
+- **`status: error` para un código de salida distinto de 0**: mezclaría "la llamada falló" (corregir los argumentos) con "el programa falló" (leer su salida); la regla de rechazos y correcciones depende de esa diferencia.
+- **Un `more` por archivo en `read_files`**: una lista complicaría el contrato para un caso raro; la cabecera de cada archivo ya dice desde dónde seguir.
+- **Quitar los alias de golpe**: un chat que guardó en su contexto las instrucciones de TASK-049 o 050 gastaría un mensaje en un error; aceptarlos ocultos no cuesta bytes.

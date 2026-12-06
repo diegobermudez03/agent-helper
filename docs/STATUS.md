@@ -12,6 +12,8 @@ TASK-049 quedó hecha (protocolo v3, primera parte; ADR-0018 actualizado): la re
 
 TASK-050 quedó hecha (protocolo v3, segunda parte; ADR-0018 actualizado): cada mensaje del motor recuerda el protocolo con una tarjeta corta, la IA puede pedir `help`, si pierde el protocolo recibe las instrucciones otra vez (una vez por conversación) y los topes de lectura y el cupo de mensajes dependen del sitio y el plan. Falta la tarea 8 del banco en ChatGPT gratis real (Juan Diego).
 
+TASK-051 quedó hecha (protocolo v3, tercera y última parte; ADR-0018 actualizado): cada comando empieza en la carpeta del proyecto, el resultado de un comando trae `exit_code` y `timed_out` como campos (`status: ok` solo dice que corrió), todo recorte trae un campo `more` que se lee con `read_more`, `read_files` lee con un intervalo por archivo y al rechazar se puede escribir un motivo que la IA recibe. Con esto el protocolo v3 está completo en el motor; falta probarlo en los sitios reales y medirlo con el banco (Juan Diego).
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -76,7 +78,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P, ADR-0040) | Hecha (línea base: Juan Diego) | — |
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Hecha (sitios reales y banco: Juan Diego) | 048 |
 | TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Hecha (banco real: Juan Diego) | 049 |
-| TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Pendiente | 050 |
+| TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Hecha | 050 |
 | TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Pendiente | 051 |
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Pendiente | 051 |
 | TASK-054 | Procesos en segundo plano | Pendiente | 051 |
@@ -95,7 +97,15 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-051 (protocolo v3: estado de ejecución explícito y herramientas unificadas), en macOS. Windows (TASK-043 a 046) pasa a después del protocolo v3 (ADR-0039).
+Ninguna en curso. La siguiente es TASK-053 (aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-051 quedó hecha (ADR-0018, sección "Protocolo v3: estado explícito y herramientas unificadas"; extensión 0.25.0, sin cambios de esquema ni de `ipc.ProtocolVersion`):
+
+- Terminal sin estado: cada `run_command` empieza en la carpeta del proyecto o en su `cwd`; un `cd` no pasa al siguiente. El traspaso ya no anuncia la carpeta de la terminal.
+- Resultado de un comando con campos: `exit_code`, `timed_out`, `duration_ms`, `cwd` y `output_id`; el texto es solo la salida. Un comando que sale con 1 o vence su tiempo da `status: ok`; el panel muestra el código y el tiempo agotado en los pasos.
+- Recortes: el aviso va en `more` (los argumentos de `read_more`), nunca dentro del texto. `read_more` reemplaza a `read_output` y `read_command_output`; `read_files {files:[{path, start_line, end_line}]}` reemplaza a `read_file`. Los tres nombres viejos se aceptan ocultos.
+- Rechazar con motivo: el primer clic en "Rechazar" pide una línea opcional y el segundo rechaza; la IA la recibe en `reason` (`runs.decide {reason}`).
+- Primer mensaje: 9591 bytes (+10).
 
 TASK-050 quedó hecha (ADR-0018, sección "Protocolo v3: tarjeta, recuperación y presupuestos"; extensión 0.24.0, sin cambios de esquema ni de `ipc.ProtocolVersion`):
 
@@ -200,15 +210,16 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-051 (protocolo v3, estado de ejecución explícito y herramientas unificadas). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-053 (aprobar por intención). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
 Para Juan Diego:
 
 - Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
-- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.24.0.
+- Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.25.0.
+- Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.25.0) antes de las pruebas con v3: TASK-051 cambia herramientas, así que conviene empezar conversaciones nuevas.
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.24.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.25.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038), el conector `everything` en ChatGPT (TASK-023) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
