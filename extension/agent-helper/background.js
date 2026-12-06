@@ -40,7 +40,7 @@ const ALLOWED = new Set([
   'chats.list', 'chats.create',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
-  'runs.undo_preview', 'runs.undo',
+  'runs.undo_preview', 'runs.undo', 'runs.stop_process',
   'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect',
   'host.info', 'support.report', 'metrics.get',
   'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule',
@@ -57,7 +57,8 @@ const ALLOWED = new Set([
 // Y el inicio y cierre de sesión de los conectores remotos (ADR-0036).
 // Exportar e importar proyectos (ADR-0038): el archivo lleva todo el
 // historial, así que la página del proveedor no lo puede pedir.
-const PANEL_ONLY = new Set(['projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
+// Detener un proceso en segundo plano (TASK-054) es del usuario en el panel.
+const PANEL_ONLY = new Set(['runs.stop_process', 'projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])

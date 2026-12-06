@@ -415,7 +415,7 @@
       fetched++
       try {
         const x = await rpc('runs.get', { run_id: r.id })
-        details.set(r.id, { updatedAt: x.run.updated_at, run: x.run, actions: x.actions ?? [], handoffs: x.handoffs ?? [] })
+        details.set(r.id, { updatedAt: x.run.updated_at, run: x.run, actions: x.actions ?? [], handoffs: x.handoffs ?? [], processes: x.processes ?? [] })
       } catch {}
     }
   }
@@ -758,7 +758,7 @@
       return
     }
     const run = detail.run
-    details.set(run.id, { updatedAt: run.updated_at, run, actions: detail.actions ?? [], handoffs: detail.handoffs ?? [] })
+    details.set(run.id, { updatedAt: run.updated_at, run, actions: detail.actions ?? [], handoffs: detail.handoffs ?? [], processes: detail.processes ?? [] })
     if (FINISHED.has(run.state)) {
       // El ciclo terminó: la pestaña queda libre para el siguiente mensaje.
       tab = idleTab()
@@ -839,7 +839,7 @@
       const args = JSON.parse(a.args)
       if (Array.isArray(args.files)) return args.files.map((f) => f?.path).filter(Boolean).join(', ')
       if (Array.isArray(args.paths)) return args.paths.join(', ')
-      return String(args.path ?? args.pattern ?? args.query ?? args.id ?? args.action_id ?? args.output_id ?? [args.server, args.tool].filter(Boolean).join('/'))
+      return String(args.path ?? args.pattern ?? args.query ?? args.id ?? args.action_id ?? args.output_id ?? args.process_id ?? [args.server, args.tool].filter(Boolean).join('/'))
     } catch {
       return ''
     }
@@ -865,6 +865,9 @@
         handoffs: (details.get(r.id)?.handoffs ?? []).map((x) => ({ step: x.step, conversation: x.conversation, reason: x.reason, notes_bytes: x.notes_bytes ?? 0, provider: x.provider ?? '', from_provider: x.from_provider ?? '' })),
         memory_proposal: proposal && project?.memory !== proposal && !tab?.dismissed?.includes(r.id) ? proposal : '',
         undone_at: r.undone_at ?? 0, undo: r.undo ?? null,
+        // Procesos en segundo plano (TASK-054): mueren al terminar la tarea.
+        processes: (details.get(r.id)?.processes ?? []).map((x) => ({ id: x.id, command: clip(x.command, 300), shown_dir: x.shown_dir ?? '',
+          started_at: x.started_at, running: !!x.running, exit_code: x.exit_code ?? null, stopped_by: x.stopped_by ?? '' })),
       }
     })
   }

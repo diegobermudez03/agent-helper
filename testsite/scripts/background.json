@@ -1,0 +1,6 @@
+[
+  "Levanto el servidor en segundo plano.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"echo $$ > servidor.pid; while true; do echo vivo; sleep 1; done\", \"background\": true, \"wait_seconds\": 1}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {}}]}\n```",
+  "Otro proceso que dejo en marcha.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"echo $$ > otro.pid; exec sleep 300\", \"background\": true, \"wait_seconds\": 0}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: el servidor se detuvo y el otro proceso termina con la tarea.\"}\n```"
+]

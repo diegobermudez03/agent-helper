@@ -68,6 +68,7 @@ function actionLine(a) {
   let result
   if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
   else if (a.state === 'approved') result = 'aprobado'
+  else if (a.state === 'started') result = 'en curso'
   else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
   // Aprobada junto con otra del paso que falló antes (TASK-053): no se hizo.
   else if (a.status === 'error' && a.error?.startsWith('Not run: ')) result = 'no se hizo porque falló una acción anterior del paso'
@@ -87,6 +88,8 @@ function commandResult(a) {
   // Un permiso del usuario (regla de confianza, TASK-053) lo aprobó.
   const ran = c?.rule ? `ejecutado por tu permiso para «${short(c.rule, 60)}${c.rule_match === 'prefix' ? ' …' : ''}»` : a.auto_approved ? 'ejecutado sin preguntar' : 'ejecutado'
   if (c?.timed_out) return 'se pasó del tiempo y se detuvo'
+  // En segundo plano (TASK-054): el resultado dice si ya terminó.
+  if (c?.background) return c.exit_code != null ? `${ran} en segundo plano, terminó con código ${c.exit_code}` : `${ran} en segundo plano`
   return c?.exit_code != null && c.exit_code !== 0 ? `${ran}, terminó con código ${c.exit_code}` : ran
 }
 
@@ -523,6 +526,7 @@ function approvalParts(a) {
         h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
         h('pre', { class: 'wrap', name: 'folder' }, c.dir),
         h('pre', { class: 'wrap', name: 'command' }, c.command),
+        c.background && h('p', { class: 'small', name: 'background' }, 'Queda en marcha en segundo plano hasta que el agente o tú lo detengan, o termine la tarea.'),
         h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.')),
     }
   }
@@ -810,6 +814,7 @@ function renderChat() {
       stepsBlock(r, isActive),
       isActive && approvals(r, waiting),
       isActive && unknown.map((a) => resolveCard(r, a)),
+      processesCard(r),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
       r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del proyecto actualizada.'),
@@ -817,6 +822,47 @@ function renderChat() {
       !isActive && undoBlock(r))
   }))
   if (atBottom) scroller.scrollTop = scroller.scrollHeight
+}
+
+// ---- Procesos en segundo plano (TASK-054) -------------------------------------
+// Los que la IA dejó en marcha con run_command: comando, desde cuándo y
+// "Detener". El panel habla directo con el motor, como al deshacer.
+
+const stopping = new Map() // processId → error ('' mientras se detiene)
+const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
+function processesCard(r) {
+  // Una tarea terminada ya no tiene procesos: el motor los mata al terminar
+  // (aunque la última consulta aún los diera en marcha).
+  if (['completed', 'failed', 'cancelled'].includes(r.state)) return null
+  const live = (r.processes ?? []).filter((p) => p.running)
+  if (!live.length) return null
+  return h('div', { class: 'card procs', name: 'processes' },
+    h('h2', {}, 'En marcha'),
+    h('ul', {}, live.map((p) => {
+      const err = stopping.get(p.id)
+      return h('li', { 'data-process-id': p.id },
+        h('pre', { class: 'wrap', name: 'process-command' }, p.command),
+        h('div', { class: 'row' },
+          h('span', { class: 'muted small grow' }, `Desde las ${clock(p.started_at)}` + (p.shown_dir && p.shown_dir !== '.' ? `, en ${p.shown_dir}` : '')),
+          btn('stop-process', err === '' ? 'Deteniendo…' : 'Detener', () => stopProcess(r.id, p.id))),
+        err && h('p', { class: 'small bad', name: 'stop-error' }, err))
+    })),
+    h('p', { class: 'muted small' }, 'Se detienen solos al terminar la tarea.'))
+}
+
+async function stopProcess(runId, processId) {
+  if (stopping.get(processId) === '') return
+  stopping.set(processId, '')
+  lastChatKey = ''
+  renderChat()
+  try {
+    await rpc('runs.stop_process', { run_id: runId, process_id: processId })
+  } catch (err) {
+    stopping.set(processId, 'No se pudo detener: ' + err.message)
+    lastChatKey = ''
+    renderChat()
+  }
 }
 
 // ---- Deshacer los cambios de una tarea (TASK-038, ADR-0028) -------------------

@@ -8,6 +8,7 @@ export type {
     Effect,
     Handoff,
     Header,
+    Process,
     Project,
     Proposal,
     ProposalFile,

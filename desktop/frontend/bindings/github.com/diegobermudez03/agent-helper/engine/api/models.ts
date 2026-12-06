@@ -89,6 +89,13 @@ export interface Command {
     "timeout_seconds": number;
 
     /**
+     * Background: queda corriendo en segundo plano (TASK-054); ProcessID es
+     * su id una vez lanzado.
+     */
+    "background"?: boolean;
+    "process_id"?: string;
+
+    /**
      * Tras ejecutarse: código de salida (ausente si venció o se detuvo; -1
      * si lo mató una señal) y duración. Cada comando empieza en Dir: la
      * terminal no guarda la carpeta entre comandos (TASK-051).
@@ -210,6 +217,30 @@ export interface Handoff {
 export interface Header {
     "name": string;
     "value": string;
+}
+
+/**
+ * Process es un proceso en segundo plano que lanzó la IA con run_command.
+ */
+export interface Process {
+    "id": string;
+    "command": string;
+
+    /**
+     * ShownDir es la carpeta como la ve la IA.
+     */
+    "shown_dir": string;
+    "started_at": number;
+    "running": boolean;
+
+    /**
+     * Tras terminar: código de salida (ausente si lo detuvieron; -1 si lo
+     * mató una señal) o quién lo detuvo: ai, user, task_end,
+     * engine_stopped o engine_restarted.
+     */
+    "exit_code"?: number | null;
+    "stopped_by"?: string;
+    "ended_at"?: number;
 }
 
 /**
@@ -451,6 +482,13 @@ export interface RunDetail {
      * Handoffs son los cambios de conversación del proveedor en el ciclo.
      */
     "handoffs"?: Handoff[] | null;
+
+    /**
+     * Processes son los procesos en segundo plano de la tarea (TASK-054),
+     * del más antiguo al más nuevo. Al terminar la tarea mueren y la lista
+     * queda vacía.
+     */
+    "processes"?: Process[] | null;
 }
 
 /**

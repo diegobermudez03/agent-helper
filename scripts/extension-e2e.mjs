@@ -9,6 +9,7 @@
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
 //   E2E_ONLY=batch node scripts/extension-e2e.mjs         # solo un paso con varias acciones aprobado de una vez y un comando permitido (~30 s)
+//   E2E_ONLY=background node scripts/extension-e2e.mjs    # solo un proceso en segundo plano que se detiene desde el panel (~30 s)
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=mcpremote node scripts/extension-e2e.mjs     # solo un conector remoto con inicio de sesión (~30 s)
 //   E2E_ONLY=catalog node scripts/extension-e2e.mjs       # catálogo de conectores: añadir uno del catálogo y usarlo (~30 s)
@@ -869,6 +870,66 @@ try {
     check(await q.until(`!${Q('[name=trust-rules] li')}`), 'paso: la regla se quita con un clic')
     const left = await swEval(`self.agentHelper.rpc('projects.list', {}).then((r) => self.agentHelper.rpc('permissions.rules', { project_id: r.projects.find((x) => x.name === 'Paso').id })).then((r) => (r.rules ?? []).length)`)
     check(left === 0, `paso: el motor ya no tiene la regla (${left})`)
+    await q.close()
+    await p.close()
+  }
+
+  // Procesos en segundo plano (TASK-054): la IA deja un proceso en marcha,
+  // el panel lo muestra en "En marcha" y "Detener" lo para con un clic real
+  // (un clic de script no); la IA lo sabe en el siguiente resultado. Otro
+  // proceso que queda vivo muere al terminar la tarea.
+  if (!only || only === 'background') {
+    const dir = folder('proj-background')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=background&conv=bg1', 'segundo plano')
+    const q = await openPanel(p.tabId, 'segundo plano', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'segundo plano: modo manual')
+    }
+    await newProject(q, 'Segundo plano', dir, 'segundo plano')
+    const runId = await panelSends(q, 'Levanta el servidor', 'segundo plano')
+    await userSends(p, V.a, 'segundo plano 1', 0)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command' && !!${Q('[name=approval] [name=background]')}`),
+      'segundo plano: la tarjeta del comando dice que queda en marcha')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`${Q('[name=processes] li')}?.querySelector('[name=process-command]')?.textContent.includes('while true')`), 'segundo plano: el panel muestra el proceso en «En marcha»')
+    const pidFile = join(dir, 'servidor.pid')
+    for (let i = 0; i < 100 && !existsSync(pidFile); i++) await sleep(50)
+    const pid = Number(readFileSync(pidFile, 'utf8').trim())
+    const alive = (n) => { try { process.kill(n, 0); return true } catch { return false } }
+    check(alive(pid), 'segundo plano: el proceso está vivo')
+    const row = await q.ev(`${Q('[name=processes]')}.textContent`)
+    check(row.includes('En marcha') && /Desde las \d/.test(row) && row.includes('Detener'), `segundo plano: comando, hora y Detener (${row})`)
+    await q.shot('16e-en-marcha')
+    await q.ev(`${Q('[name=processes] [name=stop-process]')}.click()`)
+    await sleep(1000)
+    check(alive(pid), 'segundo plano: un clic de script no lo detiene')
+    await q.click(Q('[name=processes] [name=stop-process]'))
+    let gone = false
+    for (let i = 0; i < 100 && !(gone = !alive(pid)); i++) await sleep(50)
+    check(gone, 'segundo plano: Detener lo para con un clic real')
+    check(await q.until(`!${Q('[name=processes]')}`), 'segundo plano: sale de «En marcha»')
+    const second = await userSends(p, V.a, 'segundo plano 2', 1)
+    check(second.includes('"running":true') && second.includes('"process_id":"p'), 'segundo plano: la IA recibe el process_id y que sigue en marcha')
+    const third = await userSends(p, V.a, 'segundo plano 3', 2)
+    check(third.includes('is no longer running: stopped by the user'), 'segundo plano: la IA sabe que el usuario lo detuvo')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'segundo plano: el segundo proceso espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    check(await q.until(`!!${Q('[name=processes] li')}`), 'segundo plano: el segundo proceso aparece en «En marcha»')
+    const otherFile = join(dir, 'otro.pid')
+    for (let i = 0; i < 100 && !existsSync(otherFile); i++) await sleep(50)
+    const other = Number(readFileSync(otherFile, 'utf8').trim())
+    await userSends(p, V.a, 'segundo plano 4', 3)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'segundo plano: la tarea termina')
+    gone = false
+    for (let i = 0; i < 100 && !(gone = !alive(other)); i++) await sleep(50)
+    check(gone, 'segundo plano: lo que quedaba vivo muere al terminar la tarea')
+    check(await q.until(`!${Q('[name=processes]')}`), 'segundo plano: «En marcha» desaparece')
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('ejecutado en segundo plano'), `segundo plano: los pasos lo dicen (${steps})`)
     await q.close()
     await p.close()
   }
