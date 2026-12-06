@@ -2078,7 +2078,7 @@ const mcpConfirmRemove = new Set()
 // Conectores cuyo inicio de sesión abrió este panel: al terminar, se prueban.
 const mcpConnecting = new Set()
 // Catálogo (TASK-036): abierto o no, entradas, y la que se está añadiendo.
-let mcpCatalog = { open: false, entries: [], error: '' }
+let mcpCatalog = { open: false, entries: [], unavailable: [], error: '' }
 const catalogBusy = new Set()
 
 async function refreshMCP() {
@@ -2234,9 +2234,9 @@ async function addFromCatalog(e) {
 
 async function openCatalog() {
   try {
-    mcpCatalog = { open: true, entries: await AHCatalog.all(rpc), error: '' }
+    mcpCatalog = { open: true, ...(await AHCatalog.all(rpc)), error: '' }
   } catch (err) {
-    mcpCatalog = { open: true, entries: [], error: 'No pude leer el catálogo del motor: ' + err.message }
+    mcpCatalog = { open: true, entries: [], unavailable: [], error: 'No pude leer el catálogo del motor: ' + err.message }
   }
   renderMCP()
 }
@@ -2264,6 +2264,16 @@ function catalogCard(e) {
     have ? h('p', { class: 'muted small', name: 'catalog-have' }, 'Ya está en tus conectores.') : h('div', { class: 'row' }, add))
 }
 
+// Un servicio muy pedido que aún no se puede conectar (TASK-057): se dice
+// por qué en vez de callarlo.
+function unavailableCard(u) {
+  return h('div', { class: 'card', name: 'catalog-unavailable', 'data-id': u.name },
+    h('h2', {}, u.title),
+    h('p', { class: 'small' }, u.reason),
+    h('p', { class: 'muted small' }, 'Publica: ' + u.publisher),
+    u.docs && safeAuthURL(u.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(u.docs), target: '_blank', rel: 'noopener noreferrer' }, 'Más información')))
+}
+
 function catalogView() {
   const remotes = mcpCatalog.entries.filter((e) => e.kind === 'remote')
   const locals = mcpCatalog.entries.filter((e) => e.kind !== 'remote')
@@ -2275,6 +2285,9 @@ function catalogView() {
     remotes.map(catalogCard),
     !!locals.length && h('h3', {}, 'En tu equipo (se ejecutan aquí)'),
     locals.map(catalogCard),
+    !!mcpCatalog.unavailable.length && h('h3', {}, 'Aún no disponibles'),
+    !!mcpCatalog.unavailable.length && h('p', { class: 'muted small' }, 'Servicios que nos pidieron y todavía no se pueden conectar desde aquí.'),
+    mcpCatalog.unavailable.map(unavailableCard),
     h('div', { class: 'row' }, btn('catalog-close', 'Volver', () => { mcpCatalog.open = false; renderMCP() }, 'link')))
 }
 

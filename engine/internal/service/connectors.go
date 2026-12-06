@@ -377,7 +377,10 @@ func (s *Service) connectorLiveView(a store.Action, out *api.Action) {
 }
 
 func (s *Service) mcpCatalogList(ctx context.Context, _ struct{}) (api.MCPCatalogResult, error) {
-	out := api.MCPCatalogResult{Entries: []api.CatalogEntry{}}
+	out := api.MCPCatalogResult{Entries: []api.CatalogEntry{}, Unavailable: []api.CatalogUnavailable{}}
+	for _, u := range s.connectors.Unavailable() {
+		out.Unavailable = append(out.Unavailable, api.CatalogUnavailable{Name: u.Name, Title: u.Title, Publisher: u.Publisher, Reason: u.Reason, Docs: u.Docs})
+	}
 	for _, e := range s.connectors.Catalog() {
 		out.Entries = append(out.Entries, api.CatalogEntry{Name: e.Name, Title: e.Title, Publisher: e.Publisher, Summary: e.Summary,
 			Sees: e.Sees, Docs: e.Docs, Kind: e.Kind, Transport: e.Transport, URL: e.URL, Command: e.Command, Args: e.Args,

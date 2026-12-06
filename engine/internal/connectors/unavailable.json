@@ -1,0 +1,44 @@
+[
+  {
+    "name": "google", "title": "Gmail / Google Calendar / Google Drive", "publisher": "Google",
+    "reason": "Google tiene conectores oficiales, pero exigen crear un cliente propio en Google Cloud. Agent Helper aún no puede conectarlos con un inicio de sesión sencillo.",
+    "note": "Google's official servers need an OAuth client created by the user in Google Cloud (no dynamic client registration), which this app cannot do.",
+    "docs": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "keywords": "gmail email mail inbox calendar google calendar drive google drive google docs google sheets workspace correo bandeja calendario agenda reuniones"
+  },
+  {
+    "name": "microsoft365", "title": "Outlook / Teams / OneDrive", "publisher": "Microsoft",
+    "reason": "Los conectores oficiales de Microsoft están en vista previa y son para empresas: los habilita el administrador de Microsoft 365. No sirven con una cuenta personal.",
+    "note": "Microsoft's official servers (Agent 365) are in preview and enabled by a Microsoft 365 tenant administrator; they do not work with personal accounts in this app.",
+    "docs": "https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview",
+    "keywords": "outlook email mail hotmail calendar teams chat onedrive sharepoint office 365 microsoft correo calendario agenda reuniones mensajes"
+  },
+  {
+    "name": "slack", "title": "Slack", "publisher": "Slack",
+    "reason": "El conector oficial de Slack solo acepta aplicaciones registradas y publicadas en el directorio de Slack. Agent Helper no está entre ellas.",
+    "note": "Slack's official server only accepts apps published in the Slack directory (no dynamic client registration).",
+    "docs": "https://docs.slack.dev/ai/mcp-server/",
+    "keywords": "slack chat messages channels team messaging mensajes canales mensajería equipo"
+  },
+  {
+    "name": "asana", "title": "Asana", "publisher": "Asana",
+    "reason": "El conector oficial de Asana exige crear una aplicación en su consola de desarrolladores.",
+    "note": "Asana's official server needs an app created in the Asana developer console (no dynamic client registration).",
+    "docs": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+    "keywords": "asana tasks projects tareas proyectos"
+  },
+  {
+    "name": "dropbox", "title": "Dropbox", "publisher": "Dropbox",
+    "reason": "El conector oficial de Dropbox solo acepta una lista de aplicaciones de confianza; las demás deben crear una aplicación en Dropbox.",
+    "note": "Dropbox's official server allows sign-in only for a list of trusted apps; others need a Dropbox developer app.",
+    "docs": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+    "keywords": "dropbox files storage cloud archivos almacenamiento nube"
+  },
+  {
+    "name": "box", "title": "Box", "publisher": "Box",
+    "reason": "El conector oficial de Box no permite que una aplicación nueva inicie sesión por su cuenta: hay que registrarla en Box.",
+    "note": "Box's official server has no dynamic client registration; an app must be registered in Box first.",
+    "docs": "https://developer.box.com/guides/box-mcp/",
+    "keywords": "box files storage cloud archivos almacenamiento nube"
+  }
+]

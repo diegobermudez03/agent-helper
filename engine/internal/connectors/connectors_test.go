@@ -159,3 +159,51 @@ func TestPrepare(t *testing.T) {
 		t.Fatalf("status %v %v", st, err)
 	}
 }
+
+// TASK-057: un servicio muy pedido que aún no se puede conectar aparece en la
+// búsqueda como no disponible (la IA no debe prometerlo), mcp_propose lo
+// rechaza con el motivo y su lista es válida.
+func TestUnavailable(t *testing.T) {
+	seen := map[string]bool{}
+	for _, e := range Builtin() {
+		seen[e.Name] = true
+	}
+	all := BuiltinUnavailable()
+	if len(all) < 5 {
+		t.Fatalf("unavailable list has %d entries", len(all))
+	}
+	for _, u := range all {
+		if !validName(u.Name) || seen[u.Name] || u.Title == "" || u.Publisher == "" || u.Reason == "" || u.Note == "" ||
+			!strings.HasPrefix(u.Docs, "https://") || u.Keywords == "" {
+			t.Errorf("bad unavailable entry %+v", u)
+		}
+		seen[u.Name] = true
+	}
+	c := New(Config{Registry: RegistryOff})
+	search := func(q string) string {
+		out, err := c.search(context.Background(), SearchArgs{Query: q})
+		if err != nil {
+			t.Fatalf("search %q: %v", q, err)
+		}
+		return out.Text
+	}
+	for q, want := range map[string]string{"gmail": "Gmail", "send an email": "Outlook", "correo": "Gmail", "slack": "Slack", "calendario de Google": "Google Calendar"} {
+		if got := search(q); !strings.Contains(got, want) || !strings.Contains(got, "NOT AVAILABLE") || !strings.Contains(got, "Do not promise") || strings.Contains(got, "None found") {
+			t.Errorf("search %q:\n%s", q, got)
+		}
+	}
+	// Lo disponible sigue saliendo como revisado, y "tareas" muestra ambos.
+	if got := search("tareas"); !strings.Contains(got, `id "trello"`) || !strings.Contains(got, `id "todoist"`) || !strings.Contains(got, "Asana by Asana: NOT AVAILABLE") {
+		t.Errorf("search tareas:\n%s", got)
+	}
+	if got := search("canva"); !strings.Contains(got, `id "canva"`) || strings.Contains(got, "NOT AVAILABLE") {
+		t.Errorf("search canva:\n%s", got)
+	}
+	// Palabras cortas no hacen coincidir todo.
+	if got := search("de la"); !strings.Contains(got, "None found") {
+		t.Errorf("short words matched:\n%s", got)
+	}
+	if _, err := c.prepare(context.Background(), ProposeArgs{ID: "slack"}); err == nil || !strings.Contains(err.Error(), "not available in this app yet") {
+		t.Fatalf("propose unavailable: %v", err)
+	}
+}

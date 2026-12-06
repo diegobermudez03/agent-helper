@@ -883,6 +883,18 @@ type ApproveConnectorParams struct {
 // MCPCatalogResult responde a mcp.catalog.
 type MCPCatalogResult struct {
 	Entries []CatalogEntry `json:"entries"`
+	// Unavailable son servicios muy pedidos que aún no se pueden conectar,
+	// con el motivo (TASK-057). Un motor anterior no lo manda.
+	Unavailable []CatalogUnavailable `json:"unavailable"`
+}
+
+// CatalogUnavailable es un servicio que aún no se puede conectar.
+type CatalogUnavailable struct {
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Publisher string `json:"publisher"`
+	Reason    string `json:"reason"`
+	Docs      string `json:"docs,omitempty"`
 }
 
 // CatalogEntry es un conector del catálogo revisado (los nombres de campo

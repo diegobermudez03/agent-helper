@@ -17,13 +17,19 @@
   // Entradas de desarrollo: solo las pone un escenario de pruebas en
   // chrome.storage.local (nadie más puede escribir ahí). No salen en el kit
   // porque el almacenamiento de un usuario normal nunca las tiene.
+  // Devuelve { entries, unavailable }: unavailable son servicios muy pedidos
+  // que aún no se pueden conectar, con el motivo (TASK-057); un motor
+  // anterior no los manda.
   async function all(rpc) {
-    const { entries } = await rpc('mcp.catalog', {})
+    const { entries, unavailable } = await rpc('mcp.catalog', {})
     let dev = []
     try {
       dev = (await chrome.storage.local.get('devCatalog')).devCatalog ?? []
     } catch {}
-    return [...(entries ?? []), ...(Array.isArray(dev) ? dev : [])]
+    return {
+      entries: [...(entries ?? []), ...(Array.isArray(dev) ? dev : [])],
+      unavailable: Array.isArray(unavailable) ? unavailable : [],
+    }
   }
 
   self.AHCatalog = { all }

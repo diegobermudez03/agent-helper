@@ -51,8 +51,11 @@ type Config struct {
 	// redirecciones a otro sitio).
 	Client *http.Client
 	// Catalog reemplaza el catálogo revisado (pruebas); nil = Builtin().
-	Catalog   []Entry
-	Installer Installer
+	Catalog []Entry
+	// Unavailable reemplaza la lista de servicios que aún no se pueden
+	// conectar (pruebas); nil = BuiltinUnavailable().
+	Unavailable []Unavailable
+	Installer   Installer
 }
 
 // Connectors da mcp_search y mcp_propose. Vive lo que el motor: recuerda los
@@ -77,11 +80,38 @@ func New(cfg Config) *Connectors {
 	if cfg.Catalog == nil {
 		cfg.Catalog = Builtin()
 	}
+	if cfg.Unavailable == nil {
+		cfg.Unavailable = BuiltinUnavailable()
+	}
 	return &Connectors{cfg: cfg, seen: map[string]regServer{}}
 }
 
 // Catalog es el catálogo revisado.
 func (c *Connectors) Catalog() []Entry { return slices.Clone(c.cfg.Catalog) }
+
+// Unavailable es la lista de servicios que aún no se pueden conectar.
+func (c *Connectors) Unavailable() []Unavailable { return slices.Clone(c.cfg.Unavailable) }
+
+// unavailableFor devuelve los servicios no disponibles que buscó la IA, y
+// unavailableByName el que nombra un id.
+func (c *Connectors) unavailableFor(q string) []Unavailable {
+	var out []Unavailable
+	for _, u := range c.cfg.Unavailable {
+		if missingScore(u, q) > 0 {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (c *Connectors) unavailableByName(id string) (Unavailable, bool) {
+	for _, u := range c.cfg.Unavailable {
+		if strings.EqualFold(u.Name, id) {
+			return u, true
+		}
+	}
+	return Unavailable{}, false
+}
 
 // SearchArgs son los argumentos de mcp_search.
 type SearchArgs struct {
@@ -179,6 +209,10 @@ func (c *Connectors) search(ctx context.Context, a SearchArgs) (tools.Output, er
 		p := planFromEntry(h.e)
 		writeResult(&b, p, have[strings.ToLower(p.Name)])
 	}
+	missing := c.unavailableFor(q)
+	for _, u := range missing {
+		fmt.Fprintf(&b, "- %s by %s: NOT AVAILABLE in this app yet. %s\n", u.Title, u.Publisher, u.Note)
+	}
 	out := tools.Output{}
 	if c.cfg.Registry != RegistryOff {
 		servers, err := searchRegistry(ctx, c.cfg.Client, c.cfg.Registry, q)
@@ -204,9 +238,15 @@ func (c *Connectors) search(ctx context.Context, a SearchArgs) (tools.Output, er
 			fmt.Fprintf(&b, "(%d more in the registry need a setup this engine cannot do yet.)\n", skipped)
 		}
 	}
-	if found == 0 {
+	if len(missing) > 0 {
+		b.WriteString("Do not promise a service marked NOT AVAILABLE; tell the user why, and offer another way (files they export, copy and paste) if it helps. Registry servers for it are unofficial and NOT reviewed: offer one only if the user asks, and say so.\n")
+	}
+	switch {
+	case found == 0 && len(missing) > 0:
+		// Lo que hay que hacer ya está dicho arriba.
+	case found == 0:
 		b.WriteString("None found. If the user knows the server's URL or its command, mcp_propose takes url or command. Otherwise tell the user it is not available.\n")
-	} else {
+	default:
 		b.WriteString(`Offer one with mcp_propose {"id":"<id>","purpose":"<why>"}: the user approves it in the panel (and signs in), then use it with mcp_list and mcp_call. Prefer reviewed ones; if you offer one that is not reviewed, say so.` + "\n")
 	}
 	out.Text = b.String()
@@ -311,6 +351,9 @@ func (c *Connectors) prepare(ctx context.Context, a ProposeArgs) (*Plan, error) 
 				p, ok = planFromEntry(e), true
 				break
 			}
+		}
+		if u, no := c.unavailableByName(id); !ok && no {
+			return nil, fmt.Errorf("%s is not available in this app yet: %s Tell the user so", u.Title, u.Note)
 		}
 		if !ok {
 			s, found, err := c.lookup(ctx, id)

@@ -295,4 +295,7 @@ func TestSearchAndProposeFromRegistry(t *testing.T) {
 	if len(cat.Entries) < 5 || cat.Entries[0].Name != "notion" || cat.Entries[0].Needs != "login" {
 		t.Fatalf("catalog %+v", cat.Entries)
 	}
+	if !slices.ContainsFunc(cat.Unavailable, func(u api.CatalogUnavailable) bool { return u.Name == "google" && u.Reason != "" && u.Docs != "" }) {
+		t.Fatalf("catalog unavailable %+v", cat.Unavailable)
+	}
 }

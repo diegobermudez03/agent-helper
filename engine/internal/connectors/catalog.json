@@ -6,6 +6,30 @@
     "keywords": "notes wiki docs pages database notas páginas"
   },
   {
+    "name": "canva", "title": "Canva", "publisher": "Canva", "kind": "remote", "transport": "http", "url": "https://mcp.canva.com/mcp", "needs": "login",
+    "summary": "Crear y editar diseños, buscar en tus diseños y carpetas, y exportarlos a PDF, PNG o PowerPoint.",
+    "sees": "Tus diseños, carpetas, recursos y kits de marca de Canva, y los comentarios de esos diseños.", "docs": "https://www.canva.dev/docs/mcp/",
+    "keywords": "design graphic presentation poster flyer social media slides diseño gráfico presentación cartel folleto redes sociales diapositivas"
+  },
+  {
+    "name": "trello", "title": "Trello", "publisher": "Atlassian", "kind": "remote", "transport": "http", "url": "https://mcp.trello.com/v1", "needs": "login",
+    "summary": "Ver y ordenar tableros, listas y tarjetas: crear y mover tarjetas, listas de verificación y comentarios.",
+    "sees": "Los espacios de trabajo de Trello que elijas al iniciar sesión, con sus tableros, tarjetas y comentarios.", "docs": "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/",
+    "keywords": "tasks board kanban cards todo project tareas tablero tarjetas pendientes proyecto"
+  },
+  {
+    "name": "todoist", "title": "Todoist", "publisher": "Doist", "kind": "remote", "transport": "http", "url": "https://ai.todoist.net/mcp", "needs": "login",
+    "summary": "Consultar, crear y completar tareas y proyectos de tu lista de Todoist.",
+    "sees": "Las tareas, proyectos y etiquetas de tu cuenta de Todoist.", "docs": "https://github.com/Doist/todoist-ai",
+    "keywords": "tasks todo list reminders to-do tareas pendientes recordatorios lista"
+  },
+  {
+    "name": "miro", "title": "Miro", "publisher": "Miro", "kind": "remote", "transport": "http", "url": "https://mcp.miro.com/", "needs": "login",
+    "summary": "Leer y crear tableros de Miro: diagramas, notas adhesivas y comentarios.",
+    "sees": "Los tableros del equipo de Miro que elijas al iniciar sesión, con su contenido y comentarios.", "docs": "https://developers.miro.com/docs/miro-mcp",
+    "keywords": "whiteboard diagram brainstorm sticky notes board pizarra diagrama lluvia de ideas notas tablero"
+  },
+  {
     "name": "linear", "title": "Linear", "publisher": "Linear", "kind": "remote", "transport": "http", "url": "https://mcp.linear.app/mcp", "needs": "login",
     "summary": "Consultar y crear incidencias, proyectos y comentarios en Linear.",
     "sees": "Las incidencias, proyectos y equipos de tu espacio de Linear.", "docs": "https://linear.app/docs/mcp",
@@ -15,7 +39,7 @@
     "name": "sentry", "title": "Sentry", "publisher": "Sentry", "kind": "remote", "transport": "http", "url": "https://mcp.sentry.dev/mcp", "needs": "login",
     "summary": "Revisar errores y problemas de tus proyectos en Sentry.",
     "sees": "Los errores, eventos y proyectos de tus organizaciones de Sentry.", "docs": "https://docs.sentry.io/product/sentry-mcp/",
-    "keywords": "errors monitoring crashes errores"
+    "keywords": "errors monitoring crashes logs errores registros"
   },
   {
     "name": "context7", "title": "Context7", "publisher": "Upstash", "kind": "remote", "transport": "http", "url": "https://mcp.context7.com/mcp", "needs": "none",

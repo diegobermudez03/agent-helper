@@ -39,12 +39,33 @@ type Entry struct {
 	Keywords string `json:"keywords,omitempty"`
 }
 
+// Unavailable es un servicio muy pedido que aún no se puede conectar desde
+// Agent Helper (TASK-057): no tiene servidor oficial o su inicio de sesión
+// exige algo que el motor no hace (crear una app, una licencia de empresa).
+// Está en la lista para que mcp_search lo diga y la IA no lo prometa, y el
+// panel lo muestre con el motivo.
+type Unavailable struct {
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Publisher string `json:"publisher"`
+	// Reason es el motivo para el panel (en español).
+	Reason string `json:"reason"`
+	// Note es el motivo para la IA (en inglés, como el resto del protocolo).
+	Note     string `json:"note"`
+	Docs     string `json:"docs,omitempty"`
+	Keywords string `json:"keywords,omitempty"`
+}
+
 //go:embed catalog.json
 var catalogJSON []byte
+
+//go:embed unavailable.json
+var unavailableJSON []byte
 
 var (
 	builtinOnce sync.Once
 	builtin     []Entry
+	missing     []Unavailable
 )
 
 // Builtin es el catálogo revisado que trae el motor. Ninguno viene
@@ -55,8 +76,17 @@ func Builtin() []Entry {
 		if err := json.Unmarshal(catalogJSON, &builtin); err != nil {
 			panic("connectors: catalog.json: " + err.Error())
 		}
+		if err := json.Unmarshal(unavailableJSON, &missing); err != nil {
+			panic("connectors: unavailable.json: " + err.Error())
+		}
 	})
 	return append([]Entry(nil), builtin...)
+}
+
+// BuiltinUnavailable es la lista de servicios que aún no se pueden conectar.
+func BuiltinUnavailable() []Unavailable {
+	Builtin()
+	return append([]Unavailable(nil), missing...)
 }
 
 // fold pasa a minúsculas y quita tildes, para comparar búsquedas.
@@ -67,24 +97,36 @@ func fold(s string) string {
 var accents = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n", "à", "a", "è", "e", "ò", "o", "ç", "c")
 
 // matchScore puntúa una entrada del catálogo para la búsqueda: el nombre o
-// el título valen más que la descripción. 0 = no coincide.
+// el título valen más que la descripción. Las palabras de menos de tres
+// letras no cuentan. 0 = no coincide.
 func matchScore(e Entry, query string) int {
+	return score(e.Name, e.Title, e.Publisher+" "+e.Summary+" "+e.Keywords, query)
+}
+
+// missingScore puntúa un servicio no disponible, como matchScore.
+func missingScore(u Unavailable, query string) int {
+	return score(u.Name, u.Title, u.Publisher+" "+u.Keywords, query)
+}
+
+func score(name, title, text, query string) int {
 	words := strings.Fields(fold(query))
 	if len(words) == 0 {
 		return 0
 	}
-	name, title := fold(e.Name), fold(e.Title)
-	text := fold(e.Publisher + " " + e.Summary + " " + e.Keywords)
-	score := 0
+	name, title, text = fold(name), fold(title), fold(text)
+	n := 0
 	for _, w := range words {
+		if len([]rune(w)) < 3 {
+			continue // "de", "an", "la": coinciden con casi todo
+		}
 		switch {
 		case name == w || title == w:
-			score += 10
+			n += 10
 		case strings.Contains(name, w) || strings.Contains(title, w):
-			score += 5
+			n += 5
 		case strings.Contains(text, w):
-			score++
+			n++
 		}
 	}
-	return score
+	return n
 }
