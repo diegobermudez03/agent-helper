@@ -100,6 +100,9 @@ type harness struct {
 	events         []Event
 	eventsMu       sync.Mutex
 	opened         []string // raíces que recibió OpenEnv
+	// procs, si no es nil, da procesos en segundo plano a run_command
+	// (TASK-054).
+	procs *command.Procs
 }
 
 func newHarness(t *testing.T, replies ...string) *harness {
@@ -165,7 +168,8 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 		Run: func(context.Context, json.RawMessage) (tools.Output, error) {
 			return tools.Output{Text: strings.Repeat("ñ", 6000)}, nil
 		}})
-	cmds, err := command.New(command.Config{Workdir: p.Workdir, Home: h.root, OutputDir: filepath.Join(filepath.Dir(h.dbPath), "outputs"), Shell: "/bin/sh"})
+	cmds, err := command.New(command.Config{Workdir: p.Workdir, Home: h.root, OutputDir: filepath.Join(filepath.Dir(h.dbPath), "outputs"), Shell: "/bin/sh",
+		Procs: h.procs, RunID: p.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +179,11 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 	if err := httpreq.New(httpreq.Config{}).Register(reg); err != nil {
 		return nil, err
 	}
-	return &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}, nil
+	env := &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
+	if h.procs != nil {
+		env.Notices = func() string { return h.procs.TakeNotices(p.ID) }
+	}
+	return env, nil
 }
 
 func (h *harness) write(name, content string) {

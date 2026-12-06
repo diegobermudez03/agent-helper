@@ -15,3 +15,8 @@ func killGroup(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+// killOrphan: en Windows falta (Job Objects, TASK-043).
+func killOrphan(int, int64) bool { return false }
+
+func procStartTime(int) (int64, bool) { return 0, false }

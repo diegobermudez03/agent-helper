@@ -114,7 +114,12 @@ type Env struct {
 	// proyecto o en su cwd. Si es nil,
 	// run_command se ejecuta como una herramienta más del registro.
 	Commander Commander
-	Close     func() error
+	// Notices devuelve, una sola vez, los avisos del motor para la IA que
+	// no son de una acción (un proceso en segundo plano terminó solo o lo
+	// detuvo el usuario, TASK-054). Van en el siguiente resultado. Puede
+	// ser nil.
+	Notices func() string
+	Close   func() error
 }
 
 // Config configura el Runner.
@@ -1626,6 +1631,9 @@ func (d *driver) setAction(a *store.Action, to store.ActionState) error {
 }
 
 func (d *driver) done(a *store.Action, res protocol.ToolResult) error {
+	if res.Notice == "" && d.env.Notices != nil {
+		res.Notice = d.env.Notices()
+	}
 	expect := a.State
 	a.State, a.Result = store.ActionDone, mustJSON(res)
 	if err := d.st.SaveAction(d.bg, a, expect); err != nil {

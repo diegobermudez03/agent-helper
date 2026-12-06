@@ -96,14 +96,21 @@ type ToolResult struct {
 	DurationMS int64  `json:"duration_ms,omitempty"`
 	Cwd        string `json:"cwd,omitempty"`
 	OutputID   string `json:"output_id,omitempty"`
-	Output     string `json:"output,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Truncated  bool   `json:"truncated,omitempty"`
+	// Proceso en segundo plano (TASK-054): su id y si sigue corriendo.
+	ProcessID string `json:"process_id,omitempty"`
+	Running   bool   `json:"running,omitempty"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 	// More son los argumentos de read_more para leer el resto de un
 	// resultado recortado.
 	More *tools.More `json:"more,omitempty"`
 	// Reason es el motivo que escribió el usuario al rechazar la acción.
 	Reason string `json:"reason,omitempty"`
+	// Notice es un aviso del motor que no es de esta acción: un proceso en
+	// segundo plano terminó sin que la IA lo pidiera (TASK-054). Va en el
+	// primer resultado después de que pasó.
+	Notice string `json:"notice,omitempty"`
 }
 
 // SetCommand copia al resultado los datos de un comando.
@@ -112,6 +119,7 @@ func (r *ToolResult) SetCommand(c *tools.CommandResult) {
 		return
 	}
 	r.ExitCode, r.TimedOut, r.DurationMS, r.Cwd, r.OutputID = c.ExitCode, c.TimedOut, c.DurationMS, c.Cwd, c.OutputID
+	r.ProcessID, r.Running = c.ProcessID, c.Running
 }
 
 // Catalog es lo que el protocolo necesita del registro de herramientas.

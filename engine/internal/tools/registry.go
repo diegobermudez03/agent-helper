@@ -119,6 +119,10 @@ type CommandResult struct {
 	// Cwd es la carpeta en que corrió, como la ve la IA.
 	Cwd      string
 	OutputID string
+	// ProcessID es el proceso en segundo plano (TASK-054); Running dice si
+	// sigue corriendo.
+	ProcessID string
+	Running   bool
 }
 
 // ExternalError es un error cuyo texto trae contenido externo (p. ej. el

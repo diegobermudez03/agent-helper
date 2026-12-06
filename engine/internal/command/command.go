@@ -107,7 +107,12 @@ type Config struct {
 	// shell lea el perfil: en macOS, path_helper de /etc/zprofile reordena el
 	// PATH y las dejaría detrás de /usr/bin.
 	PathFirst []string
-	Now       func() time.Time
+	// Procs guarda los procesos en segundo plano de todo el motor
+	// (TASK-054); RunID es la tarea dueña de los que lance este Runner.
+	// Sin Procs, run_command con background da un error.
+	Procs *Procs
+	RunID string
+	Now   func() time.Time
 }
 
 // Runner ejecuta comandos, uno a la vez.
@@ -197,6 +202,11 @@ type Args struct {
 	Command        string `json:"command"`
 	Cwd            string `json:"cwd"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Background deja el comando corriendo (TASK-054): Run vuelve tras
+	// WaitSeconds (o antes, si termina) con el process_id.
+	// WaitSeconds nil = DefaultStartWait; 0 = volver enseguida.
+	Background  bool `json:"background"`
+	WaitSeconds *int `json:"wait_seconds"`
 }
 
 // Plan es una llamada validada, lista para aprobar. Se guarda con la acción;
@@ -206,6 +216,11 @@ type Plan struct {
 	Dir            string `json:"dir"` // absoluta
 	ShownDir       string `json:"shown_dir"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Background: queda corriendo; WaitSeconds es la espera antes de
+	// devolver la primera salida (TASK-054). Sin tiempo límite: vive hasta
+	// que termine, la IA o el usuario lo detengan o termine la tarea.
+	Background  bool `json:"background,omitempty"`
+	WaitSeconds int  `json:"wait_seconds,omitempty"`
 	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
 	// el comando o prefijo permitido, su tipo y su alcance ("run" o
 	// "project"). Vacío si no la hubo.
@@ -213,7 +228,9 @@ type Plan struct {
 	RuleMatch string `json:"rule_match,omitempty"`
 	RuleScope string `json:"rule_scope,omitempty"`
 
-	// Después de ejecutar. ExitCode es nil si venció o se detuvo.
+	// Después de ejecutar. ExitCode es nil si venció o se detuvo, o si
+	// sigue en segundo plano (ProcessID).
+	ProcessID  string `json:"process_id,omitempty"`
 	OutputID   string `json:"output_id,omitempty"`
 	ExitCode   *int   `json:"exit_code,omitempty"`
 	TimedOut   bool   `json:"timed_out,omitempty"`
@@ -222,7 +239,7 @@ type Plan struct {
 
 // Result son los datos del comando ejecutado para el resultado de la IA.
 func (p *Plan) Result() *tools.CommandResult {
-	return &tools.CommandResult{ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Cwd: p.ShownDir, OutputID: p.OutputID}
+	return &tools.CommandResult{ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Cwd: p.ShownDir, OutputID: p.OutputID, ProcessID: p.ProcessID}
 }
 
 // Prepare valida los argumentos y resuelve la carpeta: cwd relativa a la
@@ -247,6 +264,16 @@ func (r *Runner) Prepare(a Args) (*Plan, error) {
 	dir, err := r.resolveDir(a.Cwd, r.cfg.Workdir)
 	if err != nil {
 		return nil, err
+	}
+	if a.Background {
+		wait := DefaultStartWait
+		if a.WaitSeconds != nil {
+			wait = time.Duration(*a.WaitSeconds) * time.Second
+		}
+		if wait < 0 || wait > MaxWait {
+			return nil, errf(KindInvalid, "wait_seconds must be between 0 and %d", int(MaxWait/time.Second))
+		}
+		return &Plan{Command: a.Command, Dir: dir, ShownDir: r.Shown(dir), Background: true, WaitSeconds: int(wait / time.Second)}, nil
 	}
 	return &Plan{Command: a.Command, Dir: dir, ShownDir: r.Shown(dir), TimeoutSeconds: int(timeout / time.Second)}, nil
 }
@@ -312,6 +339,9 @@ func (r *Runner) Run(ctx context.Context, p *Plan) (tools.Output, error) {
 	if fi, err := os.Stat(p.Dir); err != nil || !fi.IsDir() {
 		return tools.Output{}, errf(KindNotFound, "folder %s does not exist anymore", p.ShownDir)
 	}
+	if p.Background {
+		return r.runBackground(ctx, p)
+	}
 	id, f, err := r.newOutput()
 	if err != nil {
 		return tools.Output{}, err
@@ -366,10 +396,12 @@ func script(command string, pathFirst []string) string {
 // shQuote cita para sh entre comillas simples.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func (r *Runner) execute(ctx context.Context, p *Plan, c *capture) (result, error) {
+// start lanza el plan en un grupo de procesos propio, con la salida (y los
+// errores) en una tubería. Quien llama lee pr y espera a cmd.
+func (r *Runner) start(p *Plan) (*exec.Cmd, *os.File, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return result{}, errf(KindIO, "could not start the command")
+		return nil, nil, errf(KindIO, "could not start the command")
 	}
 	args := []string{"-c", script(p.Command, r.cfg.PathFirst)}
 	if r.cfg.Login {
@@ -382,13 +414,21 @@ func (r *Runner) execute(ctx context.Context, p *Plan, c *capture) (result, erro
 	cmd.Stderr = pw
 	// Stdin queda en /dev/null: un comando que pida datos recibe fin de archivo.
 	newProcessGroup(cmd)
-	start := r.cfg.Now()
 	if err := cmd.Start(); err != nil {
 		pr.Close()
 		pw.Close()
-		return result{}, errf(KindIO, "could not start the shell: %s", sanitizeStartErr(err))
+		return nil, nil, errf(KindIO, "could not start the shell: %s", sanitizeStartErr(err))
 	}
 	pw.Close()
+	return cmd, pr, nil
+}
+
+func (r *Runner) execute(ctx context.Context, p *Plan, c *capture) (result, error) {
+	start := r.cfg.Now()
+	cmd, pr, err := r.start(p)
+	if err != nil {
+		return result{}, err
+	}
 
 	readDone := make(chan struct{})
 	go func() {
@@ -492,8 +532,9 @@ func (r *Runner) prune(keep string) {
 		}
 	}
 	// os.ReadDir devuelve los nombres ordenados.
+	live := r.cfg.Procs.liveOutputs()
 	for i := 0; i < len(ids)-KeepOutputs; i++ {
-		if ids[i] != keep {
+		if ids[i] != keep && !live[ids[i]] {
 			os.Remove(filepath.Join(r.cfg.OutputDir, ids[i]+".log"))
 		}
 	}
@@ -510,13 +551,15 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 	return []tools.Definition{
 		{
 			Name: Tool,
-			Description: "Run a terminal command on the user's computer with their shell: pipes, redirections and && work. " +
-				"Use it to run, test, debug or inspect anything (python3 app.py, npm test, git status, curl …). Every command starts in the project folder (or cwd); a cd does not carry over to the next command. " +
-				"Stdin is empty: avoid interactive commands. The result has exit_code (or timed_out), duration_ms, cwd and the output; long output keeps its first and last lines and \"more\" reads the rest.",
+			Description: "Run a terminal command on the user's computer with their shell: pipes, redirections and && work. Every command starts in the project folder (or cwd). " +
+				"Stdin is empty: avoid interactive commands. The result has exit_code (or timed_out), duration_ms, cwd and the output; long output keeps its first and last lines and \"more\" reads the rest. " +
+				"background: true keeps a server or watcher running: you get process_id and the output of its first wait_seconds (default 5); it runs until process_stop or the end of the task.",
 			Params: &tools.Schema{Type: "object", Required: []string{"command"}, Properties: map[string]*tools.Schema{
 				"command":         {Type: "string", Description: "The command, exactly as typed in a terminal.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxCommandBytes)},
 				"cwd":             {Type: "string", Description: "Folder to run in: relative to the project folder, absolute, or ~/… Default: the project folder.", MaxLength: tools.Ptr(4096)},
 				"timeout_seconds": {Type: "integer", Description: "Kill the command after this many seconds. Default 120.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxTimeout / time.Second))},
+				"background":      {Type: "boolean", Description: "Keep it running in the background (no timeout)."},
+				"wait_seconds":    {Type: "integer", Description: "With background: seconds to wait for its first output. Default 5.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxWait / time.Second))},
 			}},
 			SideEffects: true,
 			Class:       tools.ClassCommand,
@@ -532,6 +575,24 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 				"end_line":   {Type: "integer", Description: "Last line to return, inclusive.", Minimum: tools.Ptr(1.0)},
 			}},
 			Run: tools.Typed(r.ReadOutput),
+		},
+		{
+			Name:        ProcessReadTool,
+			Description: "New output of a background process and whether it still runs.",
+			Params: &tools.Schema{Type: "object", Required: []string{"process_id"}, Properties: map[string]*tools.Schema{
+				"process_id":   {Type: "string", Description: "The process_id from run_command.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(16)},
+				"start_line":   {Type: "integer", Description: "Read from this line instead of the new output.", Minimum: tools.Ptr(1.0)},
+				"wait_seconds": {Type: "integer", Description: "First wait up to this many seconds for it to end.", Minimum: tools.Ptr(0.0), Maximum: tools.Ptr(float64(MaxWait / time.Second))},
+			}},
+			Run: tools.Typed(r.ReadProcess),
+		},
+		{
+			Name:        ProcessStopTool,
+			Description: "Stop a background process and its children.",
+			Params: &tools.Schema{Type: "object", Required: []string{"process_id"}, Properties: map[string]*tools.Schema{
+				"process_id": {Type: "string", Description: "The process_id from run_command.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(16)},
+			}},
+			Run: tools.Typed(r.StopProcess),
 		},
 	}
 }
@@ -550,7 +611,7 @@ func (r *Runner) Execute(ctx context.Context, a Args) (tools.Output, error) {
 	return out, err
 }
 
-// Register añade las dos herramientas con el manejador directo.
+// Register añade las herramientas con el manejador directo de run_command.
 func (r *Runner) Register(reg *tools.Registry) error {
 	for _, d := range r.Definitions(tools.Typed(r.Execute)) {
 		if err := reg.Register(d); err != nil {

@@ -54,7 +54,7 @@ func (r *Runner) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output
 				return tools.Output{}, err
 			}
 		}
-		line, cut, err := readLine(br)
+		line, cut, _, err := readLine(br)
 		if err != nil {
 			break
 		}
@@ -91,10 +91,11 @@ func (r *Runner) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output
 }
 
 // readLine lee una línea sin el salto final. Si supera ReadLineBytes la
-// recorta sin partir una runa.
-func readLine(br *bufio.Reader) (string, bool, error) {
+// recorta sin partir una runa. nl dice si la línea terminaba en salto (la
+// última de un archivo que se sigue escribiendo puede no tenerlo).
+func readLine(br *bufio.Reader) (line string, cut, nl bool, err error) {
 	var buf []byte
-	cut, read := false, false
+	read := false
 	for {
 		chunk, err := br.ReadSlice('\n')
 		if len(chunk) > 0 {
@@ -109,8 +110,9 @@ func readLine(br *bufio.Reader) (string, bool, error) {
 			continue
 		}
 		if err != nil && !read {
-			return "", false, err
+			return "", false, false, err
 		}
+		nl = len(chunk) > 0 && chunk[len(chunk)-1] == '\n'
 		s := strings.TrimSuffix(strings.TrimSuffix(string(buf), "\n"), "\r")
 		if len(s) > ReadLineBytes {
 			s, cut = s[:ReadLineBytes], true
@@ -118,6 +120,6 @@ func readLine(br *bufio.Reader) (string, bool, error) {
 		if cut {
 			s = trimPartialRune(s)
 		}
-		return s, cut, nil
+		return s, cut, nl, nil
 	}
 }

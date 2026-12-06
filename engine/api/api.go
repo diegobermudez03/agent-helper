@@ -87,8 +87,11 @@ const (
 	MethodRunsDecideAll = "runs.decide_all"
 	MethodRunsResolve   = "runs.resolve"
 	MethodRunsCancel    = "runs.cancel"
-	MethodRunsResume    = "runs.resume"
-	MethodRunsReply     = "runs.reply"
+	// MethodRunsStopProcess detiene un proceso en segundo plano de la tarea
+	// (TASK-054): el botón "Detener" del panel.
+	MethodRunsStopProcess = "runs.stop_process"
+	MethodRunsResume      = "runs.resume"
+	MethodRunsReply       = "runs.reply"
 	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
 	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
 	MethodRunsMessageTooLong = "runs.message_too_long"
@@ -740,6 +743,10 @@ type Command struct {
 	Dir            string `json:"dir"`
 	ShownDir       string `json:"shown_dir"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Background: queda corriendo en segundo plano (TASK-054); ProcessID es
+	// su id una vez lanzado.
+	Background bool   `json:"background,omitempty"`
+	ProcessID  string `json:"process_id,omitempty"`
 	// Tras ejecutarse: código de salida (ausente si venció o se detuvo; -1
 	// si lo mató una señal) y duración. Cada comando empieza en Dir: la
 	// terminal no guarda la carpeta entre comandos (TASK-051).
@@ -848,6 +855,32 @@ type RunDetail struct {
 	ContractErrors int `json:"contract_errors"`
 	// Handoffs son los cambios de conversación del proveedor en el ciclo.
 	Handoffs []Handoff `json:"handoffs,omitempty"`
+	// Processes son los procesos en segundo plano de la tarea (TASK-054),
+	// del más antiguo al más nuevo. Al terminar la tarea mueren y la lista
+	// queda vacía.
+	Processes []Process `json:"processes,omitempty"`
+}
+
+// Process es un proceso en segundo plano que lanzó la IA con run_command.
+type Process struct {
+	ID      string `json:"id"`
+	Command string `json:"command"`
+	// ShownDir es la carpeta como la ve la IA.
+	ShownDir  string `json:"shown_dir"`
+	StartedAt int64  `json:"started_at"`
+	Running   bool   `json:"running"`
+	// Tras terminar: código de salida (ausente si lo detuvieron; -1 si lo
+	// mató una señal) o quién lo detuvo: ai, user, task_end,
+	// engine_stopped o engine_restarted.
+	ExitCode  *int   `json:"exit_code,omitempty"`
+	StoppedBy string `json:"stopped_by,omitempty"`
+	EndedAt   int64  `json:"ended_at,omitempty"`
+}
+
+// StopProcessParams son los parámetros de runs.stop_process.
+type StopProcessParams struct {
+	RunID     string `json:"run_id"`
+	ProcessID string `json:"process_id"`
 }
 
 // DecideParams son los parámetros de runs.decide.

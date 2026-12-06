@@ -34,3 +34,26 @@ func signalGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	// Con Setpgid el id del grupo es el pid del líder.
 	_ = syscall.Kill(-cmd.Process.Pid, sig)
 }
+
+// killOrphan mata el grupo de un proceso en segundo plano que dejó vivo un
+// motor anterior (TASK-054). Si el líder sigue vivo, antes comprueba que es
+// el mismo proceso (hora de inicio, si se conoce) y que sigue siendo líder
+// de su grupo: un pid reutilizado por otro programa no se toca. Si el líder
+// murió, el grupo solo puede ser el suyo (un pid no se reutiliza mientras
+// exista un grupo con ese número). Dice si había algo que matar.
+func killOrphan(pid int, start int64) bool {
+	if pid <= 1 {
+		return false
+	}
+	if syscall.Kill(pid, 0) == nil {
+		if now, ok := procStartTime(pid); ok && start != 0 && now != start {
+			return false
+		}
+		if pg, err := syscall.Getpgid(pid); err != nil || pg != pid {
+			return false
+		}
+	} else if syscall.Kill(-pid, 0) != nil {
+		return false
+	}
+	return syscall.Kill(-pid, syscall.SIGKILL) == nil
+}

@@ -123,6 +123,10 @@ type Service struct {
 	xfers transfers
 	// maps guarda el mapa de la carpeta de cada proyecto (TASK-052).
 	maps folderMaps
+	// procs son los procesos en segundo plano de las tareas (TASK-054);
+	// procWG espera a los que se detienen al terminar una tarea.
+	procs  *command.Procs
+	procWG sync.WaitGroup
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
@@ -176,9 +180,11 @@ func New(cfg Config) *Service {
 		hostEnv = hostEnvText(cfg.PyEnv, cfg.NodeEnv)
 	}
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf})
+	s.procs = command.NewProcs(filepath.Join(cfg.DataDir, "procs"), cfg.Logf)
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store)),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
+		OnEvent:  s.onEvent,
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 		HostEnv:  hostEnv,
@@ -202,6 +208,11 @@ func New(cfg Config) *Service {
 // quedaron en marcha (created o running) cuando el motor se detuvo.
 func (s *Service) Start(ctx context.Context) error {
 	s.ctx = ctx
+	// Antes de reanudar nada: matar lo que dejó vivo un motor anterior.
+	s.procs.Reap(func(runID string) bool {
+		r, err := s.cfg.Store.GetRun(ctx, runID)
+		return err == nil && !r.State.Terminal()
+	})
 	pending, err := s.cfg.Store.RunsInState(ctx, store.RunCreated, store.RunRunning)
 	if err != nil {
 		return err
@@ -234,6 +245,8 @@ func (s *Service) Start(ctx context.Context) error {
 // los servidores MCP.
 func (s *Service) Wait() {
 	s.wg.Wait()
+	s.procWG.Wait()
+	s.procs.Close()
 	s.mcp.Close()
 	s.closeAuthFlows()
 	if s.cfg.PyEnv != nil {
@@ -241,6 +254,32 @@ func (s *Service) Wait() {
 	}
 	s.envWG.Wait()
 	s.cfg.NodeEnv.Wait()
+}
+
+// onEvent recibe el progreso de las ejecuciones: al terminar una tarea
+// (completada, fallida o cancelada) mueren sus procesos en segundo plano
+// (TASK-054).
+func (s *Service) onEvent(e run.Event) {
+	if e.Kind != run.EventState || !e.Run.State.Terminal() {
+		return
+	}
+	s.procWG.Add(1)
+	go func() {
+		defer s.procWG.Done()
+		s.procs.StopRun(e.Run.ID)
+	}()
+}
+
+// stopProcess detiene un proceso en segundo plano a pedido del usuario.
+func (s *Service) stopProcess(ctx context.Context, p api.StopProcessParams) (struct{}, error) {
+	if _, err := s.cfg.Store.GetRun(ctx, p.RunID); err != nil {
+		return struct{}{}, err
+	}
+	if err := s.procs.Stop(p.RunID, p.ProcessID); err != nil {
+		return struct{}{}, invalid("%v", err)
+	}
+	s.cfg.Logf("run %s: the user stopped background process %s", p.RunID, p.ProcessID)
+	return struct{}{}, nil
 }
 
 // modelFor usa el proveedor del chat de la ejecución.
@@ -328,6 +367,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodPermissionsRemoveRule: handle(s.removeRule),
 		api.MethodRunsResolve:           handle(s.resolve),
 		api.MethodRunsCancel:            handle(s.cancel),
+		api.MethodRunsStopProcess:       handle(s.stopProcess),
 		api.MethodRunsResume:            handle(s.resume),
 		api.MethodRunsReply:             handle(s.reply),
 		api.MethodRunsMessageTooLong:    handle(s.messageTooLong),
@@ -818,6 +858,14 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	for _, a := range acts {
 		out.Actions = append(out.Actions, actionOut(a))
 	}
+	for _, p := range s.procs.List(r.ID) {
+		v := api.Process{ID: p.ID, Command: p.Command, ShownDir: p.Cwd, StartedAt: p.StartedAt.UnixMilli(), Running: p.Running,
+			ExitCode: p.ExitCode, StoppedBy: p.StoppedBy}
+		if !p.EndedAt.IsZero() {
+			v.EndedAt = p.EndedAt.UnixMilli()
+		}
+		out.Processes = append(out.Processes, v)
+	}
 	return out, nil
 }
 
@@ -838,6 +886,7 @@ func actionOut(a store.Action) api.Action {
 	if a.Tool == run.CommandTool {
 		if p, err := run.CommandPlanOf(a); err == nil {
 			out.Command = &api.Command{Command: p.Command, Dir: p.Dir, ShownDir: p.ShownDir, TimeoutSeconds: p.TimeoutSeconds,
+				Background: p.Background, ProcessID: p.ProcessID,
 				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Rule: p.Rule, RuleMatch: p.RuleMatch, RuleScope: p.RuleScope}
 			if a.State == store.ActionAwaitingApproval {
 				trustView(out.Command, a)
@@ -1030,7 +1079,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<proyecto>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, extract, nil, bundledEnv{}, nil)
+	return openEnv(dataDir, "", nil, extract, nil, bundledEnv{}, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -1042,8 +1091,10 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // y el Node incluidos (nil = ninguno; ADR-0031, ADR-0035). attached da los archivos de fuera de
 // la carpeta adjuntados al proyecto (nil = ninguno; ADR-0033): la IA los ve
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
+// procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
+// sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
 func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
-	attached func(context.Context, string) ([]store.Attachment, error)) func(context.Context, store.Run) (*run.Env, error) {
+	attached func(context.Context, string) ([]store.Attachment, error), procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -1077,7 +1128,8 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 			ws.Close()
 			return nil, err
 		}
-		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true}
+		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true,
+			Procs: procs, RunID: r.ID}
 		if dirs := bundled.pathDirs(); len(dirs) > 0 {
 			cc.PathFirst = dirs
 			cc.Env = append(os.Environ(), bundled.vars()...)
@@ -1102,7 +1154,11 @@ func openEnv(dataDir, home string, m *mcp.Manager, extract doctext.Extractor, bi
 			ws.Close()
 			return nil, err
 		}
-		return &run.Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}, nil
+		env := &run.Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
+		if procs != nil {
+			env.Notices = func() string { return procs.TakeNotices(r.ID) }
+		}
+		return env, nil
 	}
 }
 
