@@ -38,12 +38,12 @@ const ALLOWED = new Set([
   'projects.set_memory', 'projects.summary', 'projects.history',
   'projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import',
   'chats.list', 'chats.create',
-  'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.resolve',
+  'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo',
   'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect',
   'host.info', 'support.report', 'metrics.get',
-  'env.status', 'env.repair',
+  'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule',
 ])
 // Configurar un servidor MCP es decidir qué programa ejecuta el motor: solo
 // el panel (página de la extensión) puede hacerlo, nunca un script de
@@ -57,7 +57,7 @@ const ALLOWED = new Set([
 // Y el inicio y cierre de sesión de los conectores remotos (ADR-0036).
 // Exportar e importar proyectos (ADR-0038): el archivo lleva todo el
 // historial, así que la página del proveedor no lo puede pedir.
-const PANEL_ONLY = new Set(['projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair'])
+const PANEL_ONLY = new Set(['projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])

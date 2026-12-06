@@ -67,7 +67,10 @@ const short = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
 function actionLine(a) {
   let result
   if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
+  else if (a.state === 'approved') result = 'aprobado'
   else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
+  // Aprobada junto con otra del paso que falló antes (TASK-053): no se hizo.
+  else if (a.status === 'error' && a.error?.startsWith('Not run: ')) result = 'no se hizo porque falló una acción anterior del paso'
   else if (a.tool === 'apply_patch') result = { ok: a.auto_approved ? 'aplicado sin preguntar' : 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
   else if (a.tool === 'run_command') result = commandResult(a)
   else if (a.effect) result = { ok: a.auto_approved ? 'hecho sin preguntar' : 'aprobado y hecho', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
@@ -81,7 +84,8 @@ function commandResult(a) {
   if (a.status === 'denied') return 'rechazado'
   if (a.status !== 'ok') return 'falló'
   const c = a.command
-  const ran = a.auto_approved ? 'ejecutado sin preguntar' : 'ejecutado'
+  // Un permiso del usuario (regla de confianza, TASK-053) lo aprobó.
+  const ran = c?.rule ? `ejecutado por tu permiso para «${short(c.rule, 60)}${c.rule_match === 'prefix' ? ' …' : ''}»` : a.auto_approved ? 'ejecutado sin preguntar' : 'ejecutado'
   if (c?.timed_out) return 'se pasó del tiempo y se detuvo'
   return c?.exit_code != null && c.exit_code !== 0 ? `${ran}, terminó con código ${c.exit_code}` : ran
 }
@@ -505,20 +509,98 @@ const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.
 // panel vuelva a dibujar la tarjeta.
 const rejecting = new Map()
 
-function approvalCard(run, a) {
+// Lo que muestra una acción que espera aprobación: título, insignia y
+// cuerpo. Lo usan la tarjeta de una acción y la del paso entero.
+function approvalParts(a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
+  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE[e.kind], yes: EFFECT_YES[e.kind], body: effectBody(e) }
+  if (c) {
+    return {
+      kind: 'command', title: 'Ejecutar un comando', badge: 'terminal', yes: 'Ejecutar',
+      body: kids(
+        h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
+        h('pre', { class: 'wrap', name: 'folder' }, c.dir),
+        h('pre', { class: 'wrap', name: 'command' }, c.command),
+        h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.')),
+    }
+  }
+  const stats = `+${p.added} −${p.removed}`
+  if (p.files?.length) {
+    // Parche de varios archivos (TASK-053): una revisión, todo o nada.
+    return {
+      kind: 'patch', title: `Cambiar ${plural(p.files.length, 'archivo', 'archivos')}`, badge: stats, yes: 'Aprobar los cambios',
+      body: kids(
+        h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Se escriben todos o ninguno:'),
+        p.files.map((f, i) => h('details', { class: 'file', name: 'file', 'data-path': f.path, open: i === 0 },
+          h('summary', {}, `${f.create ? 'Crear' : 'Cambiar'} ${f.path} (+${f.added} −${f.removed})`),
+          h('pre', { name: 'diff' }, diffLines(f.diff)),
+          f.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.')))),
+    }
+  }
+  return {
+    kind: 'patch', title: (p.create ? 'Crear ' : 'Cambiar ') + p.path, badge: stats, yes: 'Aprobar el cambio',
+    body: kids(
+      h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
+      h('pre', { name: 'diff' }, diffLines(p.diff)),
+      p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.')),
+  }
+}
+
+// Permitir un comando sin volver a preguntar (TASK-053): el comando exacto o
+// su programa y subcomando, en esa carpeta, hasta terminar la tarea o
+// siempre en el proyecto. El motor arma la regla a partir del comando.
+const TRUST_WHY = {
+  sudo: 'pide permisos de administrador',
+  shell: 'pasa texto a otro intérprete',
+  redirect: 'escribe fuera de la carpeta',
+  guard: 'el agente leyó contenido de fuera',
+}
+const trustChoice = new Map() // actionId → opción elegida (sobrevive al redibujo)
+
+function trustPicker(a, c) {
+  if (!c.trust_exact) {
+    return c.trust_why ? h('p', { class: 'muted small', name: 'trust-why' }, `No se puede dejar permitido: ${TRUST_WHY[c.trust_why] ?? c.trust_why}.`) : null
+  }
+  const opts = [
+    ['', 'Preguntar la próxima vez'],
+    ['exact:run', 'Permitir este comando aquí hasta terminar la tarea'],
+    ['exact:project', 'Permitir este comando aquí siempre en este proyecto'],
+  ]
+  if (c.trust_prefix) {
+    opts.push(['prefix:run', `Permitir «${c.trust_prefix} …» aquí hasta terminar la tarea`],
+      ['prefix:project', `Permitir «${c.trust_prefix} …» aquí siempre en este proyecto`])
+  }
+  const sel = h('select', { name: 'trust' }, opts.map(([v, t]) => h('option', { value: v, selected: (trustChoice.get(a.id) ?? '') === v }, t)))
+  sel.addEventListener('change', () => trustChoice.set(a.id, sel.value))
+  return h('div', { class: 'trust' }, sel,
+    h('p', { class: 'muted small' }, '«Aquí» es la carpeta de arriba. Puedes quitar los permisos en Permisos.'))
+}
+
+function trustParam(a) {
+  const [match, scope] = (trustChoice.get(a.id) ?? '').split(':')
+  return match && scope ? { match, scope } : null
+}
+
+function approvalCard(run, a) {
+  const c = a.command
+  const parts = approvalParts(a)
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
-    for (const b of card.querySelectorAll('button, input')) b.disabled = true
-    status.textContent = yes ? (c ? 'Ejecutando…' : e ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
+    for (const b of card.querySelectorAll('button, input, select')) b.disabled = true
+    status.textContent = yes ? (c ? 'Ejecutando…' : a.effect ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
     const reason = yes ? '' : (rejecting.get(a.id) ?? '').trim()
-    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes, reason })
+    const trust = yes && c ? trustParam(a) : null
+    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes, reason, trust })
     if (err) {
       status.textContent = err
-      for (const b of card.querySelectorAll('button, input')) b.disabled = false
-    } else rejecting.delete(a.id)
+      for (const b of card.querySelectorAll('button, input, select')) b.disabled = false
+    } else {
+      rejecting.delete(a.id)
+      trustChoice.delete(a.id)
+      if (trust) rules.stale = true
+    }
   }
   // Rechazar pide primero un motivo opcional, que la IA recibe con el
   // resultado; el segundo clic (o Enter) rechaza.
@@ -544,30 +626,51 @@ function approvalCard(run, a) {
   })
   // Un comando no tiene los límites de las operaciones de archivos: se
   // muestra el texto exacto y la carpeta, con el aviso (ADR-0021).
-  const card = (e ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': e.kind },
-    h('h2', {}, effectHeading(e), h('span', { class: 'badge' }, EFFECT_BADGE[e.kind])),
-    effectBody(e),
+  const card = h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': parts.kind },
+    h('h2', {}, parts.title, h('span', { class: 'badge' }, parts.badge)),
+    parts.body,
+    c && trustPicker(a, c),
     reasonRow,
-    h('div', { class: 'row grow' }, btn('approve', EFFECT_YES[e.kind], decide(true), 'primary'), deny),
-    status) : c ? h('div', { class: 'card', name: 'approval', 'data-action-id': a.id, 'data-kind': 'command' },
-    h('h2', {}, 'Ejecutar un comando', h('span', { class: 'badge' }, 'terminal')),
-    h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
-    h('pre', { class: 'wrap', name: 'folder' }, c.dir),
-    h('pre', { class: 'wrap', name: 'command' }, c.command),
-    h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.'),
-    reasonRow,
-    h('div', { class: 'row grow' }, btn('approve', 'Ejecutar', decide(true), 'primary'), deny),
-    status) : h('div', { class: 'card', name: 'approval', 'data-action-id': a.id },
-    h('h2', {}, (p.create ? 'Crear ' : 'Cambiar ') + p.path, h('span', { class: 'badge' }, `+${p.added} −${p.removed}`)),
-    h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
-    h('pre', { name: 'diff' }, diffLines(p.diff)),
-    p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.'),
-    reasonRow,
-    h('div', { class: 'row grow' }, btn('approve', 'Aprobar el cambio', decide(true), 'primary'), deny),
-    status))
+    h('div', { class: 'row grow' }, btn('approve', parts.yes, decide(true), 'primary'), deny),
+    status)
   // Pide aprobación porque la IA leyó contenido de fuera (ADR-0029): va
   // arriba de la tarjeta, antes de los botones.
   if (a.guard?.length) card.insertBefore(guardNotice(a.guard), card.children[1])
+  return card
+}
+
+// Varias acciones del mismo paso esperan (TASK-053): se aprueban juntas o se
+// revisan una por una. Las que piden aprobación por la guarda (ADR-0029) van
+// siempre aparte.
+const reviewing = new Set() // runId → el usuario eligió revisar una por una
+
+function batchCard(run, acts) {
+  const status = h('p', { class: 'muted small', name: 'status' })
+  const approveAll = async () => {
+    for (const b of card.querySelectorAll('button')) b.disabled = true
+    status.textContent = 'Aprobando…'
+    const err = await cmd('decideAll', { runId: run.id, actionIds: acts.map((a) => a.id) })
+    if (err) {
+      status.textContent = err
+      for (const b of card.querySelectorAll('button')) b.disabled = false
+    }
+  }
+  const card = h('div', { class: 'card', name: 'batch', 'data-count': acts.length },
+    h('h2', {}, `El agente quiere hacer ${plural(acts.length, 'cosa', 'cosas')}`),
+    h('p', { class: 'muted small' }, 'Se hacen en orden. Si una falla, las siguientes no se hacen. Abre cada una para revisarla.'),
+    h('ol', { class: 'batch', name: 'batch-items' }, acts.map((a) => {
+      const x = approvalParts(a)
+      return h('li', { 'data-action-id': a.id, 'data-kind': x.kind },
+        h('details', {}, h('summary', {}, `${x.title} · ${x.badge}`), x.body))
+    })),
+    h('div', { class: 'row grow' },
+      btn('approve-all', `Aprobar todo (${acts.length})`, approveAll, 'primary'),
+      btn('review-each', 'Revisar una por una', () => {
+        reviewing.add(run.id)
+        lastChatKey = ''
+        renderChat()
+      })),
+    status)
   return card
 }
 
@@ -671,6 +774,14 @@ function stepsBlock(run, isActive) {
   return d
 }
 
+// Las tarjetas de lo que espera aprobación: una por acción, o la del paso
+// entero si esperan dos o más sin guarda.
+function approvals(r, waiting) {
+  const plain = waiting.filter((a) => !a.guard?.length)
+  if (plain.length < 2 || reviewing.has(r.id)) return waiting.map((a) => approvalCard(r, a))
+  return [batchCard(r, plain), ...waiting.filter((a) => a.guard?.length).map((a) => approvalCard(r, a))]
+}
+
 function renderChat() {
   const v = view
   const key = JSON.stringify([v.chatId, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message], undoVersion])
@@ -697,7 +808,7 @@ function renderChat() {
       h('div', { class: 'bubble user', name: 'goal' }, r.goal,
         r.attachments?.length ? h('div', { class: 'chips', name: 'goal-attachments' }, r.attachments.map((a) => h('span', { class: 'chip', title: a }, a.split('/').pop()))) : null),
       stepsBlock(r, isActive),
-      isActive && waiting.map((a) => approvalCard(r, a)),
+      isActive && approvals(r, waiting),
       isActive && unknown.map((a) => resolveCard(r, a)),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
@@ -1283,6 +1394,62 @@ function renderProjectFiles() {
         renderProjectFiles()
       }, 'link')))),
     projectFiles.error && h('p', { class: 'err small', name: 'project-files-error' }, projectFiles.error)))
+}
+
+// Comandos permitidos sin preguntar (reglas de confianza, TASK-053): se crean
+// al aprobar un comando y se quitan aquí.
+const rules = { projectId: '', list: [], stale: true, error: '', loading: false }
+let lastRulesKey = ''
+
+async function refreshRules() {
+  const pid = view?.projectId ?? ''
+  rules.stale = false
+  if (!pid) {
+    Object.assign(rules, { projectId: '', list: [], error: '' })
+  } else {
+    try {
+      const r = await rpc('permissions.rules', { project_id: pid })
+      Object.assign(rules, { projectId: pid, list: r.rules ?? [], error: '' })
+    } catch (err) {
+      // Un motor anterior a TASK-053 no conoce el método: sin lista.
+      Object.assign(rules, { projectId: pid, list: [], error: err.code === 'unknown_method' ? '' : err.message })
+    }
+  }
+  renderRules()
+}
+
+function renderRules() {
+  const pid = view?.projectId ?? ''
+  if (pid !== rules.projectId || rules.stale) {
+    if (!rules.loading) {
+      rules.loading = true
+      refreshRules().finally(() => (rules.loading = false))
+    }
+    return
+  }
+  const key = JSON.stringify([pid, rules.list, rules.error])
+  if (key === lastRulesKey) return
+  lastRulesKey = key
+  const box = $('#trust-rules')
+  if (!pid || (!rules.list.length && !rules.error)) return box.replaceChildren()
+  box.replaceChildren(...kids(
+    h('h3', {}, 'Comandos permitidos sin preguntar'),
+    h('p', { class: 'muted small' }, 'Los permitiste al aprobarlos. Solo valen en su carpeta y nunca después de que el agente lea contenido de fuera.'),
+    h('ul', { class: 'files', name: 'trust-rules' }, rules.list.map((r) => h('li', { 'data-id': r.id, 'data-match': r.match, title: r.dir },
+      h('code', {}, r.command + (r.match === 'prefix' ? ' …' : '')),
+      h('span', { class: 'muted small' }, ` · en ${r.shown_dir === '.' ? 'la carpeta del proyecto' : r.shown_dir} · ${r.run_id ? 'hasta terminar la tarea' : 'siempre'}`), ' ',
+      btn('remove-rule', 'Quitar', async () => {
+        try {
+          await rpc('permissions.remove_rule', { project_id: pid, rule_id: r.id })
+          rules.list = rules.list.filter((x) => x.id !== r.id)
+          rules.error = ''
+        } catch (err) {
+          rules.error = err.message
+        }
+        rules.stale = true
+        renderRules()
+      }, 'link')))),
+    rules.error && h('p', { class: 'err small', name: 'trust-rules-error' }, rules.error)))
 }
 
 // ---- Diagnóstico ---------------------------------------------------------------
@@ -2186,6 +2353,7 @@ function render() {
   renderComposer()
   renderAttachments()
   renderProjectFiles()
+  renderRules()
   if (history.projectId !== v.projectId) refreshHistory()
   else renderHistory()
 }

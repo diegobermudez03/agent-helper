@@ -256,6 +256,9 @@
     return null
   }
 
+  const TRUST_MATCH = new Set(['exact', 'prefix'])
+  const TRUST_SCOPE = new Set(['run', 'project'])
+
   // Modo de permisos del proyecto (TASK-027, ADR-0021). Lo decide y lo guarda
   // el motor; "Sin preguntar" exige que el usuario confirme el aviso.
   const PERMISSION_MODES = new Set(['ask', 'accept_edits', 'no_ask'])
@@ -1071,10 +1074,22 @@
       case 'resume':
         if (tab?.runId) await rpc('runs.resume', { run_id: tab.runId })
         return null
-      case 'decide':
+      case 'decide': {
         if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
-        await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve, reason: m.approve ? '' : String(m.reason ?? '').slice(0, 500) })
+        // trust: permitir el comando sin volver a preguntar (TASK-053). El
+        // motor arma la regla con el comando de la acción.
+        const trust = m.approve && m.trust && TRUST_MATCH.has(m.trust.match) && TRUST_SCOPE.has(m.trust.scope) ? { match: m.trust.match, scope: m.trust.scope } : undefined
+        await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve, reason: m.approve ? '' : String(m.reason ?? '').slice(0, 500), trust })
         return null
+      }
+      case 'decideAll': {
+        // "Aprobar todo" del paso (TASK-053).
+        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
+        const ids = Array.isArray(m.actionIds) ? m.actionIds.filter((x) => typeof x === 'string').slice(0, 200) : []
+        if (!ids.length) return 'No hay nada que aprobar.'
+        await rpc('runs.decide_all', { run_id: m.runId, action_ids: ids })
+        return null
+      }
       case 'resolve':
         if (m.runId !== tab?.runId) return 'Esa tarea ya no espera esa respuesta.'
         await rpc('runs.resolve', { run_id: m.runId, action_id: m.actionId, applied: !!m.applied })

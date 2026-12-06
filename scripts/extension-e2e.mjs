@@ -8,6 +8,7 @@
 //   E2E_ONLY=commands node scripts/extension-e2e.mjs      # solo los comandos de terminal
 //   E2E_ONLY=permissions node scripts/extension-e2e.mjs   # solo los modos de permisos
 //   E2E_ONLY=effects node scripts/extension-e2e.mjs       # solo borrar y mover
+//   E2E_ONLY=batch node scripts/extension-e2e.mjs         # solo un paso con varias acciones aprobado de una vez y un comando permitido (~30 s)
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=mcpremote node scripts/extension-e2e.mjs     # solo un conector remoto con inicio de sesión (~30 s)
 //   E2E_ONLY=catalog node scripts/extension-e2e.mjs       # catálogo de conectores: añadir uno del catálogo y usarlo (~30 s)
@@ -730,12 +731,14 @@ try {
       'comandos: rechazado, no corre y la IA recibe el rechazo con el motivo')
     // Un comando que falla y otro que vence su tiempo: status ok, con
     // exit_code y timed_out.
-    for (const cmdText of ['ls salida.txt; exit 3', 'echo empieza; sleep 30']) {
+    // Cada uno en su paso: si fueran juntos, el código 3 haría que el
+    // segundo no corriera (TASK-053).
+    let fourth = ''
+    for (const [i, cmdText] of ['ls salida.txt; exit 3', 'echo empieza; sleep 30'].entries()) {
       check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === ${J(cmdText)}`), `comandos: «${cmdText}» espera su aprobación`)
       await q.click(Q('[name=approval] [name=approve]'))
-      await q.until(`${Q('[name=approval] [name=command]')}?.textContent !== ${J(cmdText)}`, 15000)
+      fourth += await userSends(p, V.a, `comandos paso ${4 + i}`, 3 + i)
     }
-    const fourth = await userSends(p, V.a, 'comandos paso 4', 3)
     check(/"status":"ok","exit_code":3,/.test(fourth) && /"status":"ok","timed_out":true,/.test(fourth), 'comandos: código 3 y tiempo agotado llegan como status ok con exit_code y timed_out')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'comandos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
@@ -792,6 +795,84 @@ try {
     await p.close()
   }
 
+  // Un paso con varias acciones (TASK-053, ADR-0021): el parche de dos
+  // archivos, dos comandos y un borrado esperan juntos y se aprueban con un
+  // solo clic real; nada corre antes. Luego un comando se aprueba con una
+  // regla del proyecto, la repetición corre sin preguntar y la regla se quita
+  // en el panel.
+  if (!only || only === 'batch') {
+    const dir = folder('proj-batch')
+    writeFileSync(join(dir, 'viejo.txt'), 'ya no sirve\n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=batch&conv=batch1', 'paso')
+    const q = await openPanel(p.tabId, 'paso', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'paso: modo manual')
+    }
+    await newProject(q, 'Paso', dir, 'paso')
+    const runId = await panelSends(q, 'Junta los archivos', 'paso')
+    await userSends(p, V.a, 'paso 1', 0)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=batch]')}?.dataset.count === '4'`), 'paso: las cuatro acciones del paso esperan juntas')
+    const card = await q.ev(`(() => { const c = ${Q('[name=batch]')}; return {
+      h: c.querySelector('h2').textContent, kinds: [...c.querySelectorAll('[name=batch-items] > li')].map((li) => li.dataset.kind),
+      first: c.querySelector('[name=batch-items] > li summary').textContent,
+      files: [...c.querySelectorAll('details[name=file]')].map((d) => d.dataset.path), single: document.querySelectorAll('[name=approval]').length,
+      all: c.querySelector('[name=approve-all]').textContent } })()`)
+    check(card.h === 'El agente quiere hacer 4 cosas' && J(card.kinds) === J(['patch', 'command', 'delete', 'command']) && card.first.startsWith('Cambiar 2 archivos') &&
+      J(card.files) === J(['uno.txt', 'dos.txt']) && card.single === 0 && card.all === 'Aprobar todo (4)',
+      `paso: una tarjeta con las cuatro acciones en orden y los dos archivos del parche (${J(card)})`)
+    check(await p.until(`${attr('phase')} === 'approval'`), 'paso: el indicador de la página avisa que hay que aprobar en el panel')
+    await q.ev(`${Q('[name=batch] details')}.open = true`)
+    await q.shot('16b-paso-entero')
+    await q.ev(`${Q('[name=batch] [name=approve-all]')}.click()`)
+    await sleep(1200)
+    check(!existsSync(join(dir, 'uno.txt')) && existsSync(join(dir, 'viejo.txt')) && (await q.ev(ds('phase'))) === 'approval', 'paso: un clic de script no aprueba nada')
+    await q.click(Q('[name=batch] [name=approve-all]'))
+    const second = await userSends(p, V.a, 'paso 2', 1)
+    check(readFileSync(join(dir, 'juntos.txt'), 'utf8') === 'uno\ndos\n' && !existsSync(join(dir, 'viejo.txt')), 'paso: un clic real aprueba el paso y todo corre en orden')
+    check(second.includes('Changed 2 files') && second.includes('Deleted file viejo.txt') && /2 juntos\.txt/.test(second), 'paso: los cuatro resultados llegan al chat')
+
+    // Un solo comando: tarjeta propia con la opción de permitirlo.
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command' && !${Q('[name=batch]')}`), 'paso: un comando solo tiene su tarjeta')
+    const opts = await q.ev(`[...${Q('[name=approval] select[name=trust]')}.options].map((o) => o.value)`)
+    check(J(opts) === J(['', 'exact:run', 'exact:project']), `paso: «wc -l» solo admite la regla exacta (${J(opts)})`)
+    await q.ev(setField('trust', 'exact:project'))
+    await q.shot('16c-permitir-comando')
+    await q.click(Q('[name=approval] [name=approve]'))
+    await userSends(p, V.a, 'paso 3', 2)
+    check(await q.until(`${Q('[name=trust-rules] li')}?.dataset.match === 'exact'`), 'paso: la regla aparece en «Comandos permitidos sin preguntar»')
+    const ruleText = await q.ev(`${Q('[name=trust-rules] li')}.textContent`)
+    check(ruleText.includes('wc -l juntos.txt') && ruleText.includes('la carpeta del proyecto') && ruleText.includes('siempre'), `paso: la regla dice comando, carpeta y alcance (${ruleText})`)
+    // La repetición (con otros espacios) corre sin preguntar.
+    const fourth = await userSends(p, V.a, 'paso 4', 3)
+    check(/2 juntos\.txt/.test(fourth), 'paso: el comando repetido corre sin pedir aprobación')
+    // Dos comandos aprobados juntos: el primero falla y el segundo no corre.
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=batch]')}?.dataset.count === '2'`), 'paso: los dos comandos siguientes esperan juntos')
+    await q.click(Q('[name=batch] [name=approve-all]'))
+    const fifth = await userSends(p, V.a, 'paso 5', 4)
+    check(!existsSync(join(dir, 'nunca.txt')) && fifth.includes('Not run: '), 'paso: si una acción del paso falla, la siguiente no corre y la IA lo sabe')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'paso: la tarea termina')
+    const acts = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} }).then((d) => d.actions.map((a) => [a.tool, a.status, a.command?.rule ?? '']))`)
+    check(J(acts[5]) === J(['run_command', 'ok', 'wc -l juntos.txt']) && acts.length === 8, `paso: el motor registra el permiso usado (${J(acts)})`)
+    const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
+    check(steps.includes('ejecutado por tu permiso para «wc -l juntos.txt»') && steps.includes('touch nunca.txt: no se hizo porque falló una acción anterior del paso'),
+      `paso: los pasos dicen qué permiso lo ejecutó y qué no se hizo (${steps})`)
+    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
+    await q.shot('16d-permisos-reglas')
+    await q.ev(`${Q('[name=trust-rules] [name=remove-rule]')}.click()`)
+    await sleep(800)
+    check(await q.ev(`!!${Q('[name=trust-rules] li')}`), 'paso: un clic de script no quita la regla')
+    await q.click(Q('[name=trust-rules] [name=remove-rule]'))
+    check(await q.until(`!${Q('[name=trust-rules] li')}`), 'paso: la regla se quita con un clic')
+    const left = await swEval(`self.agentHelper.rpc('projects.list', {}).then((r) => self.agentHelper.rpc('permissions.rules', { project_id: r.projects.find((x) => x.name === 'Paso').id })).then((r) => (r.rules ?? []).length)`)
+    check(left === 0, `paso: el motor ya no tiene la regla (${left})`)
+    await q.close()
+    await p.close()
+  }
+
   // Deshacer (TASK-038, ADR-0028): se aprueban un cambio, un archivo nuevo,
   // un borrado y un comando; al terminar, "Deshacer los cambios de esta
   // tarea" muestra la lista, avisa que el comando no se deshace y que un
@@ -819,8 +900,10 @@ try {
       await q.until(`!${Q('[name=approval] h2')}?.textContent.includes(${J(what)})`)
     }
     await userSends(p, V.a, 'deshacer paso 1', 0)
-    await approve('', 'notas.txt')
-    await approve('', 'informe/resumen.md')
+    // Los dos cambios del primer paso esperan juntos (TASK-053).
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=batch]')}?.dataset.count === '2'`), 'deshacer: los dos cambios del paso esperan juntos')
+    await q.click(Q('[name=batch] [name=approve-all]'))
+    await q.until(`!${Q('[name=batch]')}`)
     await userSends(p, V.a, 'deshacer paso 2', 1)
     await approve('delete', 'viejo.txt')
     await userSends(p, V.a, 'deshacer paso 3', 2)
@@ -1756,13 +1839,18 @@ try {
 
     // Preguntar: el cambio y el comando esperan su aprobación.
     const ra = await panelSends(q, 'Crea hola.txt y cópialo', 'preguntar')
-    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind !== 'command' && !!${Q('[name=approval] [name=diff]')}`, 20000),
-      'preguntar: el cambio de archivo pide aprobación')
+    // El cambio y el comando son del mismo paso: esperan juntos (TASK-053);
+    // aquí se revisan uno por uno.
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=batch]')}?.dataset.count === '2'`, 20000), 'preguntar: el cambio y el comando piden aprobación juntos')
     await sleep(1000)
     check(!existsSync(join(dir, 'hola.txt')) && (await logLen()) === 1, 'preguntar: nada se escribe ni se envía antes de aprobar')
-    await q.click(Q('[name=approval] [name=approve]'))
-    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'preguntar: el comando pide aprobación')
-    check(existsSync(join(dir, 'hola.txt')) && !existsSync(join(dir, 'copia.txt')), 'preguntar: el cambio se aplicó y el comando aún no corre')
+    await q.click(Q('[name=batch] [name=review-each]'))
+    check(await q.until(`document.querySelectorAll('[name=approval]').length === 2 && !${Q('[name=batch]')} && !!${Q('[name=approval] [name=diff]')}`),
+      'preguntar: «Revisar una por una» muestra una tarjeta por acción')
+    await q.click(Q('[name=approval][data-kind=patch] [name=approve]'))
+    check(await q.until(`document.querySelectorAll('[name=approval]').length === 1 && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'preguntar: queda el comando por aprobar')
+    await sleep(800)
+    check(!existsSync(join(dir, 'hola.txt')) && !existsSync(join(dir, 'copia.txt')), 'preguntar: nada se hace hasta decidir todo el paso')
     await q.click(Q('[name=approval] [name=approve]'))
     check(await q.until(`${cycle(ra)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), 'preguntar: la tarea termina tras dos aprobaciones')
     check(readFileSync(join(dir, 'copia.txt'), 'utf8') === 'hola\n', 'preguntar: el comando copió el archivo')
