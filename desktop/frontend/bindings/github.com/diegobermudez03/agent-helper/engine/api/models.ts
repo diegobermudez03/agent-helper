@@ -41,6 +41,11 @@ export interface Action {
      * externo en la conversación; son esas fuentes (ADR-0029).
      */
     "guard"?: string[] | null;
+
+    /**
+     * Reason es el motivo que el usuario escribió al rechazarla (TASK-051).
+     */
+    "reason"?: string;
 }
 
 /**
@@ -84,12 +89,13 @@ export interface Command {
     "timeout_seconds": number;
 
     /**
-     * Tras ejecutarse: código de salida (ausente si venció o se detuvo) y
-     * carpeta final, si cambió.
+     * Tras ejecutarse: código de salida (ausente si venció o se detuvo; -1
+     * si lo mató una señal) y duración. Cada comando empieza en Dir: la
+     * terminal no guarda la carpeta entre comandos (TASK-051).
      */
     "exit_code"?: number | null;
     "timed_out"?: boolean;
-    "end_dir"?: string;
+    "duration_ms"?: number;
 }
 
 /**

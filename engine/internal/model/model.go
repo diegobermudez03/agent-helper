@@ -60,7 +60,7 @@ type Request struct {
 	Step  int
 	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin
 	// tope). Los resultados que no caben se recortan con un aviso para
-	// leer el resto con read_output.
+	// leer el resto con read_more (campo more).
 	MaxMessageBytes int
 	// Handoff no vacío: el mensaje abre una conversación nueva del chat web a
 	// mitad del ciclo (ADR-0023). Es el traspaso que arma el motor (mensaje

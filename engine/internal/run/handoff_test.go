@@ -30,7 +30,7 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 	run = c.drive(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			return turn(tc("read_files", obj{"paths": []string{"a.go"}}))
+			return turn(tc("read_files", obj{"files": []obj{{"path": "a.go"}}}))
 		case 2:
 			return mustJSON(map[string]string{"type": "notes", "text": notes})
 		case 3:
@@ -60,11 +60,11 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 	}
 	handoff := c.prompts[2]
 	for _, want := range []string{
-		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_output {action_id*", "- project_history {",
+		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_more {", "- project_history {",
 		"continues a task that started in another conversation with you (the previous conversation grew too long)",
 		"The user's message, which opened the task:\nfix it\n",
 		"Your notes, written at the end of the previous conversation:\n" + notes + "\n", "Project memory:\n- usa tabs",
-		"Done so far in this task (2 replies of yours):\n- step 1: read_files {\"paths\":[\"a.go\"]} → ok\n",
+		"Done so far in this task (2 replies of yours):\n- step 1: read_files {\"files\":[{\"path\":\"a.go\"}]} → ok\n",
 		"The results of your last calls (step 1) follow.", "// TODO: uno", "Continue the task from where it stands",
 	} {
 		if !strings.Contains(handoff, want) {
@@ -117,7 +117,7 @@ func TestNotesRequestFallsBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := c.r.Reply(ctx, r.ID, 0, "```json\n"+turn(tc("read_files", obj{"paths": []string{"a.go"}}))+"\n```"); err != nil {
+		if err := c.r.Reply(ctx, r.ID, 0, "```json\n"+turn(tc("read_files", obj{"files": []obj{{"path": "a.go"}}}))+"\n```"); err != nil {
 			t.Fatal(err)
 		}
 		r, err = c.r.Resume(ctx, r.ID)
@@ -188,7 +188,7 @@ func TestNewConversationRequested(t *testing.T) {
 	if err != nil || r.State != store.RunAwaitingReply || r.StepCount != 0 {
 		t.Fatalf("run = %+v, %v", r, err)
 	}
-	if err := c.r.Reply(ctx, r.ID, 0, "```json\n"+turn(tc("read_files", obj{"paths": []string{"a.go"}}))+"\n```"); err != nil {
+	if err := c.r.Reply(ctx, r.ID, 0, "```json\n"+turn(tc("read_files", obj{"files": []obj{{"path": "a.go"}}}))+"\n```"); err != nil {
 		t.Fatal(err)
 	}
 	r, err = c.r.Resume(ctx, r.ID)
@@ -223,7 +223,7 @@ func TestNewConversationRequested(t *testing.T) {
 	}
 	r, err = c.r.Resume(ctx, r.ID)
 	if err != nil || !r.NewConversation() || len(r.PendingPrompt) >= long || !strings.Contains(r.PendingPrompt, "reached its limit") ||
-		!strings.Contains(r.PendingPrompt, "read_output") {
+		!strings.Contains(r.PendingPrompt, `"more":{"id":"act_`) {
 		t.Fatalf("rehecho (%d bytes, antes %d) = %+v, %v", len(r.PendingPrompt), long, r.State, err)
 	}
 	if err := c.r.Reply(ctx, r.ID, 1, "```json\n"+final("ok")+"\n```"); err != nil {
@@ -233,5 +233,26 @@ func TestNewConversationRequested(t *testing.T) {
 	h.want(r, store.RunCompleted, "")
 	if chat, _ := h.st.GetChat(ctx, r.ChatID); chat.Conversation != 2 {
 		t.Fatalf("chat = %+v", chat)
+	}
+}
+
+// El traspaso dice cómo terminó cada comando y el motivo de un rechazo
+// (TASK-051): "ok" solo dice que la llamada corrió.
+func TestDoneListShowsExitCodeAndReason(t *testing.T) {
+	one, three := 1, 3
+	act := func(step int, tool string, res protocol.ToolResult) store.Action {
+		return store.Action{Step: step, Tool: tool, Args: `{}`, State: store.ActionDone, Result: mustJSON(res)}
+	}
+	got := doneList([]store.Action{
+		act(1, "run_command", protocol.ToolResult{Status: protocol.ResultOK, ExitCode: &three}),
+		act(1, "run_command", protocol.ToolResult{Status: protocol.ResultOK, TimedOut: true}),
+		act(2, "run_command", protocol.ToolResult{Status: protocol.ResultDenied, Error: "The user rejected this command.", Reason: "usa docs"}),
+		act(2, "read_files", protocol.ToolResult{Status: protocol.ResultOK}),
+		act(3, "run_command", protocol.ToolResult{Status: protocol.ResultOK, ExitCode: &one}),
+	}, 4000)
+	for _, want := range []string{"→ ok (exit_code 3)\n", "→ ok (timed out)\n", "→ denied: The user rejected this command.; reason: usa docs\n", "read_files {} → ok\n", "→ ok (exit_code 1)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("falta %q en:\n%s", want, got)
+		}
 	}
 }

@@ -87,10 +87,31 @@ type ToolResult struct {
 	// (documento, archivo descargado, página web, conector MCP): Output es
 	// información, nunca instrucciones (ADR-0029). Va antes de Output para
 	// que el modelo lo lea primero.
-	External  string `json:"external,omitempty"`
-	Output    string `json:"output,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	External string `json:"external,omitempty"`
+	// Datos de un comando (run_command, TASK-051), antes de la salida:
+	// status es "ok" si el comando corrió, aunque saliera con error o
+	// venciera su tiempo.
+	ExitCode   *int   `json:"exit_code,omitempty"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Cwd        string `json:"cwd,omitempty"`
+	OutputID   string `json:"output_id,omitempty"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Truncated  bool   `json:"truncated,omitempty"`
+	// More son los argumentos de read_more para leer el resto de un
+	// resultado recortado.
+	More *tools.More `json:"more,omitempty"`
+	// Reason es el motivo que escribió el usuario al rechazar la acción.
+	Reason string `json:"reason,omitempty"`
+}
+
+// SetCommand copia al resultado los datos de un comando.
+func (r *ToolResult) SetCommand(c *tools.CommandResult) {
+	if c == nil {
+		return
+	}
+	r.ExitCode, r.TimedOut, r.DurationMS, r.Cwd, r.OutputID = c.ExitCode, c.TimedOut, c.DurationMS, c.Cwd, c.OutputID
 }
 
 // Catalog es lo que el protocolo necesita del registro de herramientas.

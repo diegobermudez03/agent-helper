@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 // capture guarda la salida en el archivo (hasta un tope) y, al vuelo, cuenta
@@ -152,54 +154,42 @@ func trimPartialRune(s string) string {
 	return s
 }
 
-// format arma el resultado que ve el modelo.
-func format(p *Plan, r result, c *capture) (string, bool) {
+// format arma el texto que ve el modelo: solo la salida. El código de
+// salida, el tiempo, la carpeta y el output_id van en campos del resultado
+// (Plan.Result); si se omitieron líneas, More dice desde cuál leer el resto
+// (TASK-051).
+func format(p *Plan, r result, c *capture) (string, *tools.More, bool) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "$ %s\n(in %s)\n", clipRunes(p.Command, MaxShownCommand)+cutNote(p.Command), p.ShownDir)
 	switch {
 	case r.interrupted:
-		fmt.Fprintf(&b, "result: STOPPED after %.1fs; the task was cancelled or interrupted and the command was killed\n", r.duration.Seconds())
+		fmt.Fprintf(&b, "[stopped after %.1fs: the task was cancelled or interrupted and the command was killed]\n", r.duration.Seconds())
 	case r.timedOut:
-		fmt.Fprintf(&b, "result: TIMED OUT after %ds; the command and its child processes were killed\n", p.TimeoutSeconds)
+		fmt.Fprintf(&b, "[timed out after %ds: the command and its child processes were killed]\n", p.TimeoutSeconds)
 	case r.exitCode < 0:
-		fmt.Fprintf(&b, "result: killed by a signal after %.1fs\n", r.duration.Seconds())
-	default:
-		fmt.Fprintf(&b, "result: exit code %d in %.1fs\n", r.exitCode, r.duration.Seconds())
+		b.WriteString("[killed by a signal]\n")
 	}
-	if p.EndDir != "" && p.EndDir != p.Dir {
-		fmt.Fprintf(&b, "the working folder is now %s\n", p.ShownEndDir)
+	if c.dropped > 0 {
+		fmt.Fprintf(&b, "[the output was %s; only the first %s were stored]\n", size(c.stored+c.dropped), size(c.stored))
 	}
 	if c.lines == 0 {
 		b.WriteString("(no output)\n")
-		return b.String(), false
+		return b.String(), nil, false
 	}
-	if c.dropped > 0 {
-		fmt.Fprintf(&b, "output: %d lines, %s; only the first %s were stored. output_id: %s\n", c.lines, size(c.stored+c.dropped), size(c.stored), p.OutputID)
-	} else {
-		fmt.Fprintf(&b, "output: %d lines, %s. output_id: %s\n", c.lines, size(c.stored), p.OutputID)
-	}
-	b.WriteString("\n")
 	for _, l := range c.head {
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
 	tail, first := c.tailLines()
-	cut := first > len(c.head)+1
-	if cut {
-		fmt.Fprintf(&b, "[lines %d-%d omitted; read them with read_command_output {\"output_id\":%q,\"start_line\":%d}]\n", len(c.head)+1, first-1, p.OutputID, len(c.head)+1)
+	var more *tools.More
+	if first > len(c.head)+1 {
+		fmt.Fprintf(&b, "[lines %d-%d of %d omitted]\n", len(c.head)+1, first-1, c.lines)
+		more = &tools.More{ID: p.OutputID, StartLine: len(c.head) + 1}
 	}
 	for _, l := range tail {
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
-	return b.String(), cut || c.dropped > 0
-}
-
-func cutNote(s string) string {
-	if len(s) > MaxShownCommand {
-		return fmt.Sprintf(" … [command cut here, %s in total]", size(int64(len(s))))
-	}
-	return ""
+	return b.String(), more, more != nil || c.dropped > 0
 }
 
 func size(n int64) string {

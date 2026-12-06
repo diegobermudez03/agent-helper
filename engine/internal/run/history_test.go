@@ -44,7 +44,7 @@ func TestProjectHistory(t *testing.T) {
 	run := c.start(StartRequest{Goal: "arregla el login de a.go"})
 	run = c.drive(run.ID, func(n int, _ string) string {
 		if n == 1 {
-			return turn(tc("read_files", obj{"paths": []string{"a.go"}}), tc("apply_patch", patchArgs(h, "a.go", "// TODO", "// login ok")))
+			return turn(tc("read_files", obj{"files": []obj{{"path": "a.go"}}}), tc("apply_patch", patchArgs(h, "a.go", "// TODO", "// login ok")))
 		}
 		return finalWithMemory("Arreglé el login en a.go.", "Goal: login")
 	})

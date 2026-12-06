@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 type fixture struct {
@@ -39,10 +41,10 @@ func newFixture(t *testing.T, env []string) *fixture {
 	return &fixture{root: root, home: home, outDir: outDir, r: r}
 }
 
-// run prepara en cur y ejecuta.
-func (f *fixture) run(t *testing.T, ctx context.Context, a Args, cur string) (*Plan, string, error) {
+// run prepara y ejecuta.
+func (f *fixture) run(t *testing.T, ctx context.Context, a Args) (*Plan, string, error) {
 	t.Helper()
-	p, err := f.r.Prepare(a, cur)
+	p, err := f.r.Prepare(a)
 	if err != nil {
 		t.Fatalf("prepare %+v: %v", a, err)
 	}
@@ -58,16 +60,6 @@ func write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func outputID(t *testing.T, text string) string {
-	t.Helper()
-	_, rest, ok := strings.Cut(text, "output_id: ")
-	if !ok {
-		t.Fatalf("no output_id in:\n%s", text)
-	}
-	id, _, _ := strings.Cut(rest, "\n")
-	return id
 }
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
@@ -109,14 +101,22 @@ func waitGone(t *testing.T, pid int) {
 func TestPipesRedirectionsAndExitCode(t *testing.T) {
 	f := newFixture(t, nil)
 	write(t, filepath.Join(f.root, "data.txt"), "b\na\nc\na\n")
-	p, out, err := f.run(t, context.Background(), Args{Command: "sort data.txt | uniq -c | sort -rn | head -1 > top.txt && cat top.txt; echo to-stderr >&2; exit 3"}, "")
+	p, err := f.r.Prepare(Args{Command: "sort data.txt | uniq -c | sort -rn | head -1 > top.txt && cat top.txt; echo to-stderr >&2; exit 3"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"(in .)", "result: exit code 3", "2 a", "to-stderr", "output_id: c"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in:\n%s", want, out)
-		}
+	res, err := f.r.Run(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// El texto es solo la salida; código, carpeta, tiempo y output_id van
+	// en campos (TASK-051).
+	if strings.TrimSpace(res.Text) != "2 a\nto-stderr" || res.Truncated || res.More != nil {
+		t.Errorf("text = %q", res.Text)
+	}
+	c := res.Command
+	if c == nil || c.ExitCode == nil || *c.ExitCode != 3 || c.TimedOut || c.Cwd != "." || !IsOutputID(c.OutputID) || c.OutputID != p.OutputID {
+		t.Errorf("command = %+v", c)
 	}
 	if p.ExitCode == nil || *p.ExitCode != 3 || p.OutputID == "" {
 		t.Errorf("plan = %+v", p)
@@ -126,48 +126,40 @@ func TestPipesRedirectionsAndExitCode(t *testing.T) {
 	}
 }
 
-func TestCdPersistsThroughEndDir(t *testing.T) {
+// La terminal no guarda estado (TASK-051): un cd no pasa al comando
+// siguiente, que empieza otra vez en la carpeta del proyecto.
+func TestEveryCommandStartsInTheProjectFolder(t *testing.T) {
 	f := newFixture(t, nil)
 	sub := filepath.Join(f.root, "app", "src")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p, out, err := f.run(t, context.Background(), Args{Command: "cd app/src && pwd"}, "")
-	if err != nil {
-		t.Fatal(err)
+	_, out, err := f.run(t, context.Background(), Args{Command: "cd app/src && pwd"})
+	if err != nil || out != sub+"\n" {
+		t.Fatalf("%v %q", err, out)
 	}
-	if p.EndDir != sub || p.ShownEndDir != "app/src" || !strings.Contains(out, "the working folder is now app/src") {
-		t.Fatalf("end=%q shown=%q\n%s", p.EndDir, p.ShownEndDir, out)
+	p2, out, err := f.run(t, context.Background(), Args{Command: "pwd"})
+	if err != nil || p2.Dir != f.root || p2.ShownDir != "." || out != f.root+"\n" {
+		t.Fatalf("second command: %+v %q %v", p2, out, err)
 	}
-	// El siguiente comando empieza donde terminó el anterior.
-	p2, out, err := f.run(t, context.Background(), Args{Command: "pwd; cd ..; exit 1"}, p.EndDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p2.Dir != sub || !strings.Contains(out, "(in app/src)") || !strings.Contains(out, sub) {
-		t.Fatalf("%s", out)
-	}
-	// exit también deja la carpeta final.
-	if p2.EndDir != filepath.Join(f.root, "app") {
-		t.Fatalf("end after exit = %q", p2.EndDir)
-	}
-	// cwd explícita: relativa a la actual, ~ y absoluta.
-	for _, c := range []struct{ cwd, cur, want, shown string }{
-		{"..", sub, filepath.Join(f.root, "app"), "app"},
-		{"~", "", f.home, "~"},
-		{f.root, sub, f.root, "."},
-		{"", "", f.root, "."},
+	// cwd explícita: relativa a la carpeta del proyecto, ~ y absoluta.
+	for _, c := range []struct{ cwd, want, shown string }{
+		{"app/src", sub, "app/src"},
+		{"app/src/..", filepath.Join(f.root, "app"), "app"},
+		{"~", f.home, "~"},
+		{f.root, f.root, "."},
+		{"", f.root, "."},
 	} {
-		pl, err := f.r.Prepare(Args{Command: "true", Cwd: c.cwd}, c.cur)
+		pl, err := f.r.Prepare(Args{Command: "true", Cwd: c.cwd})
 		if err != nil || pl.Dir != c.want || pl.ShownDir != c.shown {
 			t.Errorf("cwd %q: %+v %v", c.cwd, pl, err)
 		}
 	}
-	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "nope"}, ""); err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "nope"}); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("missing folder: %v", err)
 	}
 	write(t, filepath.Join(f.root, "file"), "x")
-	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "file"}, ""); err == nil {
+	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "file"}); err == nil {
 		t.Error("a file was accepted as cwd")
 	}
 }
@@ -181,7 +173,7 @@ func TestArgumentValidation(t *testing.T) {
 		{Command: "true", TimeoutSeconds: -1},
 		{Command: "true", TimeoutSeconds: 601},
 	} {
-		if _, err := f.r.Prepare(a, ""); err == nil {
+		if _, err := f.r.Prepare(a); err == nil {
 			t.Errorf("%.40q: no error", a.Command)
 		}
 	}
@@ -190,7 +182,7 @@ func TestArgumentValidation(t *testing.T) {
 func TestSecretsAreNotInTheEnvironment(t *testing.T) {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=/home/x", "LANG=C", "GITHUB_TOKEN=secret1", "OPENAI_API_KEY=secret2", "AWS_SECRET_ACCESS_KEY=secret3", "PAGER=less"}
 	f := newFixture(t, env)
-	_, out, err := f.run(t, context.Background(), Args{Command: "env"}, "")
+	_, out, err := f.run(t, context.Background(), Args{Command: "env"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +198,7 @@ func TestSecretsAreNotInTheEnvironment(t *testing.T) {
 
 func TestStdinIsEmpty(t *testing.T) {
 	f := newFixture(t, nil)
-	_, out, err := f.run(t, context.Background(), Args{Command: "read x; echo \"got=[$x] status=$?\"", TimeoutSeconds: 5}, "")
+	_, out, err := f.run(t, context.Background(), Args{Command: "read x; echo \"got=[$x] status=$?\"", TimeoutSeconds: 5})
 	if err != nil || !strings.Contains(out, "got=[] status=") {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -239,12 +231,12 @@ func TestLoginZsh(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.Prepare(Args{Command: "cd d && echo $ZSH_NAME; [[ -o login ]] && echo login"}, "")
+	p, err := r.Prepare(Args{Command: "cd d && echo $ZSH_NAME; [[ -o login ]] && echo login"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := r.Run(context.Background(), p)
-	if err != nil || !strings.Contains(out.Text, "zsh") || !strings.Contains(out.Text, "login") || p.ShownEndDir != "d" {
+	if err != nil || !strings.Contains(out.Text, "zsh") || !strings.Contains(out.Text, "login") {
 		t.Fatalf("%v %+v\n%s", err, p, out.Text)
 	}
 }
@@ -270,7 +262,7 @@ func TestPathFirstAfterProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.Prepare(Args{Command: `python3 -c x; echo "PATH=$PATH"`}, "")
+	p, err := r.Prepare(Args{Command: `python3 -c x; echo "PATH=$PATH"`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,14 +279,14 @@ func TestTimeoutKillsProcessTree(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// El hijo ignora SIGINT: hace falta el SIGKILL.
 	start := time.Now()
-	p, out, err := f.run(t, context.Background(), Args{Command: `trap '' INT; (trap '' INT; sleep 300) & echo $! > ` + pidFile + `; echo started; wait`, TimeoutSeconds: 1}, "")
+	p, out, err := f.run(t, context.Background(), Args{Command: `trap '' INT; (trap '' INT; sleep 300) & echo $! > ` + pidFile + `; echo started; wait`, TimeoutSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if el := time.Since(start); el > 5*time.Second {
 		t.Fatalf("took %v", el)
 	}
-	if !strings.Contains(out, "TIMED OUT after 1s") || !strings.Contains(out, "started") || !p.TimedOut || p.ExitCode != nil {
+	if !strings.Contains(out, "timed out after 1s") || !strings.Contains(out, "started") || !p.TimedOut || p.ExitCode != nil || !p.Result().TimedOut {
 		t.Fatalf("%+v\n%s", p, out)
 	}
 	waitGone(t, readPid(t, pidFile))
@@ -309,11 +301,11 @@ func TestCancelKillsProcessTree(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	_, out, err := f.run(t, ctx, Args{Command: `echo partial; sleep 300 & echo $! > ` + pidFile + `; wait`}, "")
+	_, out, err := f.run(t, ctx, Args{Command: `echo partial; sleep 300 & echo $! > ` + pidFile + `; wait`})
 	if !errors.Is(err, ErrInterrupted) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(out, "STOPPED") || !strings.Contains(out, "partial") {
+	if !strings.Contains(out, "[stopped after") || !strings.Contains(out, "partial") {
 		t.Fatalf("%s", out)
 	}
 	if el := time.Since(start); el > 3*time.Second {
@@ -327,14 +319,14 @@ func TestBackgroundChildDoesNotHang(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// Sale enseguida dejando un nieto con la tubería abierta.
 	start := time.Now()
-	_, out, err := f.run(t, context.Background(), Args{Command: `sleep 300 & echo $! > ` + pidFile + `; echo done`}, "")
+	p, out, err := f.run(t, context.Background(), Args{Command: `sleep 300 & echo $! > ` + pidFile + `; echo done`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if el := time.Since(start); el > 3*time.Second {
 		t.Fatalf("took %v", el)
 	}
-	if !strings.Contains(out, "exit code 0") || !strings.Contains(out, "done") {
+	if p.ExitCode == nil || *p.ExitCode != 0 || !strings.Contains(out, "done") {
 		t.Fatalf("%s", out)
 	}
 	waitGone(t, readPid(t, pidFile))
@@ -344,32 +336,41 @@ func TestBackgroundChildDoesNotHang(t *testing.T) {
 
 func TestLargeOutputKeepsHeadAndTail(t *testing.T) {
 	f := newFixture(t, nil)
-	_, out, err := f.run(t, context.Background(), Args{Command: `i=1; while [ $i -le 3000 ]; do echo "line $i"; i=$((i+1)); done; echo boom >&2; exit 1`}, "")
+	p, err := f.r.Prepare(Args{Command: `i=1; while [ $i -le 3000 ]; do echo "line $i"; i=$((i+1)); done; echo boom >&2; exit 1`})
 	if err != nil {
 		t.Fatal(err)
 	}
+	res, err := f.r.Run(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := res.Text
 	if len(out) > HeadBytes+TailBytes+2048 {
 		t.Fatalf("len=%d", len(out))
 	}
-	for _, want := range []string{"output: 3001 lines", "\nline 1\n", "\nline 40\n", "[lines 41-2851 omitted", `"start_line":41`, "\nline 3000\nboom\n"} {
+	for _, want := range []string{"line 1\n", "\nline 40\n[lines 41-2851 of 3001 omitted]\nline 2852\n", "\nline 3000\nboom\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in result", want)
 		}
 	}
-	if strings.Contains(out, "\nline 41\n") || strings.Contains(out, "\nline 1500\n") {
-		t.Error("the middle should not be in the result")
+	if strings.Contains(out, "\nline 41\n") || strings.Contains(out, "\nline 1500\n") || strings.Contains(out, "read") {
+		t.Error("the middle (or a how-to) should not be in the result")
 	}
-	id := outputID(t, out)
+	id := p.OutputID
+	// Cómo leer el resto va en su campo (TASK-051).
+	if !res.Truncated || res.More == nil || *res.More != (tools.More{ID: id, StartLine: 41}) || *res.Command.ExitCode != 1 {
+		t.Fatalf("more = %+v command = %+v", res.More, res.Command)
+	}
 
 	r, err := f.r.ReadOutput(context.Background(), ReadOutputArgs{OutputID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Truncated || !strings.Contains(r.Text, "lines 1-400 of 3001") || !strings.Contains(r.Text, "1\tline 1\n") || !strings.Contains(r.Text, "start_line=401") {
+	if !r.Truncated || !strings.Contains(r.Text, "lines 1-400 of 3001") || !strings.Contains(r.Text, "1\tline 1\n") || r.More == nil || *r.More != (tools.More{ID: id, StartLine: 401}) || strings.Contains(r.Text, "start_line") {
 		t.Fatalf("%.300s", r.Text)
 	}
 	r, err = f.r.ReadOutput(context.Background(), ReadOutputArgs{OutputID: id, StartLine: 1500, EndLine: 1502})
-	if err != nil || r.Truncated || !strings.Contains(r.Text, "1500\tline 1500\n1501\tline 1501\n1502\tline 1502\n") {
+	if err != nil || r.Truncated || r.More != nil || !strings.Contains(r.Text, "1500\tline 1500\n1501\tline 1501\n1502\tline 1502\n") {
 		t.Fatalf("%v %s", err, r.Text)
 	}
 	for _, bad := range []ReadOutputArgs{
@@ -386,11 +387,11 @@ func TestLargeOutputKeepsHeadAndTail(t *testing.T) {
 
 func TestShortOutputIsComplete(t *testing.T) {
 	f := newFixture(t, nil)
-	_, out, err := f.run(t, context.Background(), Args{Command: "printf 'a\\nb\\n'"}, "")
-	if err != nil || !strings.HasSuffix(out, "\na\nb\n") || strings.Contains(out, "omitted") {
+	_, out, err := f.run(t, context.Background(), Args{Command: "printf 'a\\nb\\n'"})
+	if err != nil || out != "a\nb\n" {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	_, out, _ = f.run(t, context.Background(), Args{Command: "true"}, "")
+	_, out, _ = f.run(t, context.Background(), Args{Command: "true"})
 	if !strings.Contains(out, "(no output)") {
 		t.Fatalf("%s", out)
 	}
@@ -399,14 +400,14 @@ func TestShortOutputIsComplete(t *testing.T) {
 func TestStoredOutputCap(t *testing.T) {
 	f := newFixture(t, nil)
 	f.r.maxStored = 1000
-	_, out, err := f.run(t, context.Background(), Args{Command: `i=1; while [ $i -le 500 ]; do echo "line $i"; i=$((i+1)); done`}, "")
+	p, out, err := f.run(t, context.Background(), Args{Command: `i=1; while [ $i -le 500 ]; do echo "line $i"; i=$((i+1)); done`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "500 lines") || !strings.Contains(out, "only the first 1000 B were stored") || !strings.Contains(out, "line 500") {
+	if !strings.Contains(out, "only the first 1000 B were stored") || !strings.Contains(out, "line 500") {
 		t.Fatalf("%s", out)
 	}
-	b, err := os.ReadFile(filepath.Join(f.outDir, outputID(t, out)+".log"))
+	b, err := os.ReadFile(filepath.Join(f.outDir, p.OutputID+".log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +418,7 @@ func TestStoredOutputCap(t *testing.T) {
 
 func TestLongLinesAreCut(t *testing.T) {
 	f := newFixture(t, nil)
-	_, out, err := f.run(t, context.Background(), Args{Command: `printf 'é%.0s' $(seq 1 3000); echo; printf 'no newline at end'`}, "")
+	p, out, err := f.run(t, context.Background(), Args{Command: `printf 'é%.0s' $(seq 1 3000); echo; printf 'no newline at end'`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,18 +428,9 @@ func TestLongLinesAreCut(t *testing.T) {
 	if !json.Valid([]byte(fmt.Sprintf("%q", out))) || strings.ContainsRune(out, '�') {
 		t.Error("cut line splits a rune")
 	}
-	r, err := f.r.ReadOutput(context.Background(), ReadOutputArgs{OutputID: outputID(t, out), EndLine: 1})
+	r, err := f.r.ReadOutput(context.Background(), ReadOutputArgs{OutputID: p.OutputID, EndLine: 1})
 	if err != nil || !strings.Contains(r.Text, "[line cut at 2000 bytes]") || strings.ContainsRune(r.Text, '�') {
 		t.Fatalf("%v %s", err, r.Text)
-	}
-}
-
-func TestLongCommandIsShortenedInResult(t *testing.T) {
-	f := newFixture(t, nil)
-	cmd := "true #" + strings.Repeat("x", 5000)
-	_, out, err := f.run(t, context.Background(), Args{Command: cmd}, "")
-	if err != nil || len(out) > 3000 || !strings.Contains(out, "[command cut here") {
-		t.Fatalf("%v len=%d", err, len(out))
 	}
 }
 
@@ -448,11 +440,11 @@ func TestOldOutputsArePruned(t *testing.T) {
 	f.r.cfg.Now = func() time.Time { now = now.Add(time.Second); return now }
 	var ids []string
 	for range KeepOutputs + 3 {
-		_, out, err := f.run(t, context.Background(), Args{Command: "echo x"}, "")
+		p, _, err := f.run(t, context.Background(), Args{Command: "echo x"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids = append(ids, outputID(t, out))
+		ids = append(ids, p.OutputID)
 	}
 	entries, _ := os.ReadDir(f.outDir)
 	if len(entries) != KeepOutputs {
@@ -472,7 +464,7 @@ func TestFolderRemovedBeforeRun(t *testing.T) {
 	if err := os.Mkdir(d, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p, err := f.r.Prepare(Args{Command: "true", Cwd: "gone"}, "")
+	p, err := f.r.Prepare(Args{Command: "true", Cwd: "gone"})
 	if err != nil {
 		t.Fatal(err)
 	}

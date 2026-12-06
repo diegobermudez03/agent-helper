@@ -51,8 +51,10 @@ func TestToolClasses(t *testing.T) {
 		"count_read": tools.ClassRead, "side_effect": tools.ClassCommand,
 	}
 	got := map[string]tools.Class{}
-	for _, d := range env.Tools.Definitions() {
-		got[d.Name] = d.PermissionClass()
+	for name := range want {
+		if d, ok := env.Tools.Get(name); ok {
+			got[name] = d.PermissionClass()
+		}
 	}
 	for name, c := range want {
 		if got[name] != c {

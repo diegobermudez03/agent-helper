@@ -54,7 +54,7 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 		if !strings.HasSuffix(p, cardEnd) || !strings.Contains(p, "---\nagent-helper protocol: reply with tool calls") {
 			t.Fatalf("mensaje %d sin la tarjeta al final:\n%s", i+2, p)
 		}
-		for _, name := range []string{"read_file", "apply_patch", "run_command", "help"} {
+		for _, name := range []string{"read_files", "read_more", "apply_patch", "run_command", "help"} {
 			if !strings.Contains(p[strings.LastIndex(p, "Tools: "):], name) {
 				t.Fatalf("la tarjeta del mensaje %d no nombra %s", i+2, name)
 			}
@@ -228,12 +228,18 @@ func TestHelpTool(t *testing.T) {
 		t.Fatalf("resultados = %+v", res)
 	}
 	all, one, none := res[0].Output, res[1].Output, res[2].Output
-	for _, want := range []string{"- read_file {end_line: integer, path*: string, start_line: integer}: Read a text file as numbered lines.", "- help {tool: string}", "- read_output {"} {
+	for _, want := range []string{"- read_files {files*: [{end_line: integer, path*: string, start_line: integer}]}: Read one or more files as numbered lines, each with its own line range.", "- help {tool: string}", "- read_more {"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("help sin argumentos no trae %q:\n%s", want, all)
 		}
 	}
-	for _, want := range []string{"apply_patch {", "base_version is the version shown by read_file", "- edits ([{new_text*", "  - old_text (string, required): Exact text"} {
+	// Los alias retirados se aceptan, pero no se anuncian (TASK-051).
+	for _, alias := range []string{"- read_file ", "- read_output ", "- read_command_output "} {
+		if strings.Contains(all, alias) {
+			t.Fatalf("help anuncia el alias %q:\n%s", alias, all)
+		}
+	}
+	for _, want := range []string{"apply_patch {", "base_version is the version shown by read_files", "- edits ([{new_text*", "  - old_text (string, required): Exact text"} {
 		if !strings.Contains(one, want) {
 			t.Fatalf("help apply_patch no trae %q:\n%s", want, one)
 		}
@@ -300,7 +306,7 @@ func TestReadBudgetReachesTools(t *testing.T) {
 	})
 	h.want(run, store.RunCompleted, "")
 	res := resultsIn(t, c.prompts[1])
-	if !strings.Contains(res[0].Output, "continue with start_line=31") {
+	if !strings.Contains(res[0].Output, "; more from start_line 31)") || res[0].More == nil || res[0].More.StartLine != 31 {
 		t.Fatalf("read_file con tope 30:\n%s", res[0].Output)
 	}
 	if !strings.Contains(res[1].Output, "max_results=5") {

@@ -23,9 +23,12 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.ListDir),
 		},
 		{
-			Name: "read_file",
-			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. Returns up to 400 lines per call (fewer in chats with little context); when output is truncated it says which start_line to use next. " +
-				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way (pages, headings, tables and sheet rows marked); they are read-only and have no version.",
+			// Alias de read_files para un archivo: se acepta, pero no sale en
+			// las instrucciones (TASK-051).
+			Name:   "read_file",
+			Hidden: true,
+			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. " +
+				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":       pathSchema("File to read, relative to the project root."),
 				"start_line": {Type: "integer", Description: "First line to return (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
@@ -34,16 +37,23 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.ReadFile),
 		},
 		{
-			Name:        "read_files",
-			Description: "Read several whole text files (or PDF, Word, Excel documents) in one call, each as read_file would (numbered lines, version header). Use it instead of many read_file calls.",
-			Params: &tools.Schema{Type: "object", Required: []string{"paths"}, Properties: map[string]*tools.Schema{
-				"paths": {Type: "array", Description: "Files to read, relative to the project root.", MaxItems: tools.Ptr(MaxReadFilesPaths), Items: pathSchema("File path.")},
+			Name: "read_files",
+			Description: "Read one or more files as numbered lines, each with its own line range. The header of each file shows its version (needed by apply_patch) and, if the limits stopped the read early, the start_line to continue from. Up to 400 lines per file (fewer in chats with little context). " +
+				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way (pages, headings, tables and sheet rows marked); they are read-only and have no version.",
+			Params: &tools.Schema{Type: "object", Required: []string{"files"}, Properties: map[string]*tools.Schema{
+				"files": {Type: "array", Description: "Files to read.", MaxItems: tools.Ptr(MaxReadFilesPaths), Items: &tools.Schema{
+					Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
+						"path":       pathSchema("File, relative to the project root."),
+						"start_line": {Type: "integer", Description: "First line (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
+						"end_line":   {Type: "integer", Description: "Last line, inclusive. Default: as many as the limits allow.", Minimum: tools.Ptr(1.0)},
+					},
+				}},
 			}},
 			Run: tools.Typed(w.ReadFiles),
 		},
 		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_file, so continue with start_line). Skips other binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
+			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets, .git and node_modules. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":          {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
 				"path":           pathSchema("Directory or file to search. Default: project root."),
@@ -58,11 +68,11 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		{
 			Name: "apply_patch",
 			Description: "Change a text file by replacing exact blocks of text, or create a new file. The user reviews the diff before anything is written. " +
-				"To edit: base_version is the version shown by read_file, and each edits[].old_text must be copied exactly from the file (without line numbers) and match only once; include nearby lines if needed. " +
+				"To edit: base_version is the version shown by read_files, and each edits[].old_text must be copied exactly from the file (without line numbers) and match only once; include nearby lines if needed. " +
 				`To create a file: base_version "new" and "content". If the file changed since you read it, the patch is refused: read it again.`,
 			Params: &tools.Schema{Type: "object", Required: []string{"path", "base_version"}, Properties: map[string]*tools.Schema{
 				"path":         pathSchema("File to change or create, relative to the project root."),
-				"base_version": {Type: "string", Description: `Version from the read_file header, or "new" to create a file.`, MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
+				"base_version": {Type: "string", Description: `Version from the read_files header, or "new" to create a file.`, MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
 				"edits": {Type: "array", Description: "Replacements, applied to the current file.", MaxItems: tools.Ptr(MaxPatchEdits), Items: &tools.Schema{
 					Type: "object", Required: []string{"old_text", "new_text"}, Properties: map[string]*tools.Schema{
 						"old_text": {Type: "string", Description: "Exact text to replace; must appear once.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxEditChars)},

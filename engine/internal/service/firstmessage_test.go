@@ -19,8 +19,10 @@ import (
 // bytes; v3 con bloques (TASK-049): 8884 (+774, el contrato con sus dos
 // ejemplos nuevos); v3 con la tarjeta y help (TASK-050): 9581 (+697: quién
 // es la IA, la regla de rechazos, la línea de la tarjeta y la herramienta
-// help).
-const firstMessageBytes = 9581
+// help); v3 con estado explícito (TASK-051): 9591 (+10: sale read_file y
+// read_output, entra read_more, read_files con rangos y run_command sin
+// carpeta persistente).
+const firstMessageBytes = 9591
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

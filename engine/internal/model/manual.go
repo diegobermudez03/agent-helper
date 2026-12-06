@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 // ErrNoReply: el usuario no pegó respuesta (entrada cerrada). La ejecución
@@ -167,9 +168,9 @@ const handoffAsk = "Continue the task from where it stands; do not redo finished
 
 // fitResults serializa los resultados en budget bytes como máximo. Si no
 // caben, recorta las salidas más largas por igual (las cortas quedan
-// enteras) y añade a cada una un aviso con el action_id y el offset para leer
-// el resto con read_output. Un presupuesto imposible deja las salidas
-// vacías con su aviso.
+// enteras) y pone en el campo more de cada una el action_id y el offset para
+// leer el resto con read_more (TASK-051: el aviso nunca va dentro del texto
+// cortado). Un presupuesto imposible deja las salidas vacías con su more.
 func fitResults(results []protocol.ToolResult, budget int) string {
 	full := mustJSON(results)
 	if len(full) <= budget {
@@ -186,7 +187,7 @@ func fitResults(results []protocol.ToolResult, budget int) string {
 		empty[i] = r
 		empty[i].Output = ""
 		if sizes[i] > 0 {
-			empty[i].Output = cutNotice(r.ActionID, 9999999, 9999999)
+			empty[i].More = &tools.More{ID: r.ActionID, Offset: 9999999}
 			empty[i].Truncated = true
 		}
 	}
@@ -199,7 +200,8 @@ func fitResults(results []protocol.ToolResult, budget int) string {
 			cut[i] = r
 			if sizes[i] > c {
 				n := runeCut(r.Output, c)
-				cut[i].Output = r.Output[:n] + cutNotice(r.ActionID, n, sizes[i])
+				cut[i].Output = r.Output[:n]
+				cut[i].More = &tools.More{ID: r.ActionID, Offset: n}
 				cut[i].Truncated = true
 			}
 		}
@@ -239,10 +241,6 @@ func runeCut(s string, limit int) int {
 		n--
 	}
 	return n
-}
-
-func cutNotice(actionID string, offset, total int) string {
-	return fmt.Sprintf("\n[cut to fit the chat: showing bytes 0-%d of %d; read the rest with read_output {\"action_id\":\"%s\",\"offset\":%d}]", offset, total, actionID, offset)
 }
 
 func mustJSON(v any) string {

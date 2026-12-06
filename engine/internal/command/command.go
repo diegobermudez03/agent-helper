@@ -1,9 +1,9 @@
 // Package command expone run_command: un comando de terminal tal cual, por
-// la shell del usuario, como en una terminal abierta (ADR-0021). La carpeta
-// en que termina cada comando es la de partida del siguiente (la recuerda
-// quien llama, con Plan.EndDir). Timeout, cancelación que mata el árbol de
-// procesos y salida completa guardada fuera del proyecto, que
-// read_command_output lee por líneas.
+// la shell del usuario (ADR-0021). Cada comando empieza en la carpeta del
+// proyecto, o en su cwd: la terminal no guarda estado entre llamadas
+// (TASK-051). Timeout, cancelación que mata el árbol de procesos y salida
+// completa guardada fuera del proyecto, que read_more (y su alias oculto
+// read_command_output) lee por líneas.
 //
 // Seguridad: un comando no tiene los límites de raíz de las operaciones de
 // archivos; puede leer o cambiar todo lo que el usuario puede. La protección
@@ -40,19 +40,17 @@ const (
 	DefaultTimeout   = 120 * time.Second
 	MaxTimeout       = 600 * time.Second
 	MaxCommandBytes  = 64 << 10
-	MaxShownCommand  = 2000 // del comando, repetido en el resultado
 	MaxStoredBytes   = 16 << 20
 	MaxLineBytes     = 500 // por línea en el resultado
 	HeadLines        = 40
 	HeadBytes        = 4 << 10
 	TailLines        = 150
 	TailBytes        = 12 << 10
-	ReadLines        = 400 // por llamada a read_command_output
+	ReadLines        = 400 // por lectura de una salida guardada
 	ReadBytes        = 48 << 10
 	ReadLineBytes    = 2000
 	KeepOutputs      = 50 // salidas guardadas por proyecto; las más viejas se borran
 	defaultKillWait  = 2 * time.Second
-	cwdFileEnv       = "AGENT_HELPER_CWD_FILE"
 	outputIDPrefix   = "c"
 	outputIDTimeForm = "20060102-150405"
 )
@@ -85,8 +83,8 @@ func errf(kind Kind, format string, args ...any) *Error {
 
 // Config configura un Runner.
 type Config struct {
-	// Workdir es el directorio de trabajo de la ejecución: la carpeta inicial
-	// y la base de las carpetas que se muestran. Absoluto.
+	// Workdir es el directorio de trabajo de la ejecución: donde corre cada
+	// comando sin cwd y la base de las carpetas que se muestran. Absoluto.
 	Workdir string
 	// Home es la carpeta personal, para mostrar rutas como ~/… y resolver
 	// cwd "~". Vacío = os.UserHomeDir().
@@ -141,8 +139,8 @@ func New(cfg Config) (*Runner, error) {
 	if cfg.Home == "" {
 		cfg.Home, _ = os.UserHomeDir()
 	}
-	// pwd -P da rutas resueltas: así la carpeta final se puede mostrar
-	// relativa (en macOS, /tmp es /private/tmp).
+	// Rutas resueltas: así una carpeta se puede mostrar relativa (en macOS,
+	// /tmp es /private/tmp).
 	cfg.Workdir = resolved(cfg.Workdir)
 	if cfg.Home != "" {
 		cfg.Home = resolved(cfg.Home)
@@ -209,18 +207,21 @@ type Plan struct {
 	ShownDir       string `json:"shown_dir"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 
-	// Después de ejecutar.
-	OutputID    string `json:"output_id,omitempty"`
-	EndDir      string `json:"end_dir,omitempty"` // absoluta; vacía si no se supo
-	ShownEndDir string `json:"shown_end_dir,omitempty"`
-	ExitCode    *int   `json:"exit_code,omitempty"`
-	TimedOut    bool   `json:"timed_out,omitempty"`
+	// Después de ejecutar. ExitCode es nil si venció o se detuvo.
+	OutputID   string `json:"output_id,omitempty"`
+	ExitCode   *int   `json:"exit_code,omitempty"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
 }
 
-// Prepare valida los argumentos y resuelve la carpeta. cur es la carpeta
-// actual de la ejecución (la última en que terminó un comando); vacía = el
-// directorio de trabajo.
-func (r *Runner) Prepare(a Args, cur string) (*Plan, error) {
+// Result son los datos del comando ejecutado para el resultado de la IA.
+func (p *Plan) Result() *tools.CommandResult {
+	return &tools.CommandResult{ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Cwd: p.ShownDir, OutputID: p.OutputID}
+}
+
+// Prepare valida los argumentos y resuelve la carpeta: cwd relativa a la
+// carpeta del proyecto, absoluta o ~/…; sin cwd, la carpeta del proyecto.
+func (r *Runner) Prepare(a Args) (*Plan, error) {
 	if strings.TrimSpace(a.Command) == "" {
 		return nil, errf(KindInvalid, "command is empty")
 	}
@@ -237,10 +238,7 @@ func (r *Runner) Prepare(a Args, cur string) (*Plan, error) {
 	if timeout <= 0 || timeout > MaxTimeout {
 		return nil, errf(KindInvalid, "timeout_seconds must be between 1 and %d", int(MaxTimeout/time.Second))
 	}
-	if cur == "" {
-		cur = r.cfg.Workdir
-	}
-	dir, err := r.resolveDir(a.Cwd, cur)
+	dir, err := r.resolveDir(a.Cwd, r.cfg.Workdir)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +297,7 @@ func (r *Runner) Shown(dir string) string {
 }
 
 // Run ejecuta el plan y espera a que termine, venza el timeout o se cancele
-// ctx. Completa OutputID, EndDir, ExitCode y TimedOut. Si ctx se cancela,
+// ctx. Completa OutputID, ExitCode, TimedOut y DurationMS. Si ctx se cancela,
 // mata el árbol y devuelve la salida parcial con un error que envuelve
 // ErrInterrupted y ctx.Err().
 func (r *Runner) Run(ctx context.Context, p *Plan) (tools.Output, error) {
@@ -312,10 +310,8 @@ func (r *Runner) Run(ctx context.Context, p *Plan) (tools.Output, error) {
 	if err != nil {
 		return tools.Output{}, err
 	}
-	cwdFile := filepath.Join(r.cfg.OutputDir, id+".cwd")
-	defer os.Remove(cwdFile)
 	c := newCapture(f, r.maxStored)
-	res, runErr := r.execute(ctx, p, cwdFile, c)
+	res, runErr := r.execute(ctx, p, c)
 	closeErr := f.Close()
 	r.prune(id)
 	if runErr != nil {
@@ -324,18 +320,13 @@ func (r *Runner) Run(ctx context.Context, p *Plan) (tools.Output, error) {
 	if c.writeErr != nil || closeErr != nil {
 		return tools.Output{}, errf(KindIO, "could not store the command output")
 	}
-	p.OutputID, p.TimedOut = id, res.timedOut
+	p.OutputID, p.TimedOut, p.DurationMS = id, res.timedOut, res.duration.Milliseconds()
 	if !res.timedOut && !res.interrupted {
 		code := res.exitCode
 		p.ExitCode = &code
 	}
-	if b, err := os.ReadFile(cwdFile); err == nil {
-		if d := strings.TrimRight(string(b), "\n"); filepath.IsAbs(d) {
-			p.EndDir, p.ShownEndDir = d, r.Shown(d)
-		}
-	}
-	text, truncated := format(p, res, c)
-	out := tools.Output{Text: text, Truncated: truncated}
+	text, more, truncated := format(p, res, c)
+	out := tools.Output{Text: text, Truncated: truncated, More: more, Command: p.Result()}
 	if res.interrupted {
 		return out, fmt.Errorf("%w: %w", ErrInterrupted, ctx.Err())
 	}
@@ -349,9 +340,7 @@ type result struct {
 	duration    time.Duration
 }
 
-// script envuelve el comando: antepone pathFirst al PATH y, al salir
-// (también con exit), deja la carpeta final en el archivo de
-// $AGENT_HELPER_CWD_FILE.
+// script envuelve el comando: antepone pathFirst al PATH.
 func script(command string, pathFirst []string) string {
 	var b strings.Builder
 	if len(pathFirst) > 0 {
@@ -364,14 +353,14 @@ func script(command string, pathFirst []string) string {
 		}
 		b.WriteString("\"${PATH:+:$PATH}\"; export PATH\n")
 	}
-	b.WriteString("trap 'pwd -P >\"$" + cwdFileEnv + "\" 2>/dev/null' EXIT\n" + command + "\n")
+	b.WriteString(command + "\n")
 	return b.String()
 }
 
 // shQuote cita para sh entre comillas simples.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func (r *Runner) execute(ctx context.Context, p *Plan, cwdFile string, c *capture) (result, error) {
+func (r *Runner) execute(ctx context.Context, p *Plan, c *capture) (result, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return result{}, errf(KindIO, "could not start the command")
@@ -382,7 +371,7 @@ func (r *Runner) execute(ctx context.Context, p *Plan, cwdFile string, c *captur
 	}
 	cmd := exec.Command(r.shell, args...)
 	cmd.Dir = p.Dir
-	cmd.Env = setEnv(setEnv(r.env, "PWD", p.Dir), cwdFileEnv, cwdFile)
+	cmd.Env = setEnv(r.env, "PWD", p.Dir)
 	cmd.Stdout = pw // *os.File: el hijo escribe directo, sin goroutines de exec
 	cmd.Stderr = pw
 	// Stdin queda en /dev/null: un comando que pida datos recibe fin de archivo.
@@ -460,6 +449,10 @@ func sanitizeStartErr(err error) string {
 
 // --- salidas guardadas -------------------------------------------------------
 
+// IsOutputID indica si id tiene la forma de una salida guardada de un
+// comando (read_more distingue así las salidas de los resultados).
+func IsOutputID(id string) bool { return outputIDPattern.MatchString(id) }
+
 var outputIDPattern = regexp.MustCompile(`^c[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
 
 func (r *Runner) newOutput() (string, *os.File, error) {
@@ -502,7 +495,8 @@ func (r *Runner) prune(keep string) {
 
 // --- registro ------------------------------------------------------------------
 
-// Definitions devuelve run_command y read_command_output. run sirve cuando el
+// Definitions devuelve run_command y read_command_output (alias oculto: la IA
+// lee las salidas con read_more, que registra el bucle). run sirve cuando el
 // motor no intercepta run_command para pedir aprobación (pruebas y
 // herramientas propias); en la app, el runner lo intercepta. Las
 // descripciones están en inglés porque las leen los modelos.
@@ -510,12 +504,12 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 	return []tools.Definition{
 		{
 			Name: Tool,
-			Description: "Run a terminal command on the user's computer with their shell, like in an open terminal: pipes, redirections, && and cd work. " +
-				"Use it to run, test, debug or inspect anything (python3 app.py, npm test, git status, curl …). The folder where a command ends is where the next one starts. " +
-				"Stdin is empty: avoid interactive commands. Returns the exit code and the output (long output keeps its first and last lines; read the rest with read_command_output).",
+			Description: "Run a terminal command on the user's computer with their shell: pipes, redirections and && work. " +
+				"Use it to run, test, debug or inspect anything (python3 app.py, npm test, git status, curl …). Every command starts in the project folder (or cwd); a cd does not carry over to the next command. " +
+				"Stdin is empty: avoid interactive commands. The result has exit_code (or timed_out), duration_ms, cwd and the output; long output keeps its first and last lines and \"more\" reads the rest.",
 			Params: &tools.Schema{Type: "object", Required: []string{"command"}, Properties: map[string]*tools.Schema{
 				"command":         {Type: "string", Description: "The command, exactly as typed in a terminal.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxCommandBytes)},
-				"cwd":             {Type: "string", Description: "Folder to run in: relative to the current folder, absolute, or ~/… Default: the current folder.", MaxLength: tools.Ptr(4096)},
+				"cwd":             {Type: "string", Description: "Folder to run in: relative to the project folder, absolute, or ~/… Default: the project folder.", MaxLength: tools.Ptr(4096)},
 				"timeout_seconds": {Type: "integer", Description: "Kill the command after this many seconds. Default 120.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxTimeout / time.Second))},
 			}},
 			SideEffects: true,
@@ -524,6 +518,7 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 		},
 		{
 			Name:        ReadTool,
+			Hidden:      true,
 			Description: "Read lines of the full output of an earlier run_command, as numbered lines; at most 400 lines per call.",
 			Params: &tools.Schema{Type: "object", Required: []string{"output_id"}, Properties: map[string]*tools.Schema{
 				"output_id":  {Type: "string", Description: "The output_id shown by run_command.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},
@@ -535,10 +530,10 @@ func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 	}
 }
 
-// Execute prepara y ejecuta sin aprobación, en la carpeta inicial. Es el
-// manejador directo de run_command (ver Definitions).
+// Execute prepara y ejecuta sin aprobación. Es el manejador directo de
+// run_command (ver Definitions).
 func (r *Runner) Execute(ctx context.Context, a Args) (tools.Output, error) {
-	p, err := r.Prepare(a, "")
+	p, err := r.Prepare(a)
 	if err != nil {
 		return tools.Output{}, err
 	}

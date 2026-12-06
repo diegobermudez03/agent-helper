@@ -2,8 +2,6 @@ package model
 
 import (
 	"encoding/json"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -38,18 +36,16 @@ func TestManualPromptMarksAndFitsResults(t *testing.T) {
 	if got[0].Output != results[0].Output || got[0].Truncated {
 		t.Errorf("el resultado corto se recortó: %+v", got[0])
 	}
-	re := regexp.MustCompile(`\[cut to fit the chat: showing bytes 0-(\d+) of (\d+); read the rest with read_output \{"action_id":"(act_big\d)","offset":(\d+)\}\]$`)
+	// El aviso va en el campo more (TASK-051), nunca dentro del texto.
 	for i := 1; i < 3; i++ {
-		m := re.FindStringSubmatch(got[i].Output)
-		if m == nil || !got[i].Truncated {
-			t.Fatalf("resultado %d sin aviso: …%s", i, got[i].Output[max(0, len(got[i].Output)-200):])
+		m := got[i].More
+		if m == nil || !got[i].Truncated || strings.Contains(got[i].Output, "read_") {
+			t.Fatalf("resultado %d sin more: %+v", i, got[i].More)
 		}
-		n, _ := strconv.Atoi(m[1])
-		total, _ := strconv.Atoi(m[2])
-		if m[3] != results[i].ActionID || m[4] != m[1] || total != len(results[i].Output) || n == 0 {
-			t.Errorf("aviso %d incoherente: %v", i, m)
+		if m.ID != results[i].ActionID || m.Offset != len(got[i].Output) || m.Offset == 0 || m.Offset >= len(results[i].Output) {
+			t.Errorf("more %d incoherente: %+v (mostrados %d de %d)", i, m, len(got[i].Output), len(results[i].Output))
 		}
-		if !strings.HasPrefix(results[i].Output, strings.TrimSuffix(got[i].Output, "\n"+m[0])) {
+		if !strings.HasPrefix(results[i].Output, got[i].Output) {
 			t.Errorf("la parte mostrada %d no es el principio de la salida", i)
 		}
 	}

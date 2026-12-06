@@ -99,7 +99,7 @@ type Patcher interface {
 // Commander es lo que el bucle necesita para run_command. *command.Runner
 // lo cumple.
 type Commander interface {
-	Prepare(a command.Args, cur string) (*command.Plan, error)
+	Prepare(a command.Args) (*command.Plan, error)
 	Run(ctx context.Context, p *command.Plan) (tools.Output, error)
 }
 
@@ -110,7 +110,8 @@ type Env struct {
 	// herramienta más del registro.
 	Patcher Patcher
 	// Commander maneja run_command: cada comando espera la aprobación del
-	// usuario y empieza en la carpeta donde terminó el anterior. Si es nil,
+	// usuario (según el modo de permisos) y empieza en la carpeta del
+	// proyecto o en su cwd. Si es nil,
 	// run_command se ejecuta como una herramienta más del registro.
 	Commander Commander
 	Close     func() error
@@ -346,6 +347,11 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 	}
 	if env.Close != nil {
 		defer env.Close()
+	}
+	if !env.Tools.Has(ReadMoreTool) {
+		if err := env.Tools.Register(r.readMoreDef(run.ID, env.Tools)); err != nil {
+			return run, err
+		}
 	}
 	if !env.Tools.Has(ReadOutputTool) {
 		if err := env.Tools.Register(r.readOutputDef(run.ID)); err != nil {
@@ -615,15 +621,21 @@ func CommandPlanOf(a store.Action) (*command.Plan, error) {
 }
 
 // commandRejected y actionRejected son lo que recibe el modelo cuando el
-// usuario no aprueba un comando u otra acción con efectos.
+// usuario no aprueba un comando u otra acción con efectos. Si el usuario
+// escribió un motivo, va en el campo reason del resultado.
 const (
 	commandRejected = "The user rejected this command, so it did not run. Do not run it again or a variant of it: take a clearly different way, or ask in your final answer how to go on."
 	actionRejected  = "The user rejected this action, so it did not happen. Do not repeat it or a variant of it: take a clearly different way, or ask in your final answer how to go on."
 )
 
-// Decide registra la decisión del usuario sobre una propuesta (parche o
-// comando). La ejecución sigue en awaiting_approval hasta el siguiente Resume.
-func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve bool) error {
+// MaxReasonChars es el largo máximo del motivo de un rechazo.
+const MaxReasonChars = 500
+
+// Decide registra la decisión del usuario sobre una propuesta (parche,
+// comando u otra acción con efectos). reason es el motivo opcional de un
+// rechazo: le llega a la IA con el resultado (TASK-051). La ejecución sigue
+// en awaiting_approval hasta el siguiente Resume.
+func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve bool, reason string) error {
 	run, a, err := r.actionFor(ctx, runID, actionID, store.RunAwaitingApproval, store.ActionAwaitingApproval)
 	if err != nil {
 		return err
@@ -636,7 +648,7 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 		if a.Tool == CommandTool {
 			msg = commandRejected
 		}
-		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied, Error: msg}
+		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultDenied, Error: msg, Reason: cleanReason(reason)}
 		a.State, a.Result = store.ActionDone, mustJSON(res)
 	} else {
 		p, err := ProposalOf(a)
@@ -644,6 +656,7 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 			return err
 		}
 		res := errorResult(a, workspace.RejectedError(p))
+		res.Reason = cleanReason(reason)
 		a.State, a.Result = store.ActionDone, mustJSON(res)
 	}
 	if err := r.cfg.Store.SaveAction(ctx, &a, store.ActionAwaitingApproval); err != nil {
@@ -651,6 +664,12 @@ func (r *Runner) Decide(ctx context.Context, runID, actionID string, approve boo
 	}
 	r.emit(Event{Kind: EventActionDone, Run: run, Action: &a, Result: decodeResult(a)})
 	return nil
+}
+
+// cleanReason deja el motivo de un rechazo en una línea y lo acota.
+func cleanReason(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	return clip(s, MaxReasonChars, "…")
 }
 
 // Resolve registra lo que el usuario comprobó sobre una acción
@@ -1176,10 +1195,8 @@ func (d *driver) exec(ctx context.Context, a *store.Action, all []store.Action) 
 }
 
 func (d *driver) sideEffects(tool string) bool {
-	for _, def := range d.env.Tools.Definitions() {
-		if def.Name == tool {
-			return def.SideEffects
-		}
+	if def, ok := d.env.Tools.Get(tool); ok {
+		return def.SideEffects
 	}
 	return true // desconocida: asumir lo peor
 }
@@ -1233,15 +1250,15 @@ func (d *driver) propose(ctx context.Context, a *store.Action, all []store.Actio
 	return d.awaitOrApprove(ctx, a, all)
 }
 
-// proposeCommand valida el comando, fija su carpeta (donde terminó el
-// comando anterior) y lo deja esperando aprobación (o lo ejecuta si el modo
-// de permisos lo aprueba).
+// proposeCommand valida el comando, fija su carpeta (la del proyecto o su
+// cwd) y lo deja esperando aprobación (o lo ejecuta si el modo de permisos
+// lo aprueba).
 func (d *driver) proposeCommand(ctx context.Context, a *store.Action, all []store.Action) error {
 	var args command.Args
 	if err := json.Unmarshal([]byte(a.Args), &args); err != nil {
 		return d.done(a, errorResult(*a, fmt.Errorf("invalid arguments: %v", err)))
 	}
-	p, err := d.env.Commander.Prepare(args, currentDir(all))
+	p, err := d.env.Commander.Prepare(args)
 	if err != nil {
 		return d.done(a, errorResult(*a, err))
 	}
@@ -1358,27 +1375,10 @@ func (d *driver) reconcileEffect(ctx context.Context, a *store.Action, e tools.E
 // classOf es la clase de permiso de una herramienta; una desconocida cuenta
 // como comando (lo más restrictivo).
 func (d *driver) classOf(tool string) tools.Class {
-	for _, def := range d.env.Tools.Definitions() {
-		if def.Name == tool {
-			return def.PermissionClass()
-		}
+	if def, ok := d.env.Tools.Get(tool); ok {
+		return def.PermissionClass()
 	}
 	return tools.ClassCommand
-}
-
-// currentDir es la carpeta donde terminó el último comando ejecutado de la
-// ejecución; vacía si aún no hay ninguno (el directorio de trabajo).
-func currentDir(all []store.Action) string {
-	dir := ""
-	for _, a := range all {
-		if a.Tool != CommandTool || a.State != store.ActionDone {
-			continue
-		}
-		if p, err := CommandPlanOf(a); err == nil && p.EndDir != "" {
-			dir = p.EndDir
-		}
-	}
-	return dir
 }
 
 // runCommand ejecuta un comando aprobado con write-ahead: si el motor muere a
@@ -1398,10 +1398,11 @@ func (d *driver) runCommand(ctx context.Context, a *store.Action) error {
 		return err
 	}
 	out, err := d.env.Commander.Run(ctx, p)
-	a.Proposal = mustJSON(p) // con la carpeta final y el output_id
+	a.Proposal = mustJSON(p) // con el código de salida y el output_id
 	switch {
 	case errors.Is(err, command.ErrInterrupted):
 		res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultError, Error: out.Text}
+		res.SetCommand(out.Command)
 		if derr := d.done(a, res); derr != nil {
 			return derr
 		}
@@ -1503,7 +1504,8 @@ func (d *driver) okResult(a store.Action, out tools.Output) protocol.ToolResult 
 		text = clip(text, d.limits.MaxToolOutputBytes, fmt.Sprintf("\n[output truncated: results are limited to %d bytes per call; request a smaller range]", d.limits.MaxToolOutputBytes))
 		truncated = true
 	}
-	res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: text, Truncated: truncated}
+	res := protocol.ToolResult{ActionID: a.ID, Tool: a.Tool, Status: protocol.ResultOK, Output: text, Truncated: truncated, More: out.More}
+	res.SetCommand(out.Command)
 	if out.External != "" {
 		res.External = clip(out.External, maxExternalLabel, "…")
 	}

@@ -140,17 +140,15 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 		lastShown = i
 	}
 
-	var out strings.Builder
-	fmt.Fprintf(&out, "%s (%s document%s; text extracted by agent-helper, read-only: apply_patch cannot change it; lines %d-%d of %d)\n",
-		shown, kind.Label(), units(doc), start, lastShown, total)
-	out.WriteString(body.String())
 	truncated := lastShown < total && (a.EndLine == 0 || lastShown < a.EndLine)
-	if truncated {
-		fmt.Fprintf(&out, "[truncated: showing lines %d-%d of %d; continue with start_line=%d]\n", start, lastShown, total, lastShown+1)
-	} else if doc.Cut != "" && lastShown == total {
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s (%s document%s; text extracted by agent-helper, read-only: apply_patch cannot change it; lines %d-%d of %d%s)\n",
+		shown, kind.Label(), units(doc), start, lastShown, total, moreNote(truncated, lastShown))
+	out.WriteString(body.String())
+	if !truncated && doc.Cut != "" && lastShown == total {
 		fmt.Fprintf(&out, "[document cut: %s]\n", doc.Cut)
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated, External: shown}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: shown, More: moreFrom(truncated, shown, lastShown)}, nil
 }
 
 func units(doc *doctext.Doc) string {

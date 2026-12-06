@@ -98,7 +98,7 @@ func TestReadBudgetAndMessagesOverSocket(t *testing.T) {
 	}
 	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"big.txt"}}]}`+"\n```", api.RunAwaitingReply)
 	p := d.Run.PendingPrompt
-	if !strings.Contains(p, "continue with start_line=251") || !strings.Contains(p, "About 4 more messages are left") || !strings.Contains(p, "---\nagent-helper protocol:") {
+	if !strings.Contains(p, "; more from start_line 251)") || !strings.Contains(p, `"more":{"path":"big.txt","start_line":251}`) || !strings.Contains(p, "About 4 more messages are left") || !strings.Contains(p, "---\nagent-helper protocol:") {
 		t.Fatalf("segundo mensaje:\n%s", p)
 	}
 }

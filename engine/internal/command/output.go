@@ -13,7 +13,8 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// ReadOutputArgs son los argumentos de read_command_output.
+// ReadOutputArgs son los argumentos para leer una salida guardada
+// (read_more con un output_id, o el alias read_command_output).
 type ReadOutputArgs struct {
 	OutputID  string `json:"output_id"`
 	StartLine int    `json:"start_line"`
@@ -84,9 +85,9 @@ func (r *Runner) ReadOutput(ctx context.Context, a ReadOutputArgs) (tools.Output
 	out.WriteString(body.String())
 	truncated := last < total && (a.EndLine == 0 || last < a.EndLine)
 	if truncated {
-		fmt.Fprintf(&out, "[truncated: showing lines %d-%d of %d; continue with start_line=%d]\n", start, last, total, last+1)
+		return tools.Output{Text: out.String(), Truncated: true, More: &tools.More{ID: a.OutputID, StartLine: last + 1}}, nil
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated}, nil
+	return tools.Output{Text: out.String()}, nil
 }
 
 // readLine lee una línea sin el salto final. Si supera ReadLineBytes la

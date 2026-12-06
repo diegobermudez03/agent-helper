@@ -20,7 +20,7 @@ type helpArgs struct {
 }
 
 // helpDef es help sobre el registro de la ejecución (incluidas las
-// herramientas que se registren después, como read_output).
+// herramientas que se registren después, como read_more).
 func helpDef(reg *tools.Registry) tools.Definition {
 	return tools.Definition{
 		Name:        HelpTool,

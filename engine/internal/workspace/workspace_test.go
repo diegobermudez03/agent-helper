@@ -238,11 +238,11 @@ func TestReadFileRanges(t *testing.T) {
 		truncated     bool
 		footer        string
 	}{
-		{name: "por defecto", args: ReadFileArgs{Path: "n.txt"}, header: "n.txt (lines 1-400 of 1000, version " + nv + ")", first: "1\tline 1", last: "400\tline 400", truncated: true, footer: "continue with start_line=401"},
+		{name: "por defecto", args: ReadFileArgs{Path: "n.txt"}, header: "n.txt (lines 1-400 of 1000, version " + nv + "; more from start_line 401)", first: "1\tline 1", last: "400\tline 400", truncated: true, footer: "401"},
 		{name: "intervalo", args: ReadFileArgs{Path: "n.txt", StartLine: 37, EndLine: 70}, header: "n.txt (lines 37-70 of 1000, version " + nv + ")", first: "37\tline 37", last: "70\tline 70"},
 		{name: "final", args: ReadFileArgs{Path: "n.txt", StartLine: 995}, header: "n.txt (lines 995-1000 of 1000, version " + nv + ")", first: "995\tline 995", last: "1000\tline 1000"},
 		{name: "end_line pasado el final", args: ReadFileArgs{Path: "n.txt", StartLine: 999, EndLine: 5000}, header: "n.txt (lines 999-1000 of 1000, version " + nv + ")", first: "999\tline 999", last: "1000\tline 1000"},
-		{name: "más de 400 pedidas", args: ReadFileArgs{Path: "n.txt", StartLine: 100, EndLine: 900}, header: "n.txt (lines 100-499 of 1000, version " + nv + ")", first: "100\tline 100", last: "499\tline 499", truncated: true, footer: "continue with start_line=500"},
+		{name: "más de 400 pedidas", args: ReadFileArgs{Path: "n.txt", StartLine: 100, EndLine: 900}, header: "n.txt (lines 100-499 of 1000, version " + nv + "; more from start_line 500)", first: "100\tline 100", last: "499\tline 499", truncated: true, footer: "500"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -254,12 +254,14 @@ func TestReadFileRanges(t *testing.T) {
 			if got[0] != tc.header || got[1] != tc.first {
 				t.Fatalf("inicio = %q / %q", got[0], got[1])
 			}
+			// El texto cortado no lleva aviso al final: la cabecera dice desde
+			// dónde seguir y More lo da para read_more (TASK-051).
 			last := got[len(got)-1]
-			if tc.truncated {
-				if !strings.Contains(last, tc.footer) {
-					t.Errorf("pie = %q, want %q", last, tc.footer)
-				}
-				last = got[len(got)-2]
+			if tc.truncated && (out.More == nil || out.More.Path != "n.txt" || fmt.Sprint(out.More.StartLine) != tc.footer) {
+				t.Errorf("more = %+v, want start_line %s", out.More, tc.footer)
+			}
+			if !tc.truncated && out.More != nil {
+				t.Errorf("more = %+v", out.More)
 			}
 			if last != tc.last || out.Truncated != tc.truncated {
 				t.Errorf("última = %q, truncated = %v", last, out.Truncated)
@@ -297,8 +299,8 @@ func TestReadFileLimitsAndFormats(t *testing.T) {
 		t.Fatalf("límite de bytes: truncated = %v, len = %d", out.Truncated, len(out.Text))
 	}
 	shown := MaxReadBytes / (1500 + 4)
-	if !strings.Contains(out.Text, fmt.Sprintf("continue with start_line=%d", shown+1)) {
-		t.Errorf("pie inesperado: %q", out.Text[len(out.Text)-120:])
+	if !strings.Contains(out.Text, fmt.Sprintf("; more from start_line %d)\n", shown+1)) || out.More == nil || out.More.StartLine != shown+1 {
+		t.Errorf("cabecera inesperada: %q", out.Text[:120])
 	}
 
 	out, err = w.ReadFile(ctx, ReadFileArgs{Path: "long.txt"})
@@ -553,7 +555,7 @@ func TestRegisterAndExecute(t *testing.T) {
 	if err := w.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(reg.Names(), ","); got != "apply_patch,delete_path,list_dir,move_path,read_file,read_files,search_files" {
+	if got := strings.Join(reg.Names(), ","); got != "apply_patch,delete_path,list_dir,move_path,read_files,search_files" {
 		t.Fatalf("nombres = %s", got)
 	}
 	out, err := reg.Execute(ctx, "read_file", json.RawMessage(`{"path":"main.go","start_line":3.0,"end_line":4}`))

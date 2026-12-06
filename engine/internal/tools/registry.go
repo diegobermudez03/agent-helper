@@ -37,6 +37,10 @@ type Definition struct {
 	// permisos, si la IA ya leyó contenido externo en la conversación
 	// (ADR-0029). Comandos, red y MCP lo tienen siempre (ver Guarded).
 	Guard bool `json:"-"`
+	// Hidden: la herramienta se acepta y se ejecuta, pero no sale en las
+	// instrucciones, la tarjeta, help ni la lista de herramientas de un
+	// error (alias de nombres retirados, TASK-051).
+	Hidden bool `json:"-"`
 }
 
 // Guarded indica si la herramienta pide aprobación tras leer contenido
@@ -80,10 +84,41 @@ func (d Definition) PermissionClass() Class {
 // nombra la fuente: puede traer instrucciones inyectadas. El modelo lo recibe
 // marcado como datos y el bucle pide aprobación para las acciones de riesgo
 // que vengan después (ADR-0029).
+//
+// More no nulo dice cómo leer el resto de un resultado recortado: son los
+// argumentos de read_more (TASK-051). El aviso va en su campo, nunca dentro
+// del texto cortado. Command trae los datos de un comando ejecutado.
 type Output struct {
 	Text      string
 	Truncated bool
 	External  string
+	More      *More
+	Command   *CommandResult
+}
+
+// More son los argumentos de read_more para seguir leyendo un resultado:
+// ID y Offset (un resultado recortado para caber en el chat), ID y
+// StartLine (la salida guardada de un comando) o Path y StartLine (un
+// archivo que se leyó hasta un tope).
+type More struct {
+	ID        string `json:"id,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+	StartLine int    `json:"start_line,omitempty"`
+}
+
+// CommandResult son los datos de un comando ejecutado (run_command,
+// TASK-051): el resultado de la llamada (status) no dice si el comando
+// tuvo éxito; eso lo dicen ExitCode y TimedOut.
+type CommandResult struct {
+	// ExitCode es nil si el comando no terminó solo (tiempo agotado o
+	// detenido); -1 si lo mató una señal.
+	ExitCode   *int
+	TimedOut   bool
+	DurationMS int64
+	// Cwd es la carpeta en que corrió, como la ve la IA.
+	Cwd      string
+	OutputID string
 }
 
 // ExternalError es un error cuyo texto trae contenido externo (p. ej. el
@@ -162,26 +197,31 @@ func (r *Registry) Get(name string) (Definition, bool) {
 	return d, ok
 }
 
-// Names devuelve los nombres registrados en orden alfabético.
+// Names devuelve los nombres registrados en orden alfabético, sin los
+// ocultos.
 func (r *Registry) Names() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	names := make([]string, 0, len(r.tools))
-	for n := range r.tools {
-		names = append(names, n)
+	for n, d := range r.tools {
+		if !d.Hidden {
+			names = append(names, n)
+		}
 	}
 	slices.Sort(names)
 	return names
 }
 
 // Definitions devuelve las definiciones en orden alfabético, listas para
-// enviarse al modelo.
+// enviarse al modelo, sin las ocultas (Get las encuentra).
 func (r *Registry) Definitions() []Definition {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	defs := make([]Definition, 0, len(r.tools))
 	for _, d := range r.tools {
-		defs = append(defs, d)
+		if !d.Hidden {
+			defs = append(defs, d)
+		}
 	}
 	slices.SortFunc(defs, func(a, b Definition) int {
 		switch {

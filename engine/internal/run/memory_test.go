@@ -82,7 +82,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 	run = c.drive(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			return turn(tc("read_files", obj{"paths": []string{"a.go"}}))
+			return turn(tc("read_files", obj{"files": []obj{{"path": "a.go"}}}))
 		case 2:
 			return final("a.go está bien.")
 		}

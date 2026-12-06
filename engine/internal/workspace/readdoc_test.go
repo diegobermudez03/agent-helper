@@ -79,7 +79,7 @@ func TestReadDocuments(t *testing.T) {
 	}
 
 	// read_files mezcla documentos y texto.
-	out, err := w.ReadFiles(ctx, ReadFilesArgs{Paths: []string{"informe.docx", "libro.xlsx"}})
+	out, err := w.ReadFiles(ctx, ReadFilesArgs{Files: []ReadFileArgs{{Path: "informe.docx"}, {Path: "libro.xlsx"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,8 +111,8 @@ func TestReadDocumentPagesAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.Truncated || !strings.Contains(out.Text, fmt.Sprintf("[truncated: showing lines 1-%d of %d; continue with start_line=%d]", MaxReadLines, total, MaxReadLines+1)) {
-		t.Fatalf("first part:\n%s", out.Text[len(out.Text)-200:])
+	if !out.Truncated || !strings.Contains(out.Text, fmt.Sprintf("lines 1-%d of %d; more from start_line %d)", MaxReadLines, total, MaxReadLines+1)) || out.More == nil || out.More.StartLine != MaxReadLines+1 {
+		t.Fatalf("first part:\n%s", out.Text[:300])
 	}
 	out, err = w.ReadFile(ctx, ReadFileArgs{Path: "largo.pdf", StartLine: MaxReadLines + 1})
 	if err != nil {

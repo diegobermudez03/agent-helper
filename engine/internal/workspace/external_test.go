@@ -23,7 +23,7 @@ func TestExternalDocuments(t *testing.T) {
 	if out, err = w.ReadFile(ctx, ReadFileArgs{Path: "notes.txt"}); err != nil || out.External != "" {
 		t.Fatalf("txt: %+v, %v", out, err)
 	}
-	out, err = w.ReadFiles(ctx, ReadFilesArgs{Paths: []string{"notes.txt", "docs/factura.pdf", "missing.txt", "tabla.xlsx"}})
+	out, err = w.ReadFiles(ctx, ReadFilesArgs{Files: []ReadFileArgs{{Path: "notes.txt"}, {Path: "docs/factura.pdf"}, {Path: "missing.txt"}, {Path: "tabla.xlsx"}}})
 	if err != nil || out.External != "docs/factura.pdf, tabla.xlsx" {
 		t.Fatalf("read_files: %q, %v", out.External, err)
 	}

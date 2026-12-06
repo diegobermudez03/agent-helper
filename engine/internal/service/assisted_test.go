@@ -30,7 +30,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 	first := d.Run.PendingPrompt
-	for _, want := range []string{"```json", "crea notes.txt", "apply_patch {base_version*: string", "read_file {"} {
+	for _, want := range []string{"```json", "crea notes.txt", "apply_patch {base_version*: string", "read_files {", "read_more {"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("first prompt lacks %q:\n%s", want, first)
 		}
@@ -51,7 +51,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 		t.Fatalf("after invalid reply: %+v", d)
 	}
 	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the agent-helper protocol") ||
-		!strings.Contains(p, "read_file {") || !strings.Contains(p, "The user's computer:") || !strings.HasSuffix(p, "shows a tool's arguments.\n") {
+		!strings.Contains(p, "read_files {") || !strings.Contains(p, "The user's computer:") || !strings.HasSuffix(p, "shows a tool's arguments.\n") {
 		t.Fatalf("correction prompt:\n%s", p)
 	}
 

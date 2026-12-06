@@ -183,9 +183,6 @@ func (d *driver) handoffText(acts []store.Action, steps []store.Step) (string, e
 		}
 		fmt.Fprintf(&b, "Files changed in this task: %s%s\n", strings.Join(files, ", "), more)
 	}
-	if dir := currentDir(acts); dir != "" {
-		fmt.Fprintf(&b, "The terminal is in %s (the next run_command starts there).\n", dir)
-	}
 	b.WriteString(newsLine(steps))
 	return b.String(), nil
 }
@@ -221,8 +218,16 @@ func doneList(acts []store.Action, limit int) string {
 		status := string(a.State)
 		if res := decodeResult(a); res != nil {
 			status = string(res.Status)
-			if res.Status != protocol.ResultOK && res.Error != "" {
+			switch {
+			case res.Status != protocol.ResultOK && res.Error != "":
 				status += ": " + oneLine(res.Error, handoffErrorBytes)
+			case res.TimedOut:
+				status += " (timed out)"
+			case res.ExitCode != nil:
+				status += fmt.Sprintf(" (exit_code %d)", *res.ExitCode)
+			}
+			if res.Reason != "" {
+				status += "; reason: " + oneLine(res.Reason, handoffErrorBytes)
 			}
 		}
 		lines[i] = fmt.Sprintf("- step %d: %s %s → %s\n", a.Step, a.Tool, oneLine(a.Args, handoffArgsBytes), status)

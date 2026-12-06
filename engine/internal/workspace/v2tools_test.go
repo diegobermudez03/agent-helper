@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
 func TestReadFiles(t *testing.T) {
 	w, _ := fixture(t)
-	out, err := w.ReadFiles(ctx, ReadFilesArgs{Paths: []string{"main.go", ".env", "src/util.go", "nope.txt"}})
+	out, err := w.ReadFiles(ctx, ReadFilesArgs{Files: []ReadFileArgs{{Path: "main.go"}, {Path: ".env"}, {Path: "src/util.go"}, {Path: "nope.txt"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +32,7 @@ func TestReadFiles(t *testing.T) {
 	if _, err := w.ReadFiles(ctx, ReadFilesArgs{}); err == nil {
 		t.Fatal("sin rutas debería fallar")
 	}
-	if _, err := w.ReadFiles(ctx, ReadFilesArgs{Paths: make([]string, MaxReadFilesPaths+1)}); err == nil {
+	if _, err := w.ReadFiles(ctx, ReadFilesArgs{Files: make([]ReadFileArgs, MaxReadFilesPaths+1)}); err == nil {
 		t.Fatal("demasiadas rutas debería fallar")
 	}
 }
@@ -47,7 +49,7 @@ func TestReadFilesBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	out, err := w.ReadFiles(ctx, ReadFilesArgs{Paths: []string{"a.txt", "b.txt", "c.txt"}})
+	out, err := w.ReadFiles(ctx, ReadFilesArgs{Files: []ReadFileArgs{{Path: "a.txt"}, {Path: "b.txt"}, {Path: "c.txt"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,5 +143,43 @@ func TestSearchContext(t *testing.T) {
 	}
 	if _, err := w.SearchFiles(ctx, SearchArgs{Query: "hit", Context: MaxSearchContext + 1}); err == nil {
 		t.Fatal("context fuera de rango debería fallar")
+	}
+}
+
+// Cada archivo con su intervalo (TASK-051); More es el primero que quedó a
+// medias y su cabecera dice desde dónde seguir.
+func TestReadFilesRanges(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a.txt"), lines(50, func(i int) string { return fmt.Sprintf("a%d", i) }))
+	write(t, filepath.Join(dir, "b.txt"), lines(900, func(i int) string { return fmt.Sprintf("b%d", i) }))
+	w, err := New([]RootSpec{{Name: "p", Path: dir}}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	out, err := w.ReadFiles(ctx, ReadFilesArgs{Files: []ReadFileArgs{
+		{Path: "a.txt", StartLine: 10, EndLine: 12},
+		{Path: "b.txt", StartLine: 300},
+		{Path: "a.txt", StartLine: 49},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"== a.txt (lines 10-12 of 50, version ",
+		"10\ta10\n11\ta11\n12\ta12\n== b.txt (lines 300-699 of 900, version ",
+		"; more from start_line 700)\n300\tb300\n",
+		"699\tb699\n== a.txt (lines 49-50 of 50, version ",
+		"50\ta50\n",
+	} {
+		if !strings.Contains(out.Text, want) {
+			t.Errorf("falta %q en:\n%.600s", want, out.Text)
+		}
+	}
+	if strings.Contains(out.Text, "9\ta9\n") || strings.Contains(out.Text, "13\ta13\n") || strings.Contains(out.Text, "700\tb700") {
+		t.Error("se leyó fuera de los intervalos")
+	}
+	if !out.Truncated || out.More == nil || *out.More != (tools.More{Path: "b.txt", StartLine: 700}) {
+		t.Fatalf("truncated=%v more=%+v", out.Truncated, out.More)
 	}
 }

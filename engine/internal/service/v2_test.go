@@ -29,7 +29,7 @@ func TestCyclesInOneChatOverSocket(t *testing.T) {
 	if !strings.Contains(first, "The user's computer: ") || strings.Contains(first, h.home) {
 		t.Fatalf("el primer mensaje debe describir el equipo, sin rutas personales:\n%s", first)
 	}
-	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"paths":["main.go"]}},{"tool":"list_dir","args":{"depth":2}}]}`+"\n```", api.RunAwaitingReply)
+	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"files":[{"path":"main.go"}]}},{"tool":"list_dir","args":{"depth":2}}]}`+"\n```", api.RunAwaitingReply)
 	if len(d.Actions) != 2 || d.Actions[0].Status != "ok" || d.Actions[1].Status != "ok" {
 		t.Fatalf("acciones: %+v", d.Actions)
 	}
@@ -94,7 +94,7 @@ func TestMessageTooLongOverSocket(t *testing.T) {
 		t.Fatalf("primer mensaje: %v", err)
 	}
 	d = h.reply(d, `{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"big.txt"}}]}`, api.RunAwaitingReply)
-	if n := len(d.Run.PendingPrompt); n > 16000 || !strings.Contains(d.Run.PendingPrompt, "[cut to fit the chat") {
+	if n := len(d.Run.PendingPrompt); n > 16000 || !strings.Contains(d.Run.PendingPrompt, `"more":{"id":"act_`) {
 		t.Fatalf("mensaje de %d bytes", n)
 	}
 	var out api.Run
@@ -135,7 +135,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	if d.Run.NewConversation {
 		t.Fatal("el primer ciclo no es un traspaso")
 	}
-	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"paths":["big.txt"]}}]}`+"\n```", api.RunAwaitingReply)
+	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"files":[{"path":"big.txt"}]}}]}`+"\n```", api.RunAwaitingReply)
 	if d.Run.NewConversation {
 		t.Fatalf("traspaso antes de tiempo (primer mensaje de %d bytes)", len(d.Run.PendingPrompt))
 	}

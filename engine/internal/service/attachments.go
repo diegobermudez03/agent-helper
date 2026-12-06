@@ -27,7 +27,7 @@ const MaxAttachmentsPerMessage = 10
 // attachHeader abre la lista de adjuntos que el motor añade al mensaje. Cada
 // línea siguiente es `- "<ruta>" (<detalle>)`, con la ruta entre comillas de
 // Go para poder separarla al mostrar el mensaje (attachmentsOf).
-const attachHeader = "Attached files (chosen by the user; read them with read_file):"
+const attachHeader = "Attached files (chosen by the user; read them with read_files):"
 
 // attachEnvPrefix: run_command recibe la ruta real de cada adjunto de fuera
 // de la carpeta en la variable ATTACHED_<id>.

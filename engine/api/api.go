@@ -715,11 +715,12 @@ type Command struct {
 	Dir            string `json:"dir"`
 	ShownDir       string `json:"shown_dir"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
-	// Tras ejecutarse: código de salida (ausente si venció o se detuvo) y
-	// carpeta final, si cambió.
-	ExitCode *int   `json:"exit_code,omitempty"`
-	TimedOut bool   `json:"timed_out,omitempty"`
-	EndDir   string `json:"end_dir,omitempty"`
+	// Tras ejecutarse: código de salida (ausente si venció o se detuvo; -1
+	// si lo mató una señal) y duración. Cada comando empieza en Dir: la
+	// terminal no guarda la carpeta entre comandos (TASK-051).
+	ExitCode   *int  `json:"exit_code,omitempty"`
+	TimedOut   bool  `json:"timed_out,omitempty"`
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // Effect es otra acción con efectos que espera (o esperó) aprobación
@@ -795,6 +796,8 @@ type Action struct {
 	// Guard: la acción pide aprobación porque la IA ya había leído contenido
 	// externo en la conversación; son esas fuentes (ADR-0029).
 	Guard []string `json:"guard,omitempty"`
+	// Reason es el motivo que el usuario escribió al rechazarla (TASK-051).
+	Reason string `json:"reason,omitempty"`
 }
 
 // RunDetail responde a runs.get.
@@ -813,6 +816,9 @@ type DecideParams struct {
 	RunID    string `json:"run_id"`
 	ActionID string `json:"action_id"`
 	Approve  bool   `json:"approve"`
+	// Reason es el motivo opcional de un rechazo, en una línea: le llega a
+	// la IA con el resultado (TASK-051). Se ignora al aprobar.
+	Reason string `json:"reason,omitempty"`
 }
 
 // ResolveParams son los parámetros de runs.resolve: lo que el usuario

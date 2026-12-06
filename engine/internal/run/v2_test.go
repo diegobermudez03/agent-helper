@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,7 +94,7 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 		switch n {
 		case 1:
 			return turn(
-				tc("read_files", obj{"paths": []string{"a.go", "b.go"}}),
+				tc("read_files", obj{"files": []obj{{"path": "a.go"}, {"path": "b.go"}}}),
 				tc("search_files", obj{"query": "TODO", "context": 1}),
 				tc("list_dir", obj{"depth": 2}),
 				tc("count_read", obj{}),
@@ -112,7 +111,7 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 	}
 	first, second := c.prompts[0], c.prompts[1]
 	if !strings.HasPrefix(first, protocol.Marker(run.ID, 1)+"\n") || !strings.Contains(first, "agent-helper protocol v3") ||
-		!strings.Contains(first, "- read_output {action_id*: string") || !strings.Contains(first, "The user's message:\nfix it\n") {
+		!strings.Contains(first, "- read_more {") || strings.Contains(first, "- read_output ") || strings.Contains(first, "- read_file ") || !strings.Contains(first, "The user's message:\nfix it\n") {
 		t.Fatalf("primer mensaje:\n%s", first)
 	}
 	if !strings.HasPrefix(second, protocol.Marker(run.ID, 2)+"\n") || strings.Contains(second, "agent-helper protocol v3") {
@@ -178,11 +177,9 @@ func TestCycleMemoryConflictKeepsUserEdit(t *testing.T) {
 	}
 }
 
-var cutRE = regexp.MustCompile(`\[cut to fit the chat: [^\]]*read_output \{"action_id":"([a-z0-9_]+)","offset":(\d+)\}\]$`)
-
-// Criterio 2 de TASK-019: un resultado más grande que el tope del mensaje se
-// parte y la IA lo recibe completo en pasos, pidiendo el resto con
-// read_output.
+// Un resultado que no cabe en el mensaje se recorta: el campo more da el id
+// y el offset (TASK-051) y la IA lo lee por partes con read_more. La última
+// parte devuelve el more del resultado original (aquí, seguir el archivo).
 func TestLargeResultArrivesInParts(t *testing.T) {
 	h := newHarness(t)
 	var body strings.Builder
@@ -191,46 +188,40 @@ func TestLargeResultArrivesInParts(t *testing.T) {
 	}
 	h.write("big.txt", body.String()) // ~35 KB
 	c := newChatSim(h)
-	const limit = 10000 // el primer mensaje (instrucciones completas) ocupa ~8,5 KB
+	const limit = 10500 // el primer mensaje (instrucciones completas) ocupa ~9,6 KB
 	run := c.start(StartRequest{MaxMessageBytes: limit})
 
-	var readID string
 	var got strings.Builder
+	var fileMore *tools.More
 	run = c.drive(run.ID, func(n int, prompt string) string {
 		if len(prompt) > limit {
 			t.Fatalf("mensaje %d de %d bytes, tope %d", n, len(prompt), limit)
 		}
 		if n == 1 {
-			return call("read_file", obj{"path": "big.txt"})
+			return call("read_files", obj{"files": []obj{{"path": "big.txt"}}})
 		}
 		res := resultsIn(t, prompt)
 		if len(res) != 1 || res[0].Status != protocol.ResultOK {
 			t.Fatalf("resultado %d: %+v", n, res)
 		}
 		out := res[0].Output
-		if n == 2 {
-			readID = res[0].ActionID
-		}
-		if m := cutRE.FindStringSubmatch(out); m != nil {
-			// Recorte para caber en el chat: lo mostrado y dónde seguir.
-			if n > 2 {
-				t.Fatalf("read_output debería caber sin recorte (mensaje %d, %d bytes):\n%s", n, len(prompt), prompt[len(prompt)-400:])
-			}
-			got.WriteString(out[:strings.LastIndex(out, "\n[cut to fit the chat")])
-			return call("read_output", obj{"action_id": m[1], "offset": mustAtoi(t, m[2])})
-		}
-		if i := strings.LastIndex(out, "\n[bytes "); i >= 0 {
-			got.WriteString(out[:i])
-			m := regexp.MustCompile(`"offset":(\d+)\}\]$`).FindStringSubmatch(out)
-			return call("read_output", obj{"action_id": readID, "offset": mustAtoi(t, m[1])})
+		if strings.Contains(out, "read_") || strings.Contains(out, "[cut") {
+			t.Fatalf("el aviso de recorte va dentro del texto (mensaje %d):\n%s", n, out[max(0, len(out)-300):])
 		}
 		got.WriteString(out)
+		if m := res[0].More; m != nil && m.ID != "" {
+			if !res[0].Truncated {
+				t.Fatalf("more sin truncated: %+v", res[0])
+			}
+			return call("read_more", obj{"id": m.ID, "offset": m.Offset})
+		}
+		fileMore = res[0].More
 		return final("leído")
 	})
 	h.want(run, store.RunCompleted, "")
 	acts := h.actions(run.ID)
 	full := decodeResult(acts[0]).Output
-	if acts[0].Tool != "read_file" || !strings.Contains(full, "of 900") {
+	if acts[0].Tool != "read_files" || !strings.Contains(full, "of 900") {
 		t.Fatalf("primera acción: %s", acts[0].Tool)
 	}
 	if got.String() != full {
@@ -238,6 +229,9 @@ func TestLargeResultArrivesInParts(t *testing.T) {
 	}
 	if len(c.prompts) < 4 {
 		t.Fatalf("se esperaban varias partes, hubo %d mensajes", len(c.prompts))
+	}
+	if fileMore == nil || fileMore.Path != "big.txt" || fileMore.StartLine < 2 {
+		t.Fatalf("la última parte no trae el more del archivo: %+v", fileMore)
 	}
 	t.Logf("resultado de %d bytes entregado en %d mensajes de hasta %d bytes", len(full), len(c.prompts)-1, limit)
 }
@@ -263,7 +257,7 @@ func TestMessageTooLongShrinksPendingPrompt(t *testing.T) {
 	if _, err := c.r.MessageTooLong(ctx, run.ID, 0); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("primer mensaje: %v", err)
 	}
-	if err := c.r.Reply(ctx, run.ID, 0, call("read_file", obj{"path": "big.txt"})); err != nil {
+	if err := c.r.Reply(ctx, run.ID, 0, call("read_files", obj{"files": []obj{{"path": "big.txt"}}})); err != nil {
 		t.Fatal(err)
 	}
 	run, _ = c.r.Resume(ctx, run.ID)
@@ -279,7 +273,7 @@ func TestMessageTooLongShrinksPendingPrompt(t *testing.T) {
 		t.Fatalf("tope nuevo %d (%v), se esperaba %d", limit, err, before/2)
 	}
 	run, _ = c.r.Resume(ctx, run.ID)
-	if run.State != store.RunAwaitingReply || len(run.PendingPrompt) > limit || !strings.Contains(run.PendingPrompt, "[cut to fit the chat") ||
+	if run.State != store.RunAwaitingReply || len(run.PendingPrompt) > limit || !strings.Contains(run.PendingPrompt, `"truncated":true,"more":{"id":"act_`) ||
 		run.MaxMessageBytes != limit {
 		t.Fatalf("mensaje rehecho: %s, %d bytes (tope %d)", run.State, len(run.PendingPrompt), limit)
 	}

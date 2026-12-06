@@ -427,7 +427,7 @@ func (a *app) approvals(ctx context.Context, r *run.Runner, runID string, c *com
 				ok = true
 			}
 		}
-		if err := r.Decide(ctx, runID, act.ID, ok); err != nil {
+		if err := r.Decide(ctx, runID, act.ID, ok, ""); err != nil {
 			return false, a.fail(err)
 		}
 	}

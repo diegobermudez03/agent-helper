@@ -187,7 +187,7 @@ func TestRunCommandFlow(t *testing.T) {
 			"path": "hello.py", "base_version": workspace.Version([]byte(src)),
 			"edits": []any{map[string]any{"old_text": "' + nombre", "new_text": "mundo'"}}}}}},
 		cmd("cd sub && python3 ../hello.py | tr a-z A-Z"),
-		cmd("pwd"),
+		cmd("pwd"), // la terminal no guarda la carpeta (TASK-051)
 		map[string]any{"type": "final", "text": "hello.py works."},
 	)
 	db := filepath.Join(tmp, "agentd.db")
@@ -206,10 +206,11 @@ func TestRunCommandFlow(t *testing.T) {
 	if len(results) != 3 {
 		t.Fatalf("results: %q", results)
 	}
+	// status "ok" dice que el comando corrió; exit_code, cómo terminó.
 	for i, want := range [][]string{
-		{"$ python3 hello.py\n(in .)\nresult: exit code 1", "NameError"},
-		{"(in .)\nresult: exit code 0", "the working folder is now sub", "\nHOLA MUNDO\n"},
-		{"$ pwd\n(in sub)\nresult: exit code 0", "/sub\n"},
+		{`"status":"ok","exit_code":1,`, `"cwd":"."`, "NameError"},
+		{`"status":"ok","exit_code":0,`, `"cwd":"."`, `"output":"HOLA MUNDO\n"`},
+		{`"status":"ok","exit_code":0,`, `"cwd":"."`, filepath.Base(project) + `\n"`},
 	} {
 		for _, w := range want {
 			if !strings.Contains(results[i], w) {
@@ -254,7 +255,7 @@ func commandResults(t *testing.T, db, out string) []string {
 		if err := json.Unmarshal([]byte(a.Result), &r); err != nil {
 			t.Fatal(err)
 		}
-		res = append(res, string(r.Status)+": "+r.Output+r.Error)
+		res = append(res, a.Result)
 	}
 	return res
 }
@@ -270,7 +271,7 @@ func TestRejectedCommandDoesNotRun(t *testing.T) {
 	if r.code != exitOK || !strings.Contains(r.out, "$ touch made.txt") || !strings.Contains(r.out, "rejected (--approve no)") {
 		t.Fatalf("%+v", r)
 	}
-	if res := commandResults(t, filepath.Join(tmp, "x.db"), r.out); len(res) != 1 || !strings.HasPrefix(res[0], "denied: The user rejected this command") {
+	if res := commandResults(t, filepath.Join(tmp, "x.db"), r.out); len(res) != 1 || !strings.Contains(res[0], `"status":"denied","error":"The user rejected this command`) {
 		t.Fatalf("results: %q", res)
 	}
 	if _, err := os.Stat(filepath.Join(project, "made.txt")); err == nil {

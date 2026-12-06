@@ -104,7 +104,7 @@ func (w *Workspace) ProposePatch(ctx context.Context, a PatchArgs) (*Proposal, e
 	case create && (a.Content == nil || len(a.Edits) > 0):
 		return nil, errf(KindInvalid, a.Path, `base_version "new" creates a file: send "content" and no "edits"`)
 	case !create && (a.Content != nil || len(a.Edits) == 0):
-		return nil, errf(KindInvalid, a.Path, `to change an existing file send "edits" and the base_version shown by read_file; "content" is only for new files (base_version "new")`)
+		return nil, errf(KindInvalid, a.Path, `to change an existing file send "edits" and the base_version shown by read_files; "content" is only for new files (base_version "new")`)
 	}
 
 	t, exists, err := w.resolveForWrite(r, rel)
@@ -116,7 +116,7 @@ func (w *Workspace) ProposePatch(ctx context.Context, a PatchArgs) (*Proposal, e
 
 	if create {
 		if exists {
-			return nil, errf(KindExists, shown, "already exists; read it with read_file and patch it using its version")
+			return nil, errf(KindExists, shown, "already exists; read it with read_files and patch it using its version")
 		}
 		p.NewContent = []byte(*a.Content)
 		p.Diff, p.Stats = diff.Unified("/dev/null", "b/"+shown, "", *a.Content)
@@ -432,7 +432,7 @@ func applyEdits(content string, edits []Edit, shown string) (string, error) {
 			start = strings.Index(content, oldText)
 		}
 		if start < 0 {
-			return "", errf(KindNoMatch, shown, "edits[%d].old_text was not found; copy the exact text from read_file (without the line numbers), including indentation and blank lines", i)
+			return "", errf(KindNoMatch, shown, "edits[%d].old_text was not found; copy the exact text from read_files (without the line numbers), including indentation and blank lines", i)
 		}
 		if n := countMatches(content, oldText); n > 1 {
 			more := ""

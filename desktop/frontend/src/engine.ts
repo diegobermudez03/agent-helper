@@ -36,10 +36,12 @@ export const STATE_LABEL: Record<string, string> = {
 export const TOOL_LABEL: Record<string, string> = {
   list_dir: 'Listar carpeta',
   read_file: 'Leer archivo',
+  read_files: 'Leer archivos',
   search_files: 'Buscar en archivos',
   apply_patch: 'Editar archivo',
   run_command: 'Ejecutar comando',
   read_command_output: 'Leer salida de un comando',
+  read_more: 'Leer el resto de un resultado',
 }
 
 // argsSummary muestra el dato más útil de los argumentos de una herramienta.

@@ -32,9 +32,10 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 	if err := cmds.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string][]string{
-		"default": {"read_file", "apply_patch", ""},
-		"command": {"run_command", "run_command", ""},
+	// Cada respuesta con llamadas: sus herramientas, en orden ("" = final).
+	for name, want := range map[string][][]string{
+		"default": {{"read_files"}, {"apply_patch"}, nil},
+		"command": {{"run_command"}, {"run_command"}, {"run_command", "run_command"}, nil},
 	} {
 		f, err := os.Open("../../../testsite/scripts/" + name + ".json")
 		if err != nil {
@@ -45,23 +46,27 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(replies) != len(want) {
+			t.Fatalf("%s: want %d replies, got %d", name, len(want), len(replies))
+		}
 		for i, text := range replies {
 			turn, err := protocol.ParseText(text, reg)
 			if err != nil {
 				t.Fatalf("%s reply %d does not follow the contract: %v", name, i, err)
 			}
-			if want[i] == "" {
+			if want[i] == nil {
 				if turn.Type != "final" {
 					t.Errorf("%s reply %d: want final, got %q", name, i, turn.Type)
 				}
 				continue
 			}
-			if len(turn.Calls) != 1 || turn.Calls[0].Tool != want[i] {
-				t.Errorf("%s reply %d: want tool %s, got %+v", name, i, want[i], turn.Calls)
+			var got []string
+			for _, c := range turn.Calls {
+				got = append(got, c.Tool)
 			}
-		}
-		if len(replies) != len(want) {
-			t.Errorf("%s: want %d replies, got %d", name, len(want), len(replies))
+			if strings.Join(got, ",") != strings.Join(want[i], ",") {
+				t.Errorf("%s reply %d: want tools %v, got %v", name, i, want[i], got)
+			}
 		}
 	}
 
@@ -91,7 +96,7 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 		}
 		got = append(got, names)
 	}
-	if want := []string{"tool_calls read_file list_dir", "tool_calls apply_patch", "final memory"}; strings.Join(got, ",") != strings.Join(want, ",") {
+	if want := []string{"tool_calls read_files list_dir", "tool_calls apply_patch", "final memory"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("v3 script: %q", got)
 	}
 }

@@ -77,7 +77,7 @@ func TestV3Cycle(t *testing.T) {
 				}
 			}
 			return "Leo y creo el archivo.\n```json\n" +
-				turn(tc("read_files", obj{"paths": []string{"a.py"}})) + "\n```\nY además:\n```json\n" +
+				turn(tc("read_files", obj{"files": []obj{{"path": "a.py"}}})) + "\n```\nY además:\n```json\n" +
 				`{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"big.py","base_version":"new","content_block":"b1"}}]}` +
 				"\n```\n~~~~\n@b1\n" + content + "~~~~\n"
 		case 2:

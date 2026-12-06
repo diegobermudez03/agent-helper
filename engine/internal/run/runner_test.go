@@ -250,7 +250,7 @@ func (h *harness) approveAll(id string, ok bool) {
 		h.t.Fatalf("awaiting: %v %v", aw, err)
 	}
 	for _, a := range aw {
-		if err := h.r.Decide(context.Background(), id, a.ID, ok); err != nil {
+		if err := h.r.Decide(context.Background(), id, a.ID, ok, ""); err != nil {
 			h.t.Fatal(err)
 		}
 	}
@@ -355,7 +355,7 @@ func TestRejectedPatch(t *testing.T) {
 	h.approveAll(run.ID, false)
 	// Decidir dos veces no vale.
 	aw := h.actions(run.ID)
-	if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true); !errors.Is(err, ErrWrongState) {
+	if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true, ""); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("second decision: %v", err)
 	}
 	h.want(h.resume(run.ID), store.RunCompleted, "")
@@ -568,7 +568,7 @@ func TestCancel(t *testing.T) {
 		}
 		h.want(run, store.RunCancelled, ReasonCancelled)
 		aw := h.actions(run.ID)
-		if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true); !errors.Is(err, ErrWrongState) {
+		if err := h.r.Decide(context.Background(), run.ID, aw[0].ID, true, ""); !errors.Is(err, ErrWrongState) {
 			t.Fatalf("decide after cancel: %v", err)
 		}
 		h.want(h.resume(run.ID), store.RunCancelled, "")

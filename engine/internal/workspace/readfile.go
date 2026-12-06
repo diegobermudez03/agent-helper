@@ -25,7 +25,8 @@ type ReadFileArgs struct {
 }
 
 // ReadFile devuelve un intervalo de líneas numeradas. Si los límites cortan
-// el intervalo, Truncated es true y el texto indica el start_line siguiente.
+// el intervalo, Truncated es true, la cabecera dice el start_line siguiente
+// y More lo da para read_more.
 func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output, error) {
 	r, rel, err := w.locate(a.Path)
 	if err != nil {
@@ -50,7 +51,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	}
 	switch {
 	case t.info.Size() > MaxFileBytes:
-		return tools.Output{}, errf(KindTooLarge, shown, "file is %d bytes; read_file accepts up to %d", t.info.Size(), MaxFileBytes)
+		return tools.Output{}, errf(KindTooLarge, shown, "file is %d bytes; read_files accepts up to %d", t.info.Size(), MaxFileBytes)
 	}
 
 	start := max(a.StartLine, 1)
@@ -81,7 +82,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		if advice := doctext.Unsupported(t.rel); advice != "" {
 			return tools.Output{}, errf(KindBinary, shown, "binary file; %s", advice)
 		}
-		return tools.Output{}, errf(KindBinary, shown, "binary file; read_file only returns text, and the text of PDF, Word (.docx) and Excel (.xlsx) files")
+		return tools.Output{}, errf(KindBinary, shown, "binary file; read_files only returns text, and the text of PDF, Word (.docx) and Excel (.xlsx) files")
 	}
 
 	var body strings.Builder
@@ -129,14 +130,28 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		return tools.Output{}, errf(KindInvalid, shown, "start_line %d is past the end of the file (%d lines)", start, total)
 	}
 
-	var out strings.Builder
-	fmt.Fprintf(&out, "%s (lines %d-%d of %d, version %s)\n", shown, start, lastShown, total, version)
-	out.WriteString(body.String())
 	truncated := lastShown < total && (a.EndLine == 0 || lastShown < a.EndLine)
-	if truncated {
-		fmt.Fprintf(&out, "[truncated: showing lines %d-%d of %d; continue with start_line=%d]\n", start, lastShown, total, lastShown+1)
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s (lines %d-%d of %d, version %s%s)\n", shown, start, lastShown, total, version, moreNote(truncated, lastShown))
+	out.WriteString(body.String())
+	return tools.Output{Text: out.String(), Truncated: truncated, External: external, More: moreFrom(truncated, shown, lastShown)}, nil
+}
+
+// moreNote va en la cabecera de un archivo leído hasta un tope: dice desde
+// qué línea seguir, sin un aviso al final del texto cortado (TASK-051).
+func moreNote(truncated bool, last int) string {
+	if !truncated {
+		return ""
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated, External: external}, nil
+	return fmt.Sprintf("; more from start_line %d", last+1)
+}
+
+// moreFrom son los argumentos de read_more para seguir leyendo el archivo.
+func moreFrom(truncated bool, shown string, last int) *tools.More {
+	if !truncated {
+		return nil
+	}
+	return &tools.More{Path: shown, StartLine: last + 1}
 }
 
 // readLine lee una línea sin el salto final (ni "\r"). Si supera

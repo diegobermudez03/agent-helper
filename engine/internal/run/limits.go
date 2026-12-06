@@ -50,7 +50,7 @@ func DefaultLimits() Limits {
 	return Limits{
 		MaxSteps:           100, // un ciclo en un chat web puede necesitar muchos pasos (ADR-0018)
 		MaxActiveMs:        (15 * time.Minute).Milliseconds(),
-		MaxToolOutputBytes: 96 << 10, // lo que no cabe en un mensaje se lee con read_output
+		MaxToolOutputBytes: 96 << 10, // lo que no cabe en un mensaje se lee con read_more
 		MaxTranscriptBytes: 2 << 20,
 		MaxContractRetries: 2,
 		MaxWrites:          20,

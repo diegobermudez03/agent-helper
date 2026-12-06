@@ -80,7 +80,7 @@ type Config struct {
 	// shell con perfil (-l), para que encuentren npx, uvx, node… Vacío = se
 	// lanzan directamente (pruebas).
 	MCPShell string
-	// Extract saca el texto de PDF, Word y Excel para read_file. nil = en el
+	// Extract saca el texto de PDF, Word y Excel para read_files. nil = en el
 	// propio proceso (pruebas); el motor real pasa doctext.Subprocess
 	// (ADR-0025).
 	Extract doctext.Extractor
@@ -818,15 +818,13 @@ func actionOut(a store.Action) api.Action {
 			out.Error = clip(res.Error, maxViewOutput, "…")
 			out.Truncated = res.Truncated || len(res.Output) > maxViewOutput
 			out.External = res.External
+			out.Reason = res.Reason
 		}
 	}
 	if a.Tool == run.CommandTool {
 		if p, err := run.CommandPlanOf(a); err == nil {
 			out.Command = &api.Command{Command: p.Command, Dir: p.Dir, ShownDir: p.ShownDir, TimeoutSeconds: p.TimeoutSeconds,
-				ExitCode: p.ExitCode, TimedOut: p.TimedOut}
-			if p.EndDir != p.Dir {
-				out.Command.EndDir = p.EndDir
-			}
+				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS}
 		}
 	} else if e := EffectView(a); e != nil {
 		out.Effect = e
@@ -893,7 +891,10 @@ const (
 )
 
 func (s *Service) decide(ctx context.Context, p api.DecideParams) (api.Run, error) {
-	if err := s.runner.Decide(ctx, p.RunID, p.ActionID, p.Approve); err != nil {
+	if p.Approve {
+		p.Reason = ""
+	}
+	if err := s.runner.Decide(ctx, p.RunID, p.ActionID, p.Approve, p.Reason); err != nil {
 		return api.Run{}, err
 	}
 	return s.continueRun(ctx, p.RunID)

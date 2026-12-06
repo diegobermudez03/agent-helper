@@ -45,7 +45,7 @@ func (w *Workspace) ListDir(ctx context.Context, a ListDirArgs) (tools.Output, e
 	}
 	shown := w.display(r, t.rel)
 	if !t.info.IsDir() {
-		return tools.Output{}, errf(KindNotDir, shown, "is not a directory; use read_file")
+		return tools.Output{}, errf(KindNotDir, shown, "is not a directory; use read_files")
 	}
 	if a.Depth > 1 || a.Glob != "" {
 		return w.listTree(ctx, t, shown, max(a.Depth, 1), a.Glob)
