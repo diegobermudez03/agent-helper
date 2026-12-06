@@ -1,7 +1,7 @@
 # ADR-0018: Protocolo v2 para chats web
 
 - Fecha: 2026-12-01
-- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`. TASK-049 (2026-12-05) añade el formato de respuesta del protocolo v3: ver "Protocolo v3: bloques" al final. TASK-050 (2026-12-06) cambia "instrucciones una sola vez por conversación": ver "Protocolo v3: tarjeta, recuperación y presupuestos".
+- Estado: Aceptada (TASK-019). Detalla la parte "Protocolo y límites" de ADR-0016. ADR-0026 la actualiza: la memoria se exige cuando el ciclo cambió algo (con formato y recordatorio), `"memory": ""` ya no la borra y hay `project_history`. TASK-049 (2026-12-05) añade el formato de respuesta del protocolo v3: ver "Protocolo v3: bloques" al final. TASK-050 (2026-12-06) cambia "instrucciones una sola vez por conversación": ver "Protocolo v3: tarjeta, recuperación y presupuestos". TASK-052 (2026-12-06) añade ignorados, `find_files` y el mapa de la carpeta: ver "Protocolo v3: carpetas grandes".
 
 ## Contexto
 
@@ -158,3 +158,29 @@ En la beta (ADR-0039) fallaron llamadas por estado implícito: un comando buscó
 - **`status: error` para un código de salida distinto de 0**: mezclaría "la llamada falló" (corregir los argumentos) con "el programa falló" (leer su salida); la regla de rechazos y correcciones depende de esa diferencia.
 - **Un `more` por archivo en `read_files`**: una lista complicaría el contrato para un caso raro; la cabecera de cada archivo ya dice desde dónde seguir.
 - **Quitar los alias de golpe**: un chat que guardó en su contexto las instrucciones de TASK-049 o 050 gastaría un mensaje en un error; aceptarlos ocultos no cuesta bytes.
+
+## Protocolo v3: carpetas grandes (TASK-052, 2026-12-06)
+
+### Contexto
+
+En la beta (ADR-0039) `list_dir` topó en 500 entradas y las búsquedas entraron en carpetas de artefactos (`node_modules`, `dist`, entornos de Python). Orientarse en una carpeta con miles de archivos costaba varios mensajes del cupo del chat, y la IA no sabía si había archivos de instrucciones del proyecto (`AGENTS.md`, `README`) hasta que listaba.
+
+### Decisión
+
+- **Ignorados por defecto** en `list_dir`, `search_files`, `find_files` y el mapa: `.git`, `node_modules`, `dist`, `build`, `out`, `target`, `.next`, `.nuxt`, `.venv`, `venv`, `__pycache__`, `.cache`, `coverage`, `.gradle`, `Pods` y `DerivedData`, por nombre de carpeta a cualquier profundidad y sin distinguir mayúsculas (`workspace.DefaultSkipDirs`). Si la raíz es un repositorio (tiene `.git`), también lo que diga su `.gitignore` (comentarios, `!`, `/` final y anclado, `*`, `?`, `[...]`, `**`; sin distinguir mayúsculas, como git en macOS y Windows). Solo el `.gitignore` de la raíz: los de subcarpetas y `.git/info/exclude` no cuentan.
+- **`include_ignored: true`** los vuelve a incluir en las tres herramientas. `.git` nunca se recorre (ni con `include_ignored`); en un `list_dir` de un nivel con `include_ignored` sí aparece. Pedir una carpeta ignorada por su ruta la lista o la busca.
+- **El resultado lo dice**: una línea `[skipped N ignored folders (node_modules, dist, …) and M files in .gitignore; include_ignored: true to …]`. Lo ignorado no ocupa líneas en el listado.
+- **`find_files {pattern, path?, include_ignored?}`**: busca archivos y carpetas por nombre a cualquier profundidad (sin el tope de 6 niveles de `list_dir`). Sin `/` el patrón se compara con el nombre; con `/`, con la ruta desde la carpeta buscada, y `**` cruza carpetas. Devuelve una ruta por línea con el tamaño. Topes: 200 rutas, 20 000 carpetas, 10 s y el tope de salida del sitio.
+- **Mapa de la carpeta** en el primer mensaje de cada conversación del proveedor (ciclo con instrucciones completas, conversación nueva pedida y traspaso), después del pedido y antes del contexto del proyecto: qué tipo de carpeta parece (repositorio de git, documentos si al menos el 70 % de los archivos son documentos, imágenes o medios, o mixta), un árbol de dos niveles con el número de archivos y carpetas debajo de cada una, los archivos de la raíz y los archivos de instrucciones presentes (`AGENTS.md`, `CLAUDE.md`, `README*`, `.cursorrules`) con la indicación de leerlos antes de cambiar nada. Cabe en 1500 bytes: el árbol se achica (menos subcarpetas, carpetas y archivos nombrados) hasta caber. Es genérico: no interpreta ningún lenguaje (ADR-0021). Una carpeta vacía, o con solo ignorados, no añade nada. Si el mapa no cabe con el pedido en el tope del chat, no va.
+- **Carpeta personal**: si el proyecto es la carpeta personal, el mapa solo nombra sus carpetas de primer nivel, sin entrar: en macOS, leer Documentos, Escritorio o Descargas abre un aviso de permisos a nombre de `agentd`, y eso no debe pasar antes de que la IA lo pida.
+- **Caché por proyecto** en memoria del motor (`service.folderMaps`): el mapa se rehace cuando cambia la huella de la carpeta (fecha de cambio de la raíz y de sus carpetas de primer nivel) o pasa un día. Recorrido acotado a 1,5 s y 200 000 entradas; pasado eso, los conteos llevan `+`. Medido: 20 000 archivos en ~0,4 s.
+- **`runs.get` `with_summary`** pasa a decir si el contexto trae trabajo anterior (memoria o tareas), no solo si hay contexto: el mapa no es un resumen.
+- **Costo**: el primer mensaje pasa de 9848 a 10408 bytes (+560) en la carpeta de la prueba, de un archivo: `find_files` ~250, `include_ignored` y la nota de ignorados ~150, el mapa ~120 y una pista en las instrucciones. En una carpeta grande el mapa suma hasta 1,5 KB más. La tarjeta pasa a 554 bytes (14 herramientas). Sin cambio de versión: `ipc.ProtocolVersion` sigue en 3 y la API no cambia.
+
+### Alternativas
+
+- **Listar las carpetas ignoradas con una marca** (`node_modules/ [ignored]`): una línea por carpeta en cada nivel de un árbol; la línea de resumen dice lo mismo y nombra las primeras.
+- **Guardar el mapa en la base**: exigía migración y pasar el campo por exportar e importar (ADR-0038) para algo que se rehace en menos de medio segundo; la caché en memoria basta y el texto que vio la IA queda guardado en el contexto de la ejecución.
+- **Respetar todos los `.gitignore` y `.git/info/exclude`**: más lecturas y reglas por carpeta para un caso que el de la raíz casi siempre cubre; queda para cuando el banco lo pida.
+- **Índice de símbolos o resumen del contenido**: fuera de alcance (ADR-0039, decisión 8) y contrario a no interpretar lenguajes (ADR-0021).
+

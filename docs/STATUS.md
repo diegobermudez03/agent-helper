@@ -16,6 +16,8 @@ TASK-051 quedó hecha (protocolo v3, tercera y última parte; ADR-0018 actualiza
 
 TASK-053 quedó hecha (aprobar por intención; ADR-0021 ampliado): `apply_patch` cambia varios archivos en una sola revisión, todo o nada; las acciones de un paso se aprueban juntas con un clic; un comando se puede permitir sin volver a preguntar, en su carpeta, hasta terminar la tarea o siempre en el proyecto. Falta medir la tarea 5 del banco con chats reales (segunda beta, TASK-066).
 
+TASK-052 quedó hecha (carpetas grandes; ADR-0018, "Protocolo v3: carpetas grandes"): `list_dir`, `search_files` y la nueva `find_files` saltan dependencias, artefactos, entornos y lo del `.gitignore` de la raíz, y lo dicen; `find_files` busca por nombre a cualquier profundidad; el primer mensaje de cada conversación (y el traspaso) trae un mapa de la carpeta de hasta 1,5 KB con los archivos de instrucciones. Falta medir con el banco si ahorra mensajes de exploración (TASK-066).
+
 Estado anterior, que sigue siendo cierto:
 
 F2 terminada en lo que depende de Claude (ADR-0016): panel lateral, modos de envío, varias conversaciones por chat, MCP, terminal y permisos, y adaptadores de ChatGPT y Gemini probados en los sitios reales. Lo que falta de F2 es de Juan Diego: TASK-025 (medir el protocolo en ChatGPT gratis) y TASK-017 (validación con personas, al final de F2). Mientras tanto avanza F3 con lo que no depende de eso: TASK-029 (leer PDF, Word y Excel), TASK-034 (contexto entre conversaciones), TASK-038 (deshacer y papelera), TASK-039 (aviso de datos e instrucciones inyectadas), TASK-041 (actualizaciones e informe para soporte), TASK-042 (descripción del equipo a la IA), TASK-037 (adjuntar archivos desde el panel), TASK-040 (seguir en otro chat al llegar al límite y contador de mensajes), TASK-047 (Node incluido para MCP de `npx`), TASK-035 (conectores MCP remotos con inicio de sesión), TASK-036 (catálogo de conectores) y TASK-032 (exportar e importar proyectos) quedaron hechas. Con TASK-032 se cierra en macOS lo que F3 le pide a Claude; lo que sigue en código es Windows (TASK-043 a TASK-046), desde un equipo Windows.
@@ -81,7 +83,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Hecha (sitios reales y banco: Juan Diego) | 048 |
 | TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Hecha (banco real: Juan Diego) | 049 |
 | TASK-051 | Protocolo v3: estado de ejecución explícito y herramientas unificadas | Hecha | 050 |
-| TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Pendiente | 051 |
+| TASK-052 | Carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta | Hecha | 051 |
 | TASK-053 | Aprobar por intención: parche de varios archivos, aprobar el paso y reglas de confianza | Hecha (banco real en 066) | 051 |
 | TASK-054 | Procesos en segundo plano | Pendiente | 051 |
 | TASK-055 | La IA propone un conector y sigue en el mismo ciclo | Pendiente | 050 |
@@ -99,7 +101,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-052 (carpetas grandes: ignorados, buscar por nombre y mapa de la carpeta), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-054 (procesos en segundo plano), en macOS. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-052 quedó hecha (ADR-0018, "Protocolo v3: carpetas grandes"; sin cambio de API, base ni extensión):
+
+- Ignorados por defecto en `list_dir`, `search_files` y `find_files`: `.git`, `node_modules`, `dist`, `build`, `out`, `target`, `.next`, `.nuxt`, `.venv`, `venv`, `__pycache__`, `.cache`, `coverage`, `.gradle`, `Pods`, `DerivedData` y, en un repositorio, el `.gitignore` de la raíz. `include_ignored: true` los incluye (menos el interior de `.git`). El resultado dice cuántas carpetas y archivos saltó.
+- `find_files {pattern, path?}`: por nombre o glob (`**` cruza carpetas), a cualquier profundidad, con tamaños.
+- Mapa de la carpeta en el primer mensaje de cada conversación y en el traspaso (≤ 1500 bytes; tipo de carpeta, árbol de dos niveles con conteos, archivos de instrucciones con la indicación de leerlos). Caché por proyecto en memoria; 20 000 archivos en ~0,4 s. En la carpeta personal solo nombra el primer nivel, para no abrir avisos de permisos de macOS.
+- Primer mensaje: 10408 bytes (+560).
 
 TASK-053 quedó hecha (ADR-0021, "Notas de implementación (TASK-053)"; extensión 0.26.0, base en el esquema 16, sin cambio de `ipc.ProtocolVersion`):
 
@@ -221,13 +230,13 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-052 (carpetas grandes). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-054 (procesos en segundo plano). TASK-061 y TASK-062 no dependen del protocolo y pueden ir en paralelo.
 
 Para Juan Diego:
 
 - Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
 - Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.26.0.
-- Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.26.0) antes de las pruebas con v3: TASK-051 y TASK-053 cambian herramientas, así que conviene empezar conversaciones nuevas. En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva).
+- Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.26.0) antes de las pruebas con v3: TASK-051, TASK-052 y TASK-053 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva).
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
 - Las pruebas de la primera beta se hicieron con la carpeta personal de un equipo de trabajo como raíz: las IA leyeron repositorios ajenos y los enviaron a cuentas personales de chat. `feedback.txt` cita ese código y queda en `.gitignore`. Usar una carpeta de prueba en las siguientes.
 
