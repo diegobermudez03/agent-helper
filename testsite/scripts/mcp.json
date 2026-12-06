@@ -1,5 +1,7 @@
 [
   "Veo qué conectores hay.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_list\", \"args\": {}}]}\n```",
   "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"notas\", \"tool\": \"echo\", \"arguments\": {\"text\": \"hola desde el chat\"}}}]}\n```",
+  "Leo la nota del conector.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_read\", \"args\": {\"server\": \"notas\", \"uri\": \"test://docs/readme\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"notas\", \"tool\": \"progress\", \"arguments\": {\"steps\": 4, \"delay_ms\": 1500}}}]}\n```",
   "```json\n{\"type\": \"final\", \"text\": \"Listo: el conector notas respondi\\u00f3.\"}\n```"
 ]

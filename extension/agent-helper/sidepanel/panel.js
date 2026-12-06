@@ -483,6 +483,13 @@ function effectBody(e, a) {
       folderContents(e))
   }
   if (e.kind === 'connector') return connectorBody(a, e.connector)
+  if (e.kind === 'mcp' && e.resource) {
+    // Leer un recurso del conector (mcp_read, TASK-056).
+    return kids(
+      h('p', { class: 'muted small' }, `El agente quiere leer este recurso del conector ${e.server}:`),
+      h('pre', { class: 'wrap', name: 'resource' }, e.resource + (e.resource_name ? `\n${e.resource_name}` : '') + (e.resource_mime_type ? ` (${e.resource_mime_type})` : '')),
+      h('p', { class: 'small caution', name: 'caution' }, 'Se lee con tu cuenta en ese servicio y el contenido pasa al chat. Si es una imagen u otro archivo, se guarda en tu equipo y el agente recibe su ruta.'))
+  }
   if (e.kind === 'mcp') {
     return kids(
       h('p', { class: 'muted small' }, `El agente quiere usar una herramienta del conector ${e.server}:`),
@@ -507,7 +514,7 @@ function effectBody(e, a) {
 const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet', mcp: 'Usar un conector', connector: 'Añadir un conector' }
 const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP', connector: 'conector' }
 const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar', connector: 'Conectar' }
-const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
+const effectHeading = (e) => (e.kind === 'mcp' && e.resource ? 'Leer de un conector' : EFFECT_TITLE[e.kind]) + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
 
 // ---- Conectores que propone la IA (TASK-055, ADR-0041) -----------------------
 // La tarjeta dice qué servicio es, quién lo publica, si está revisado, qué
@@ -582,6 +589,17 @@ async function approveConnector(run, a) {
 
 // Un conector aprobado que se está conectando: si el servicio pide iniciar
 // sesión, el panel abre su página una vez y ofrece abrirla otra vez.
+// Progreso de una llamada a un conector que tarda (TASK-056): lo que dice el
+// servidor y, si sabe el total, una barra.
+function progressLine(a) {
+  const p = a.progress
+  const who = a.effect?.server ? `${a.effect.server}${a.effect.tool ? ' · ' + a.effect.tool : ''}` : a.tool
+  const count = p.total > 0 ? `${p.progress} de ${p.total}` : String(p.progress)
+  return h('div', { class: 'card', name: 'mcp-progress', 'data-action-id': a.id, 'data-progress': p.progress, 'data-total': p.total || '' },
+    h('p', { class: 'small' }, `${who}: ${p.message ? short(p.message, 160) + ' ' : ''}(${count})`),
+    p.total > 0 && h('progress', { max: p.total, value: Math.min(p.progress, p.total) }))
+}
+
 function connectingCard(a) {
   const c = a.effect.connector
   const url = c.phase === 'signin' ? safeAuthURL(c.auth_url) : null
@@ -909,6 +927,7 @@ function renderChat() {
       stepsBlock(r, isActive),
       isActive && approvals(r, waiting),
       isActive && r.actions.filter((a) => a.state === 'started' && a.effect?.connector?.phase).map(connectingCard),
+      isActive && r.actions.filter((a) => a.state === 'started' && a.progress).map(progressLine),
       isActive && unknown.map((a) => resolveCard(r, a)),
       processesCard(r),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
@@ -2031,7 +2050,7 @@ function target(a) {
   if (a.proposal) return a.proposal.path
   if (a.command) return a.command.command
   const e = a.effect
-  if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.kind === 'connector' ? e.connector.name : e.path
+  if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? (e.resource ? `${e.server} ${e.resource}` : `${e.server}/${e.tool}`) : e.kind === 'connector' ? e.connector.name : e.path
   try {
     const args = JSON.parse(a.args)
     if (Array.isArray(args.files)) return args.files.map((f) => f?.path).filter(Boolean).join(', ')

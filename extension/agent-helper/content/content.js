@@ -743,6 +743,13 @@
     return ['too_long', 'El chat rechazó el mensaje por largo. Preparo uno más corto…']
   }
 
+  // Una llamada a un conector en curso (TASK-056). El progreso que mande el
+  // servidor lo muestra el panel en su tarjeta.
+  function connectorBusy(actions) {
+    const a = actions.find((x) => x.state === 'started' && x.effect?.kind === 'mcp')
+    return a ? `Esperando al conector ${a.effect.server}…` : ''
+  }
+
   async function withRun(page) {
     let detail
     try {
@@ -799,7 +806,8 @@
           // Un conector aprobado espera a que el usuario inicie sesión (TASK-055).
           const signin = (detail.actions ?? []).find((a) => a.state === 'started' && a.effect?.connector?.phase === 'signin')
           message = run.driver_error ? 'Se detuvo: ' + run.driver_error
-            : signin ? `Inicia sesión en ${signin.effect.connector.auth_server || 'el servicio'} en la pestaña que se abrió.` : 'Trabajando en tu carpeta…'
+            : signin ? `Inicia sesión en ${signin.effect.connector.auth_server || 'el servicio'} en la pestaña que se abrió.`
+            : connectorBusy(detail.actions ?? []) || 'Trabajando en tu carpeta…'
         }
         opts = { canResume: !!run.driver_error }
         break
@@ -854,7 +862,8 @@
   const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s ?? '')
   // delete_path, move_path, http_request (ADR-0021) y mcp_call (ADR-0022).
   // Y el conector que propone la IA (mcp_propose, TASK-055).
-  const effectTarget = (e) => (e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}`
+  const effectTarget = (e) => (e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}`
+    : e.kind === 'mcp' ? (e.resource ? `${e.server} ${e.resource}` : `${e.server}/${e.tool}`)
     : e.kind === 'connector' ? e.connector?.name ?? '' : e.path)
 
   function chatView() {
@@ -866,6 +875,8 @@
         id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
         error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, effect: a.effect ?? null,
         auto_approved: !!a.auto_approved, external: clip(a.external, 200), guard: (a.guard ?? []).map((g) => clip(g, 200)), reason: clip(a.reason, 200),
+        // Progreso de una llamada a un conector en curso (TASK-056).
+        progress: a.state === 'started' && a.progress ? { progress: a.progress.progress, total: a.progress.total ?? 0, message: clip(a.progress.message, 200) } : null,
       }))
       const proposal = r.memory_proposal ?? ''
       return {
