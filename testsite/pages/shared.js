@@ -114,8 +114,12 @@ window.FakeChat = function FakeChat(ui) {
   // ?script=<nombre>: guion de testsite/scripts/<nombre>.json en vez del
   // del servidor.
   const script = q.get('script')
+  // ?var=<texto> y ?var2=<texto>: reemplazan {{VAR}} y {{VAR2}} en el guion
+  // (p. ej. la URL o la ruta de un servidor de prueba, que cambian en cada
+  // ejecución).
+  const vars = [['{{VAR}}', q.get('var') ?? ''], ['{{VAR2}}', q.get('var2') ?? '']]
   fetch('/api/script' + (script ? '?name=' + encodeURIComponent(script) : '')).then((r) => r.json()).then((d) => {
-    replies = d.replies
+    replies = d.replies.map((r) => vars.reduce((acc, [k, v]) => acc.replaceAll(k, v), r))
     ui.mount(state, submit)
     // ?render=<ms>: la conversación guardada aparece tarde, como en ChatGPT
     // al cambiar de conversación (la URL cambia antes que los mensajes).

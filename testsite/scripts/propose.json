@@ -1,0 +1,7 @@
+[
+  "No tienes ese conector; lo propongo.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_propose\", \"args\": {\"url\": \"{{VAR}}\", \"purpose\": \"Usar el servidor de notas de prueba\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"127\", \"tool\": \"echo\", \"arguments\": {\"text\": \"hola propuesta\"}}}]}\n```",
+  "Ahora uno local, que pide una clave.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_propose\", \"args\": {\"command\": \"{{VAR2}}\", \"args\": [\"--name\", \"local-notes\", \"--env\", \"NOTAS_TOKEN\"], \"secrets\": [{\"name\": \"NOTAS_TOKEN\", \"hint\": \"La clave de prueba\"}], \"purpose\": \"Leer las notas locales\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"mcp_call\", \"args\": {\"server\": \"mcp-testserver\", \"tool\": \"echo\", \"arguments\": {\"text\": \"local\"}}}]}\n```",
+  "~~~~\n@final\nListo: añadí los dos conectores y respondieron.\n~~~~"
+]

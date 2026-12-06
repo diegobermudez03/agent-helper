@@ -139,3 +139,4 @@ ul.files li{font-size:12px;overflow-wrap:anywhere}
 ol.batch{margin:6px 0;padding-left:20px;display:grid;gap:4px}ol.batch li{font-size:12px}ol.batch summary{color:var(--fg);overflow-wrap:anywhere}
 #trust-rules code{font:12px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .procs ul{list-style:none;padding:0;margin:6px 0 0}.procs li{margin-bottom:6px}.procs li .grow{flex:1}.procs .bad{color:var(--bad)}
+.needs label.need{display:flex;flex-wrap:wrap;gap:2px 4px;margin:6px 0}.needs label.need input{flex:1 0 100%}

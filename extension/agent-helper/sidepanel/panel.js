@@ -466,7 +466,7 @@ function folderContents(e) {
 
 // Tarjeta de delete_path, move_path o http_request (ADR-0021): qué va a pasar
 // exactamente, antes de aprobar.
-function effectBody(e) {
+function effectBody(e, a) {
   if (e.kind === 'delete') {
     return kids(
       h('p', { class: 'muted small' }, `El agente quiere borrar ${e.entry_kind === 'dir' ? 'esta carpeta y todo lo que contiene' : 'este ' + (ENTRY[e.entry_kind] ?? 'archivo')}:`),
@@ -482,6 +482,7 @@ function effectBody(e) {
       h('pre', { class: 'wrap', name: 'target' }, `${e.path}\n→ ${e.to}`),
       folderContents(e))
   }
+  if (e.kind === 'connector') return connectorBody(a, e.connector)
   if (e.kind === 'mcp') {
     return kids(
       h('p', { class: 'muted small' }, `El agente quiere usar una herramienta del conector ${e.server}:`),
@@ -503,10 +504,99 @@ function effectBody(e) {
     h('p', { class: 'small caution', name: 'caution' }, 'La petición sale tal cual a ese sitio. Apruébala solo si confías en él y en lo que envía.'))
 }
 
-const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet', mcp: 'Usar un conector' }
-const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP' }
-const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar' }
-const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : ' ' + e.path)
+const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet', mcp: 'Usar un conector', connector: 'Añadir un conector' }
+const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP', connector: 'conector' }
+const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar', connector: 'Conectar' }
+const effectHeading = (e) => EFFECT_TITLE[e.kind] + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
+
+// ---- Conectores que propone la IA (TASK-055, ADR-0041) -----------------------
+// La tarjeta dice qué servicio es, quién lo publica, si está revisado, qué
+// datos ve y qué se ejecuta. Lo que pide el conector (claves) se escribe aquí
+// y va directo al motor, que lo guarda en el llavero: ni la página del chat ni
+// la IA lo ven. Al aprobar, el motor lo guarda, abre el inicio de sesión si
+// el servicio lo pide (el panel abre la pestaña) y lo prueba.
+
+const connectorValues = new Map() // actionId → {nombre: valor} (sobrevive al redibujo)
+const authOpened = new Set() // acciones cuya página de inicio de sesión ya se abrió
+
+const CONNECTOR_SOURCE = {
+  catalog: 'Sí: está en el catálogo revisado de Agent Helper.',
+  registry: 'No: viene del registro público de MCP, donde cualquiera publica.',
+  url: 'No: la dirección la propuso el agente.',
+  command: 'No: el comando lo propuso el agente.',
+}
+
+const safeLink = (u) => (/^https:\/\//.test(u ?? '') ? u : null)
+
+function connectorBody(a, c) {
+  const values = connectorValues.get(a.id) ?? {}
+  const line = (label, value, name) => value && h('p', { class: 'small', name }, h('b', {}, label + ': '), value)
+  const link = (label, url, text) => {
+    const u = safeLink(url)
+    return u && h('p', { class: 'small' }, h('b', {}, label + ': '), h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, text || u))
+  }
+  const run = c.kind === 'local' ? [c.command, ...(c.args ?? [])].map((x) => (/[\s"']/.test(x) ? JSON.stringify(x) : x)).join(' ') : ''
+  const fields = (c.needs ?? []).map((n) => {
+    const input = h('input', { name: 'need', 'data-name': n.name, type: n.secret ? 'password' : 'text', autocomplete: 'off', value: values[n.name] ?? '',
+      placeholder: n.required ? 'obligatorio' : 'opcional' })
+    input.addEventListener('input', () => connectorValues.set(a.id, { ...(connectorValues.get(a.id) ?? {}), [n.name]: input.value }))
+    return h('label', { class: 'need small' }, h('span', {}, n.header ? `Cabecera ${n.name}` : n.name), n.hint && h('span', { class: 'muted' }, ' · ' + n.hint), input)
+  })
+  return kids(
+    h('p', { class: 'muted small' }, 'El agente quiere añadir este conector para seguir con la tarea:'),
+    c.purpose && h('p', { class: 'small', name: 'purpose' }, h('b', {}, 'Para qué: '), c.purpose),
+    line('Servicio', c.title || c.name, 'service'),
+    line('Publica', c.publisher, 'publisher'),
+    h('p', { class: 'small', name: 'reviewed', 'data-reviewed': String(!!c.reviewed) }, h('b', {}, 'Revisado: '), CONNECTOR_SOURCE[c.source] ?? 'No.'),
+    c.summary && h('p', { class: 'muted small', name: 'summary' }, short(c.summary, 300)),
+    line('Datos que ve', c.sees || (c.kind === 'local' ? 'Lo que el programa pueda leer en tu equipo y en los servicios a los que se conecte.' : 'Lo que tu cuenta en ese servicio le deje ver.'), 'sees'),
+    c.kind === 'remote'
+      ? kids(h('p', { class: 'muted small' }, 'Dirección del servicio:'), h('pre', { class: 'wrap', name: 'url' }, c.url),
+        c.login && h('p', { class: 'small', name: 'login' }, 'Al conectar se abre la página del servicio para que inicies sesión con tu cuenta.'))
+      : kids(h('p', { class: 'muted small' }, 'Se ejecuta en tu equipo:'), h('pre', { class: 'wrap', name: 'command' }, run),
+        c.package && link('Paquete', c.package_url, c.package),
+        c.env && Object.keys(c.env).length > 0 && h('pre', { class: 'wrap', name: 'env' }, Object.entries(c.env).map(([k, v]) => `${k}=${v}`).join('\n'))),
+    link('Más información', c.docs),
+    fields.length > 0 && kids(h('p', { class: 'small' }, 'Lo que escribas aquí va al llavero del sistema; el agente no lo ve.'), h('div', { class: 'needs', name: 'needs' }, fields)),
+    h('p', { class: 'small caution', name: 'caution' }, c.kind === 'local'
+      ? 'Es un programa con acceso a tu equipo. Conéctalo solo si confías en quien lo publica.'
+      : c.reviewed ? 'Lo usará con tu cuenta. Cada uso pide permiso según tu modo de permisos.' : 'No está revisado. Conéctalo solo si confías en ese servicio.'))
+}
+
+// Aprobar un conector: con los valores escritos, directo al motor (no pasa
+// por la página del chat).
+async function approveConnector(run, a) {
+  const c = a.effect.connector
+  const values = {}
+  for (const [k, v] of Object.entries(connectorValues.get(a.id) ?? {})) if (v.trim()) values[k] = v
+  const missing = (c.needs ?? []).filter((n) => n.required && !values[n.name]).map((n) => n.name)
+  if (missing.length) return `Falta ${missing.join(', ')}.`
+  try {
+    await rpc('runs.approve_connector', { run_id: run.id, action_id: a.id, values })
+    connectorValues.delete(a.id)
+    return null
+  } catch (err) {
+    return 'No pude aprobarlo: ' + err.message
+  }
+}
+
+// Un conector aprobado que se está conectando: si el servicio pide iniciar
+// sesión, el panel abre su página una vez y ofrece abrirla otra vez.
+function connectingCard(a) {
+  const c = a.effect.connector
+  const url = c.phase === 'signin' ? safeAuthURL(c.auth_url) : null
+  if (url && !authOpened.has(a.id)) {
+    authOpened.add(a.id)
+    chrome.tabs.create({ url, active: true }).catch(() => {})
+  }
+  return h('div', { class: 'card', name: 'connecting', 'data-action-id': a.id, 'data-phase': c.phase },
+    h('h2', {}, `Conectando ${c.title || c.name}`),
+    url
+      ? kids(
+        h('p', { class: 'small', name: 'signin' }, `Inicia sesión con tu cuenta en la pestaña de ${c.auth_server || 'el servicio'}. Al terminar, el agente sigue solo.`),
+        h('div', { class: 'row' }, btn('open-signin', 'Abrir la página otra vez', () => chrome.tabs.create({ url, active: true }), 'link')))
+      : h('p', { class: 'muted small' }, 'Probando el conector…'))
+}
 
 // Motivos de rechazo en edición, por acción (TASK-051): sobreviven a que el
 // panel vuelva a dibujar la tarjeta.
@@ -518,7 +608,7 @@ function approvalParts(a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
-  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE[e.kind], yes: EFFECT_YES[e.kind], body: effectBody(e) }
+  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE[e.kind], yes: EFFECT_YES[e.kind], body: effectBody(e, a) }
   if (c) {
     return {
       kind: 'command', title: 'Ejecutar un comando', badge: 'terminal', yes: 'Ejecutar',
@@ -593,10 +683,12 @@ function approvalCard(run, a) {
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
     for (const b of card.querySelectorAll('button, input, select')) b.disabled = true
-    status.textContent = yes ? (c ? 'Ejecutando…' : a.effect ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
+    status.textContent = yes ? (c ? 'Ejecutando…' : a.effect?.kind === 'connector' ? 'Conectando…' : a.effect ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
     const reason = yes ? '' : (rejecting.get(a.id) ?? '').trim()
     const trust = yes && c ? trustParam(a) : null
-    const err = await cmd('decide', { runId: run.id, actionId: a.id, approve: yes, reason, trust })
+    const err = yes && a.effect?.kind === 'connector'
+      ? await approveConnector(run, a)
+      : await cmd('decide', { runId: run.id, actionId: a.id, approve: yes, reason, trust })
     if (err) {
       status.textContent = err
       for (const b of card.querySelectorAll('button, input, select')) b.disabled = false
@@ -688,7 +780,7 @@ function guardNotice(sources) {
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
 // usuario dice si llegó a hacerse. El motor no la repite sola.
-const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?', mcp: '¿Se usó el conector?' }
+const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?', mcp: '¿Se usó el conector?', connector: '¿Se añadió el conector?' }
 
 function resolveCard(run, a) {
   const c = a.command
@@ -780,10 +872,13 @@ function stepsBlock(run, isActive) {
 
 // Las tarjetas de lo que espera aprobación: una por acción, o la del paso
 // entero si esperan dos o más sin guarda.
+// Un conector (TASK-055) siempre va en su propia tarjeta: pide sus claves y
+// el motor no lo aprueba junto con otras.
 function approvals(r, waiting) {
-  const plain = waiting.filter((a) => !a.guard?.length)
+  const alone = (a) => a.guard?.length || a.effect?.kind === 'connector'
+  const plain = waiting.filter((a) => !alone(a))
   if (plain.length < 2 || reviewing.has(r.id)) return waiting.map((a) => approvalCard(r, a))
-  return [batchCard(r, plain), ...waiting.filter((a) => a.guard?.length).map((a) => approvalCard(r, a))]
+  return [batchCard(r, plain), ...waiting.filter(alone).map((a) => approvalCard(r, a))]
 }
 
 function renderChat() {
@@ -813,6 +908,7 @@ function renderChat() {
         r.attachments?.length ? h('div', { class: 'chips', name: 'goal-attachments' }, r.attachments.map((a) => h('span', { class: 'chip', title: a }, a.split('/').pop()))) : null),
       stepsBlock(r, isActive),
       isActive && approvals(r, waiting),
+      isActive && r.actions.filter((a) => a.state === 'started' && a.effect?.connector?.phase).map(connectingCard),
       isActive && unknown.map((a) => resolveCard(r, a)),
       processesCard(r),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
@@ -1935,7 +2031,7 @@ function target(a) {
   if (a.proposal) return a.proposal.path
   if (a.command) return a.command.command
   const e = a.effect
-  if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.path
+  if (e) return e.kind === 'move' ? `${e.path} → ${e.to}` : e.kind === 'http' ? `${e.method} ${e.url}` : e.kind === 'mcp' ? `${e.server}/${e.tool}` : e.kind === 'connector' ? e.connector.name : e.path
   try {
     const args = JSON.parse(a.args)
     if (Array.isArray(args.files)) return args.files.map((f) => f?.path).filter(Boolean).join(', ')
@@ -2118,7 +2214,11 @@ async function addFromCatalog(e) {
 }
 
 async function openCatalog() {
-  mcpCatalog = { open: true, entries: await AHCatalog.all(), error: '' }
+  try {
+    mcpCatalog = { open: true, entries: await AHCatalog.all(rpc), error: '' }
+  } catch (err) {
+    mcpCatalog = { open: true, entries: [], error: 'No pude leer el catálogo del motor: ' + err.message }
+  }
   renderMCP()
 }
 

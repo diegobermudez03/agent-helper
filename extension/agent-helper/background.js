@@ -38,10 +38,10 @@ const ALLOWED = new Set([
   'projects.set_memory', 'projects.summary', 'projects.history',
   'projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import',
   'chats.list', 'chats.create',
-  'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.resolve',
+  'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.approve_connector', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo', 'runs.stop_process',
-  'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect',
+  'mcp.list', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'mcp.catalog',
   'host.info', 'support.report', 'metrics.get',
   'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule',
 ])
@@ -58,7 +58,10 @@ const ALLOWED = new Set([
 // Exportar e importar proyectos (ADR-0038): el archivo lleva todo el
 // historial, así que la página del proveedor no lo puede pedir.
 // Detener un proceso en segundo plano (TASK-054) es del usuario en el panel.
-const PANEL_ONLY = new Set(['runs.stop_process', 'projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
+// Aprobar un conector que propone la IA (TASK-055, ADR-0041) es decidir qué
+// programa ejecuta el motor y lleva las claves que escribe el usuario: solo
+// el panel. El catálogo, también (lo muestra el panel).
+const PANEL_ONLY = new Set(['runs.approve_connector', 'mcp.catalog', 'runs.stop_process', 'projects.export', 'projects.export_chunk', 'projects.upload', 'projects.import', 'host.pick_files', 'projects.check_files', 'projects.attachments', 'projects.detach', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['providers.list', 'projects.list', 'projects.get', 'projects.summary', 'projects.history', 'chats.list', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])

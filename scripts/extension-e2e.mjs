@@ -13,6 +13,7 @@
 //   E2E_ONLY=mcp node scripts/extension-e2e.mjs           # solo los conectores MCP
 //   E2E_ONLY=mcpremote node scripts/extension-e2e.mjs     # solo un conector remoto con inicio de sesión (~30 s)
 //   E2E_ONLY=catalog node scripts/extension-e2e.mjs       # catálogo de conectores: añadir uno del catálogo y usarlo (~30 s)
+//   E2E_ONLY=propose node scripts/extension-e2e.mjs       # la IA propone un conector, el usuario lo conecta y la IA lo usa en el mismo ciclo (~30 s)
 //   E2E_ONLY=handoff node scripts/extension-e2e.mjs       # solo el paso a otra conversación (con notas de la IA y plan de pago)
 //   E2E_ONLY=notes node scripts/extension-e2e.mjs         # solo el traspaso por tamaño con notas de la IA y el plan de pago
 //   E2E_ONLY=sites node scripts/extension-e2e.mjs         # solo Gemini y DeepSeek (variantes G y D)
@@ -1748,6 +1749,118 @@ try {
     }
     check(gone, 'catalog: se quita desde el panel')
     await swEval(`chrome.storage.local.remove('devCatalog')`)
+    await q.close()
+    await p.close()
+    remoteMCP.kill()
+    remoteMCP = null
+  }
+
+  // La IA propone un conector y sigue en el mismo ciclo (TASK-055, ADR-0041).
+  // El guion pide el servidor de prueba por URL (?var= la pone en el guion);
+  // el panel muestra la tarjeta con lo que es y que no está revisado; el
+  // usuario pulsa Conectar, el panel abre la página de inicio de sesión, el
+  // usuario autoriza y la IA recibe las herramientas y llama a una en el
+  // paso siguiente.
+  if (!only || only === 'propose') {
+    const bin = join(base, 'bin', 'mcp-testserver')
+    if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const mcpURL = await new Promise((ok, fail) => {
+      let out = ''
+      remoteMCP.stdout.on('data', (d) => {
+        out += d
+        const m = out.match(/listening (\S+)\n/)
+        if (m) ok(m[1])
+      })
+      remoteMCP.on('exit', () => fail(new Error('mcp-testserver exited')))
+    })
+    const origin = new URL(mcpURL).origin
+    const dir = folder('proj-propose')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat(`/a/?chunk=20&script=propose&conv=prop1&var=${encodeURIComponent(mcpURL)}&var2=${encodeURIComponent(bin)}`, 'propose')
+    const q = await openPanel(p.tabId, 'propose', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'propose: modo manual')
+    }
+    await newProject(q, 'Propuesta', dir, 'propose')
+    const runId = await panelSends(q, 'Usa mis notas del servidor de prueba', 'propose')
+    const first = await userSends(p, V.a, 'propose paso 1', 0)
+    check(first.includes('mcp_search') && first.includes('mcp_propose') && first.includes('no config file to edit'), 'propose: las instrucciones dicen cómo se añaden conectores')
+    const cardSel = '[name=approval][data-kind=connector]'
+    const card = Q(cardSel)
+    check(await q.until(`${ds('phase')} === 'approval' && !!${card}`), 'propose: la propuesta espera en su tarjeta del panel')
+    const text = await q.ev(`${card}.innerText`)
+    check(text.includes('Añadir un conector: ' + new URL(mcpURL).host) && text.includes('Para qué: Usar el servidor de notas de prueba') &&
+      text.includes(mcpURL) && text.includes('la dirección la propuso el agente') && text.includes('No está revisado'),
+      `propose: la tarjeta dice qué servicio es, para qué, la dirección y que no está revisado (${J(text.slice(0, 400))})`)
+    check((await q.ev(`${Q(cardSel + ' [name=reviewed]')}?.dataset.reviewed`)) === 'false', 'propose: marcada como no revisada')
+    check(!(await q.ev(`!!${Q('[name=batch]')}`)), 'propose: no entra en "Aprobar todo"')
+    // Un script de contenido (corre en la página del chat) no puede aprobar
+    // un conector: solo el panel.
+    await cdp('Runtime.enable', {}, p.session)
+    await sleep(300)
+    const cs = contexts.find((c) => c.session === p.session && c.auxData?.type === 'isolated' && c.origin?.includes(expectedId))
+    if (check(!!cs, 'propose: se encuentra el contexto del script de contenido')) {
+      const r = await cdp('Runtime.evaluate', { contextId: cs.id, awaitPromise: true, returnByValue: true,
+        expression: `chrome.runtime.sendMessage({ type: 'rpc', method: 'runs.approve_connector', params: { run_id: ${J(runId)}, action_id: 'x' } })` }, p.session)
+      check(r.result.value?.error?.code === 'not_allowed', `propose: la página del chat no puede aprobar un conector (${J(r.result.value)})`)
+    }
+    await q.shot('44-propuesta-conector')
+    const before = new Set((await cdp('Target.getTargets')).targetInfos.map((t) => t.targetId))
+    await q.click(Q(cardSel + ' [name=approve]'))
+    let login = null
+    for (let t = 0; t < 150 && !login; t++) {
+      login = (await cdp('Target.getTargets')).targetInfos.find((x) => x.type === 'page' && !before.has(x.targetId) && x.url.startsWith(origin + '/auth/authorize?'))
+      if (!login) await sleep(100)
+    }
+    if (check(!!login, 'propose: al aprobar, el panel abre la página de inicio de sesión del servicio')) {
+      check(await q.until(`${Q('[name=connecting]')}?.dataset.phase === 'signin' && !!${Q('[name=connecting] [name=open-signin]')}`), 'propose: el panel espera el inicio de sesión y ofrece abrir la página otra vez')
+      check((await p.ev(`document.getElementById('agent-helper-root')?.dataset.phase`)) === 'working', 'propose: la tarea sigue en marcha mientras tanto')
+      await q.shot('45-conectando')
+      const lp = await attach(login.targetId)
+      check(await lp.until(`!!document.getElementById('approve')`), 'propose: la página del servicio carga')
+      await lp.click(`document.getElementById('approve')`)
+      check(await lp.until(`document.body?.dataset.ok === 'true'`), 'propose: la redirección vuelve al motor')
+      await lp.close()
+    }
+    const second = await userSends(p, V.a, 'propose paso 2', 1)
+    check(second.includes('Connector \\"127\\" is added and works') && second.includes('5 tools: echo'), `propose: la IA recibe en el mismo ciclo las herramientas del conector (${J(second.slice(0, 300))})`)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'propose: la llamada al conector espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const third = await userSends(p, V.a, 'propose paso 3', 2)
+    check(third.includes('hola propuesta (as tester)'), 'propose: la herramienta del conector responde con la sesión del usuario')
+
+    // Un conector local que pide una clave: se escribe en la tarjeta y va
+    // directo al motor (llavero); la IA no la ve.
+    const secret = 'clave-de-prueba-' + Date.now()
+    check(await q.until(`!!${card} && !!${Q(cardSel + ' [name=need][data-name=NOTAS_TOKEN]')}`), 'propose: la segunda propuesta pide la clave en un campo')
+    const local = await q.ev(`${card}.innerText`)
+    check(local.includes(bin + ' --name local-notes --env NOTAS_TOKEN') && local.includes('Es un programa con acceso a tu equipo') && local.includes('La clave de prueba'),
+      `propose: la tarjeta muestra el comando exacto y el aviso de un conector local (${J(local.slice(0, 500))})`)
+    check((await q.ev(`${Q(cardSel + ' [name=need]')}.type`)) === 'password', 'propose: la clave se escribe como contraseña')
+    await q.shot('46-propuesta-local')
+    await q.click(Q(cardSel + ' [name=approve]'))
+    check(await q.until(`${Q(cardSel + ' [name=status]')}?.textContent === 'Falta NOTAS_TOKEN.'`), 'propose: sin la clave obligatoria no se conecta')
+    await q.ev(`(() => { const e = ${Q(cardSel + ' [name=need]')}; e.value = ${J(secret)}; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await q.click(Q(cardSel + ' [name=approve]'))
+    const fourth = await userSends(p, V.a, 'propose paso 4', 3)
+    check(fourth.includes('Connector \\"mcp-testserver\\" is added and works (server local-notes') && !fourth.includes(secret),
+      `propose: el conector local queda añadido sin que la IA vea la clave (${J(fourth.slice(0, 300))})`)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'propose: la llamada al conector local espera aprobación')
+    await q.click(Q('[name=approval] [name=approve]'))
+    const fifth = await userSends(p, V.a, 'propose paso 5', 4)
+    check(fifth.includes('local NOTAS_TOKEN=' + secret), 'propose: el servidor local recibió la clave que escribió el usuario')
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'propose: la tarea termina')
+    const listed = JSON.parse(await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => JSON.stringify(r))`))
+    const added = listed.servers.find((x) => x.url === mcpURL)
+    check(added?.auth === 'connected' && added.name === '127', `propose: el conector queda en Conectores, conectado (${J(added)})`)
+    const stats = await (await fetch(origin + '/control/stats')).json()
+    check(stats.auth.Logins === 1 && stats.calls.echo === 1, `propose: un inicio de sesión y la llamada aprobada (${J(stats)})`)
+    // Limpieza: los siguientes escenarios empiezan sin conectores.
+    for (const x of listed.servers) await swEval(`self.agentHelper.rpc('mcp.remove', { id: ${J(x.id)} })`)
     await q.close()
     await p.close()
     remoteMCP.kill()
