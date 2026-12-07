@@ -35,3 +35,5 @@ desktop/frontend/dist/
 
 # Transcripciones de pruebas con chats reales: citan archivos del equipo donde se probó
 feedback.txt
+chat_gpt_*.txt
+*_trial.txt

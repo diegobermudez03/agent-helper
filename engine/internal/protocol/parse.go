@@ -108,6 +108,21 @@ func ParseText(text string, cat Catalog) (ModelTurn, error) {
 		}
 		return turn, nil
 
+	case bareFinal(rest) != nil:
+		// La respuesta final sin cercas (TASK-058): ChatGPT muestra a veces
+		// el bloque ~~~~ como texto normal y la extensión lee solo la línea
+		// @final. No se corrige: costaría un mensaje y la IA repite lo mismo.
+		final, memory := bareSections(rest)
+		turn := ModelTurn{Type: TurnFinal, Text: *final, Memory: memory}
+		if turn.Memory == nil && set.memory != nil {
+			m := trimBlock(set.memory.content)
+			turn.Memory = &m
+		}
+		if err := Validate(turn, cat); err != nil {
+			return ModelTurn{}, err
+		}
+		return turn, nil
+
 	case set.memory != nil:
 		return ModelTurn{}, contractErr(CodeNoFinal, "the reply has a @memory block but no @final block; the memory goes with the final answer")
 
@@ -141,6 +156,12 @@ func decodeTurn(obj []byte) (ModelTurn, error) {
 func MemoryOnly(text string) (string, bool) {
 	blocks, rest := scanBlocks(text)
 	set := collectBlocks(blocks)
+	if set.memory == nil && set.final == nil && bareFinal(rest) == nil {
+		// @memory sin cercas, como la respuesta final (bareSections).
+		if _, mem := bareSections(rest); mem != nil {
+			return *mem, true
+		}
+	}
 	if set.memory == nil || set.final != nil {
 		return "", false
 	}
@@ -261,4 +282,64 @@ func resolveValue(v any, named map[string][]block, missing *[]string, where stri
 		}
 	}
 	return changed, nil
+}
+
+// bareFinal devuelve el texto de una respuesta final escrita sin cercas: una
+// línea "@final" fuera de los bloques de código y lo que la sigue (sin la
+// parte @memory). nil si no hay esa línea o no trae texto.
+func bareFinal(text string) *string {
+	final, _ := bareSections(text)
+	return final
+}
+
+// bareSections lee "@final" y "@memory" escritos como líneas sueltas, fuera
+// de los bloques de código (TASK-058). Recibe el texto sin los bloques con
+// etiqueta (rest de scanBlocks): un @memory en bloque lo pone quien llama. Lo que va antes de @final se
+// descarta, como la prosa alrededor de un bloque. Los bloques de código de
+// dentro (``` o ~~~, como los entrega la extensión) se conservan enteros y
+// un @final dentro de uno no cuenta. final es nil si no hay
+// una línea @final con texto detrás; memory, si no hay línea @memory.
+func bareSections(text string) (final, memory *string) {
+	var cur *[]string
+	var fin, mem []string
+	sawFinal, sawMemory := false, false
+	fence := ""
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
+				fence = ""
+			}
+			if cur != nil {
+				*cur = append(*cur, line)
+			}
+			continue
+		}
+		switch strings.ToLower(t) {
+		case "@final":
+			if !sawFinal {
+				sawFinal, cur = true, &fin
+				continue
+			}
+		case "@memory":
+			if !sawMemory {
+				sawMemory, cur = true, &mem
+				continue
+			}
+		}
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fence = t[:3]
+		}
+		if cur != nil {
+			*cur = append(*cur, line)
+		}
+	}
+	if f := trimBlock(strings.Join(fin, "\n")); sawFinal && f != "" {
+		final = &f
+	}
+	if sawMemory {
+		m := trimBlock(strings.Join(mem, "\n"))
+		memory = &m
+	}
+	return final, memory
 }
