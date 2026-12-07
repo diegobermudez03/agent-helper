@@ -72,6 +72,9 @@ const (
 	ReasonApproval   = "approval"
 	ReasonReply      = "awaiting_reply"
 	ReasonCancelled  = "cancelled_by_user"
+	// ReasonUserTookOver: la persona escribió en el chat a mano durante la
+	// tarea y la extensión la detuvo (ADR-0044).
+	ReasonUserTookOver = "user_took_over"
 )
 
 // maxStoredInvalidRaw recorta lo que se guarda (y se reenvía) de una
@@ -226,6 +229,11 @@ type StartRequest struct {
 	// Intro: store.IntroFull (por defecto) o store.IntroShort, si el chat
 	// web ya recibió las instrucciones del protocolo en un ciclo anterior.
 	Intro string
+	// OutsideMessages y Resent: ver store.Run (ADR-0044). Resent va con
+	// Intro store.IntroFull: el ciclo sigue en la conversación de antes
+	// pero con las instrucciones completas.
+	OutsideMessages int
+	Resent          bool
 	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin tope).
 	MaxMessageBytes int
 	// MemoryBaseRev es la revisión de la memoria del chat entregada con
@@ -299,7 +307,7 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 	}
 	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ChatID: req.ChatID, Goal: req.Goal,
 		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
-		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
+		Intro: req.Intro, OutsideMessages: req.OutsideMessages, Resent: req.Resent, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
 		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider,
 		PaidPlan: req.PaidPlan})
 	if err == nil {
@@ -385,6 +393,15 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 // el driver si está activo en este proceso. Una acción en curso termina de
 // registrarse con su resultado real.
 func (r *Runner) Cancel(ctx context.Context, runID string) (store.Run, error) {
+	return r.CancelAs(ctx, runID, ReasonCancelled)
+}
+
+// CancelAs es Cancel con el motivo que queda en la ejecución
+// (ReasonCancelled o ReasonUserTookOver).
+func (r *Runner) CancelAs(ctx context.Context, runID, reason string) (store.Run, error) {
+	if reason != ReasonCancelled && reason != ReasonUserTookOver {
+		return store.Run{}, fmt.Errorf("run: unknown cancel reason %q", reason)
+	}
 	for range 10 {
 		run, err := r.cfg.Store.GetRun(ctx, runID)
 		if err != nil {
@@ -394,7 +411,7 @@ func (r *Runner) Cancel(ctx context.Context, runID string) (store.Run, error) {
 			return run, fmt.Errorf("%w (%s)", ErrFinished, run.State)
 		}
 		expect := run.State
-		run.State, run.Reason = store.RunCancelled, ReasonCancelled
+		run.State, run.Reason = store.RunCancelled, reason
 		run.PendingPrompt, run.Reply = "", ""
 		err = r.cfg.Store.SaveRun(ctx, &run, expect)
 		if _, changed := store.AsStateChanged(err); changed {
@@ -1107,7 +1124,7 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	}
 	first := d.run.Goal
 	context := d.run.Context
-	if d.run.NewConversation() && d.run.StepCount == 0 && d.run.Intro == store.IntroShort && d.r.cfg.HandoffContext != nil {
+	if d.run.NewConversation() && d.run.StepCount == 0 && d.run.SameConversation() && d.r.cfg.HandoffContext != nil {
 		// El ciclo iba a seguir en la conversación de antes, que ya tenía el
 		// contexto; la nueva no lo tiene.
 		if context, err = d.r.cfg.HandoffContext(d.bg, d.run); err != nil {

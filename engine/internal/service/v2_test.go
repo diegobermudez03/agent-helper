@@ -124,7 +124,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	// Un poco más que el primer mensaje (instrucciones, equipo y memoria):
 	// si las instrucciones crecen, sube este tope con ellas.
-	h.svc.cfg.Providers.ConversationOverride = 11800
+	h.svc.cfg.Providers.ConversationOverride = 12400
 	p, c := h.chat("assisted:chatgpt")
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	h.reply(d, `{"type":"final","text":"main.go está bien."}`, api.RunCompleted)
 	var chats api.ChatsResult
 	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
-	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 11800 {
+	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 12400 {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
 
@@ -160,7 +160,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 		t.Fatalf("traspasos = %+v, run = %+v", d2.Handoffs, d2.Run)
 	}
 	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
-	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 11800 {
+	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 12400 {
 		t.Fatalf("chat tras el traspaso = %+v", chats.Chats[0])
 	}
 
@@ -365,7 +365,7 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 // ya es nueva y su tamaño empieza en ella (ADR-0043).
 func TestFreshConversationResetsSize(t *testing.T) {
 	h := newHarness(t, 0)
-	h.svc.cfg.Providers.ConversationOverride = 11800
+	h.svc.cfg.Providers.ConversationOverride = 12400
 	_, c := h.chat("assisted:chatgpt")
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func TestFreshConversationResetsSize(t *testing.T) {
 	h.reply(d2, `{"type":"final","text":"ok"}`, api.RunCompleted)
 	var chats api.ChatsResult
 	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
-	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 11800 {
+	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 12400 {
 		t.Fatalf("chat = %+v", chats.Chats[0])
 	}
 }

@@ -27,7 +27,7 @@ const actions: Action[] = [
 // crear.
 function chat(id: string, title: string, workdir: string): Chat {
   return {
-    id, title, title_source: 'user', provider: 'ollama:qwen3.8:27b', workdir,
+    id, title, title_source: 'user', provider: 'ollama:qwen3.8:27b', origin: 'panel', workdir,
     workdir_planned: workdir ? '' : `/Users/x/Agent Helper/${title}`, effective_permission_mode: 'ask',
     memory_rev: 0, created_at: now, last_activity: now, runs: 2, conversation: 1, conversation_bytes: 0,
   }

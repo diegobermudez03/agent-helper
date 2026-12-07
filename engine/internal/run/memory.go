@@ -29,7 +29,8 @@ func (d *driver) webPrompt() bool {
 
 // memoryReminder devuelve el recordatorio que toca enviar ante una respuesta
 // final sin memoria, o "" si no toca: el modelo no es un chat web, el ciclo
-// no cambió archivos o ya se le recordó en este ciclo.
+// no cambió archivos, ya se le recordó en este ciclo o el chat es de origen
+// site (su memoria es la propia conversación, ADR-0044).
 func (d *driver) memoryReminder(acts []store.Action) (string, error) {
 	if !d.webPrompt() {
 		return "", nil
@@ -37,6 +38,15 @@ func (d *driver) memoryReminder(acts []store.Action) (string, error) {
 	files := changedPaths(acts)
 	if len(files) == 0 {
 		return "", nil
+	}
+	if d.run.ChatID != "" {
+		c, err := d.st.GetChat(d.bg, d.run.ChatID)
+		if err != nil {
+			return "", err
+		}
+		if c.Origin == store.OriginSite {
+			return "", nil
+		}
 	}
 	steps, err := d.st.Steps(d.bg, d.run.ID)
 	if err != nil {

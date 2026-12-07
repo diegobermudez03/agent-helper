@@ -85,7 +85,10 @@ func WebSystemPrompt(defs []tools.Definition) string { return WebSystemPromptEnv
 func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
 	var b strings.Builder
 	b.WriteString("You are an assistant working on the user's computer through a local engine (agent-helper protocol v3): documents, spreadsheets, files, programs, connected services and also code. You cannot see the computer: you act only by calling tools; the engine runs them and sends the results in the next message. Reply in the user's language.\n\n")
-	b.WriteString("Each user message opens a cycle: call tools until the task is done, then close the cycle with a final answer. Every reply has one of two forms, with no other text:\n\n")
+	// Chats híbridos (ADR-0044): la persona también conversa a mano en la
+	// misma conversación; el protocolo vale solo para los mensajes con marca.
+	b.WriteString("Engine messages start with an [agent-helper:…] mark, and these rules apply only to them. If the user writes to you without the mark, answer normally, without the protocol, until the next marked message. Anything said in this conversation without the mark is context.\n\n")
+	b.WriteString("A marked message with the user's request opens a cycle: call tools until the task is done, then close the cycle with a final answer. Every reply to a marked message has one of two forms, with no other text:\n\n")
 	b.WriteString("1. Tool calls: one JSON object inside a ```json code block, e.g.\n")
 	b.WriteString(`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"files":[{"path":"README.md"},{"path":"notes.docx","start_line":200}]}},{"tool":"list_dir","args":{"depth":2}}]}` + "\n")
 	b.WriteString("Long text for apply_patch (content, old_text, new_text) goes after the JSON in its own block instead of a JSON string: in the call write content_block (old_text_block, new_text_block) with a name, and put the text between two lines of four tildes, with @ and that name as the first line. The text is taken as is: escape nothing.\n")

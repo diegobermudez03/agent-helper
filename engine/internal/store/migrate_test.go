@@ -860,7 +860,7 @@ func TestMigrationFromV17MovesProjectsIntoChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 18 {
+	if v, _ := s.SchemaVersion(ctx); v < 18 {
 		t.Fatalf("schema = %d", v)
 	}
 	// Los dos chats del proyecto, cada uno con su copia.
@@ -953,5 +953,44 @@ func TestMigrationFromV17MovesProjectsIntoChats(t *testing.T) {
 	var fk int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&fk); err != nil || fk != 1 {
 		t.Fatalf("foreign_keys = %d, %v", fk, err)
+	}
+}
+
+// TASK-071 (ADR-0044): los chats de antes son de origen panel y sus tareas
+// no traen mensajes de fuera ni reenvío. Un origen desconocido se rechaza.
+func TestMigrationFromV18AddsOrigin(t *testing.T) {
+	ctx := context.Background()
+	// rawAtVersion no aplica las migraciones con las claves foráneas
+	// apagadas (como la 18): se parte de la 17.
+	file := rawAtVersion(t, 17, []string{
+		`INSERT INTO projects (id, name, workdir, memory, memory_rev, created_at) VALUES ('prj_a', 'a', '/w', '', 0, 1)`,
+		`INSERT INTO chats VALUES ('chat_a', 'prj_a', 'a', 'assisted:chatgpt', 1, 1, 0)`,
+		`INSERT INTO runs (id, project_id, chat_id, goal, limits, state, step_count, workdir, handoff_step, created_at, updated_at, finished_at)
+			VALUES ('run_a', 'prj_a', 'chat_a', 'fix', '{}', 'completed', 1, '/w', -1, 1, 2, 2)`,
+	})
+	s, err := Open(ctx, file, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c, err := s.GetChat(ctx, "chat_a")
+	if err != nil || c.Origin != OriginPanel {
+		t.Fatalf("chat = %+v, %v", c, err)
+	}
+	r, err := s.GetRun(ctx, "run_a")
+	if err != nil || r.OutsideMessages != 0 || r.Resent || r.SameConversation() {
+		t.Fatalf("run = %+v, %v", r, err)
+	}
+	if err := s.SetChatOrigin(ctx, "chat_a", "otro"); err == nil {
+		t.Fatal("aceptó un origen desconocido")
+	}
+	if err := s.SetChatOrigin(ctx, "chat_a", OriginSite); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.ListChats(ctx, 0, false); len(list) != 0 {
+		t.Fatalf("un chat site en la lista: %+v", list)
+	}
+	if list, _ := s.ListChats(ctx, 0, true); len(list) != 1 {
+		t.Fatalf("con include_site: %+v", list)
 	}
 }

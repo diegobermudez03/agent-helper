@@ -245,6 +245,9 @@ type Chat struct {
 	// primeras palabras del primer mensaje).
 	TitleSource string `json:"title_source"`
 	Provider    string `json:"provider"`
+	// Origin es panel (el chat nació en una conversación vacía) o site
+	// (nació en una conversación con mensajes escritos a mano, ADR-0044).
+	Origin string `json:"origin"`
 	// Workdir es la ruta absoluta de la carpeta de trabajo, o vacía si el
 	// chat aún no tiene: el motor crea WorkdirPlanned (en "Agent Helper"
 	// de la carpeta personal) al empezar la primera tarea. WorkdirIsHome:
@@ -297,6 +300,9 @@ type ChatParams struct {
 // devuelven (0 = todos).
 type ChatsParams struct {
 	Limit int `json:"limit,omitempty"`
+	// IncludeSite lista también los chats de origen site (ADR-0044), que
+	// "Chats recientes" no muestra.
+	IncludeSite bool `json:"include_site,omitempty"`
 }
 
 // ChatsResult responde a chats.list.
@@ -566,6 +572,13 @@ type Run struct {
 	// ShortIntro: el primer mensaje no repitió las instrucciones del
 	// protocolo porque el chat ya las recibió en un ciclo anterior.
 	ShortIntro bool `json:"short_intro,omitempty"`
+	// OutsideMessages son los mensajes escritos a mano en la conversación
+	// antes del ciclo (runs.start); con ShortIntro falso en una
+	// conversación que ya tenía las instrucciones, se reenviaron (ADR-0044).
+	OutsideMessages int `json:"outside_messages,omitempty"`
+	// Resent: el ciclo siguió en la misma conversación y reenvió las
+	// instrucciones completas por los mensajes escritos a mano.
+	Resent bool `json:"resent,omitempty"`
 	// MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
 	MaxMessageBytes int `json:"max_message_bytes,omitempty"`
 	// MemorySavedRev es la revisión de la memoria del chat que guardó
@@ -704,6 +717,12 @@ type StartRunParams struct {
 	// estimado por sitio). El motor lo ignora: no supone límites de los
 	// sitios (ADR-0042).
 	MessagesLeft *int `json:"messages_left,omitempty"`
+	// OutsideMessages son los mensajes del usuario sin marca en la
+	// conversación desde el último mensaje con marca (o desde el principio)
+	// (ADR-0044). Con más de cero en una conversación que ya recibió las
+	// instrucciones, el ciclo las reenvía completas. Si es la primera tarea
+	// del chat, el chat queda de origen site.
+	OutsideMessages int `json:"outside_messages,omitempty"`
 }
 
 // MessageTooLongParams son los parámetros de runs.message_too_long. Step es
@@ -752,6 +771,17 @@ type Handoff struct {
 type RunParams struct {
 	RunID string `json:"run_id"`
 }
+
+// CancelParams son los parámetros de runs.cancel. Reason vacío = el usuario
+// la detuvo; CancelUserTookOver = la persona siguió escribiendo en el chat a
+// mano durante la tarea (ADR-0044). Queda en Run.Reason.
+type CancelParams struct {
+	RunID  string `json:"run_id"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Motivos de runs.cancel (CancelParams.Reason).
+const CancelUserTookOver = "user_took_over"
 
 // Proposal es un parche que espera (o esperó) aprobación.
 type Proposal struct {
@@ -1260,6 +1290,9 @@ type MetricsCounts struct {
 	FormatErrors    map[string]int `json:"format_errors"`
 	MemoryReminders int            `json:"memory_reminders"`
 	Notes           int            `json:"notes"`
+	// Resends cuenta los ciclos que reenviaron las instrucciones completas
+	// porque la persona había escrito a mano en la conversación (ADR-0044).
+	Resends int `json:"resends"`
 	// Handoffs cuenta los traspasos a otra conversación por motivo (budget,
 	// provider, user, switch).
 	Handoffs          map[string]int `json:"handoffs"`

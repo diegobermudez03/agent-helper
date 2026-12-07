@@ -337,7 +337,7 @@ func TestListChatsAndRunsInState(t *testing.T) {
 	}
 	// Del de actividad más reciente al más viejo: c1 (tarea nueva), c2
 	// (tarea terminada), c3 (sin tareas, pero creado después de c1).
-	chats, err := s.ListChats(ctx, 0)
+	chats, err := s.ListChats(ctx, 0, false)
 	if err != nil || len(chats) != 3 {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
@@ -350,7 +350,7 @@ func TestListChatsAndRunsInState(t *testing.T) {
 	if chats[2].ID != c3.ID || chats[2].Runs != 0 || !chats[2].LastActivity.Equal(c3.CreatedAt) {
 		t.Fatalf("chat 3 = %+v", chats[2])
 	}
-	if two, _ := s.ListChats(ctx, 2); len(two) != 2 {
+	if two, _ := s.ListChats(ctx, 2, false); len(two) != 2 {
 		t.Fatalf("límite: %d", len(two))
 	}
 	got, err := s.RunsInState(ctx, RunCreated, RunRunning)

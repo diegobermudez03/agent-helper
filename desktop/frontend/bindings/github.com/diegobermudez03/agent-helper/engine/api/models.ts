@@ -71,6 +71,12 @@ export interface Chat {
     "provider": string;
 
     /**
+     * Origin es panel (el chat nació en una conversación vacía) o site
+     * (nació en una conversación con mensajes escritos a mano, ADR-0044).
+     */
+    "origin": string;
+
+    /**
      * Workdir es la ruta absoluta de la carpeta de trabajo, o vacía si el
      * chat aún no tiene: el motor crea WorkdirPlanned (en "Agent Helper"
      * de la carpeta personal) al empezar la primera tarea. WorkdirIsHome:
@@ -508,6 +514,19 @@ export interface Run {
      * protocolo porque el chat ya las recibió en un ciclo anterior.
      */
     "short_intro"?: boolean;
+
+    /**
+     * OutsideMessages son los mensajes escritos a mano en la conversación
+     * antes del ciclo (runs.start); con ShortIntro falso en una
+     * conversación que ya tenía las instrucciones, se reenviaron (ADR-0044).
+     */
+    "outside_messages"?: number;
+
+    /**
+     * Resent: el ciclo siguió en la misma conversación y reenvió las
+     * instrucciones completas por los mensajes escritos a mano.
+     */
+    "resent"?: boolean;
 
     /**
      * MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).

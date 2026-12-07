@@ -59,7 +59,7 @@ func (s *Store) ExportChat(ctx context.Context, id string) (*projfile.Archive, e
 
 func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (projfile.Run, error) {
 	out := projfile.Run{Ref: ref, Chat: chatRef, Goal: r.Goal, Context: r.Context, Limits: r.Limits, State: string(r.State), Reason: r.Reason,
-		StepCount: r.StepCount, Retries: r.Retries, ActiveMs: r.ActiveMs, FinalText: r.FinalText, Intro: r.Intro, MaxMessageBytes: r.MaxMessageBytes,
+		StepCount: r.StepCount, Retries: r.Retries, ActiveMs: r.ActiveMs, FinalText: r.FinalText, Intro: r.Intro, OutsideMessages: r.OutsideMessages, Resent: r.Resent, MaxMessageBytes: r.MaxMessageBytes,
 		MemoryBaseRev: r.MemoryBaseRev, MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal, ConversationBudget: r.ConversationBudget,
 		HandoffStep: r.HandoffStep, HandoffReason: r.HandoffReason, HandoffProvider: r.HandoffProvider, NotesStep: r.NotesStep, HandoffNotes: r.HandoffNotes,
 		UndoResult: r.UndoResult, PaidPlan: r.PaidPlan, CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
@@ -126,7 +126,9 @@ type ImportTarget struct {
 // ImportChats crea un chat nuevo por cada chat del archivo (projfile.Decode
 // ya lo comprobó), con su memoria y sus tareas, todo en una transacción y con
 // ids nuevos. targets va en el orden de a.Chats. El modo de permisos queda en
-// el global sea cual sea el del archivo: quien importa lo elige.
+// el global sea cual sea el del archivo: quien importa lo elige. El origen
+// (Chat.Origin, ADR-0044) no viaja: un chat importado es de origen panel,
+// para que salga en "Chats recientes" y se pueda seguir.
 func (s *Store) ImportChats(ctx context.Context, a *projfile.Archive, targets []ImportTarget) ([]Chat, error) {
 	if len(targets) != len(a.Chats) {
 		return nil, errors.New("store: one import target per chat")
@@ -195,11 +197,11 @@ func (tx *Tx) importRun(ctx context.Context, chatID, workdir string, r projfile.
 		intro = IntroFull
 	}
 	if _, err := tx.q.ExecContext(ctx, `INSERT INTO runs (id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries,
-			active_ms, final_text, intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step,
+			active_ms, final_text, intro, outside_messages, resent, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step,
 			handoff_reason, handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, chatID, r.Goal, r.Limits, r.Context, workdir, r.State, r.Reason, r.StepCount, r.Retries,
-		r.ActiveMs, r.FinalText, intro, r.MaxMessageBytes, r.MemoryBaseRev, r.MemorySavedRev, r.MemoryProposal, r.ConversationBudget, r.HandoffStep,
+		r.ActiveMs, r.FinalText, intro, r.OutsideMessages, r.Resent && intro == IntroFull, r.MaxMessageBytes, r.MemoryBaseRev, r.MemorySavedRev, r.MemoryProposal, r.ConversationBudget, r.HandoffStep,
 		r.HandoffReason, r.HandoffProvider, r.NotesStep, r.HandoffNotes, nullMs(r.UndoneAt), r.UndoResult, r.PaidPlan, r.CreatedAt, r.UpdatedAt, nullMs(r.FinishedAt)); err != nil {
 		return err
 	}

@@ -484,7 +484,7 @@ func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult
 	if p.Limit < 0 {
 		return api.ChatsResult{}, invalid("limit must not be negative")
 	}
-	cs, err := s.cfg.Store.ListChats(ctx, p.Limit)
+	cs, err := s.cfg.Store.ListChats(ctx, p.Limit, p.IncludeSite)
 	if err != nil {
 		return api.ChatsResult{}, err
 	}
@@ -504,7 +504,7 @@ func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult
 
 // chatOut es el chat para la API; global es el modo de permisos global.
 func (s *Service) chatOut(c store.Chat, global store.PermissionMode) api.Chat {
-	out := api.Chat{ID: c.ID, Title: c.Title, TitleSource: string(c.TitleSource), Provider: c.Transport,
+	out := api.Chat{ID: c.ID, Title: c.Title, TitleSource: string(c.TitleSource), Provider: c.Transport, Origin: string(c.Origin),
 		Workdir: run.ResolveWorkdir(c, s.cfg.Home), WorkdirIsHome: c.Workdir == store.WorkdirHome,
 		PermissionMode: string(c.PermissionMode), EffectivePermissionMode: string(global), MemoryRev: c.MemoryRev,
 		CreatedAt: c.CreatedAt.UnixMilli(), LastActivity: c.CreatedAt.UnixMilli(),
@@ -770,7 +770,7 @@ func (s *Service) runOut(r store.Run) api.Run {
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: strings.Contains(r.Context, contextHeader), // el mapa de la carpeta no es resumen
-		ShortIntro: r.Intro == store.IntroShort, MaxMessageBytes: r.MaxMessageBytes,
+		ShortIntro: r.Intro == store.IntroShort, OutsideMessages: r.OutsideMessages, Resent: r.Resent, MaxMessageBytes: r.MaxMessageBytes,
 		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal, MemoryProposalReason: s.memoryProposalReason(r),
 	}
 	out.Goal, out.Attachments = attachmentsOf(r.Goal)
@@ -817,6 +817,9 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	if len(goal) > maxGoalBytes {
 		return api.Run{}, invalid("the message is %d bytes; the limit is %d", len(goal), maxGoalBytes)
 	}
+	if p.OutsideMessages < 0 {
+		return api.Run{}, invalid("outside_messages must not be negative")
+	}
 	c, created, err := s.chatForRun(ctx, p, goal)
 	if err != nil {
 		return api.Run{}, err
@@ -842,6 +845,14 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 			return api.Run{}, err
 		}
 		c.Title = title
+	}
+	if !created && len(prev) == 0 && p.OutsideMessages > 0 && c.Origin != store.OriginSite {
+		// Creado antes del primer mensaje (chats.create) en una conversación
+		// en la que la persona ya escribía a mano (ADR-0044).
+		if err := s.cfg.Store.SetChatOrigin(ctx, c.ID, store.OriginSite); err != nil {
+			return api.Run{}, err
+		}
+		c.Origin = store.OriginSite
 	}
 	// Primer ciclo del chat (o conversación nueva del proveedor): todas las
 	// instrucciones y la memoria. Si no, un recordatorio, y la memoria solo
@@ -924,6 +935,14 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 			context = withMap
 		}
 	}
+	resent := false
+	if intro == store.IntroShort && p.OutsideMessages > 0 {
+		// La persona escribió a mano en la conversación desde el último
+		// ciclo: la IA pudo olvidar el protocolo, así que van otra vez las
+		// instrucciones completas (ADR-0044). El contexto sigue siendo el
+		// de un ciclo en la misma conversación.
+		intro, resent = store.IntroFull, true
+	}
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
 		return api.Run{}, invalid("the message and the chat context take about %d bytes; this chat accepts about %d per message. Shorten the message or the chat memory", size, maxMsg)
 	}
@@ -941,7 +960,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	s.pruneUndo()
 	base := c.MemoryRev
 	r, err := s.runner.Create(ctx, run.StartRequest{ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
-		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo,
+		Intro: intro, OutsideMessages: p.OutsideMessages, Resent: resent, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo,
 		PaidPlan: p.PaidPlan && budget > 0})
 	if err != nil {
 		unattach()
@@ -968,7 +987,11 @@ func (s *Service) chatForRun(ctx context.Context, p api.StartRunParams, goal str
 	if err := s.cfg.Providers.Check(p.Provider); err != nil {
 		return store.Chat{}, false, invalid("%v", err)
 	}
-	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: titleFromMessage(goal), TitleSource: store.TitleFirstMessage, Transport: p.Provider})
+	origin := store.OriginPanel
+	if p.OutsideMessages > 0 {
+		origin = store.OriginSite // nace en una conversación con mensajes a mano (ADR-0044)
+	}
+	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: titleFromMessage(goal), TitleSource: store.TitleFirstMessage, Transport: p.Provider, Origin: origin})
 	if err != nil {
 		return store.Chat{}, false, err
 	}
@@ -1128,8 +1151,16 @@ func (s *Service) continueRun(ctx context.Context, runID string) (api.Run, error
 	return s.runOut(r), nil
 }
 
-func (s *Service) cancel(ctx context.Context, p api.RunParams) (api.Run, error) {
-	r, err := s.runner.Cancel(ctx, p.RunID)
+func (s *Service) cancel(ctx context.Context, p api.CancelParams) (api.Run, error) {
+	reason := run.ReasonCancelled
+	switch p.Reason {
+	case "":
+	case api.CancelUserTookOver:
+		reason = run.ReasonUserTookOver
+	default:
+		return api.Run{}, invalid("unknown cancel reason %q", p.Reason)
+	}
+	r, err := s.runner.CancelAs(ctx, p.RunID, reason)
 	if err != nil {
 		return api.Run{}, err
 	}

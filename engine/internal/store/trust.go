@@ -82,7 +82,7 @@ func (s *Store) AddTrustRule(ctx context.Context, r TrustRule) (TrustRule, error
 func (s *Store) TrustRules(ctx context.Context, chatID string) ([]TrustRule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+trustCols+` FROM trust_rules
 		WHERE chat_id = ? AND (run_id IS NULL OR run_id IN (SELECT id FROM runs WHERE state NOT IN (?, ?, ?)))
-		ORDER BY created_at, id`, chatID, RunCompleted, RunCancelled, RunFailed)
+		ORDER BY created_at, rowid`, chatID, RunCompleted, RunCancelled, RunFailed)
 	if err != nil {
 		return nil, err
 	}

@@ -83,7 +83,7 @@ func (d *driver) priorExternal() ([]string, error) {
 		return *d.prior, nil
 	}
 	sources := []string{}
-	if d.run.Intro == store.IntroShort && d.run.ChatID != "" {
+	if d.run.SameConversation() && d.run.ChatID != "" {
 		runs, err := d.st.ListRuns(d.bg, d.run.ChatID)
 		if err != nil {
 			return nil, err
@@ -95,11 +95,12 @@ func (d *driver) priorExternal() ([]string, error) {
 			}
 		}
 		// Hacia atrás mientras la conversación siga: la ejecución i-1 está en
-		// la misma conversación si la i empezó con la intro corta.
+		// la misma conversación si la i empezó en ella (intro corta o
+		// reenvío, ADR-0044).
 		var chain []store.Run
 		for i := cur - 1; i >= 0 && len(chain) < maxGuardRuns; i-- {
 			chain = append(chain, runs[i])
-			if runs[i].Intro != store.IntroShort {
+			if !runs[i].SameConversation() {
 				break
 			}
 		}

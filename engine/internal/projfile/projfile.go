@@ -114,18 +114,21 @@ type Chat struct {
 
 // Run es una tarea terminada con todo lo que guardó el motor.
 type Run struct {
-	Ref                string    `json:"ref"`
-	Chat               string    `json:"chat"` // Chat.Ref
-	Goal               string    `json:"goal"`
-	Context            string    `json:"context,omitempty"`
-	Limits             string    `json:"limits"`
-	State              string    `json:"state"`
-	Reason             string    `json:"reason,omitempty"`
-	StepCount          int       `json:"step_count"`
-	Retries            int       `json:"retries,omitempty"`
-	ActiveMs           int64     `json:"active_ms"`
-	FinalText          string    `json:"final_text,omitempty"`
-	Intro              string    `json:"intro"`
+	Ref       string `json:"ref"`
+	Chat      string `json:"chat"` // Chat.Ref
+	Goal      string `json:"goal"`
+	Context   string `json:"context,omitempty"`
+	Limits    string `json:"limits"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+	StepCount int    `json:"step_count"`
+	Retries   int    `json:"retries,omitempty"`
+	ActiveMs  int64  `json:"active_ms"`
+	FinalText string `json:"final_text,omitempty"`
+	Intro     string `json:"intro"`
+	// OutsideMessages (TASK-071): opcional, los lectores de antes lo ignoran.
+	OutsideMessages    int       `json:"outside_messages,omitempty"`
+	Resent             bool      `json:"resent,omitempty"`
 	MaxMessageBytes    int       `json:"max_message_bytes,omitempty"`
 	MemoryBaseRev      int64     `json:"memory_base_rev,omitempty"`
 	MemorySavedRev     int64     `json:"memory_saved_rev,omitempty"`

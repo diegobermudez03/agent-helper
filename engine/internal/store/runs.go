@@ -99,8 +99,22 @@ type Chat struct {
 	PermissionMode    PermissionMode
 	Conversation      int
 	ConversationBytes int
-	CreatedAt         time.Time
+	// Origin dice dónde nació el chat (ADR-0044): OriginPanel u OriginSite.
+	Origin    Origin
+	CreatedAt time.Time
 }
+
+// Origin es dónde nació un chat (ADR-0044).
+type Origin string
+
+const (
+	// OriginPanel: el chat nació en una conversación vacía del sitio.
+	OriginPanel Origin = "panel"
+	// OriginSite: el chat nació en una conversación que ya tenía mensajes
+	// sin marcas; no sale en "Chats recientes" ni recibe el recordatorio
+	// de memoria.
+	OriginSite Origin = "site"
+)
 
 // WorkdirHome es el valor de Chat.Workdir para la carpeta personal.
 const WorkdirHome = "~"
@@ -142,6 +156,13 @@ type Run struct {
 	// Intro es IntroFull si el primer mensaje lleva las instrucciones
 	// completas del protocolo, o IntroShort si el chat ya las recibió.
 	Intro string
+	// OutsideMessages son los mensajes del usuario sin marca en la
+	// conversación desde el último con marca al empezar el ciclo (ADR-0044).
+	OutsideMessages int
+	// Resent: el ciclo siguió en la misma conversación del proveedor pero
+	// reenvió las instrucciones completas (Intro es IntroFull) por los
+	// mensajes de fuera. Ver SameConversation.
+	Resent bool
 	// MaxMessageBytes es el tope de cada mensaje al chat web (0 = sin tope).
 	MaxMessageBytes int
 	// MemoryBaseRev es la revisión de la memoria del chat que vio el
@@ -179,6 +200,12 @@ type Run struct {
 	UpdatedAt  time.Time
 	FinishedAt time.Time // cero si no terminó
 }
+
+// SameConversation indica si el ciclo empezó en la conversación del
+// proveedor del ciclo anterior del chat: con la intro corta o reenviando
+// las instrucciones tras mensajes de fuera (ADR-0044). Lo que dura toda la
+// conversación (la guarda de contenido externo) sigue de un ciclo al otro.
+func (r Run) SameConversation() bool { return r.Intro == IntroShort || r.Resent }
 
 // NewConversation indica si el texto pendiente del paso actual va a una
 // conversación nueva del proveedor.
@@ -227,6 +254,7 @@ type NewChat struct {
 	Transport      string
 	Workdir        string
 	PermissionMode PermissionMode
+	Origin         Origin // vacío = OriginPanel
 }
 
 // CreateChat crea un chat.
@@ -240,10 +268,16 @@ func (s *Store) CreateChat(ctx context.Context, n NewChat) (Chat, error) {
 	if n.PermissionMode != "" && !n.PermissionMode.Valid() {
 		return Chat{}, fmt.Errorf("store: unknown permission mode %q", n.PermissionMode)
 	}
+	if n.Origin == "" {
+		n.Origin = OriginPanel
+	}
+	if n.Origin != OriginPanel && n.Origin != OriginSite {
+		return Chat{}, fmt.Errorf("store: unknown chat origin %q", n.Origin)
+	}
 	c := Chat{ID: NewID("chat"), Title: n.Title, TitleSource: n.TitleSource, Transport: n.Transport, Workdir: n.Workdir,
-		PermissionMode: n.PermissionMode, Conversation: 1, CreatedAt: time.UnixMilli(s.ms())}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chats (id, title, title_source, transport, workdir, permission_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Title, c.TitleSource, c.Transport, c.Workdir, c.PermissionMode, c.CreatedAt.UnixMilli())
+		PermissionMode: n.PermissionMode, Conversation: 1, Origin: n.Origin, CreatedAt: time.UnixMilli(s.ms())}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO chats (id, title, title_source, transport, workdir, permission_mode, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Title, c.TitleSource, c.Transport, c.Workdir, c.PermissionMode, c.Origin, c.CreatedAt.UnixMilli())
 	return c, err
 }
 
@@ -257,7 +291,7 @@ func (s *Store) GetChat(ctx context.Context, id string) (Chat, error) {
 }
 
 const chatCols = `id, title, title_source, transport, workdir, own_workdir, memory, memory_rev, memory_updated_at, memory_section_times,
-	permission_mode, conversation, conversation_bytes, created_at`
+	permission_mode, conversation, conversation_bytes, origin, created_at`
 
 func scanChat(row interface{ Scan(...any) error }, extra ...any) (Chat, error) {
 	var c Chat
@@ -265,7 +299,7 @@ func scanChat(row interface{ Scan(...any) error }, extra ...any) (Chat, error) {
 	var memAt sql.NullInt64
 	var times string
 	dest := append([]any{&c.ID, &c.Title, &c.TitleSource, &c.Transport, &c.Workdir, &c.OwnWorkdir, &c.Memory, &c.MemoryRev, &memAt, &times,
-		&c.PermissionMode, &c.Conversation, &c.ConversationBytes, &created}, extra...)
+		&c.PermissionMode, &c.Conversation, &c.ConversationBytes, &c.Origin, &created}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return Chat{}, err
 	}
@@ -283,6 +317,16 @@ func (s *Store) RenameChat(ctx context.Context, id, title string, source TitleSo
 		return errors.New("store: chat needs a title")
 	}
 	return s.updateChat(ctx, id, `title = ?, title_source = ?`, title, source)
+}
+
+// SetChatOrigin cambia el origen de un chat (ADR-0044): un chat creado antes
+// de su primer mensaje (chats.create) es OriginSite si ese mensaje llega
+// tras otros escritos a mano.
+func (s *Store) SetChatOrigin(ctx context.Context, id string, origin Origin) error {
+	if origin != OriginPanel && origin != OriginSite {
+		return fmt.Errorf("store: unknown chat origin %q", origin)
+	}
+	return s.updateChat(ctx, id, `origin = ?`, origin)
 }
 
 // SetChatWorkdir cambia la carpeta de las tareas nuevas del chat (ver
@@ -447,7 +491,10 @@ type NewRun struct {
 	// Workdir es la ruta absoluta (ya resuelta) donde trabaja la ejecución.
 	Workdir string
 	// Intro: IntroFull (por defecto) o IntroShort.
-	Intro           string
+	Intro string
+	// OutsideMessages y Resent: ver Run.
+	OutsideMessages int
+	Resent          bool
 	MaxMessageBytes int
 	// MemoryBaseRev es la revisión de la memoria que se entregó con el
 	// ciclo. nil = la revisión actual del chat.
@@ -476,7 +523,7 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	now := s.ms()
 	r := Run{
 		ID: NewID("run"), ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
-		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
+		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, OutsideMessages: n.OutsideMessages, Resent: n.Resent, MaxMessageBytes: n.MaxMessageBytes,
 		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason, HandoffProvider: n.HandoffProvider, NotesStep: -1,
 		PaidPlan: n.PaidPlan, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
 	}
@@ -489,7 +536,10 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	if r.Intro == "" {
 		r.Intro = IntroFull
 	}
-	if r.MaxMessageBytes < 0 || r.ConversationBudget < 0 {
+	if r.Resent && (r.Intro != IntroFull || r.HandoffReason != "") {
+		return Run{}, errors.New("store: a resent intro is a full intro in the same conversation")
+	}
+	if r.MaxMessageBytes < 0 || r.ConversationBudget < 0 || r.OutsideMessages < 0 {
 		return Run{}, errors.New("store: negative message or conversation limit")
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
@@ -505,10 +555,10 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		if n.MemoryBaseRev != nil {
 			r.MemoryBaseRev = *n.MemoryBaseRev
 		}
-		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, chat_id, goal, limits, context, workdir, state, intro,
+		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, chat_id, goal, limits, context, workdir, state, intro, outside_messages, resent,
 			max_message_bytes, memory_base_rev, conversation_budget, handoff_step, handoff_reason, handoff_provider, paid_plan, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
-			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.PaidPlan, now, now)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
+			r.Intro, r.OutsideMessages, r.Resent, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.PaidPlan, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
 			return fmt.Errorf("%w (%s)", ErrChatBusy, active)
@@ -537,7 +587,7 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 }
 
 const runCols = `id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
-	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
+	intro, outside_messages, resent, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
 	handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
@@ -546,7 +596,7 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var finished, undone sql.NullInt64
 	err := row.Scan(&r.ID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
-		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
+		&r.Intro, &r.OutsideMessages, &r.Resent, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
 		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.HandoffProvider, &r.NotesStep, &r.HandoffNotes, &undone, &r.UndoResult, &r.PaidPlan, &created, &updated, &finished)
 	if err != nil {
 		return Run{}, err
@@ -817,17 +867,22 @@ type ChatSummary struct {
 }
 
 // ListChats devuelve los chats, del de actividad más reciente al más viejo,
-// cada uno con su ejecución sin terminar (si hay). limit <= 0 = todos.
-func (s *Store) ListChats(ctx context.Context, limit int) ([]ChatSummary, error) {
+// cada uno con su ejecución sin terminar (si hay). limit <= 0 = todos. Sin
+// includeSite, solo los de origen OriginPanel (ADR-0044).
+func (s *Store) ListChats(ctx context.Context, limit int, includeSite bool) ([]ChatSummary, error) {
 	if limit <= 0 {
 		limit = -1
+	}
+	where := ` WHERE c.origin = 'panel'`
+	if includeSite {
+		where = ""
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+prefixCols("c.", chatCols)+`,
 			coalesce((SELECT r.id FROM runs r WHERE r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')), ''),
 			coalesce((SELECT r.state FROM runs r WHERE r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')), ''),
 			max(c.created_at, coalesce((SELECT max(r.updated_at) FROM runs r WHERE r.chat_id = c.id), 0)) AS last,
 			(SELECT count(*) FROM runs r WHERE r.chat_id = c.id)
-		FROM chats c ORDER BY last DESC, c.rowid DESC LIMIT ?`, limit)
+		FROM chats c`+where+` ORDER BY last DESC, c.rowid DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

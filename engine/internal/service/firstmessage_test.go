@@ -35,8 +35,9 @@ import (
 // secciones (TASK-058): 11835 (+184: las secciones, que solo se mandan las
 // que cambian, Decisions solo crece y el tope de cada una); solo chats
 // (TASK-068): 11837 (+2: chat_history en vez de project_history y la
-// memoria "del chat").
-const firstMessageBytes = 11837
+// memoria "del chat"); chats híbridos (TASK-071): 12150 (+313: las
+// reglas valen solo para los mensajes con marca; lo demás es contexto).
+const firstMessageBytes = 12150
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

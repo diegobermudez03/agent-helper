@@ -91,7 +91,10 @@ type TaskMetrics struct {
 	// de las métricas, sin código).
 	FormatErrors    map[string]int
 	MemoryReminders int
-	Notes           int // respuestas a peticiones de notas (ADR-0026)
+	// Resent: el ciclo reenvió las instrucciones completas tras mensajes
+	// de fuera del protocolo (ADR-0044).
+	Resent bool
+	Notes  int // respuestas a peticiones de notas (ADR-0026)
 	// Handoffs cuenta los traspasos hechos por motivo.
 	Handoffs          map[string]int
 	Actions           int
@@ -128,7 +131,7 @@ func (s *Store) Metrics(ctx context.Context, chatID string) ([]TaskMetrics, erro
 		where, args = ` WHERE r.chat_id = ?`, []any{chatID}
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.chat_id, coalesce(c.transport, ''), r.paid_plan, r.state, r.reason, r.step_count, r.active_ms,
-			r.created_at, r.finished_at
+			r.created_at, r.finished_at, r.resent
 		FROM runs r LEFT JOIN chats c ON c.id = r.chat_id`+where+` ORDER BY r.created_at, r.rowid`, args...)
 	if err != nil {
 		return nil, err
@@ -139,7 +142,7 @@ func (s *Store) Metrics(ctx context.Context, chatID string) ([]TaskMetrics, erro
 		var m TaskMetrics
 		var created int64
 		var finished *int64
-		if err := rows.Scan(&m.RunID, &m.ChatID, &m.Transport, &m.Paid, &m.State, &m.Reason, &m.Steps, &m.ActiveMs, &created, &finished); err != nil {
+		if err := rows.Scan(&m.RunID, &m.ChatID, &m.Transport, &m.Paid, &m.State, &m.Reason, &m.Steps, &m.ActiveMs, &created, &finished, &m.Resent); err != nil {
 			rows.Close()
 			return nil, err
 		}
