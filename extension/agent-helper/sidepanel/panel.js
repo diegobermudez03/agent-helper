@@ -3,15 +3,16 @@
 // Cada pestaña de un chat reconocido tiene su panel (panel.html?tab=<id>).
 // El panel es la vista: el trabajo en la página lo hace el script de
 // contenido de esa pestaña (content/content.js), con el que habla por un
-// puerto. Recibe {type: 'view'} con el proyecto, el chat (ciclos, pasos,
-// aprobaciones) y la fase actual, y manda órdenes {type: 'cmd'}. El
-// historial del proyecto lo pide directo al motor (rpc por el service worker).
+// puerto. Recibe {type: 'view'} con el chat (ciclos, pasos, aprobaciones),
+// los chats recientes y la fase actual, y manda órdenes {type: 'cmd'}. El
+// historial del chat lo pide directo al motor (rpc por el service worker).
+// No hay proyectos (ADR-0043): el chat es la única unidad.
 //
 // Los botones solo responden a clics reales (event.isTrusted).
 //
 // Para pruebas, el estado queda en atributos de <body>: data-connected,
 // data-page, data-variant, data-phase, data-run-state, data-run-id,
-// data-project-id y data-view.
+// data-chat-id y data-view.
 
 const tabId = Number(new URLSearchParams(location.search).get('tab')) || null
 const body = document.body
@@ -111,7 +112,7 @@ function connect() {
   if (!tabId) {
     body.dataset.connected = 'no-tab'
     setOffline('Abre una conversación de ChatGPT, Gemini o DeepSeek y pulsa el ícono de Agent Helper para trabajar con ella aquí.')
-    for (const el of document.querySelectorAll('nav, section#project, footer')) el.classList.add('hidden')
+    for (const el of document.querySelectorAll('nav, section#chat-head, footer')) el.classList.add('hidden')
     return
   }
   const p = chrome.tabs.connect(tabId, { name: 'ah-panel' })
@@ -176,30 +177,31 @@ async function rpc(method, params) {
   return r.result
 }
 
-// ---- Proyecto y carpeta -----------------------------------------------------
+// ---- Chat: nombre, recientes y ajustes (TASK-070, ADR-0043) ------------------
 
-let creating = false
-let projectError = ''
-const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del proyecto'), h('div', { name: 'memory-sections' }))
+let chatError = ''
+let renaming = false
+let showRecent = false
+const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del chat'), h('div', { name: 'memory-sections' }))
 
 // Memoria por secciones (TASK-058): cada una con la fecha de su último
 // cambio. Una sección sin fecha propia no cambió desde que la memoria se
 // guarda por secciones: vale la del último cambio de la memoria.
 const MEMORY_SECTION = { Other: 'Notas', Goal: 'Objetivo', State: 'Estado', Decisions: 'Decisiones', 'Next steps': 'Próximos pasos' }
 let memoryShown = null
-function renderMemory(p) {
-  const secs = p.memory_sections?.length ? p.memory_sections : (p.memory?.trim() ? [{ name: 'Other', text: p.memory }] : [])
-  const key = JSON.stringify([secs, p.memory_updated_at])
+function renderMemory(c) {
+  const secs = c?.memory_sections?.length ? c.memory_sections : (c?.memory?.trim() ? [{ name: 'Other', text: c.memory }] : [])
+  const key = JSON.stringify([secs, c?.memory_updated_at])
   if (key === memoryShown) return
   memoryShown = key
-  memoryBox.querySelector('summary').textContent = secs.length ? 'Memoria del proyecto' : 'Memoria del proyecto (vacía)'
+  memoryBox.querySelector('summary').textContent = secs.length ? 'Memoria del chat' : 'Memoria del chat (vacía)'
   const box = memoryBox.querySelector('[name=memory-sections]')
   if (!secs.length) {
     box.replaceChildren(h('p', { class: 'muted small' }, 'Aún vacía. La IA la completa al terminar cada tarea.'))
     return
   }
   box.replaceChildren(...secs.map((x) => {
-    const at = x.updated_at || p.memory_updated_at
+    const at = x.updated_at || c.memory_updated_at
     return h('section', { class: 'memory-section', name: 'memory-section', 'data-section': x.name },
       h('div', { class: 'row memory-head' },
         h('strong', {}, MEMORY_SECTION[x.name] ?? x.name),
@@ -207,7 +209,7 @@ function renderMemory(p) {
       h('pre', { name: 'memory-text' }, x.text))
   }))
 }
-let lastProjectKey = ''
+let lastHeadKey = ''
 
 function keepInputs(container, build) {
   const kept = new Map()
@@ -222,88 +224,103 @@ async function runCmd(name, args, onError) {
   return !err
 }
 
-function renderProject() {
+// La carpeta en una línea, para gente común: "su carpeta, Agent Helper/…".
+function folderText(c) {
+  if (!c) return 'Una carpeta nueva en Agent Helper, dentro de tu carpeta personal. Se crea con tu primer mensaje.'
+  if (c.workdir_is_home) return `Tu carpeta personal (${c.workdir})`
+  if (!c.workdir) return `${c.workdir_planned} (se crea con la primera tarea)`
+  return c.workdir
+}
+
+function renderChatHead() {
   const v = view
-  const p = v.project
-  const key = JSON.stringify([v.projects, v.projectId, p && [p.name, p.workdir, p.workdir_is_home], v.locked, v.picking, v.typePath, creating, projectError])
-  if (key !== lastProjectKey) {
-    lastProjectKey = key
+  const c = v.chat
+  const key = JSON.stringify([v.chatId, c && [c.title, c.workdir, c.workdir_is_home, c.workdir_planned, c.workdir_own], v.recent, v.locked, v.picking, v.typePath, renaming, showRecent, chatError])
+  if (key !== lastHeadKey) {
+    lastHeadKey = key
     const setErr = (e) => {
-      projectError = e
-      lastProjectKey = ''
+      chatError = e
+      lastHeadKey = ''
       render()
     }
-    keepInputs($('#project'), () => {
-      const select = h('select', { name: 'project', disabled: v.locked, title: v.locked ? 'Hay una tarea en curso' : null },
-        h('option', { value: '' }, v.projects.length ? 'Elige un proyecto' : 'Aún no hay proyectos'),
-        v.projects.map((x) => h('option', { value: x.id, selected: x.id === v.projectId, title: x.workdir }, x.name)),
-        h('option', { value: '__new' }, '+ Nuevo proyecto…'),
-        h('option', { value: '__import' }, 'Importar proyecto…'))
-      select.addEventListener('change', () => {
-        if (select.value === '__new') {
-          creating = true
-          select.value = v.projectId
-          lastProjectKey = ''
-          render()
-          setTimeout(() => $('[name=project-name]')?.focus(), 0)
-          return
-        }
-        if (select.value === '__import') {
-          creating = false
-          select.value = v.projectId
-          return startImport()
-        }
-        creating = false
-        runCmd('selectProject', { projectId: select.value }, setErr)
-      })
-      let create = null
-      if (creating || !v.projects.length) {
-        const name = h('input', { name: 'project-name', placeholder: 'Nombre del proyecto (p. ej. Mi tienda)' })
-        const doCreate = async () => {
-          if (await runCmd('createProject', { projectName: name.value }, setErr)) {
-            creating = false
-            name.value = ''
-            lastProjectKey = ''
+    keepInputs($('#chat-head'), () => {
+      let title
+      if (renaming && c) {
+        const input = h('input', { name: 'chat-title-input', value: c.title, maxlength: '200' })
+        const save = async () => {
+          if (await runCmd('renameChat', { title: input.value }, setErr)) {
+            renaming = false
+            lastHeadKey = ''
             render()
           }
         }
-        name.addEventListener('keydown', (e) => e.isTrusted && e.key === 'Enter' && doCreate())
-        create = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, name), btn('create-project', 'Crear', doCreate, 'primary'),
-          v.projects.length ? btn('cancel-create', 'Cancelar', () => { creating = false; lastProjectKey = ''; render() }, 'link') : null)
+        input.addEventListener('keydown', (e) => {
+          if (!e.isTrusted) return
+          if (e.key === 'Enter') save()
+          if (e.key === 'Escape') { renaming = false; lastHeadKey = ''; render() }
+        })
+        setTimeout(() => input.focus(), 0)
+        title = h('div', { class: 'row title-edit' }, h('div', { style: 'flex:1' }, input), btn('save-title', 'Guardar', save, 'primary'),
+          btn('cancel-title', 'Cancelar', () => { renaming = false; lastHeadKey = ''; render() }, 'link'))
+      } else {
+        title = h('div', { class: 'row chat-title-row' },
+          c ? h('button', { type: 'button', name: 'chat-title', class: 'chat-title', title: 'Cambiar el nombre', onclick: trusted(() => { renaming = true; lastHeadKey = ''; render() }) }, c.title)
+            : h('span', { class: 'chat-title', name: 'chat-title' }, 'Chat nuevo'),
+          h('span', { class: 'row head-actions' },
+            btn('recent-toggle', showRecent ? 'Ocultar chats' : 'Chats recientes', () => { showRecent = !showRecent; lastHeadKey = ''; render() }, 'link'),
+            c && btn('new-chat', 'Chat nuevo', () => runCmd('newChat', {}, setErr), 'link')))
+        if (v.locked) title.querySelector('[name=new-chat]')?.setAttribute('disabled', '')
       }
-      let folder = null
-      if (p) {
-        folder = h('div', { class: 'folder', name: 'folder' },
-          h('span', { class: 'muted small' }, 'Carpeta:'),
-          h('span', { class: 'path', name: 'workdir', title: p.workdir }, p.workdir_is_home ? `tu carpeta personal (${p.workdir})` : p.workdir),
-          h('span', { class: 'row' },
-            btn('pick', v.picking ? 'Elige la carpeta en la ventana…' : 'Cambiar…', async (e) => {
-              // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
-              e.target.disabled = true
-              e.target.textContent = 'Elige la carpeta en la ventana…'
-              await runCmd('pickFolder', {}, setErr)
-              lastProjectKey = ''
-              render()
-            }, 'link'),
-            btn('type-path', v.typePath ? 'Ocultar' : 'Escribir la ruta', () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
-            !p.workdir_is_home && btn('use-home', 'Usar la carpeta personal', () => runCmd('useHome', {}, setErr), 'link')))
-        if (v.picking) folder.querySelector('[name=pick]').disabled = true
+      let list = null
+      if (showRecent) {
+        const others = v.recent.filter((x) => !x.current)
+        list = others.length
+          ? h('ul', { class: 'recent', name: 'recent' }, others.map((x) => h('li', { 'data-chat-id': x.id },
+            h('button', { type: 'button', name: 'open-chat', class: 'recent-item', disabled: v.locked, title: v.locked ? 'Hay una tarea en curso' : 'Abrir este chat',
+              onclick: trusted(async () => {
+                if (await runCmd('openChat', { chatId: x.id }, setErr)) {
+                  showRecent = false
+                  lastHeadKey = ''
+                  render()
+                }
+              }) },
+            h('span', { class: 'recent-title' }, x.title),
+            h('span', { class: 'muted small' }, [x.label, when(x.at), x.busy ? 'con una tarea en curso' : ''].filter(Boolean).join(' · '))))))
+          : h('p', { class: 'muted small', name: 'no-recent' }, 'Aún no hay otros chats.')
       }
+      const folder = h('div', { class: 'folder', name: 'folder' },
+        h('span', { class: 'muted small' }, 'Carpeta:'),
+        h('span', { class: 'path', name: 'workdir', title: c?.workdir || c?.workdir_planned || '' }, folderText(c)),
+        h('span', { class: 'row' },
+          btn('pick', v.picking ? 'Elige la carpeta en la ventana…' : 'Dar acceso a una carpeta…', async (e) => {
+            // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
+            e.target.disabled = true
+            e.target.textContent = 'Elige la carpeta en la ventana…'
+            await runCmd('pickFolder', {}, setErr)
+            lastHeadKey = ''
+            render()
+          }, 'link'),
+          btn('type-path', v.typePath ? 'Ocultar' : 'Escribir la ruta', () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
+          c && !c.workdir_own && btn('own-folder', 'Volver a su carpeta propia', () => runCmd('ownFolder', {}, setErr), 'link')))
+      if (v.picking || v.locked) folder.querySelector('[name=pick]').disabled = true
       let pathRow = null
-      if (p && v.typePath) {
+      if (v.typePath) {
         const path = h('input', { name: 'path', placeholder: '/ruta/absoluta/de/la/carpeta' })
         pathRow = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, path),
           btn('set-path', 'Usar', () => runCmd('setFolder', { path: path.value }, setErr)))
       }
-      return [select, create, folder, pathRow, p && memoryBox, projectError && h('p', { class: 'err small', name: 'project-error' }, projectError)]
+      const settings = $('#chat-settings') ?? h('details', { id: 'chat-settings', class: 'chat-settings' })
+      settings.replaceChildren(...kids(h('summary', {}, 'Ajustes del chat'),
+        h('div', { class: 'chat-settings-body' }, folder, pathRow,
+          h('p', { class: 'muted small' }, 'El agente solo ve esta carpeta y los archivos que adjuntes. Darle otra carpeta vale desde la próxima tarea.'),
+          c && memoryBox, c && exportBox)))
+      return [title, list, settings, chatError && h('p', { class: 'err small', name: 'chat-error' }, chatError)]
     })
   }
-  if (p) {
-    renderMemory(p)
-  }
+  renderMemory(c)
 }
 
-// ---- Exportar e importar proyectos (TASK-032, ADR-0038) ----------------------
+// ---- Exportar e importar chats (TASK-032, ADR-0038) ---------------------------
 // El archivo viaja a trozos entre el motor y el panel (el canal con el motor
 // no pasa mensajes de más de 1 MB): al exportar, Chrome lo descarga; al
 // importar, el panel lo lee con el selector de archivos del navegador. El
@@ -314,19 +331,18 @@ let exporting = { phase: 'idle' } // idle | working | done | error
 let exportFor = ''
 
 function renderExport() {
-  const pid = view?.projectId ?? ''
-  if (pid !== exportFor) {
-    exportFor = pid
+  const id = view?.chat?.id ?? ''
+  if (id !== exportFor) {
+    exportFor = id
     exporting = { phase: 'idle' }
   }
-  const project = view?.projects.find((p) => p.id === pid)
   exportBox.dataset.phase = exporting.phase
-  if (!project) return exportBox.replaceChildren()
-  const run = btn('export-project', exporting.phase === 'working' ? 'Preparando el archivo…' : 'Exportar este proyecto', () => exportProject(project), exporting.phase === 'done' ? 'link' : '')
+  if (!id) return exportBox.replaceChildren()
+  const run = btn('export-chat', exporting.phase === 'working' ? 'Preparando el archivo…' : 'Exportar este chat', () => exportChat(id), exporting.phase === 'done' ? 'link' : '')
   run.disabled = exporting.phase === 'working'
   exportBox.replaceChildren(...kids(
-    h('h2', {}, 'Exportar el proyecto'),
-    h('p', { class: 'muted small' }, 'Guarda en un archivo .zip la memoria, los chats y las tareas terminadas de este proyecto, para abrirlo en otro equipo o compartirlo. ',
+    h('h3', {}, 'Exportar'),
+    h('p', { class: 'muted small' }, 'Guarda en un archivo .zip la memoria y las tareas terminadas de este chat, para abrirlo en otro equipo o compartirlo. ',
       'No lleva los archivos de tu carpeta, ni la carpeta, ni tus claves o conectores.'),
     h('p', { class: 'small caution' }, 'Sí lleva todo lo que escribiste y lo que respondió la IA, con los resultados de los comandos. Compártelo solo con quien pueda verlo.'),
     h('div', { class: 'row' }, run),
@@ -334,14 +350,14 @@ function renderExport() {
     exporting.phase === 'error' && h('p', { class: 'err small', name: 'export-error' }, exporting.text)))
 }
 
-async function exportProject(project) {
+async function exportChat(id) {
   exporting = { phase: 'working' }
   renderExport()
   try {
-    const ex = await rpc('projects.export', { project_id: project.id })
+    const ex = await rpc('chats.export', { chat_id: id })
     const parts = []
     for (let i = 0; i < ex.chunks; i++) {
-      const { data } = await rpc('projects.export_chunk', { transfer_id: ex.transfer_id, index: i })
+      const { data } = await rpc('chats.export_chunk', { transfer_id: ex.transfer_id, index: i })
       parts.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))
     }
     const url = URL.createObjectURL(new Blob(parts, { type: 'application/zip' }))
@@ -351,10 +367,10 @@ async function exportProject(project) {
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     exporting = { phase: 'done', file: ex.file_name,
-      text: `Listo: Chrome descargó ${ex.file_name} (${bytes(ex.size)}) con ${plural(ex.runs, 'tarea', 'tareas')} en ${plural(ex.chats, 'chat', 'chats')}.` +
+      text: `Listo: Chrome descargó ${ex.file_name} (${bytes(ex.size)}) con ${plural(ex.runs, 'tarea', 'tareas')}.` +
         (ex.skipped ? ` ${plural(ex.skipped, 'tarea sin terminar no se incluyó', 'tareas sin terminar no se incluyeron')}.` : '') }
   } catch (err) {
-    exporting = { phase: 'error', text: 'No pude exportar el proyecto: ' + err.message }
+    exporting = { phase: 'error', text: 'No pude exportar el chat: ' + err.message }
   }
   renderExport()
 }
@@ -380,11 +396,11 @@ async function readImport(file) {
       const piece = buf.subarray(off, off + CHUNK)
       let bin = ''
       for (let i = 0; i < piece.length; i += 0x8000) bin += String.fromCharCode(...piece.subarray(i, i + 0x8000))
-      res = await rpc('projects.upload', { transfer_id: res.transfer_id || undefined, data: btoa(bin), done: off + CHUNK >= buf.length })
+      res = await rpc('chats.upload', { transfer_id: res.transfer_id || undefined, data: btoa(bin), done: off + CHUNK >= buf.length })
       if (off + CHUNK >= buf.length) break
     }
     const p = res.preview
-    const taken = new Set((view?.projects ?? []).map((x) => x.name))
+    const taken = new Set((view?.recent ?? []).map((x) => x.title))
     importing = { phase: 'preview', preview: p, transferId: res.transfer_id, folder: '', name: taken.has(p.name) ? `${p.name} (importado)` : p.name }
   } catch (err) {
     importing = { phase: 'choose', error: err.message }
@@ -402,8 +418,8 @@ function renderImport() {
     const file = h('input', { type: 'file', name: 'import-file', accept: '.zip,application/zip', disabled: im.phase === 'reading' })
     file.addEventListener('change', () => readImport(file.files?.[0]))
     return importBox.replaceChildren(h('div', { class: 'card' },
-      h('h2', {}, 'Importar un proyecto'),
-      h('p', { class: 'muted small' }, 'Elige un archivo .zip exportado desde Agent Helper (Historial → Exportar este proyecto).'),
+      h('h2', {}, 'Importar un chat'),
+      h('p', { class: 'muted small' }, 'Elige un archivo .zip exportado desde Agent Helper (Ajustes del chat → Exportar este chat).'),
       file, im.phase === 'reading' && h('p', { class: 'muted small' }, 'Leyendo el archivo…'), err, h('div', { class: 'row' }, cancel)))
   }
   const p = im.preview
@@ -415,27 +431,27 @@ function renderImport() {
     e.target.disabled = true
     e.target.textContent = 'Elige la carpeta en la ventana…'
     try {
-      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta en la que trabajará el proyecto importado' })
+      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta a la que podrá acceder el chat importado' })
       if (r.path) im.folder = r.path
       im.error = ''
     } catch (err) {
-      im.error = err.code === 'unsupported' ? 'No puedo abrir el selector de carpetas en este equipo: importa con tu carpeta personal y cámbiala después.' : 'No pude abrir el selector de carpetas: ' + err.message
+      im.error = err.code === 'unsupported' ? 'No puedo abrir el selector de carpetas en este equipo: importa con su carpeta propia y cámbiala después.' : 'No pude abrir el selector de carpetas: ' + err.message
     }
     renderImport()
   }, 'link')
   importBox.replaceChildren(h('div', { class: 'card', name: 'import-preview' },
-    h('h2', {}, 'Importar un proyecto'),
-    h('p', { class: 'small', name: 'import-summary' }, `«${p.name}»: ${plural(p.runs, 'tarea', 'tareas')} en ${plural(p.chats, 'chat', 'chats')}` +
+    h('h2', {}, 'Importar un chat'),
+    h('p', { class: 'small', name: 'import-summary' }, `«${p.name}»: ${plural(p.runs, 'tarea', 'tareas')}` + (p.chats > 1 ? ` en ${p.chats} chats` : '') +
       (p.exported_at ? `, exportado el ${when(p.exported_at)}` : '') + '.'),
     p.memory?.trim()
       ? h('details', { class: 'memory' }, h('summary', {}, 'Memoria que trae'), h('pre', { name: 'import-memory' }, p.memory))
       : h('p', { class: 'muted small' }, 'Sin memoria.'),
     h('p', { class: 'small caution' }, 'La memoria y el historial vienen de este archivo y la IA los leerá en las próximas tareas. Importa solo archivos de personas en las que confíes.'),
-    h('label', { class: 'muted small' }, 'Nombre del proyecto nuevo'), name,
+    h('label', { class: 'muted small' }, 'Nombre del chat nuevo'), name,
     h('div', { class: 'folder' }, h('span', { class: 'muted small' }, 'Carpeta:'),
-      h('span', { class: 'path', name: 'import-folder' }, im.folder || 'tu carpeta personal'), h('span', { class: 'row' }, pick,
-        im.folder && btn('import-home', 'Usar la carpeta personal', () => { im.folder = ''; renderImport() }, 'link'))),
-    h('p', { class: 'muted small' }, 'El proyecto empieza en el modo de permisos "Preguntar". Los archivos de la carpeta no vienen en el archivo.'),
+      h('span', { class: 'path', name: 'import-folder' }, im.folder || 'una carpeta nueva en Agent Helper'), h('span', { class: 'row' }, pick,
+        im.folder && btn('import-own', 'Usar una carpeta nueva', () => { im.folder = ''; renderImport() }, 'link'))),
+    h('p', { class: 'muted small' }, 'El chat usa tu modo de permisos de siempre. Los archivos de la carpeta no vienen en el archivo.'),
     err, h('div', { class: 'row' }, go, cancel)))
 }
 
@@ -445,16 +461,17 @@ async function doImport() {
   im.error = ''
   renderImport()
   try {
-    const r = await rpc('projects.import', { transfer_id: im.transferId, name: im.name, workdir: im.folder || undefined })
-    const err = await cmd('selectProject', { projectId: r.project.id })
+    const r = await rpc('chats.import', { transfer_id: im.transferId, name: im.name, workdir: im.folder || undefined })
+    // El chat importado se abre en una conversación nueva del sitio.
+    const err = await cmd('openChat', { chatId: r.chats[0].id })
     importing = null
-    projectError = err ?? ''
-    lastProjectKey = ''
+    chatError = err ?? ''
+    lastHeadKey = ''
     renderImport()
     render()
   } catch (err) {
     im.phase = 'preview'
-    im.error = 'No pude importar el proyecto: ' + err.message
+    im.error = 'No pude importar el chat: ' + err.message
     renderImport()
   }
 }
@@ -685,7 +702,7 @@ function approvalParts(a) {
 
 // Permitir un comando sin volver a preguntar (TASK-053): el comando exacto o
 // su programa y subcomando, en esa carpeta, hasta terminar la tarea o
-// siempre en el proyecto. El motor arma la regla a partir del comando.
+// siempre en el chat. El motor arma la regla a partir del comando.
 const TRUST_WHY = {
   sudo: 'pide permisos de administrador',
   shell: 'pasa texto a otro intérprete',
@@ -701,11 +718,11 @@ function trustPicker(a, c) {
   const opts = [
     ['', 'Preguntar la próxima vez'],
     ['exact:run', 'Permitir este comando aquí hasta terminar la tarea'],
-    ['exact:project', 'Permitir este comando aquí siempre en este proyecto'],
+    ['exact:chat', 'Permitir este comando aquí siempre en este chat'],
   ]
   if (c.trust_prefix) {
     opts.push(['prefix:run', `Permitir «${c.trust_prefix} …» aquí hasta terminar la tarea`],
-      ['prefix:project', `Permitir «${c.trust_prefix} …» aquí siempre en este proyecto`])
+      ['prefix:chat', `Permitir «${c.trust_prefix} …» aquí siempre en este chat`])
   }
   const sel = h('select', { name: 'trust' }, opts.map(([v, t]) => h('option', { value: v, selected: (trustChoice.get(a.id) ?? '') === v }, t)))
   sel.addEventListener('change', () => trustChoice.set(a.id, sel.value))
@@ -862,7 +879,7 @@ function memoryCard(run) {
     h('h2', {}, 'Memoria propuesta'),
     h('p', { class: 'muted small', name: 'proposal-reason' }, run.memory_proposal_reason === 'decisions'
       ? 'La IA quiere quitar o acortar decisiones ya guardadas. Guardé el resto de la memoria; las decisiones cambian solo si lo confirmas.'
-      : 'La IA propuso esta memoria del proyecto, pero la memoria cambió mientras trabajaba y no la guardé.'),
+      : 'La IA propuso esta memoria del chat, pero la memoria cambió mientras trabajaba y no la guardé.'),
     h('pre', { name: 'proposal' }, run.memory_proposal),
     h('div', { class: 'row grow' }, btn('accept-memory', 'Usar esta memoria', act('acceptMemory'), 'primary'), btn('dismiss-memory', 'Descartar', act('dismissMemory'))),
     status)
@@ -934,7 +951,8 @@ function renderChat() {
   const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40
   if (!v.runs.length) {
     box.replaceChildren(h('p', { class: 'empty', name: 'empty' },
-      v.projectId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.' : 'Elige o crea un proyecto para empezar.'))
+      v.chat?.runs === 0 && v.chatId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.'
+        : 'Escribe abajo lo que quieres que haga el agente: trabajará en su propia carpeta, o en la que le des en "Ajustes del chat". Los pasos y los cambios aparecerán aquí.'))
     return
   }
   box.replaceChildren(...v.runs.map((r) => {
@@ -957,7 +975,7 @@ function renderChat() {
       processesCard(r),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
-      r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del proyecto actualizada.'),
+      r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del chat actualizada.'),
       r.memory_proposal && memoryCard(r),
       !isActive && undoBlock(r))
   }))
@@ -1298,7 +1316,8 @@ function renderSend() {
 }
 
 // ---- Modo de permisos (TASK-027, ADR-0021) ------------------------------------
-// Es del proyecto y lo aplica el motor; el envío (arriba) es del sitio.
+// Cada chat sigue el modo de siempre (ajuste global, en Ayuda) o el suyo
+// (ADR-0043). Lo aplica el motor; el envío (arriba) es del sitio.
 
 const PERM_TEXT = {
   ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando, cada petición a internet y cada uso de un conector.'],
@@ -1310,23 +1329,38 @@ const GUARD_RULE = 'En cualquier modo, después de que el agente lee un document
 const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos, hace peticiones a internet y usa tus conectores desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Si el agente lee un documento, una página o un conector con instrucciones escondidas, esas acciones vuelven a pedirte aprobación, pero ninguna protección es perfecta. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
 let confirmingNoAsk = false
 let permError = ''
-let permProject = ''
+let permChat = ''
 let lastPermKey = ''
+// Modo de permisos de siempre (settings.get): el de los chats sin modo propio.
+let globalMode = { mode: '', at: 0, error: '' }
+async function refreshGlobalMode(force) {
+  if (!force && Date.now() - globalMode.at < 10_000) return
+  globalMode.at = Date.now()
+  try {
+    globalMode = { mode: (await rpc('settings.get', {})).permission_mode || 'ask', at: Date.now(), error: '' }
+  } catch (err) {
+    globalMode = { ...globalMode, error: err.message }
+  }
+  lastPermKey = ''
+  lastGlobalKey = ''
+  if (view) render()
+}
 
 function renderPermissions() {
-  const p = view.project
-  if ((p?.id ?? '') !== permProject) {
-    permProject = p?.id ?? ''
+  refreshGlobalMode()
+  const c = view.chat
+  if ((view.chatId ?? '') !== permChat) {
+    permChat = view.chatId ?? ''
     confirmingNoAsk = false
     permError = ''
   }
-  const mode = p?.permission_mode ?? 'ask'
-  const key = JSON.stringify([p?.id, mode, confirmingNoAsk, permError])
+  const own = c?.permission_mode ?? ''
+  const mode = c ? c.effective_permission_mode : globalMode.mode || 'ask'
+  const key = JSON.stringify([view.chatId, own, mode, globalMode.mode, confirmingNoAsk, permError])
   if (key === lastPermKey) return
   lastPermKey = key
-  $('#perm-settings').classList.toggle('hidden', !p)
+  $('#perm-settings').classList.remove('hidden')
   const notice = $('#perm-notice')
-  if (!p) return notice.replaceChildren()
   const again = () => {
     lastPermKey = ''
     render()
@@ -1339,8 +1373,9 @@ function renderPermissions() {
   notice.replaceChildren(...kids(mode === 'no_ask' && h('div', { class: 'warn', name: 'no-ask-warning' },
     h('p', {}, h('b', {}, 'Sin preguntar activo. '), 'El agente cambia archivos y ejecuta comandos en tu equipo sin pedirte permiso.'))))
   $('#perm-settings summary').textContent = `Permisos: ${PERM_TEXT[mode]?.[0] ?? mode}`
-  const shown = confirmingNoAsk ? 'no_ask' : mode
-  const radios = Object.entries(PERM_TEXT).map(([m, [title, desc]]) => {
+  const shown = confirmingNoAsk ? 'no_ask' : own
+  const choices = [['', [`Como siempre (${PERM_TEXT[globalMode.mode || 'ask']?.[0] ?? globalMode.mode})`, 'lo que elegiste en Ayuda para todos los chats.']], ...Object.entries(PERM_TEXT)]
+  const radios = choices.map(([m, [title, desc]]) => {
     const input = h('input', { type: 'radio', name: 'permission-mode', value: m, checked: shown === m })
     input.addEventListener('change', (e) => {
       if (!e.isTrusted) return
@@ -1349,7 +1384,7 @@ function renderPermissions() {
       if (confirmingNoAsk) return again()
       runCmd('setPermissionMode', { mode: m }, setErr)
     })
-    return h('label', { class: 'check', 'data-perm': m }, input, h('span', {}, h('b', {}, title), ': ', desc))
+    return h('label', { class: 'check', 'data-perm': m || 'default' }, input, h('span', {}, h('b', {}, title), ': ', desc))
   })
   const confirm = confirmingNoAsk && h('div', { class: 'card', name: 'no-ask-confirm' },
     h('h2', {}, 'Activar "Sin preguntar"'),
@@ -1366,27 +1401,17 @@ function renderPermissions() {
         again()
       })))
   $('#perm-settings-body').replaceChildren(...kids(...radios, confirm,
-    h('p', { class: 'muted small' }, 'Leer archivos nunca pide permiso. El modo vale para todos los chats del proyecto, desde la próxima acción; lo que ya espera tu aprobación sigue esperando.'),
+    h('p', { class: 'muted small' }, 'Leer archivos nunca pide permiso. El modo vale para este chat desde la próxima acción; lo que ya espera tu aprobación sigue esperando.'),
     h('p', { class: 'muted small', name: 'guard-rule' }, GUARD_RULE),
     permError && h('p', { class: 'err small', name: 'perm-error' }, permError)))
 }
 
 const message = $('[name=message]')
 const sendBtn = $('[name=send]')
-const summaryRow = $('#summary-row')
-const summaryBox = summaryRow.querySelector('input')
-let summaryTouched = false
-summaryBox.addEventListener('change', () => (summaryTouched = true))
-
 function renderComposer() {
   const v = view
   sendBtn.disabled = !v.canSend || sending
   $('#send-hint').textContent = v.sendBlocked
-  summaryRow.classList.toggle('hidden', !v.offerSummary)
-  if (v.offerSummary) {
-    summaryRow.querySelector('span').textContent = `Contarle a este chat lo hecho antes en el proyecto (${plural(v.offerSummary, 'tarea', 'tareas')})`
-    if (!summaryTouched) summaryBox.checked = true
-  }
 }
 
 let sending = false
@@ -1394,14 +1419,13 @@ async function sendMessage(site) {
   if (!view?.canSend || sending || !message.value.trim()) return
   sending = true
   sendBtn.disabled = true
-  const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked, attachments: attached.map((a) => a.path), site: site ?? '' })
+  const err = await cmd('send', { text: message.value, attachments: attached.map((a) => a.path), site: site ?? '' })
   sending = false
   $('#send-error').textContent = err ?? ''
   $('#send-error').classList.toggle('hidden', !err)
   if (!err) {
     message.value = ''
-    summaryTouched = false
-    if (attached.some((a) => !a.in_project)) projectFiles.stale = true
+    chatFiles.stale = true
     attachError('')
     setAttached([])
   }
@@ -1416,14 +1440,15 @@ message.addEventListener('keydown', (e) => {
 
 // ---- Archivos adjuntos (TASK-037, ADR-0033) -----------------------------------
 // "Adjuntar archivo…" abre el diálogo de archivos del sistema desde el host
-// (host.pick_files) y el motor comprueba cada archivo (projects.check_files)
+// (host.pick_files) y el motor comprueba cada archivo (chats.check_files)
 // sin autorizar nada. Las fichas se pueden quitar antes de enviar. Al enviar,
-// runs.start autoriza los de fuera de la carpeta del proyecto, solo ese
-// archivo, y la lista del proyecto (en Permisos) permite quitarlos después.
+// runs.start autoriza los de fuera de la carpeta del chat, solo ese archivo,
+// y la lista del chat (en Permisos) permite quitarlos después. Antes del
+// primer mensaje el chat no existe y todo archivo cuenta como de fuera.
 
 const MAX_ATTACH = 10
-let attached = [] // [{path, name, kind, size, in_project, shown}]
-let attachProject = ''
+let attached = [] // [{path, name, kind, size, in_folder, shown}]
+let attachChat = ''
 let attachBusy = false
 const attachBtn = $('[name=attach]')
 
@@ -1438,25 +1463,27 @@ function attachError(text) {
 }
 
 function renderAttachments() {
-  const pid = view?.projectId ?? ''
-  if (pid !== attachProject) {
-    // La ruta con que la IA ve cada archivo depende de la carpeta del proyecto.
-    attachProject = pid
-    attached = []
+  const id = view?.chatId ?? ''
+  if (id !== attachChat) {
+    // La ruta con que la IA ve cada archivo depende de la carpeta del chat.
+    // Un chat que acaba de nacer con este mensaje se queda las fichas (ya
+    // se enviaron y se vaciaron).
+    if (attachChat) attached = []
+    attachChat = id
     attachError('')
   }
-  attachBtn.disabled = !pid || attachBusy || sending
+  attachBtn.disabled = attachBusy || sending
   attachBtn.textContent = attachBusy ? 'Elige los archivos en la ventana…' : 'Adjuntar archivo…'
-  attachBtn.title = pid ? 'La IA podrá leer estos archivos; para cambiarlos te pedirá permiso como siempre.' : 'Elige un proyecto primero'
+  attachBtn.title = 'La IA podrá leer estos archivos; para cambiarlos te pedirá permiso como siempre.'
   $('#attachments').replaceChildren(...attached.map((a, i) => h('span', { class: 'chip', name: 'attachment', 'data-path': a.path, title: a.path },
     h('span', {}, a.name), h('span', { class: 'muted' }, ` · ${bytes(a.size)}`),
-    !a.in_project && h('span', { class: 'muted', title: 'Fuera de la carpeta del proyecto: el agente solo podrá usar este archivo, no su carpeta.' }, ' · fuera de la carpeta'),
+    !a.in_folder && h('span', { class: 'muted', title: 'Fuera de la carpeta del chat: el agente solo podrá usar este archivo, no su carpeta.' }, ' · fuera de la carpeta'),
     h('button', { type: 'button', name: 'remove-attachment', class: 'link', title: 'Quitar', onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, '×'))))
 }
 
 async function pickAttachments() {
-  const pid = view?.projectId
-  if (!pid || attachBusy) return
+  const id = view?.chatId ?? ''
+  if (attachBusy) return
   attachBusy = true
   attachError('')
   renderAttachments()
@@ -1464,8 +1491,8 @@ async function pickAttachments() {
     const picked = await rpc('host.pick_files', { prompt: 'Elige los archivos que quieres darle al agente' })
     if (picked.cancelled || !picked.paths?.length) return
     const paths = [...new Set([...attached.map((a) => a.path), ...picked.paths])]
-    const r = await rpc('projects.check_files', { project_id: pid, paths: paths.slice(0, MAX_ATTACH) })
-    if (view?.projectId !== pid) return
+    const r = await rpc('chats.check_files', { chat_id: id || undefined, paths: paths.slice(0, MAX_ATTACH) })
+    if ((view?.chatId ?? '') !== id) return
     const ok = r.files.filter((f) => !f.error)
     const errors = r.files.filter((f) => f.error).map((f) => f.error)
     if (paths.length > MAX_ATTACH) errors.push(`Puedes adjuntar hasta ${MAX_ATTACH} archivos por mensaje.`)
@@ -1482,82 +1509,82 @@ async function pickAttachments() {
 }
 attachBtn.addEventListener('click', trusted(pickAttachments))
 
-// Lista de archivos de fuera de la carpeta autorizados en el proyecto.
-const projectFiles = { projectId: '', list: [], stale: true, error: '' }
+// Lista de archivos de fuera de la carpeta autorizados en el chat.
+const chatFiles = { chatId: '', list: [], stale: true, error: '' }
 let lastFilesKey = ''
 
-async function refreshProjectFiles() {
-  const pid = view?.projectId ?? ''
-  projectFiles.stale = false
-  if (!pid) {
-    Object.assign(projectFiles, { projectId: '', list: [], error: '' })
+async function refreshChatFiles() {
+  const id = view?.chatId ?? ''
+  chatFiles.stale = false
+  if (!id) {
+    Object.assign(chatFiles, { chatId: '', list: [], error: '' })
   } else {
     try {
-      const r = await rpc('projects.attachments', { project_id: pid })
-      Object.assign(projectFiles, { projectId: pid, list: r.attachments ?? [], error: '' })
+      const r = await rpc('chats.attachments', { chat_id: id })
+      Object.assign(chatFiles, { chatId: id, list: r.attachments ?? [], error: '' })
     } catch (err) {
-      Object.assign(projectFiles, { projectId: pid, error: err.message })
+      Object.assign(chatFiles, { chatId: id, error: err.message })
     }
   }
-  renderProjectFiles()
+  renderChatFiles()
 }
 
-function renderProjectFiles() {
-  const pid = view?.projectId ?? ''
-  if (pid !== projectFiles.projectId || projectFiles.stale) {
-    if (!projectFiles.loading) {
-      projectFiles.loading = true
-      refreshProjectFiles().finally(() => (projectFiles.loading = false))
+function renderChatFiles() {
+  const id = view?.chatId ?? ''
+  if (id !== chatFiles.chatId || chatFiles.stale) {
+    if (!chatFiles.loading) {
+      chatFiles.loading = true
+      refreshChatFiles().finally(() => (chatFiles.loading = false))
     }
     return
   }
-  const key = JSON.stringify([pid, projectFiles.list, projectFiles.error])
+  const key = JSON.stringify([id, chatFiles.list, chatFiles.error])
   if (key === lastFilesKey) return
   lastFilesKey = key
-  const box = $('#project-files')
-  if (!pid || (!projectFiles.list.length && !projectFiles.error)) return box.replaceChildren()
+  const box = $('#chat-files')
+  if (!id || (!chatFiles.list.length && !chatFiles.error)) return box.replaceChildren()
   box.replaceChildren(...kids(
     h('h3', {}, 'Archivos de fuera de la carpeta'),
-    h('p', { class: 'muted small' }, 'Adjuntaste estos archivos en el proyecto. El agente puede leerlos y, con tu aprobación, cambiarlos; nada más de sus carpetas. Quitar uno le quita el acceso.'),
-    h('ul', { class: 'files', name: 'project-files' }, projectFiles.list.map((a) => h('li', { 'data-id': a.id, title: a.path },
+    h('p', { class: 'muted small' }, 'Adjuntaste estos archivos en el chat. El agente puede leerlos y, con tu aprobación, cambiarlos; nada más de sus carpetas. Quitar uno le quita el acceso.'),
+    h('ul', { class: 'files', name: 'chat-files' }, chatFiles.list.map((a) => h('li', { 'data-id': a.id, title: a.path },
       h('span', {}, a.name), h('span', { class: 'muted small' }, a.missing ? ' · ya no está' : ` · ${bytes(a.size)}`), ' ',
       btn('detach', 'Quitar', async () => {
         try {
-          const r = await rpc('projects.detach', { project_id: pid, attachment_id: a.id })
-          Object.assign(projectFiles, { list: r.attachments ?? [], error: '' })
+          const r = await rpc('chats.detach', { chat_id: id, attachment_id: a.id })
+          Object.assign(chatFiles, { list: r.attachments ?? [], error: '' })
         } catch (err) {
-          projectFiles.error = err.message
+          chatFiles.error = err.message
         }
-        renderProjectFiles()
+        renderChatFiles()
       }, 'link')))),
-    projectFiles.error && h('p', { class: 'err small', name: 'project-files-error' }, projectFiles.error)))
+    chatFiles.error && h('p', { class: 'err small', name: 'chat-files-error' }, chatFiles.error)))
 }
 
 // Comandos permitidos sin preguntar (reglas de confianza, TASK-053): se crean
 // al aprobar un comando y se quitan aquí.
-const rules = { projectId: '', list: [], stale: true, error: '', loading: false }
+const rules = { chatId: '', list: [], stale: true, error: '', loading: false }
 let lastRulesKey = ''
 
 async function refreshRules() {
-  const pid = view?.projectId ?? ''
+  const pid = view?.chatId ?? ''
   rules.stale = false
   if (!pid) {
-    Object.assign(rules, { projectId: '', list: [], error: '' })
+    Object.assign(rules, { chatId: '', list: [], error: '' })
   } else {
     try {
-      const r = await rpc('permissions.rules', { project_id: pid })
-      Object.assign(rules, { projectId: pid, list: r.rules ?? [], error: '' })
+      const r = await rpc('permissions.rules', { chat_id: pid })
+      Object.assign(rules, { chatId: pid, list: r.rules ?? [], error: '' })
     } catch (err) {
       // Un motor anterior a TASK-053 no conoce el método: sin lista.
-      Object.assign(rules, { projectId: pid, list: [], error: err.code === 'unknown_method' ? '' : err.message })
+      Object.assign(rules, { chatId: pid, list: [], error: err.code === 'unknown_method' ? '' : err.message })
     }
   }
   renderRules()
 }
 
 function renderRules() {
-  const pid = view?.projectId ?? ''
-  if (pid !== rules.projectId || rules.stale) {
+  const pid = view?.chatId ?? ''
+  if (pid !== rules.chatId || rules.stale) {
     if (!rules.loading) {
       rules.loading = true
       refreshRules().finally(() => (rules.loading = false))
@@ -1574,10 +1601,10 @@ function renderRules() {
     h('p', { class: 'muted small' }, 'Los permitiste al aprobarlos. Solo valen en su carpeta y nunca después de que el agente lea contenido de fuera.'),
     h('ul', { class: 'files', name: 'trust-rules' }, rules.list.map((r) => h('li', { 'data-id': r.id, 'data-match': r.match, title: r.dir },
       h('code', {}, r.command + (r.match === 'prefix' ? ' …' : '')),
-      h('span', { class: 'muted small' }, ` · en ${r.shown_dir === '.' ? 'la carpeta del proyecto' : r.shown_dir} · ${r.run_id ? 'hasta terminar la tarea' : 'siempre'}`), ' ',
+      h('span', { class: 'muted small' }, ` · en ${r.shown_dir === '.' ? 'la carpeta del chat' : r.shown_dir} · ${r.run_id ? 'hasta terminar la tarea' : 'siempre'}`), ' ',
       btn('remove-rule', 'Quitar', async () => {
         try {
-          await rpc('permissions.remove_rule', { project_id: pid, rule_id: r.id })
+          await rpc('permissions.remove_rule', { chat_id: pid, rule_id: r.id })
           rules.list = rules.list.filter((x) => x.id !== r.id)
           rules.error = ''
         } catch (err) {
@@ -1747,7 +1774,7 @@ async function supportReport() {
       '', '== Motor ==',
       `En marcha desde hace: ${DURATION(rep.uptime_sec)}`,
       `Esquema de la base: ${rep.schema}`,
-      `Proyectos: ${rep.projects}, chats: ${rep.chats}`,
+      `Chats: ${rep.chats}`,
       `Ejecuciones: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'ninguna'}; avanzando ahora: ${rep.active}`,
       `Reinicio pendiente: ${yesNo(rep.restart_pending)}`,
       `Conectores: ${rep.mcp_servers} (${rep.mcp_enabled} encendidos, ${rep.mcp_running} en marcha)`,
@@ -1915,21 +1942,21 @@ $('#help').addEventListener('toggle', () => $('#help').open && refreshEnv())
 $('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
   'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))
 
-// Métricas por tarea (TASK-048, ADR-0040): las del proyecto abierto (o de
+// Métricas por tarea (TASK-048, ADR-0040): las del chat abierto (o de
 // todos, sin uno). El motor ya las da sin pedidos, respuestas, nombres ni
 // rutas: solo números, sitios, estados y códigos.
 async function metricsReport() {
-  const projectId = body.dataset.projectId || ''
-  const m = await rpc('metrics.get', projectId ? { project_id: projectId } : {})
-  return `${projectId ? 'Proyecto abierto' : 'Todos los proyectos'} · extensión ${EXT_VERSION} · ${new Date().toISOString()}\n\n${m.text}`
+  const chatId = body.dataset.chatId || ''
+  const m = await rpc('metrics.get', chatId ? { chat_id: chatId } : {})
+  return `${chatId ? 'Chat abierto' : 'Todos los chats'} · extensión ${EXT_VERSION} · ${new Date().toISOString()}\n\n${m.text}`
 }
 $('#support-box').append(copyBlock('metrics', 'Copiar métricas', metricsReport,
   'Son números por tarea (mensajes, errores, traspasos, aprobaciones), sin tus mensajes, archivos ni rutas.'))
 
-// ---- Historial del proyecto --------------------------------------------------
+// ---- Historial del chat -------------------------------------------------------
 
 let showing = 'chat'
-let history = { projectId: '', runs: [], total: 0, at: 0, error: '' }
+let history = { chatId: '', runs: [], total: 0, at: 0, error: '' }
 const runDetails = new Map() // runId → acciones | 'loading' | mensaje de error
 let lastHistKey = ''
 
@@ -1940,8 +1967,8 @@ function setView(name) {
   $('#composer').classList.toggle('hidden', name !== 'chat')
   $('#view-history').classList.toggle('hidden', name !== 'history')
   $('#view-mcp').classList.toggle('hidden', name !== 'mcp')
-  $('section#project').classList.toggle('hidden', name === 'mcp')
-  $('#project-import').classList.toggle('hidden', name === 'mcp')
+  $('section#chat-head').classList.toggle('hidden', name === 'mcp')
+  $('#chat-import').classList.toggle('hidden', name === 'mcp')
   for (const t of ['chat', 'history', 'mcp']) $(`[name=tab-${t}]`).classList.toggle('on', name === t)
   if (name === 'history') refreshHistory(true)
   if (name === 'mcp') refreshMCP()
@@ -1951,15 +1978,15 @@ $('[name=tab-history]').addEventListener('click', trusted(() => setView('history
 $('[name=tab-mcp]').addEventListener('click', trusted(() => setView('mcp')))
 
 async function refreshHistory(force) {
-  const id = view?.projectId ?? ''
-  if (!id) history = { projectId: '', runs: [], total: 0, at: Date.now(), error: '' }
-  else if (force || id !== history.projectId || Date.now() - history.at > 5_000) {
+  const id = view?.chatId ?? ''
+  if (!id) history = { chatId: '', runs: [], total: 0, at: Date.now(), error: '' }
+  else if (force || id !== history.chatId || Date.now() - history.at > 5_000) {
     try {
-      const r = await rpc('projects.history', { project_id: id, limit: 30 })
-      history = { projectId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
+      const r = await rpc('chats.history', { chat_id: id, limit: 30 })
+      history = { chatId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
     } catch (err) {
-      const runs = history.projectId === id ? history.runs : []
-      history = { projectId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
+      const runs = history.chatId === id ? history.runs : []
+      history = { chatId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
     }
   }
   renderHistory()
@@ -1968,13 +1995,13 @@ async function refreshHistory(force) {
 function renderHistory() {
   $('[name=tab-history]').textContent = history.total ? `Historial (${history.total})` : 'Historial'
   if (showing !== 'history') return
-  const project = view?.projects.find((p) => p.id === history.projectId) ?? null
+  const id = history.chatId
   const detailKey = [...runDetails].map(([id, v]) => [id, Array.isArray(v) ? v.length : v])
-  const key = JSON.stringify([project?.id, history.runs.map((r) => [r.id, r.state, r.changes_applied, r.changes_denied, r.actions, r.undone_at]), history.total, view?.chatId, history.error, detailKey])
+  const key = JSON.stringify([id, history.runs.map((r) => [r.id, r.state, r.changes_applied, r.changes_denied, r.actions, r.undone_at]), history.total, history.error, detailKey])
   if (key === lastHistKey) return
   lastHistKey = key
   const box = $('#view-history')
-  if (!project) return box.replaceChildren(h('p', { class: 'muted' }, 'Elige un proyecto para ver su historial.'))
+  if (!id) return box.replaceChildren(h('p', { class: 'muted', name: 'no-runs' }, 'Este chat aún no tiene tareas.'))
   const items = history.runs.map((r) => {
     const d = runDetails.get(r.id)
     const toggle = btn('details', d ? 'Ocultar acciones' : 'Ver acciones', async () => {
@@ -2003,22 +2030,19 @@ function renderHistory() {
     return h('li', { class: 'run', 'data-run-id': r.id, 'data-chat-id': r.chat_id, 'data-state': r.state },
       h('div', { class: 'goal', title: r.goal }, short(r.goal, 120)),
       h('div', { class: 'muted small' },
-        [providerLabel(r.provider), RUN_STATE[r.state] ?? r.state, when(r.created_at), r.chat_id === view?.chatId ? 'este chat' : ''].filter(Boolean).join(' · ')),
+        [providerLabel(r.provider), RUN_STATE[r.state] ?? r.state, when(r.created_at)].join(' · ')),
       h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : '', r.undone_at ? ' · cambios deshechos' : ''),
       toggle, list)
   })
   box.replaceChildren(...kids(
-    h('p', { class: 'muted small' }, 'Proyecto: ' + project.name),
-    h('p', { class: 'muted small' }, 'Tareas de todos los chats y proveedores de este proyecto.'),
-    copyBlock('summary', 'Copiar resumen para otro chat', async () => (await rpc('projects.summary', { project_id: history.projectId })).text,
-      'Pégalo al empezar en otro chat para que sepa lo hecho en este proyecto.'),
+    h('p', { class: 'muted small' }, 'Tareas de este chat, en todas sus conversaciones y sitios.'),
+    copyBlock('summary', 'Copiar resumen para otro chat', async () => (await rpc('chats.summary', { chat_id: id })).text,
+      'Pégalo al empezar en otro chat para que sepa lo hecho en este.'),
     history.error && h('p', { class: 'err' }, history.error),
     history.runs.length
       ? h('ul', { class: 'runs', name: 'runs' }, items)
-      : h('p', { class: 'muted', name: 'no-runs' }, 'Aún no hay tareas en este proyecto.'),
-    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`),
-    exportBox))
-  renderExport()
+      : h('p', { class: 'muted', name: 'no-runs' }, 'Este chat aún no tiene tareas.'),
+    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`)))
 }
 
 // Destino de una acción del historial (las del chat ya lo traen).
@@ -2038,8 +2062,8 @@ function target(a) {
 }
 
 // ---- Conectores MCP (TASK-023, ADR-0022; remotos TASK-035, ADR-0036) ----------
-// Son del motor, no del proyecto: se configuran una vez y la IA los ve desde
-// cualquier proyecto. Los secretos y los tokens del inicio de sesión van al
+// Son del motor, no de un chat: se configuran una vez y la IA los ve desde
+// cualquier chat. Los secretos y los tokens del inicio de sesión van al
 // llavero del sistema y nunca vuelven aquí. El panel habla directo con el
 // motor (no es lógica de una tarea).
 
@@ -2255,7 +2279,7 @@ function catalogView() {
   const locals = mcpCatalog.entries.filter((e) => e.kind !== 'remote')
   return h('div', { name: 'mcp-catalog' },
     h('h2', {}, 'Catálogo de conectores'),
-    h('p', { class: 'muted small' }, 'Ninguno está activado: tú eliges. Cada uso del conector se aprueba según el modo de permisos del proyecto, y el agente solo ve lo que el servicio le deja ver con tu cuenta.'),
+    h('p', { class: 'muted small' }, 'Ninguno está activado: tú eliges. Cada uso del conector se aprueba según el modo de permisos del chat, y el agente solo ve lo que el servicio le deja ver con tu cuenta.'),
     mcpCatalog.error && h('p', { class: 'err small', name: 'catalog-error' }, mcpCatalog.error),
     !!remotes.length && h('h3', {}, 'Remotos (inicias sesión en el servicio)'),
     remotes.map(catalogCard),
@@ -2469,7 +2493,7 @@ function renderMCP() {
   const typing = mcpForm && box.contains(focused) && focused.closest('[name=mcp-form]') && /INPUT|TEXTAREA/.test(focused.tagName)
   if (typing) return
   box.replaceChildren(...kids(
-    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Los remotos son servicios en internet a los que te conectas con tu cuenta; los locales se ejecutan en tu equipo. Valen para todos tus proyectos: el agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del proyecto.'),
+    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Los remotos son servicios en internet a los que te conectas con tu cuenta; los locales se ejecutan en tu equipo. Valen para todos tus chats: el agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del chat.'),
     mcp.error && h('p', { class: 'err small' }, mcp.error),
     mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, 'Aún no hay conectores.'),
     mcpCatalog.open && !mcpForm ? null : mcp.servers.map(serverCard),
@@ -2482,6 +2506,58 @@ function renderMCP() {
 
 setInterval(() => showing === 'mcp' && !mcpForm && !mcpCatalog.open && refreshMCP(), 5_000)
 
+// ---- Ajustes de todos los chats (Ayuda, ADR-0043) ------------------------------
+// El modo de permisos por defecto (el de los chats sin modo propio) e
+// importar un chat. "Sin preguntar" pide confirmar el aviso, como en un chat.
+
+let lastGlobalKey = ''
+let confirmingGlobalNoAsk = false
+let globalError = ''
+
+function renderGlobalSettings() {
+  const key = JSON.stringify([globalMode.mode, globalMode.error, confirmingGlobalNoAsk, globalError])
+  if (key === lastGlobalKey) return
+  lastGlobalKey = key
+  const again = () => {
+    lastGlobalKey = ''
+    renderGlobalSettings()
+  }
+  const set = async (mode) => {
+    try {
+      globalMode = { mode: (await rpc('settings.update', { permission_mode: mode })).permission_mode, at: Date.now(), error: '' }
+      globalError = ''
+      confirmingGlobalNoAsk = false
+      lastPermKey = ''
+      if (view) render()
+    } catch (err) {
+      globalError = 'No pude cambiar el modo: ' + err.message
+    }
+    again()
+  }
+  const shown = confirmingGlobalNoAsk ? 'no_ask' : globalMode.mode
+  const radios = Object.entries(PERM_TEXT).map(([m, [title]]) => {
+    const input = h('input', { type: 'radio', name: 'default-permission-mode', value: m, checked: shown === m })
+    input.addEventListener('change', (e) => {
+      if (!e.isTrusted) return
+      globalError = ''
+      confirmingGlobalNoAsk = m === 'no_ask'
+      if (confirmingGlobalNoAsk) return again()
+      set(m)
+    })
+    return h('label', { class: 'check', 'data-default-perm': m }, input, h('span', {}, h('b', {}, title)))
+  })
+  $('#global-settings').replaceChildren(...kids(
+    h('p', { class: 'small' }, 'Modo de permisos de los chats que no eligen otro:'),
+    ...radios,
+    confirmingGlobalNoAsk && h('div', { class: 'card', name: 'default-no-ask-confirm' },
+      h('p', { class: 'small' }, PERM_RISK),
+      h('div', { class: 'row grow' },
+        btn('confirm-default-no-ask', 'Entiendo el riesgo, activarlo', () => set('no_ask'), 'primary'),
+        btn('cancel-default-no-ask', 'Cancelar', () => { confirmingGlobalNoAsk = false; again() }))),
+    (globalError || globalMode.error) && h('p', { class: 'err small', name: 'global-error' }, globalError || globalMode.error),
+    h('div', { class: 'row' }, btn('import-chat', 'Importar un chat…', () => { startImport(); setView('chat') }, 'link'))))
+}
+
 // ---- Dibujo -------------------------------------------------------------------
 
 function render() {
@@ -2491,7 +2567,7 @@ function render() {
   const badge = $('#page-badge')
   badge.textContent = v.page.label && v.page.state === 'ready' ? `${v.page.label} listo` : text
   badge.className = 'badge ' + cls
-  Object.assign(body.dataset, { page: v.page.state, variant: v.page.variant, phase: v.active?.phase ?? 'idle', projectId: v.projectId })
+  Object.assign(body.dataset, { page: v.page.state, variant: v.page.variant, phase: v.active?.phase ?? 'idle', chatId: v.chatId })
   if (v.active) Object.assign(body.dataset, { runState: v.active.state, runId: v.active.runId })
   else {
     delete body.dataset.runState
@@ -2499,20 +2575,22 @@ function render() {
   }
   if (v.error) setOffline(v.error)
   else if (body.dataset.connected === 'yes') setOffline('')
-  renderProject()
+  renderChatHead()
+  renderExport()
   renderChat()
   renderStatus()
   renderSend()
   renderPermissions()
   renderComposer()
   renderAttachments()
-  renderProjectFiles()
+  renderChatFiles()
   renderRules()
-  if (history.projectId !== v.projectId) refreshHistory()
+  renderGlobalSettings()
+  if (history.chatId !== v.chatId) refreshHistory()
   else renderHistory()
 }
 
-$('#project-import').append(importBox)
+$('#chat-import').append(importBox)
 setInterval(() => showing === 'history' && refreshHistory(), 5_000)
 setView('chat')
 connect()

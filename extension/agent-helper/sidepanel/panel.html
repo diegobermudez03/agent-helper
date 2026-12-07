@@ -22,8 +22,8 @@
 <div id="version-notice" class="notice hidden"></div>
 <div id="send-notice"></div>
 <div id="perm-notice"></div>
-<section id="project"></section>
-<section id="project-import"></section>
+<section id="chat-head"></section>
+<section id="chat-import"></section>
 <main id="view-chat">
   <div id="chat" aria-live="polite"></div>
 </main>
@@ -31,7 +31,6 @@
 <main id="view-mcp" class="hidden"></main>
 <footer id="composer">
   <div id="status"></div>
-  <label class="check hidden" id="summary-row"><input type="checkbox" name="with-summary"><span></span></label>
   <div class="send-row">
     <textarea name="message" rows="3" placeholder="Escribe lo que quieres que haga el agente"></textarea>
     <button type="button" name="send" class="primary">Enviar</button>
@@ -46,7 +45,7 @@
   <details id="perm-settings" class="hidden">
     <summary>Permisos</summary>
     <div id="perm-settings-body"></div>
-    <div id="project-files"></div>
+    <div id="chat-files"></div>
     <div id="trust-rules"></div>
   </details>
   <details id="send-settings" class="hidden">
@@ -55,7 +54,9 @@
   </details>
   <details id="help">
     <summary>Ayuda</summary>
-    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos del proyecto decide qué apruebas aquí: por defecto, cada cambio de archivos, cada comando y cada uso de un conector.</p>
+    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos decide qué apruebas aquí: por defecto, cada cambio de archivos, cada comando y cada uso de un conector. Cada chat trabaja en su propia carpeta dentro de "Agent Helper", en tu carpeta personal, salvo que le des otra.</p>
+    <h3>Todos los chats</h3>
+    <div id="global-settings"></div>
     <div id="help-data"></div>
     <h3>Python</h3>
     <div id="pyenv-box"></div>

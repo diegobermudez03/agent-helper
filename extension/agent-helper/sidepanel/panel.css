@@ -12,7 +12,16 @@ h1{font-size:14px;font-weight:600;margin:0}
 nav{display:flex;gap:4px;margin-top:6px}
 .tab{border:none;background:none;padding:6px 8px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
 .tab.on{color:var(--fg);border-color:var(--accent)}
-section#project{padding:8px 12px;border-bottom:1px solid var(--line);display:grid;gap:6px}
+section#chat-head{padding:8px 12px;border-bottom:1px solid var(--line);display:grid;gap:6px}
+.chat-title-row{justify-content:space-between;flex-wrap:nowrap}
+.chat-title{font-weight:600;font-size:13px;border:none;background:none;padding:2px 0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+button.chat-title:hover{text-decoration:underline;text-underline-offset:3px}
+.head-actions{flex-wrap:nowrap;white-space:nowrap}
+ul.recent{list-style:none;margin:0;padding:0;display:grid;gap:2px;max-height:30vh;overflow:auto}
+.recent-item{width:100%;border:none;background:none;text-align:left;display:grid;gap:1px;padding:6px 8px;border-radius:8px}
+.recent-item:hover:not(:disabled){background:var(--soft)}
+.recent-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-settings-body{display:grid;gap:6px;margin-top:6px}
 main{flex:1;overflow:auto;padding:10px 12px;min-height:0}
 footer{border-top:1px solid var(--line);padding:8px 12px 10px;display:grid;gap:6px;max-height:40vh;overflow:auto}
 .hidden{display:none!important}
@@ -134,8 +143,8 @@ a,.md a{color:var(--accent)}
 .bubble.user .chips{margin-top:6px}
 ul.files{list-style:none;padding:0;margin:4px 0}
 ul.files li{font-size:12px;overflow-wrap:anywhere}
-#project-import .card{margin:8px 12px;display:grid;gap:6px}
-#project-import .card input[type=file]{font-size:12px}
+#chat-import .card{margin:8px 12px;display:grid;gap:6px}
+#chat-import .card input[type=file]{font-size:12px}
 /* Aprobar por intención (TASK-053) */
 .card details.file{margin:4px 0}.card details.file pre{margin-top:4px}
 .card .trust{margin:6px 0}.card .trust select{width:100%;font-size:12px}.card .trust p{margin:2px 0 0}
