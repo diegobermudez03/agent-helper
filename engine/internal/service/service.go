@@ -869,6 +869,15 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	}
 	site := s.cfg.Providers.Budget(transport, p.PaidPlan)
 	budget := site.Conversation
+	if p.FreshConversation && switchTo == "" && len(prev) > 0 && c.ConversationBytes > 0 {
+		// El usuario ya abrió una conversación nueva: no hay que traspasar
+		// por tamaño, y su tamaño empieza aquí.
+		if err := s.cfg.Store.FreshConversation(ctx, c.ID); err != nil {
+			return api.Run{}, err
+		}
+		c.Conversation++
+		c.ConversationBytes = 0
+	}
 	handoff := ""
 	if switchTo != "" {
 		handoff = run.HandoffSwitch

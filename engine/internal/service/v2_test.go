@@ -358,3 +358,33 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 		t.Fatalf("simulado: %v", err)
 	}
 }
+
+// Una tarea que el usuario empieza en una conversación nueva del sitio
+// (fresh_conversation, p. ej. al volver a un chat desde "Chats recientes")
+// no traspasa por tamaño aunque la anterior estuviera llena: la conversación
+// ya es nueva y su tamaño empieza en ella (ADR-0043).
+func TestFreshConversationResetsSize(t *testing.T) {
+	h := newHarness(t, 0)
+	h.svc.cfg.Providers.ConversationOverride = 11800
+	_, c := h.chat("assisted:chatgpt")
+	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := h.startRun(c.ID, "revisa big.txt")
+	d := h.waitState(r.ID, api.RunAwaitingReply)
+	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_files","args":{"files":[{"path":"big.txt"}]}}]}`+"\n```", api.RunAwaitingReply)
+	h.reply(d, `{"type":"final","text":"ok"}`, api.RunCompleted)
+
+	var r2 api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "ahora el README", FreshConversation: true, WithSummary: true}, &r2)
+	d2 := h.waitState(r2.ID, api.RunAwaitingReply)
+	if d2.Run.NewConversation || d2.Run.ShortIntro || !strings.Contains(d2.Run.PendingPrompt, "Tools (args") {
+		t.Fatalf("conversación abierta por el usuario tratada como traspaso: %+v", d2.Run)
+	}
+	h.reply(d2, `{"type":"final","text":"ok"}`, api.RunCompleted)
+	var chats api.ChatsResult
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
+	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 11800 {
+		t.Fatalf("chat = %+v", chats.Chats[0])
+	}
+}

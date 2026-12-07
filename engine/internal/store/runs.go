@@ -926,6 +926,21 @@ func (s *Store) RecentGoals(ctx context.Context, n int) ([]string, error) {
 
 // SetChatTransport cambia el proveedor de un chat que aún no tiene ciclos
 // (TASK-040). Con ciclos, el cambio llega con el traspaso (Run.SwitchProvider).
+// FreshConversation pasa el chat a una conversación nueva del proveedor que
+// el usuario abrió él mismo (una tarea con fresh_conversation sin traspaso,
+// p. ej. al volver a un chat desde "Chats recientes"): su tamaño empieza en
+// cero, para que no herede el de la conversación anterior.
+func (s *Store) FreshConversation(ctx context.Context, chatID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE chats SET conversation = conversation + 1, conversation_bytes = 0 WHERE id = ?`, chatID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("chat %s: %w", chatID, ErrNotFound)
+	}
+	return nil
+}
+
 func (s *Store) SetChatTransport(ctx context.Context, chatID, transport string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE chats SET transport = ? WHERE id = ?`, transport, chatID)
 	if err != nil {
