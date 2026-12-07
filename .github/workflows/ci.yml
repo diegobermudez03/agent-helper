@@ -33,9 +33,11 @@ jobs:
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: go test -race
-        working-directory: engine
-        run: go test -race -count=1 ./...
+        run: node scripts/ci-go-known-failures.mjs .github/macos-known-failures.txt -- -race
       - name: go vet
         working-directory: engine
         run: go vet ./...

@@ -33,6 +33,7 @@ const failed = new Set() // "pkg" o "pkg Test"
 const passed = new Set()
 const pkgBuildFail = new Set()
 let buffer = ''
+const outputs = new Map() // "pkg Test" o "pkg" -> texto
 const child = spawn('go', ['test', '-json', '-count=1', ...extra, './...'], {
   cwd: resolve(root, 'engine'),
   stdio: ['ignore', 'pipe', 'inherit'],
@@ -56,6 +57,10 @@ function handle(line) {
   if (e.Action === 'output' && e.Output) process.stdout.write(e.Output)
   if (!e.Package) return
   const pkg = short(e.Package)
+  if (e.Action === 'output' && e.Output) {
+    const k = e.Test ? `${pkg} ${e.Test}` : pkg
+    outputs.set(k, ((outputs.get(k) ?? '') + e.Output).slice(-1500))
+  }
   if (e.Action === 'fail') {
     if (e.Test) failed.add(`${pkg} ${e.Test}`)
     else pkgBuildFail.add(pkg)
@@ -76,7 +81,12 @@ child.on('close', () => {
   })
   for (const k of stale.sort()) console.log(`::warning::${k} está en la lista de fallos conocidos pero ya pasa: quítala de ${listPath}`)
   if (fresh.length) {
-    for (const f of fresh) console.log(`::error::Fallo nuevo: ${f}`)
+    for (const f of fresh) {
+      // Las anotaciones se leen sin entrar al registro: llevan el final de la salida.
+      const tail = (outputs.get(f) ?? '').trim().split('\n').slice(-12).join('\n')
+      const msg = `Fallo nuevo: ${f}\n${tail}`.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+      console.log(`::error::${msg}`)
+    }
     console.log(`\n${fresh.length} fallo(s) nuevo(s) fuera de ${listPath}`)
     process.exit(1)
   }
