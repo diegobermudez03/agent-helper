@@ -1,6 +1,6 @@
 # Roadmap
 
-Plazos acumulados desde el inicio del repositorio (29 nov 2026), con Claude implementando y Juan Diego dedicando 20–25 h/semana a coordinar, probar y decidir. No incluyen tiempos de aprobación de Paddle, proveedores, OAuth, firma o tiendas. Se reestima al cerrar cada fase.
+Plazos acumulados desde el inicio del repositorio (29 nov 2026), con Claude implementando y Juan Diego dedicando 20–25 h/semana a coordinar, probar y decidir. No incluyen tiempos de aprobación de Polar, proveedores, OAuth o la tienda. Se reestima al cerrar cada fase. Desde el 2026-12-07 la estimación de lo pendiente va en sesiones (sección "Estimación revisada").
 
 ## F0. Prueba de viabilidad (semana 1)
 
@@ -49,7 +49,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 
 ## F3. Beta privada (semanas 6–8)
 
-- Instalador macOS del motor y del host nativo, sin app con ventana (sin firma pública o con firma si ya hay cuenta de Apple Developer).
+- Instalador macOS del motor y del host nativo: no se hizo en F3; pasa a F4-D con firma ad hoc y prueba de viabilidad (TASK-079, ADR-0047). Para desarrollo y pruebas sigue el kit (TASK-017).
 - Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); buscar dentro de ellos (TASK-033; **Hecha** el 2026-12-05). Crear y editar Word y Excel lo hace la IA con scripts y el Python incluido (ADR-0027).
 - Contexto entre conversaciones escrito por la IA, historial bajo demanda y conversaciones más largas en planes de pago (TASK-034, ADR-0026; **Hecha** el 2026-12-03).
 - Entorno de trabajo incluido y descripción del equipo para la IA (TASK-042 **Hecha**; ADR-0027): `uv` y Python con bibliotecas de documentos (TASK-031 **Hecha** en macOS, ADR-0031; el motor corre bajo launchd, ADR-0032), Node para MCP de `npx` (TASK-047 **Hecha** en macOS, ADR-0035).
@@ -57,13 +57,13 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Seguir en otro proveedor al llegar al límite del plan gratuito y contador de mensajes (TASK-040, ADR-0034; **Hecha** el 2026-12-03); adjuntar archivos desde el panel (TASK-037, ADR-0033; **Hecha** en macOS el 2026-12-03).
 - MCP por HTTP con OAuth + PKCE (TASK-035 **Hecha**, ADR-0036; falta la prueba con un conector remoto real de Juan Diego); catálogo de conectores en el panel (TASK-036 **Hecha**, ADR-0037; falta que Juan Diego revise la lista). El cliente stdio llegó en F2 (TASK-023).
 - Exportación e importación de proyectos (TASK-032, ADR-0038; **Hecha** el 2026-12-05).
-- Telemetría: solo si se decide activar una cohorte (por defecto, apagada y sin receptor).
+- Telemetría: descartada (ADR-0045): sin receptor ni telemetría remota; las métricas de ADR-0040 se quedan en el equipo.
 
 Hito: primera demostración completa del profesor (PDF → guía → otro chat → exportar).
 
 ## F3-P. Protocolo v3 (tras la beta del 2026-12-05)
 
-Replanificación de ADR-0039, con la [auditoría](auditoria/2026-12-05-beta-y-producto.md) como contexto. La beta del protocolo v2 funcionó en planes de pago y falló en ChatGPT gratis. Va antes que Windows y que la validación con personas.
+Replanificación de ADR-0039, con la [auditoría](auditoria/2026-12-05-beta-y-producto.md) como contexto. La beta del protocolo v2 funcionó en planes de pago y falló en ChatGPT gratis. Va antes que Windows y que la validación con personas. Lo que queda (TASK-059, 060, 066) está en "F3-P (lo que queda)", más abajo.
 
 Orden:
 
@@ -75,62 +75,141 @@ Orden:
 
 Hito: en al menos un plan gratuito, seis de las ocho tareas del banco terminan sin intervención fuera de las aprobaciones, con menos de un error de formato por tarea de media. Si no se cumple, el lanzamiento se dirige a quien ya paga un plan de chat (decisión D8).
 
-## F3-X. Experiencia (en paralelo con F3-P desde el paso 3)
+## Replanificación del 2026-12-07 (ADR-0045 a ADR-0049)
 
-- **Solo chats, sin proyectos (ADR-0043, primero de F3-X)**: el motor guarda chats con su memoria, carpeta y permisos (TASK-068, hecha el 2026-12-06), la IA les pone nombre (TASK-069) y el panel deja de mostrar proyectos (TASK-070, hecha el 2026-12-06).
+Juan Diego cambió la filosofía comercial: Agent Helper es un proyecto personal, con pago único "paga lo que quieras" desde USD 3,99 en Polar, prueba de 14 días, licencia local sin vencimiento y **sin infraestructura propia** (ADR-0045, ADR-0046). Se distribuye gratis por la Chrome Web Store y GitHub Releases, con instaladores sin firma comercial (ADR-0047); la interfaz va en cuatro idiomas (ADR-0048); el desarrollo sigue en macOS y Windows se adapta al final, con integración continua desde ya (ADR-0049). La fase comercial de antes (backend con Firebase, Cloud Run y Firestore, Paddle, licencias Ed25519, instalador firmado) desaparece.
+
+Orden de aquí en adelante:
+
+1. **Desarrollo principal en macOS**: terminar F3-X (experiencia, empezando por los idiomas) y lo que queda de F3-P; la integración continua (F3-M) en paralelo para no añadir acoplamientos con macOS.
+2. **Licencia y monetización** (F4-L).
+3. **Adaptación a Windows** (F4-W).
+4. **Distribución** (F4-D): instaladores, releases, asistente, documentación, tienda y validación en equipos limpios.
+5. **Lanzamiento** (F5).
+
+Se pueden adelantar sin romper el orden, porque no cambian código del producto o responden preguntas de riesgo: la validación documental de Polar (TASK-074), la prueba de viabilidad del instalador de macOS (TASK-079), la licencia del código (TASK-083) y la ficha no listada de la tienda (TASK-084, en cuanto exista el asistente).
+
+## F3-X. Experiencia (en macOS)
+
+- **Solo chats, sin proyectos (ADR-0043)**: el motor guarda chats con su memoria, carpeta y permisos (TASK-068, hecha el 2026-12-06), la IA les pone nombre (TASK-069) y el panel deja de mostrar proyectos (TASK-070, hecha el 2026-12-06).
 - **Chats híbridos (ADR-0044)**: conversar a mano en el chat y pedir desde el panel en la misma conversación (TASK-071, hecha el 2026-12-07).
-- Primer uso guiado (TASK-061, tras TASK-070).
+- **Interfaz en cuatro idiomas, base (TASK-072, ADR-0048)**: primera de lo que queda de la fase, para que las tareas de interfaz siguientes escriban claves y no cadenas.
+- La IA le pone nombre al chat (TASK-069).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
-- Texto de la interfaz (TASK-063).
+- Texto de la interfaz, en los cuatro idiomas (TASK-063).
 - Pasos y entregables legibles para quien no programa (TASK-064).
+- Primer uso guiado (TASK-061, tras TASK-062; el caso "sin motor" pasa a TASK-081).
 
-Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda; después, la validación con 3 a 5 personas (TASK-017), que pasa a depender de TASK-061 a 064, TASK-068 a 070 y de TASK-066.
+Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda, en cualquiera de los cuatro idiomas; después, la validación con 3 a 5 personas (TASK-017), que depende de TASK-061 a 064 y de TASK-066.
 
-## F3-W. Windows (después del protocolo v3, desde un equipo Windows)
+## F3-M. Multiplataforma temprana (desde macOS)
 
-ADR-0027: Windows es plataforma de primera. Hoy el motor no compila para Windows. Va después de F3-P (ADR-0039): TASK-043 porta el paquete `command`, que TASK-051 y TASK-054 cambian; portarlo antes sería hacerlo dos veces. Toda función nueva de F3-P se diseña ya para los dos sistemas.
+- Integración continua en GitHub Actions (TASK-073, ADR-0049): pruebas en macOS, compilación cruzada para macOS y Windows, pruebas portables en Windows con una lista de fallos conocidos, y comprobación de los catálogos de idiomas. Hace compilar el motor en Windows (hoy falla en `enginelink`).
 
-- Núcleo del motor: compilar, procesos con Job Objects, PowerShell, rutas y secretos propios de Windows (TASK-043).
-- Canal del motor, host de Native Messaging en el registro, diálogos y Administrador de credenciales (TASK-044).
+Hito: `main` en verde en la integración, con la lista de fallos de Windows escrita.
+
+## F3-P (lo que queda)
+
+- Web legible y búsqueda (TASK-059); PowerPoint, fórmulas de Excel y páginas sin texto (TASK-060).
+- Segunda beta con el banco (TASK-066, Juan Diego), con su hito (arriba, en F3-P).
+
+## F4-L. Licencia y monetización (ADR-0045, ADR-0046)
+
+- Validar Polar en su documentación: "Pay What You Want" con claves de licencia, validación pública por producto, pagos a Colombia, comisiones, políticas y recuperación (TASK-074). Si no es viable: alternativa con las mismas prioridades y un ADR nuevo.
+- Producto en el sandbox de Polar y compras de prueba (TASK-075, Juan Diego con lo que deja Claude).
+- Prueba gratuita local y estado de la licencia en el motor (TASK-076; no depende de Polar).
+- Activación con la API pública de Polar (TASK-077).
+- Panel: licencia, apoyo y desbloqueo (TASK-078).
+- Los escenarios con instaladores reales (actualizar, reinstalar, recuperar) van en TASK-085.
+
+Hito: en macOS, con el sandbox de Polar, una prueba vence (reloj falso), se compra con el mínimo, se activa, y la instalación sigue activada sin red y con Polar inaccesible.
+
+## F4-W. Windows (ADR-0027, ADR-0049; validación en un equipo Windows)
+
+- Núcleo del motor: procesos con Job Objects, PowerShell, rutas y secretos propios de Windows, carpeta de datos (TASK-043; parte desde macOS con la integración).
+- Canal del motor, host de Native Messaging, diálogos y Administrador de credenciales (también para la licencia) (TASK-044).
 - Pruebas de punta a punta y scripts de desarrollo portables (TASK-045).
-- Kit de prueba e instalador por usuario, SmartScreen y Mark of the Web (TASK-046).
 
-Hito: la misma demostración de F3 en un Windows real, y la batería de la extensión en verde en los dos sistemas.
+Hito: la misma demostración de F3 y la licencia en un Windows real, y la batería de la extensión en verde en los dos sistemas.
 
-## F4. Primera versión pública (semanas 9–14)
+## F4-D. Distribución (ADR-0047)
 
-- Windows: pasó a F3-W (ADR-0027).
-- Distribución para personas no técnicas: Chrome Web Store (primero una ficha no listada para conocer la revisión) e instalador firmado sin Terminal (TASK-065; decisiones D9, D6 y D11).
-- Backend de cuentas: Firebase Auth, Cloud Run, Firestore; prueba de 14 días, licencias Ed25519, activación y recuperación.
-- Paddle: checkout, webhooks idempotentes, reembolsos, cambio de pasarela.
-- Términos, privacidad, release reproducible (versión, checksums, changelog, rollback).
+- Instalador de Windows con Inno Setup, por usuario, sin firma (TASK-046).
+- Instalador `.pkg` de macOS con firma ad hoc y **prueba de viabilidad en un equipo limpio** (TASK-079): decide si macOS sale en el lanzamiento.
+- Releases en GitHub Actions con sumas, notas y solo plataformas validadas (TASK-080).
+- Asistente de instalación y versiones del motor en la extensión (TASK-081).
+- Documentación pública y documentos de privacidad, condiciones, licencia y reembolsos, en cuatro idiomas (TASK-082).
+- Licencia del código fuente y avisos de terceros (TASK-083, decisión D12).
+- Ficha de la Chrome Web Store, primero no listada (TASK-084).
+- Validación en equipos limpios: instalar, activar, actualizar y desinstalar (TASK-085).
 
-- Al final de todo, antes de publicar: prueba manual de DeepSeek real (TASK-030, decisión de Juan Diego).
+Hito: en un Windows limpio (y en un Mac limpio si TASK-079 fue viable), alguien sin herramientas de desarrollo instala la extensión de la tienda y el motor de GitHub Releases, hace una tarea, activa una licencia del sandbox, actualiza sin perder nada y desinstala.
 
-Condicionado a: aprobación de Paddle y de las integraciones anunciadas; precio decidido.
+## F5. Lanzamiento
+
+- Condiciones antes del lanzamiento: términos de los sitios de IA, políticas de la tienda, aceptación de Polar en producción, privacidad y revisión de traducciones (TASK-086).
+- Prueba manual de DeepSeek real (TASK-030, decisión de Juan Diego: al final de todo).
+- Lanzamiento: Windows y, si superó la prueba, macOS (TASK-087). Recomendada antes: la validación con personas (TASK-017).
+
+Promoción orgánica (TikTok, YouTube, comunidades de desarrolladores). Sin publicidad pagada ni metas comerciales obligatorias.
+
+## Estimación revisada (2026-12-07)
+
+En sesiones de Claude, al ritmo de las últimas fases; no incluye las esperas de terceros ni el trabajo de Juan Diego.
+
+| Fase | Sesiones | Esperas y trabajo de Juan Diego |
+|---|---|---|
+| F3-X (072, 069, 062, 063, 064, 061) | 7–9 | Revisar `DESIGN.md` y textos con riesgo |
+| F3-M (073) | 1 | — |
+| F3-P restante (059, 060) | 2 | Banco con chats reales (066) |
+| F4-L (074 a 078) | 4–5 | Cuenta del sandbox de Polar y compras de prueba |
+| F4-W (043 a 045) | 3–4 | Sesiones en un equipo Windows |
+| F4-D (046, 079 a 085) | 7–9 | Cuenta de la tienda, prueba en limpio de macOS y Windows, revisión de la tienda (días a semanas) |
+| F5 (086, 030, 087) | 2 | Aprobación de Polar en producción, compra real, publicar |
 
 ## Después (sin ficha todavía)
 
 - Enseñar imágenes al modelo cuando el plan del chat admite adjuntos (prueba de concepto por sitio).
 - Instantánea de git antes de una tarea, para deshacer también el efecto de los comandos cuando la carpeta es un repositorio.
 - Aviso en el panel cuando el sitio pasa a un modelo menor.
+- Windows ARM64 y macOS Intel, si se pueden probar (ADR-0047).
+- Firma comercial (Authenticode, Developer ID y notarización) solo si el proyecto genera interés o ingresos que la justifiquen (ADR-0047).
+- Microsoft Store, Homebrew o winget.
+- Una última versión sin restricciones comerciales si algún día se abandona la monetización (ADR-0045, punto 9; posibilidad, no compromiso).
 
-## F5. Panel de VS Code (2–4 semanas extra)
+## F6. Panel de VS Code (2–4 semanas extra)
 
-Mismo motor y proyectos por IPC, contexto del editor, diffs nativos, Workspace Trust.
+Mismo motor y chats por IPC, contexto del editor, diffs nativos, Workspace Trust.
 
 ## Decisiones bloqueantes
 
 | # | Decisión | Dueño | Bloquea | Estado |
 |---|---|---|---|---|
-| D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003 |
-| D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4 | Decidida (diseño del Word), se implementa en F4 |
-| D3 | Vía para conectar la cuenta gratuita del usuario | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2 | Decidida: modo asistido en el chat del proveedor, el usuario envía cada mensaje; escritorio solo motor (ADR-0011) |
+| D1 | Beta funciona sin receptor de telemetría | Claude | — | Decidida, ADR-0003; ampliada por ADR-0045: sin telemetría remota en ningún caso |
+| D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4-L | Redefinida por ADR-0046: sin backend; validación con Polar una sola vez al activar y nunca después |
+| D3 | Vía para conectar la cuenta gratuita del usuario | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2 | Decidida: modo asistido en el chat del proveedor (ADR-0011, ADR-0016) |
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
-| D5 | Precio final y cuenta de Paddle | Juan Diego | F4 | Abierta. Recomendación de la auditoría: pago único de USD 19 a 29 con un año de actualizaciones, no USD 3 a 4,99 |
-| D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador firmado (F3/F4) | Más adelante |
-| D7 | Certificado de firma de código para Windows (Authenticode) | Juan Diego | Instalador de Windows sin aviso de SmartScreen (F4) | Más adelante |
-| D8 | A quién se le vende primero: quien ya paga un plan de chat, o público no técnico con cuenta gratuita | Juan Diego | Promesa del lanzamiento, prioridad de TASK-057 y TASK-065 | Abierta. Recomendación: primero quien ya paga; el otro cuando TASK-066 pase en un plan gratuito. Dato de TASK-057: correo, calendario, Drive y mensajería de empresa no se pueden conectar hoy con un inicio de sesión sencillo (`docs/research/conectores-oficina.md`) |
-| D9 | Cuenta de la Chrome Web Store (USD 5) y ficha no listada de prueba | Juan Diego | TASK-065 | Abierta. Recomendación: abrirla ya |
+| D5 | Precio y proveedor de pagos | Juan Diego | F4-L | **Decidida** (ADR-0045): pago único "paga lo que quieras" desde USD 3,99 en Polar, pendiente de validar Polar (TASK-074). Supera la recomendación de la auditoría (USD 19–29) |
+| D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador de macOS | **Decidida** (ADR-0047): no al inicio; `.pkg` con firma ad hoc si TASK-079 lo da por viable |
+| D7 | Certificado de firma de código para Windows (Authenticode) | Juan Diego | Instalador de Windows | **Decidida** (ADR-0047): no al inicio; avisos de SmartScreen documentados |
+| D8 | A quién se dirige primero el lanzamiento: quien ya paga un plan de chat, o público no técnico con cuenta gratuita | Juan Diego | Texto del lanzamiento y de la ficha de la tienda (TASK-084, TASK-087) | Abierta; ya no afecta al precio ni bloquea código. Recomendación: decidirla con el resultado de TASK-066. Dato de TASK-057: correo, calendario, Drive y mensajería de empresa no se pueden conectar hoy con un inicio de sesión sencillo |
+| D9 | Cuenta de la Chrome Web Store (USD 5) y ficha no listada de prueba | Juan Diego | TASK-084 | Aprobada en el presupuesto (ADR-0045); falta abrir la cuenta. Recomendación: abrirla cuando exista el asistente (TASK-081) y probar la revisión con una ficha no listada |
 | D10 | Preguntar el modo de envío en el primer uso, con su riesgo, en vez de dejar el automático escondido | Juan Diego | TASK-061 | Abierta. Recomendación: preguntarlo |
-| D11 | Nombre y marca del producto | Juan Diego | TASK-065, `docs/DESIGN.md` | Abierta |
+| D11 | Nombre y marca del producto | Juan Diego | TASK-084, producto de Polar, `docs/DESIGN.md` | Abierta. El plan usa "Agent Helper" (y "Agent Helper License" en Polar); si cambia, debe ser antes de la ficha de la tienda y del producto de producción en Polar |
+| D12 | Licencia del código fuente del repositorio | Juan Diego | TASK-083, TASK-087 | Abierta. Hoy no hay licencia (todos los derechos reservados por defecto). Opciones y efecto en TASK-083; recomendación preliminar: una licencia de código disponible que pase a abierta con el tiempo (p. ej. Functional Source License), coherente con una posible versión final libre |
+| D13 | Revisión legal profesional de condiciones, privacidad y riesgos de los sitios de IA antes del lanzamiento | Juan Diego | TASK-086 | Abierta. No está presupuestada (ADR-0045). Recomendación: decidirla con el informe de TASK-086 |
+
+## Bloqueantes del lanzamiento
+
+Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir código. Se revisan en TASK-086.
+
+| # | Bloqueante | Tarea | Bloquea | Estado |
+|---|---|---|---|---|
+| B1 | Polar admite el producto, el precio variable con claves de licencia y los pagos a Colombia | TASK-074, TASK-075, TASK-086 | Todo el lanzamiento (si falla: otro proveedor y ADR nuevo) | Sin validar |
+| B2 | Condiciones de uso de ChatGPT, Gemini y DeepSeek (ADR-0010) | TASK-086 | El sitio afectado, o todo | Riesgo conocido; revisión antes del lanzamiento |
+| B3 | Revisión de la Chrome Web Store | TASK-084 | Todo el lanzamiento (sin tienda, solo público técnico) | Sin probar |
+| B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Sin probar |
+| B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Sin probar |
+| B6 | Privacidad, condiciones de uso, licencia y reembolsos publicados | TASK-082 | Todo el lanzamiento | Pendiente |
+| B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Pendiente |
+| B8 | Interfaz completa en los cuatro idiomas | TASK-072 y siguientes | Todo el lanzamiento | Pendiente |

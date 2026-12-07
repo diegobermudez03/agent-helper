@@ -4,7 +4,14 @@ Actualizado: 2026-12-07
 
 ## Hito actual
 
-**Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Hay seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11 en el roadmap); ninguna bloquea TASK-048 a TASK-051.
+**Replanificación del 2026-12-07 (ADR-0045 a ADR-0049), decisión de Juan Diego.** Agent Helper pasa a ser un proyecto personal con pago único "paga lo que quieras" desde USD 3,99 en Polar, prueba gratuita de 14 días, licencia local sin vencimiento y **ninguna infraestructura propia** (sin backend, cuentas, telemetría ni verificaciones periódicas). Se distribuye gratis: extensión en la Chrome Web Store y motor en GitHub Releases, con instaladores sin firma comercial (Inno Setup en Windows; `.pkg` con firma ad hoc en macOS, solo si una prueba en un equipo limpio lo demuestra viable). La interfaz va en inglés, español, portugués de Brasil y francés. El desarrollo sigue en macOS; Windows se adapta al final, con integración continua desde ya. Nada de esto está implementado: es planificación. No había código del modelo comercial anterior que retirar (comprobado).
+
+- Decididas: D5 (precio), D6 y D7 (sin firma comercial al inicio). D2 redefinida. D9 aprobada en el presupuesto (falta abrir la cuenta). Nuevas: D12 (licencia del código fuente) y D13 (revisión legal). Siguen abiertas D8, D10 y D11.
+- Fichas nuevas TASK-072 a TASK-087 (fases F3-X, F3-M, F4-L, F4-D y F5 del roadmap). TASK-065 queda sustituida; TASK-046 pasa a ser el instalador de Windows; TASK-043 a TASK-045 pasan a F4-W.
+- La auditoría del 2026-12-05 conserva su texto con una nota: su recomendación de precio (USD 19–29) y la de firmar con Apple Developer quedan superadas.
+- Bloqueantes del lanzamiento (B1 a B8) en `ROADMAP.md`: Polar sin validar, condiciones de los sitios de IA, revisión de la tienda, instalación limpia en Windows, viabilidad de macOS, documentos legales, licencia del código e idiomas.
+
+**Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Entonces había seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11); el 2026-12-07 quedaron decididas D5 y D6 (arriba).
 
 TASK-071 quedó hecha (chats híbridos, ADR-0044; extensión 0.34.0, esquema 19): se puede conversar a mano en ChatGPT o Gemini y pedir algo desde el panel en la misma conversación. Las instrucciones dicen que el protocolo vale solo para los mensajes con marca; al volver al panel tras charlar a mano, el motor las reenvía completas (`resends` en las métricas). Un chat que nace así es de origen `site` y no sale en "Chats recientes" ni recibe el recordatorio de memoria. Si la persona escribe a mano durante una tarea, la tarea se detiene (`user_took_over`) y el panel lo dice. Falta la prueba real de Juan Diego en ChatGPT gratis.
 
@@ -58,7 +65,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-014 | Sitio de pruebas que imita un chat | Hecha | — |
 | TASK-015 | Extensión: adaptador asistido de ChatGPT | Hecha | 012, 013, 014 |
 | TASK-016 | Panel lateral y proyectos entre proveedores | Hecha | 015 |
-| TASK-017 | Validación con personas no técnicas | Pendiente (tras F3-X y la segunda beta) | 061 a 064, 066 |
+| TASK-017 | Validación con personas no técnicas | Pendiente (tras F3-X y la segunda beta; recomendada antes de 087) | 061 a 064, 066 |
 | TASK-018 | Proyecto separado del directorio, con memoria | Hecha | — |
 | TASK-019 | Protocolo v2 para chats web | Hecha | 018 |
 | TASK-020 | Panel lateral de Chrome como chat paralelo | Hecha | 019 |
@@ -71,7 +78,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-027 | Modos de permisos (Preguntar, Aceptar cambios, Sin preguntar) | Hecha | 026 |
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 | TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
-| TASK-030 | Prueba manual de DeepSeek | Pendiente (al final de todo) | 024 |
+| TASK-030 | Prueba manual de DeepSeek | Pendiente (F5, al final de todo) | 024 |
 | TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | Hecha en macOS (Windows en 043/046) | 042 |
 | TASK-032 | Exportar e importar proyectos (F3, ADR-0038) | Hecha | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Hecha | 029 |
@@ -84,10 +91,10 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-040 | Seguir en otro proveedor al llegar al límite y contador de mensajes (ADR-0034) | Hecha | 034 |
 | TASK-041 | Actualizaciones del motor y la extensión, e informe para soporte (antes de 017) | Hecha (Windows en 043 y 044) | — |
 | TASK-042 | Describir el equipo a la IA en el protocolo | Hecha (Windows en 043/045) | — |
-| TASK-043 | Windows: núcleo del motor (equipo Windows) | Pendiente | — |
-| TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (equipo Windows) | Pendiente | 043 |
-| TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (equipo Windows) | Pendiente | 044 |
-| TASK-046 | Windows: kit de prueba e instalador (equipo Windows) | Pendiente | 045 |
+| TASK-043 | Windows: núcleo del motor (F4-W, equipo Windows) | Pendiente | 073 |
+| TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (F4-W) | Pendiente | 043 |
+| TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (F4-W) | Pendiente | 044 |
+| TASK-046 | Windows: instalador por usuario con Inno Setup (F4-D; antes "kit de prueba e instalador") | Pendiente | 045 |
 | TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (Windows en 043/046) | 031 |
 | TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P, ADR-0040) | Hecha (línea base: Juan Diego) | — |
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Hecha (sitios reales y banco: Juan Diego) | 048 |
@@ -102,21 +109,37 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
-| TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070 |
-| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Pendiente | — |
-| TASK-063 | Texto de la interfaz | Pendiente | 062 |
-| TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
-| TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Bloqueada (D9, D6, D11) | — |
+| TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
+| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Pendiente | 072 |
+| TASK-063 | Texto de la interfaz (cuatro idiomas) | Pendiente | 062, 072 |
+| TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062, 072 |
+| TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
 | TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
 | TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
 | TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Hecha (prueba real: Juan Diego) | 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
+| TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Pendiente (siguiente) | — |
+| TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Pendiente | — |
+| TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Pendiente (se puede adelantar) | — |
+| TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
+| TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Pendiente | — |
+| TASK-077 | Motor: activación con la API pública de Polar (F4-L) | Pendiente | 074, 076 (075) |
+| TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-L) | Pendiente | 077, 062, 072 |
+| TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047) | Pendiente (se puede adelantar) | — |
+| TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
+| TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Pendiente | 072, 062 |
+| TASK-082 | Documentación pública y documentos legales (F4-D) | Pendiente | 074 (046, 079) |
+| TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Pendiente (D12) | — |
+| TASK-084 | Ficha de la Chrome Web Store (F4-D) | Pendiente (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
+| TASK-085 | Validación en equipos limpios: instalar, activar, actualizar y desinstalar (F4-D) | Pendiente | 046, 079, 080, 078, 084 |
+| TASK-086 | Condiciones antes del lanzamiento: sitios de IA, tienda, Polar y privacidad (F5) | Pendiente | 074, 082, 084 |
+| TASK-087 | Lanzamiento público (F5) | Pendiente | 085, 086, 030 |
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA; sin `@title` en los chats `site` de TASK-071). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es **TASK-072** (base de los cuatro idiomas: va antes de toda la interfaz que queda). Después, en este orden: TASK-069 (nombre del chat), TASK-073 (integración continua), TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
 
 TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
 
@@ -307,13 +330,13 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-059.
+Para Claude, en una sesión nueva: TASK-072 (interfaz en cuatro idiomas, base). Después TASK-069 y TASK-073.
 
 Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.34.0. En una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes".
 
 Para Juan Diego:
 
-- Leer la auditoría y responder las decisiones D8 (a quién se le vende primero), D5 (precio), D9 (Chrome Web Store), D10 (modo de envío en el primer uso), D6 y D11. Ninguna bloquea las cuatro primeras tareas.
+- Decisiones abiertas (opciones y recomendación en `ROADMAP.md`): D10 (modo de envío en el primer uso; antes de TASK-061), D11 (nombre; antes de la ficha de la tienda y del producto de Polar), D12 (licencia del código; TASK-083), D8 (a quién se dirige el lanzamiento; solo afecta al texto) y D13 (revisión legal; con TASK-086). D5, D6 y D7 quedaron decididas el 2026-12-07. Ninguna bloquea TASK-072.
 - Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.27.0.
 - Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.27.0) antes de las pruebas con v3: TASK-051 a TASK-054 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva). En la tarea 6, si arranca el servidor con `background: true` y lo para con `process_stop` en vez de `&` y `kill`.
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
@@ -326,4 +349,4 @@ Para Juan Diego:
 
 Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.33.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
 
-En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
+En Windows (F4-W, después de la licencia; ADR-0049): TASK-043 a TASK-045, y el instalador TASK-046 en F4-D. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
