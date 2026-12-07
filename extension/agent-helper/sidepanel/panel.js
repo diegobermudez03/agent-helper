@@ -943,7 +943,7 @@ function approvals(r, waiting) {
 
 function renderChat() {
   const v = view
-  const key = JSON.stringify([v.chatId, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message], undoVersion])
+  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message], undoVersion])
   if (key === lastChatKey) return
   lastChatKey = key
   const box = $('#chat')
@@ -951,7 +951,9 @@ function renderChat() {
   const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40
   if (!v.runs.length) {
     box.replaceChildren(h('p', { class: 'empty', name: 'empty' },
-      v.chat?.runs === 0 && v.chatId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.'
+      // Conversación que la persona ya empezó a mano (ADR-0044).
+      v.conversation ? 'El chat ya tiene el contexto de esta conversación. Pide abajo lo que quieres que haga en tu equipo.'
+        : v.chat?.runs === 0 && v.chatId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.'
         : 'Escribe abajo lo que quieres que haga el agente: trabajará en su propia carpeta, o en la que le des en "Ajustes del chat". Los pasos y los cambios aparecerán aquí.'))
     return
   }
@@ -961,6 +963,9 @@ function renderChat() {
     const unknown = r.actions.filter((a) => a.state === 'indeterminate')
     let end = null
     if (r.final_text) end = h('div', { class: 'bubble final md', name: 'final' }, renderMarkdown(r.final_text))
+    // La persona siguió escribiendo en el chat a mano (ADR-0044).
+    else if (r.state === 'cancelled' && r.reason === 'user_took_over')
+      end = h('p', { class: 'state', name: 'end', 'data-reason': r.reason }, 'Seguiste escribiendo en el chat, así que la tarea se detuvo. Para retomarla, pídela otra vez aquí.')
     else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
     else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
     // data-messages: respuestas del chat que usó la tarea (TASK-040).

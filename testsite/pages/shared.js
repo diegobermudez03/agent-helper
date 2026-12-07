@@ -32,6 +32,10 @@ window.FakeChat = function FakeChat(ui) {
   // y variantes que compartan el nombre (una tarea que pasa de /c/ a /g/,
   // TASK-040).
   const countName = q.get('count_key')
+  // ?prose_unmarked=1: un mensaje sin la marca del protocolo (escrito a mano
+  // por la persona) recibe una respuesta en prosa y no gasta respuesta del
+  // guion, como un chat real que conversa normal (chats híbridos, ADR-0044).
+  const proseUnmarked = q.get('prose_unmarked') === '1'
   // ?limit_after=<variante>:<n>: en esa variante, tras n respuestas (contadas
   // entre conversaciones, por count_key o guion) aparece el aviso de límite
   // de uso y el cuadro se bloquea, como en un plan gratuito (TASK-040).
@@ -52,12 +56,12 @@ window.FakeChat = function FakeChat(ui) {
   const log = (via, text) =>
     fetch('/api/log', { method: 'POST', body: JSON.stringify({ variant: ui.name, via, text }) }).catch(() => {})
 
-  async function reply(n) {
+  async function reply(n, prose) {
     if (state === 'error') return ui.showError('Algo salió mal. Inténtalo de nuevo.')
     // {{ACTION:<herramienta>}}: el action_id del primer resultado de esa
     // herramienta en los mensajes de esta conversación (TASK-058: las notas
     // citan un extracto por action_id, que cambia en cada ejecución).
-    const text = (replies[n] ?? 'No tengo más respuestas guionadas.').replace(/\{\{ACTION:([a-z_]+)\}\}/g, (all, tool) => {
+    const text = prose ?? (replies[n] ?? 'No tengo más respuestas guionadas.').replace(/\{\{ACTION:([a-z_]+)\}\}/g, (all, tool) => {
       const re = new RegExp(`"action_id":"(act_[0-9a-f]+)","tool":"${tool}"`)
       for (const m of saved) {
         const hit = m.role === 'user' && re.exec(m.text)
@@ -116,6 +120,10 @@ window.FakeChat = function FakeChat(ui) {
       return ui.showError('The message you submitted was too long, please reload the conversation and submit something shorter.')
     if (convMax && saved.filter((m) => m.role === 'user').length > convMax)
       return ui.showError("You've reached the maximum length for this conversation, but you can keep talking by starting a new chat.")
+    if (proseUnmarked && !/^\s*\[agent-helper:\d /.test(text)) {
+      const words = text.split(/\s+/).slice(0, 8).join(' ')
+      return reply(0, `Respuesta en prosa a «${words}». Te contesto normal, sin herramientas: es una charla.`)
+    }
     const n = sent++
     countStore.setItem(countKey, String(sent))
     await reply(n)

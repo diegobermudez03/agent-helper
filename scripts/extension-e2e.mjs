@@ -28,6 +28,7 @@
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
 //   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un chat e importarlo con otro nombre (~30 s)
+//   E2E_ONLY=hybrid node scripts/extension-e2e.mjs        # solo chats híbridos: mensajes a mano y pedidos desde el panel en la misma conversación (~1 min)
 //   E2E_ONLY=chats node scripts/extension-e2e.mjs         # solo chats: el primer mensaje crea el chat, dos conversaciones del mismo chat y "Chats recientes" (~1 min)
 //   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
 //   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
@@ -718,6 +719,96 @@ try {
       'chats reabrir: abrir el chat lleva la pestaña a una conversación suya con sus dos ciclos')
     check(!(await p3.ev(`location.search.includes('conv=ch3')`)), 'chats reabrir: la pestaña dejó la conversación vacía')
     for (const t of [q3, p3, q, p]) await t.close()
+  }
+
+  // Chats híbridos (TASK-071, ADR-0044): la persona conversa a mano en
+  // ChatGPT y pide algo desde el panel cuando quiere que actúe en su equipo.
+  // Dos mensajes a mano con respuestas en prosa; un pedido desde el panel
+  // (chat de origen site, fuera de "Chats recientes", instrucciones con la
+  // regla de la marca); otro mensaje a mano (el panel no cambia); otro pedido
+  // (instrucciones completas otra vez); uno más sin mensajes de fuera
+  // (recordatorio corto) durante el que la persona escribe a mano: la tarea
+  // se detiene con user_took_over y el panel lo dice.
+  if (!only || only === 'hybrid') {
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await swEval(`chrome.storage.local.get('sendPrefs').then(({ sendPrefs: p = {} }) => chrome.storage.local.set({ sendPrefs: { ...p, chatgpt: { ...p.chatgpt, mode: 'manual', rejected: null } } }))`)
+    const v = V.a
+    const p = await openChat('/a/?chunk=20&conv=hy1&script=hybrid&prose_unmarked=1', 'híbrido')
+    const q = await openPanel(p.tabId, 'híbrido', { newWindow: true })
+    const prose = `[...document.querySelectorAll('[data-message-author-role=assistant]')].filter((m) => m.textContent.includes('Respuesta en prosa')).length`
+    // Mensaje escrito a mano en el chat, con un clic real en enviar.
+    const byHand = async (text, n, label) => {
+      await p.ev(`(() => { const e = document.querySelector(${J(v.input)}); e.value = ${J(text)}; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+      await p.click(`document.querySelector(${J(v.send)})`)
+      check(await p.until(`${prose} === ${n} && !document.querySelector('[data-streaming=true]') && !document.querySelector(${J(v.send)}).hidden`), `híbrido: ${label}: respuesta en prosa`)
+    }
+    const rpc = (method, params) => swEval(`self.agentHelper.rpc(${J(method)}, ${J(params)})`)
+    check(await q.until(`${Q('[name=empty]')}?.textContent.startsWith('Escribe abajo')`), 'híbrido: una conversación vacía muestra el estado vacío de siempre')
+    await byHand('Hola, ¿me ayudas a planear un viaje?', 1, 'primer mensaje a mano')
+    await byHand('Prefiero ir en tren.', 2, 'segundo mensaje a mano')
+    check(await q.until(`${Q('[name=empty]')}?.textContent.includes('ya tiene el contexto de esta conversación') && !${ds('chatId')}`),
+      'híbrido: con mensajes a mano, el panel dice que el chat ya tiene el contexto (y aún no hay chat)')
+    check((await p.ev(attr('phase'))) === 'idle', 'híbrido: las respuestas en prosa no abren nada en la extensión')
+    await q.shot('13-hibrido-contexto')
+
+    // Primer pedido desde el panel.
+    const r1 = await panelSends(q, 'Crea hibrido.md con un saludo', 'híbrido pedido 1')
+    const first = await userSends(p, v, 'híbrido pedido 1 paso 1', 2)
+    check(first.includes('these rules apply only to them') && first.includes('without the mark is context') && first.includes('Tools (args'),
+      'híbrido: el primer mensaje trae las instrucciones con la regla de la marca')
+    check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), 'híbrido: el panel muestra el cambio por aprobar')
+    await q.click(Q('[name=approval] [name=approve]'))
+    await userSends(p, v, 'híbrido pedido 1 paso 2', 3)
+    check(await q.until(`${cycle(r1)}?.dataset.state === 'completed'`), 'híbrido: el primer pedido termina (sin recordatorio de memoria)')
+    const chatId = await q.ev(ds('chatId'))
+    const d1 = await rpc('runs.get', { run_id: r1 })
+    const info = await rpc('chats.get', { chat_id: chatId })
+    check(d1.run.outside_messages === 2 && info.origin === 'site', `híbrido: el chat es de origen site y la tarea contó 2 mensajes de fuera (${info.origin}, ${d1.run.outside_messages})`)
+    check(existsSync(join(fakeHome, 'Agent Helper', 'Crea hibrido.md con un saludo', 'hibrido.md')), 'híbrido: el archivo se creó en la carpeta del chat')
+    const listed = await rpc('chats.list', {})
+    const listedAll = await rpc('chats.list', { include_site: true })
+    check(!listed.chats.some((c) => c.id === chatId) && listedAll.chats.some((c) => c.id === chatId), 'híbrido: el chat site no sale en "Chats recientes" (sí con include_site)')
+    await q.click(Q('[name=recent-toggle]'))
+    await sleep(500)
+    check(!(await q.ev(`!!${Q('[name=recent]')}?.querySelector('li[data-chat-id=${J(chatId)}]')`)), 'híbrido: el panel no lo lista en "Chats recientes"')
+    await q.click(Q('[name=recent-toggle]'))
+
+    // Otro mensaje a mano: respuesta en prosa, el panel sigue igual.
+    const before = await q.ev(`document.querySelector('#chat').innerHTML`)
+    await byHand('¿Y qué ciudades me recomiendas?', 3, 'tercer mensaje a mano')
+    await sleep(1500)
+    check((await p.ev(attr('phase'))) === 'idle' && !(await q.ev(ds('runId'))) && (await q.ev(`document.querySelector('#chat').innerHTML`)) === before && (await q.ev(ds('phase'))) === 'idle',
+      'híbrido: la respuesta en prosa no se lee ni cambia el panel')
+
+    // Segundo pedido: instrucciones completas otra vez.
+    const r2 = await panelSends(q, 'Comprueba que hibrido.md sigue ahí', 'híbrido pedido 2')
+    const second = await userSends(p, v, 'híbrido pedido 2', 5)
+    check(second.includes('Tools (args') && second.includes('without the mark is context') && !second.includes('New cycle in this conversation'),
+      'híbrido: tras charlar a mano, el pedido reenvía las instrucciones completas')
+    check(await q.until(`${cycle(r2)}?.dataset.state === 'completed'`), 'híbrido: el segundo pedido termina')
+    const d2 = await rpc('runs.get', { run_id: r2 })
+    check(d2.run.resent === true && d2.run.outside_messages === 1 && !d2.run.short_intro, 'híbrido: la tarea queda como reenvío (resent, 1 mensaje de fuera)')
+
+    // Tercer pedido sin mensajes de fuera: recordatorio corto. Durante la
+    // tarea, la persona reemplaza el mensaje del paso por uno suyo.
+    const r3 = await panelSends(q, 'Mira qué hay en la carpeta', 'híbrido pedido 3')
+    const third = await userSends(p, v, 'híbrido pedido 3', 6)
+    check(third.includes('New cycle in this conversation') && !third.includes('Tools (args'), 'híbrido: sin mensajes de fuera, el recordatorio corto')
+    check(await p.until(`${attr('phase')} === 'prompt_inserted'`), 'híbrido: el resultado de list_dir queda en el cuadro')
+    await byHand('Olvida eso, mejor dime el clima de Lisboa.', 4, 'mensaje a mano durante la tarea')
+    check(await q.until(`${cycle(r3)}?.dataset.state === 'cancelled' && ${cycle(r3)}?.querySelector('[name=end]')?.dataset.reason === 'user_took_over'`),
+      'híbrido: la tarea se detiene al escribir a mano')
+    const end = await q.ev(`${cycle(r3)}.querySelector('[name=end]').textContent`)
+    check(end.startsWith('Seguiste escribiendo en el chat, así que la tarea se detuvo.'), `híbrido: el panel lo dice (${end})`)
+    const d3 = await rpc('runs.get', { run_id: r3 })
+    check(d3.run.state === 'cancelled' && d3.run.reason === 'user_took_over' && !(await q.ev(ds('runId'))) && (await p.ev(attr('phase'))) === 'idle',
+      'híbrido: la tarea queda cancelada con user_took_over y la pestaña libre')
+    const sent = (await logOf()).length
+    await sleep(1500)
+    check((await logOf()).length === sent, 'híbrido: la extensión no envía nada más')
+    await q.shot('14-hibrido-tomo-el-control')
+    await q.close()
+    await p.close()
   }
 
   // Comandos de terminal (TASK-026, ADR-0021): el panel muestra el comando

@@ -187,6 +187,7 @@
   let picking = false // el diálogo de carpetas del sistema está abierto
   let typePath = false // mostrar el campo para escribir la ruta
 
+  const TOOK_OVER = 'Seguiste escribiendo en el chat, así que la tarea se detuvo.'
   const PAGE_WAIT = {
     ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',
     logged_out: 'Inicia sesión en el chat para continuar.',
@@ -498,6 +499,11 @@
     if (site && site !== page.site && (!ADAPTERS[site] || !target)) return 'Elige otro chat.'
     const runSite = target ? site : page.site
     const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh || !!target, paid_plan: prefsFor(runSite).paid, provider: ADAPTERS[runSite].provider }
+    // Chats híbridos (ADR-0044): lo que la persona escribió a mano desde el
+    // último mensaje nuestro. En la conversación de antes, el motor reenvía
+    // las instrucciones; si el chat es nuevo, queda de origen site.
+    const outside = target ? 0 : outsideMessages(page.variant)
+    if (outside > 0) params.outside_messages = outside
     // Archivos elegidos en el panel (ADR-0033): el service worker solo deja
     // pasar rutas que el usuario eligió en el diálogo del sistema.
     if (Array.isArray(attachments) && attachments.length) params.attachments = attachments.map(String)
@@ -594,6 +600,11 @@
     }
     // Respuestas: mensajes del asistente después del que envió el usuario.
     const lastUser = users.at(-1)
+    // El último mensaje del usuario no es el de este paso: la persona siguió
+    // escribiendo a mano. Su respuesta no es del protocolo y la tarea se
+    // detiene (ADR-0044).
+    const mark = markOf(lastUser)
+    if (!mark || mark.run !== run.id || mark.step !== step + 1) return ['took_over', TOOK_OVER]
     const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
       if (page.state === 'limit') return limitReached(page, run)
@@ -625,6 +636,30 @@
     tab = { ...tab, deliveredStep: step }
     await saveTab()
     return ['delivered', 'Leyendo la respuesta del chat…']
+  }
+
+  // La persona escribió en el chat durante la tarea (ADR-0044): la tarea se
+  // cancela (lo hecho queda y se puede deshacer) y la pestaña queda libre.
+  // El panel lo dice con el motivo de la tarea (user_took_over).
+  async function userTookOver(run) {
+    try {
+      await rpc('runs.cancel', { run_id: run.id, reason: 'user_took_over' })
+    } catch (err) {
+      // Ya terminó (wrong_state): da igual. Si el motor no responde, se
+      // reintenta en la consulta siguiente.
+      if (err.code !== 'wrong_state' && err.code !== 'not_found') {
+        active = { runId: run.id, state: run.state, phase: 'engine_error', message: TOOK_OVER, error: err.message, canCancel: true }
+        return
+      }
+    }
+    tab = idleTab()
+    await saveTab()
+    active = null
+    runError = ''
+    lastReply = null
+    chat.at = 0
+    details.delete(run.id)
+    recentAt = 0
   }
 
   // El mensaje del paso está en el cuadro y no se ha enviado: según el modo
@@ -851,6 +886,7 @@
     switch (run.state) {
       case 'awaiting_reply':
         ;[phase, message, opts = {}] = await awaitingReply(page, run)
+        if (phase === 'took_over') return userTookOver(run)
         break
       case 'awaiting_approval':
         phase = 'approval'
@@ -981,6 +1017,9 @@
       tabId,
       page: pageInfo,
       chatId: tab?.chatId ?? '',
+      // La conversación ya tiene mensajes (ADR-0044): el chat tiene su
+      // contexto aunque aún no haya tareas.
+      conversation: !!page.variant && page.variant.messages('user').length > 0,
       // El chat de la pestaña (null: aún no existe; lo crea el primer mensaje).
       chat: c
         ? {

@@ -349,6 +349,21 @@ function pageMarkers(variant) {
   return out
 }
 
+// Marca de un mensaje del usuario ({run, step}) o null si no la tiene.
+function markOf(message) {
+  const g = message && PROTOCOL_MARK.exec(messageText(message))
+  return g ? { run: g[1], step: Number(g[2]) } : null
+}
+
+// Mensajes del usuario sin marca desde el último con marca, o todos si no
+// hay marcas (ADR-0044): lo que la persona escribió a mano en la
+// conversación. Van en runs.start como outside_messages.
+function outsideMessages(variant) {
+  const users = variant.messages('user')
+  const last = pageMarkers(variant).at(-1)
+  return last ? users.length - 1 - last.index : users.length
+}
+
 // Qué conversación del sitio muestra la pestaña: en ChatGPT, la ruta
 // (/c/<id>); en el sitio de pruebas, además el parámetro conv.
 function conversationKey() {

@@ -1,0 +1,7 @@
+[
+  "Creo el archivo.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"apply_patch\",\"args\":{\"path\":\"hibrido.md\",\"base_version\":\"new\",\"content\":\"hola desde el panel\\n\"}}]}\n```",
+  "~~~~\n@final\nListo: creé hibrido.md.\n~~~~",
+  "~~~~\n@final\nhibrido.md sigue en la carpeta.\n~~~~",
+  "Miro la carpeta.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"list_dir\",\"args\":{}}]}\n```",
+  "~~~~\n@final\nEsta respuesta no debería llegar: la persona tomó el control.\n~~~~"
+]
