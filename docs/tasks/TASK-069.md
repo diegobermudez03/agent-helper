@@ -25,4 +25,5 @@ Que cada chat tenga un nombre reconocible sin que el usuario lo escriba (ADR-004
 
 ## Notas
 
+- Desde TASK-071 (ADR-0044), un chat de origen `site` (`chats.origin`, `store.OriginSite`: nació en una conversación con mensajes escritos a mano) no pide `@title`: el primer mensaje de su primera tarea no lleva la petición y el motor ignora un `@title` que llegue. Su nombre es el del primer pedido, solo para el registro. Pruébalo en el runner con `h.st.SetChatOrigin(ctx, h.chat.ID, store.OriginSite)`.
 - Desde TASK-070, el panel crea el chat antes del primer mensaje cuando el usuario le da una carpeta o un modo (`chats.create` sin nombre): se llama "Chat nuevo" con `title_source = first_message` y el primer mensaje le pone nombre (`startRun`). La IA puede cambiar ese nombre igual que el de un chat creado por `runs.start`.

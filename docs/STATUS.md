@@ -1,10 +1,12 @@
 # Estado
 
-Actualizado: 2026-12-06
+Actualizado: 2026-12-07
 
 ## Hito actual
 
 **Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Hay seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11 en el roadmap); ninguna bloquea TASK-048 a TASK-051.
+
+TASK-071 quedó hecha (chats híbridos, ADR-0044; extensión 0.34.0, esquema 19): se puede conversar a mano en ChatGPT o Gemini y pedir algo desde el panel en la misma conversación. Las instrucciones dicen que el protocolo vale solo para los mensajes con marca; al volver al panel tras charlar a mano, el motor las reenvía completas (`resends` en las métricas). Un chat que nace así es de origen `site` y no sale en "Chats recientes" ni recibe el recordatorio de memoria. Si la persona escribe a mano durante una tarea, la tarea se detiene (`user_took_over`) y el panel lo dice. Falta la prueba real de Juan Diego en ChatGPT gratis.
 
 TASK-048 quedó hecha (ADR-0040): el motor mide cada tarea y hay un banco de ocho tareas para comparar el protocolo antes y después. Falta la línea base del v2 con chats reales, que corre Juan Diego (desde TASK-049, con el commit `6dc3c0f`).
 
@@ -109,12 +111,12 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
 | TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
 | TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
-| TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Pendiente | 069, 070 |
+| TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Hecha (prueba real: Juan Diego) | 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA) y luego TASK-071 (chats híbridos, ADR-0044). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA; sin `@title` en los chats `site` de TASK-071). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
 
 TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
 
@@ -305,9 +307,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-071 y TASK-059.
+Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-059.
 
-Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.33.0. Abrir ChatGPT, escribir sin elegir nada y comprobar que el chat aparece en "Chats recientes" con su carpeta en `~/Agent Helper/`; los proyectos de antes deben salir como chats.
+Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.34.0. En una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes".
 
 Para Juan Diego:
 

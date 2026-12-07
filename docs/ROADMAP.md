@@ -78,6 +78,7 @@ Hito: en al menos un plan gratuito, seis de las ocho tareas del banco terminan s
 ## F3-X. Experiencia (en paralelo con F3-P desde el paso 3)
 
 - **Solo chats, sin proyectos (ADR-0043, primero de F3-X)**: el motor guarda chats con su memoria, carpeta y permisos (TASK-068, hecha el 2026-12-06), la IA les pone nombre (TASK-069) y el panel deja de mostrar proyectos (TASK-070, hecha el 2026-12-06).
+- **Chats híbridos (ADR-0044)**: conversar a mano en el chat y pedir desde el panel en la misma conversación (TASK-071, hecha el 2026-12-07).
 - Primer uso guiado (TASK-061, tras TASK-070).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
 - Texto de la interfaz (TASK-063).
