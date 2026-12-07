@@ -52,7 +52,7 @@ done
 mv "$tmp/uv/uv" "$tmp/uv/uvx" "$kit/bin/"
 
 # La extensión, sin los matches de 127.0.0.1 que solo usa el sitio de pruebas.
-cp -R "$ROOT/extension/agent-helper/content" "$ROOT/extension/agent-helper/sidepanel" "$ROOT/extension/agent-helper/background.js" "$kit/extension/"
+cp -R "$ROOT/extension/agent-helper/content" "$ROOT/extension/agent-helper/sidepanel" "$ROOT/extension/agent-helper/background.js" "$ROOT/extension/agent-helper/i18n.js" "$ROOT/extension/agent-helper/_locales" "$kit/extension/"
 jq '.content_scripts |= map(.matches |= map(select(startswith("http://127.0.0.1") | not)))' \
   "$ROOT/extension/agent-helper/manifest.json" > "$kit/extension/manifest.json"
 

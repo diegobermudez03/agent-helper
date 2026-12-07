@@ -32,6 +32,7 @@
 //   E2E_ONLY=chats node scripts/extension-e2e.mjs         # solo chats: el primer mensaje crea el chat, dos conversaciones del mismo chat y "Chats recientes" (~1 min)
 //   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
 //   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
+//   E2E_ONLY=i18n node scripts/extension-e2e.mjs          # idiomas: cambiar con clics reales en Ayuda, panel e indicador sin recargar, página de vuelta de un conector (~30 s)
 //   E2E_ONLY=recover node scripts/extension-e2e.mjs       # la IA pierde el protocolo y lo recupera, tarjeta en cada mensaje, cupo de mensajes (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor, carpeta personal falsa (AGENTD_HOME)
@@ -423,6 +424,9 @@ try {
   // prueba E2E_ONLY=injection (ChatGPT) y E2E_ONLY=sites el de DeepSeek.
   const ackNotices = (sites) => swEval(`chrome.storage.local.get('sendPrefs').then(({ sendPrefs: p = {} }) => chrome.storage.local.set({ sendPrefs: { ...p, ${sites.map((x) => `${x}: { ...p.${x}, noticeAckAt: 1 }`).join(', ')} } }))`)
   await ackNotices(['chatgpt', 'gemini'])
+  // La batería comprueba los textos en español; E2E_ONLY=i18n cambia el idioma
+  // con clics reales y lo deja otra vez en español (ADR-0048).
+  await swEval(`chrome.storage.local.set({ uiLanguage: 'es' })`)
 
   // Panel sin pestaña de chat (el genérico de Chrome).
   const q0 = await open(panelURL(null), { width: 400 })
@@ -1158,9 +1162,10 @@ try {
     const note = await q.ev(`${Q('[name=support-report-note]')}.textContent`)
     const clip = await q.ev(`navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`)
     check(note.startsWith('Copiado') && clip === rep, `soporte: el informe queda en el portapapeles (${note.slice(0, 40)}; ${clip.slice(0, 40)})`)
-    for (const want of ['Informe de Agent Helper para soporte', `Extensión: ${extVersion} (la instalación trae la ${extVersion})`, 'Motor en marcha: 0.1.0-dev+',
-      'Actualización pendiente: no', 'Esquema de la base: ', 'awaiting_', '== Página ==', '"variant": "chatgpt-testid"',
-      '== Errores recientes: agentd.log ==', 'open <ruta>: permission denied', 'run y failed: <texto>', '== Errores recientes: agentd-host.log =='])
+    // El informe va en inglés en cualquier idioma de la interfaz (ADR-0048).
+    for (const want of ['Agent Helper support report', `Extension: ${extVersion} (the installation ships ${extVersion})`, 'Running engine: 0.1.0-dev+',
+      'Update pending: no', 'Interface language: es (es)', 'awaiting_', '== Page ==', '"variant": "chatgpt-testid"',
+      '== Recent errors: agentd.log ==', 'open <path>: permission denied', 'run y failed: <text>', '== Recent errors: agentd-host.log =='])
       check(rep.includes(want), `soporte: el informe trae ${J(want)}`)
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!rep.includes(leak), `soporte: el informe no trae ${J(leak)}`)
@@ -1170,7 +1175,7 @@ try {
     check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'soporte: el panel copia las métricas')
     const met = await q.ev(`${Q('[name=metrics]')}.value`)
     const runId = await q.ev(ds('runId'))
-    check(met.includes('Chat abierto') && met.includes(`| ${runId} |`) && met.includes('| chatgpt | gratis | 1 | 0 |'),
+    check(met.includes('Open chat') && met.includes(`| ${runId} |`) && met.includes('| chatgpt | free | 1 | 0 |'),
       `soporte: las métricas traen la tarea del chat (${met.split('\n').find((l) => l.startsWith('| chatgpt'))})`)
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!met.includes(leak), `soporte: las métricas no traen ${J(leak)}`)
@@ -1815,6 +1820,111 @@ try {
     await p.close()
     remoteMCP.kill()
     remoteMCP = null
+  }
+
+  // Idiomas (TASK-072, ADR-0048): Ayuda cambia el idioma con un clic real, el
+  // panel y el indicador de la página se vuelven a escribir sin recargar, el
+  // motor lo sabe y la página de vuelta de un conector sale en ese idioma.
+  if (!only || only === 'i18n') {
+    const cat = Object.fromEntries(['en', 'es', 'pt_BR', 'fr'].map((l) => [l,
+      Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(extDir, '_locales', l, 'messages.json'), 'utf8'))).map(([k, v]) => [k, v.message]))]))
+    const engineCat = JSON.parse(readFileSync(join(root, 'engine/internal/i18n/catalog.json'), 'utf8'))
+    const bin = join(base, 'bin', 'mcp-testserver')
+    if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+    remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const mcpURL = await new Promise((ok, fail) => {
+      let out = ''
+      remoteMCP.stdout.on('data', (d) => {
+        out += d
+        const m = out.match(/listening (\S+)\n/)
+        if (m) ok(m[1])
+      })
+      remoteMCP.on('exit', () => fail(new Error('mcp-testserver exited')))
+    })
+    const dir = folder('proj-i18n')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&conv=i18n1', 'i18n')
+    const q = await openPanel(p.tabId, 'i18n', { newWindow: true })
+    const summary = `${Q('#send-settings summary')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('#send-settings summary'))
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'i18n: modo manual')
+    }
+    await chatFolder(q, dir, 'i18n')
+    const runId = await panelSends(q, 'Tarea para probar los idiomas', 'i18n')
+    check(await p.until(`${attr('phase')} === 'prompt_inserted'`), 'i18n: el mensaje queda en el cuadro del chat')
+    const indText = `${IND}.shadowRoot.querySelector('.text').textContent`
+    const indTitle = `${IND}.shadowRoot.querySelector('.pill').title`
+    check((await p.ev(indText)).includes(cat.es.phase_prompt_inserted), 'i18n: el indicador empieza en español')
+
+    const pick = async (code) => {
+      if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
+      await q.click(Q(`[name=ui-language][value=${code}]`))
+    }
+    const engineLang = () => swEval(`self.agentHelper.rpc('settings.get', {}).then((r) => r.ui_language)`)
+    for (const l of ['en', 'fr', 'pt_BR']) {
+      const c = cat[l]
+      await pick(l)
+      check(await q.until(`${ds('lang')} === ${J(l)} && document.documentElement.lang === ${J(l.replace('_', '-'))}`), `i18n ${l}: el panel cambia de idioma sin recargar`)
+      const panel = await q.ev(`({ tab: ${Q('[name=tab-chat]')}.textContent, hist: ${Q('[name=tab-history]')}.textContent, ph: ${Q('[name=message]')}.placeholder,
+        help: ${Q('#help summary')}.textContent, checked: ${Q('[name=ui-language]:checked')}?.value, braces: /\\{[a-z_]+\\}/.test(document.body.innerText) })`)
+      check(panel.tab === c.tab_chat && panel.hist === c.tab_history && panel.ph === c.message_placeholder && panel.help === c.help_summary && panel.checked === l && !panel.braces,
+        `i18n ${l}: textos fijos del panel desde el catálogo (${J(panel)})`)
+      check(await q.until(`document.body.innerText.includes(${J(c.phase_prompt_inserted)})`), `i18n ${l}: el estado de la tarea (del script de contenido) en el panel`)
+      check(await p.until(`${indText}.includes(${J(c.phase_prompt_inserted)}) && ${indTitle} === ${J(c.indicator_title)}`), `i18n ${l}: el indicador de la página cambia sin recargar`)
+      let got = ''
+      for (let i = 0; i < 50 && got !== l; i++) { got = await engineLang(); if (got !== l) await sleep(100) }
+      check(got === l, `i18n ${l}: el motor recibe el idioma (${got})`)
+      await q.shot(`60-idioma-${l}-chat`)
+      await q.ev(`${Q('#help')}.scrollIntoView()`)
+      await q.shot(`61-idioma-${l}-ayuda`)
+      await q.ev(`${Q('#help-data')}.scrollIntoView()`)
+      await q.shot(`62-idioma-${l}-datos`)
+      await q.click(Q('#help summary'))
+      for (let i = 0; i < 3 && !(await q.ev(`${Q('#send-settings')}.open`)); i++) {
+        await q.click(Q('#send-settings summary'))
+        await q.until(`${Q('#send-settings')}.open`, 2000)
+      }
+      await q.ev(`${Q('#send-settings')}.scrollIntoView()`)
+      await q.shot(`63-idioma-${l}-envio`)
+      if (await q.ev(`${Q('#send-settings')}.open`)) await q.click(Q('#send-settings summary'))
+    }
+
+    // La página de vuelta de un conector, en francés.
+    await pick('fr')
+    check(await q.until(`${ds('lang')} === 'fr'`) && (await engineLang()) === 'fr', 'i18n: francés de nuevo para la página de vuelta')
+    const saved = await swEval(`self.agentHelper.rpc('mcp.save', { name: 'langues', transport: 'http', url: ${J(mcpURL)}, command: '' })`)
+    const conn = await swEval(`self.agentHelper.rpc('mcp.connect', { id: ${J(saved.id)} })`)
+    const lp = await open(conn.auth_url)
+    check(await lp.until(`!!document.getElementById('approve')`), 'i18n: la página del servicio carga')
+    await lp.click(`document.getElementById('approve')`)
+    check(await lp.until(`document.body?.dataset.ok === 'true' && location.href.startsWith('http://127.0.0.1:')`), 'i18n: la redirección vuelve al motor')
+    const oauth = await lp.ev(`({ lang: document.documentElement.lang, text: document.body.innerText })`)
+    const okTitle = engineCat.fr.oauth_ok_title.replace('{name}', 'langues')
+    check(oauth.lang === 'fr' && oauth.text.includes(okTitle) && oauth.text.includes(engineCat.fr.oauth_ok_message), `i18n: la página de vuelta está en francés (${oauth.lang}: ${oauth.text.slice(0, 60)})`)
+    await lp.shot('64-idioma-fr-oauth')
+    await lp.close()
+    await swEval(`self.agentHelper.rpc('mcp.remove', { id: ${J(saved.id)} })`)
+    remoteMCP.kill()
+    remoteMCP = null
+
+    // Automático: el idioma de Chrome.
+    const chromeLang = await swEval(`chrome.i18n.getUILanguage()`)
+    const auto = await swEval(`self.AHI18n.resolve('auto', ${J(chromeLang)})`)
+    await pick('auto')
+    check(await q.until(`${ds('lang')} === ${J(auto)}`) && await q.until(`${Q('[name=tab-chat]')}.textContent === ${J(cat[auto].tab_chat)}`),
+      `i18n: "Automático" sigue a Chrome (${chromeLang} → ${auto})`)
+    check((await swEval(`chrome.storage.local.get('uiLanguage').then((r) => r.uiLanguage)`)) === 'auto', 'i18n: la preferencia guardada es "auto"')
+
+    // De vuelta al español para el resto de la batería.
+    await pick('es')
+    check(await q.until(`${ds('lang')} === 'es' && ${Q('[name=tab-chat]')}.textContent === ${J(cat.es.tab_chat)}`) && await p.until(`${indText}.includes(${J(cat.es.phase_prompt_inserted)})`),
+      'i18n: de vuelta al español en el panel y en la página')
+    await swEval(`self.agentHelper.rpc('runs.cancel', { run_id: ${J(runId)} })`)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'cancelled'`), 'i18n: la tarea se cancela')
+    await q.close()
+    await p.close()
   }
 
   // Catálogo de conectores (TASK-036, ADR-0037): la lista viene dentro de la
@@ -2867,7 +2977,7 @@ try {
     const text = await q.ev(`${Q('[name=metrics]')}.value`)
     const taskRows = rows.filter((r) => text.includes(`| ${r.runId} |`)).length
     check(taskRows === 8, `banco: una línea de métricas por tarea (${taskRows})`)
-    check(text.includes('Chat abierto') && /\| chatgpt \| gratis \| 8 \| 8 \| \d+ \|/.test(text), 'banco: totales de ChatGPT gratis con las ocho tareas completas')
+    check(text.includes('Open chat') && /\| chatgpt \| free \| 8 \| 8 \| \d+ \|/.test(text), 'banco: totales de ChatGPT gratis con las ocho tareas completas')
     for (const leak of [dir, base, homedir(), 'Banco', ...TASKS.map((t) => t.prompt.slice(0, 30)), 'K7-PRADERA', 'Medellín'])
       check(!text.includes(leak), `banco: las métricas no traen ${J(leak.slice(0, 40))}`)
     console.log(text.split('\n').filter((l) => l.startsWith('| chatgpt')).join('\n'))
