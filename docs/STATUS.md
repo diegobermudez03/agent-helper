@@ -109,11 +109,12 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
 | TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
 | TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
+| TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Pendiente | 069, 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA) y luego TASK-071 (chats híbridos, ADR-0044). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
 
 TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
 
@@ -304,7 +305,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-059.
+Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-071 y TASK-059.
 
 Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.33.0. Abrir ChatGPT, escribir sin elegir nada y comprobar que el chat aparece en "Chats recientes" con su carpeta en `~/Agent Helper/`; los proyectos de antes deben salir como chats.
 
