@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -87,7 +86,6 @@ func ManualPrompt(req Request) string {
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
-		b.WriteString(quotaLine(req))
 		b.WriteString("Start now. ")
 		if req.WebShort && req.WebCard != "" {
 			b.WriteString("\n")
@@ -139,28 +137,14 @@ func ManualPrompt(req Request) string {
 }
 
 // closingOf es lo que cierra un mensaje que no es el primero del ciclo: la
-// tarjeta del protocolo (o, sin ella, la línea de siempre) y los mensajes que
-// le quedan al chat. Un traspaso lleva las instrucciones completas: basta la
-// línea.
+// tarjeta del protocolo (o, sin ella, la línea de siempre). Un traspaso lleva
+// las instrucciones completas: basta la línea. Nunca un cupo de mensajes: el
+// motor no supone límites de los sitios (ADR-0042).
 func closingOf(req Request) string {
 	if req.WebCard == "" || req.Handoff != "" {
-		return replyAsk + quotaLine(req)
+		return replyAsk
 	}
-	return req.WebCard + quotaLine(req)
-}
-
-// quotaLine dice a la IA cuántos mensajes le quedan al chat en su ventana de
-// uso, si el sitio tiene un cupo conocido (TASK-050).
-func quotaLine(req Request) string {
-	switch {
-	case !req.QuotaKnown:
-		return ""
-	case req.MessagesLeft <= 0:
-		return "This chat is at its estimated message limit: finish now with your final answer, saying what is left to do.\n"
-	case req.MessagesLeft == 1:
-		return "About 1 more message is left in this chat's usage window: finish with your final answer in your next reply.\n"
-	}
-	return fmt.Sprintf("About %d more messages are left in this chat's usage window: group calls and finish before they run out.\n", req.MessagesLeft)
+	return req.WebCard
 }
 
 // handoffAsk cierra un traspaso: seguir el ciclo, no empezarlo de nuevo.

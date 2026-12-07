@@ -51,9 +51,14 @@
 // que abre su conversación como cualquier traspaso y envía según el modo de
 // envío de su sitio. Esta pestaña la suelta (movedTo). Un ciclo empezado
 // desde un sitio distinto del del chat también cambia de sitio
-// (runs.start {provider}). Los mensajes del agente se cuentan por sitio
-// (usage:add) para mostrar cuántos van en la ventana del sitio y avisar al
-// empezar si está cerca de su cupo estimado (SITE_QUOTA).
+// (runs.start {provider}).
+//
+// Sin cupos supuestos (ADR-0042): la extensión nunca limita ni avisa por un
+// número de mensajes que crea que admite un sitio. Solo reacciona a lo que
+// la página muestra: si no deja enviar (aviso de límite de uso o de
+// conversación llena), el texto pasa a una conversación nueva del mismo
+// sitio; si la nueva tampoco deja, se lo dice al usuario, que puede esperar
+// o seguir en otro chat.
 //
 // Plan de pago por sitio (TASK-034, ADR-0026): sendPrefs[site].paid (solo
 // PAID_SITES) va en runs.start como paid_plan; el motor deja crecer más la
@@ -110,7 +115,6 @@
   const SITE_NOTICE = new Set(['chatgpt', 'gemini', 'deepseek'])
   const noticePending = (site) => SITE_NOTICE.has(site) && !sendPrefs[site]?.noticeAckAt
   let sendPrefs = {}
-  let usage = {} // usage[site] = {at, limitAt}, lo escribe el service worker
   let started = false // el estado de la pestaña ya se leyó
 
   // Preferencias efectivas de un sitio. `effective` es el modo que se aplica:
@@ -135,35 +139,11 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return
-    if (changes.usage) usage = changes.usage.newValue ?? {}
     if (!changes.sendPrefs) return
     sendPrefs = changes.sendPrefs.newValue ?? {}
     if (started) tick()
   })
 
-  // Mensajes del agente al sitio en su ventana y si está cerca de su cupo
-  // estimado (TASK-040). Con plan de pago no se estima cupo.
-  function usageOf(site) {
-    const q = SITE_QUOTA[site]
-    if (!q) return null
-    const now = Date.now()
-    const win = q.windowH * 3600_000
-    const u = usage[site] ?? {}
-    const count = (u.at ?? []).filter((t) => now - t < win).length
-    const quota = prefsFor(site).paid ? null : q.free
-    const limitAt = u.limitAt && now - u.limitAt < win ? u.limitAt : 0
-    // Mensajes que le quedan al sitio (TASK-050): van en runs.start para que
-    // la IA lo sepa en cada mensaje.
-    const left = quota != null ? Math.max(quota - count, 0) : null
-    return { count, windowH: q.windowH, quota, left, limitAt, near: !!limitAt || (quota != null && count >= Math.ceil(quota * 0.8)) }
-  }
-  // Mensajes que suele usar una tarea en este chat (TASK-050): la mediana de
-  // las últimas que terminaron; sin historial, TASK_MESSAGES_DEFAULT.
-  const TASK_MESSAGES_DEFAULT = 6
-  function taskEstimate() {
-    const done = chat.runs.filter((r) => r.state === 'completed' && r.step_count > 0).slice(-5).map((r) => r.step_count).sort((a, b) => a - b)
-    return done.length ? done[Math.floor((done.length - 1) / 2)] : TASK_MESSAGES_DEFAULT
-  }
   // La IA respondió dos veces seguidas sin seguir el protocolo, la primera
   // corrección ya con las instrucciones completas (TASK-050).
   const protocolLost = (run) => run.state === 'awaiting_reply' && !run.new_conversation && (run.format_errors_in_row ?? 0) >= 2
@@ -204,7 +184,7 @@
   const PAGE_WAIT = {
     ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',
     logged_out: 'Inicia sesión en el chat para continuar.',
-    limit: 'El chat llegó a su límite de uso. Sigue la tarea en otro chat o continúa cuando vuelva a estar disponible.',
+    limit: 'El chat no deja enviar mensajes, tampoco en una conversación nueva. Espera a que vuelva a dejar o sigue la tarea en otro chat.',
     streaming: 'Espera a que el chat termine de responder.',
     error: 'El chat mostró un error. Reinténtalo en el chat.',
     not_ready: 'Abre una conversación del chat para continuar.',
@@ -449,8 +429,6 @@
     if (site && site !== page.site && (!ADAPTERS[site] || !target)) return 'Elige otro chat.'
     const runSite = target ? site : page.site
     const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh || !!target, paid_plan: prefsFor(runSite).paid, provider: ADAPTERS[runSite].provider }
-    const left = usageOf(runSite)?.left
-    if (left != null) params.messages_left = left
     // Archivos elegidos en el panel (ADR-0033): el service worker solo deja
     // pasar rutas que el usuario eligió en el diálogo del sistema.
     if (Array.isArray(attachments) && attachments.length) params.attachments = attachments.map(String)
@@ -500,9 +478,11 @@
     }
     if (!page.variant || page.state === 'not_ready' || page.state === 'logged_out')
       return ['waiting_page', PAGE_WAIT[page.state]]
-    // Límite de uso (TASK-040): no se escribe ni se envía nada, pero una
-    // respuesta que ya llegó se lee (el aviso suele aparecer justo después).
-    if (page.state === 'limit' && tab.insertedStep !== step) return ['limit', PAGE_WAIT.limit]
+    // Límite de uso (TASK-040, ADR-0042): la página no deja enviar. El texto
+    // va a una conversación nueva del sitio; si ahí tampoco deja, se avisa.
+    // Una respuesta que ya llegó se lee (el aviso suele aparecer justo
+    // después).
+    if (page.state === 'limit' && tab.insertedStep !== step) return limitReached(page, run)
     // La tarea llegó de otro sitio y el aviso de datos de este aún no se
     // aceptó: no se escribe nada hasta aceptarlo.
     if (tab.insertedStep !== step && noticePending(page.site)) return ['site_notice', `Lee el aviso sobre ${page.adapter.label} en el panel y acéptalo para seguir la tarea aquí.`]
@@ -526,7 +506,7 @@
     const users = v.messages('user')
     const sentKey = lastUserKey(v)
     if (!sentKey || sentKey === tab.baseUserKey) {
-      if (page.state === 'limit') return ['limit', PAGE_WAIT.limit]
+      if (page.state === 'limit') return limitReached(page, run)
       // Aún no se envió. Si el usuario borró el texto (o recargó la página),
       // ofrecer escribirlo otra vez.
       if (insertRequested && page.state === 'ready' && insert(page, run)) {
@@ -545,7 +525,7 @@
     const lastUser = users.at(-1)
     const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
-      if (page.state === 'limit') return ['limit', PAGE_WAIT.limit]
+      if (page.state === 'limit') return limitReached(page, run)
       if (page.state === 'too_long') return messageTooLong(v, run)
       if (page.state === 'conv_full') {
         if (!run.new_conversation) return requestNewConversation(run, 'provider')
@@ -573,7 +553,6 @@
     }
     tab = { ...tab, deliveredStep: step }
     await saveTab()
-    send({ type: 'usage:add', site: page.site }).catch(() => {})
     return ['delivered', 'Leyendo la respuesta del chat…']
   }
 
@@ -631,7 +610,16 @@
     const here = conversationKey()
     const h = tab.handoff?.runId === run.id && tab.handoff.step === step ? tab.handoff : null
     if (h && here === h.key) {
-      if (!page.variant.messages('user').length) return null
+      if (!page.variant.messages('user').length) {
+        // La conversación abierta para el traspaso es ya la del chat de la
+        // pestaña: si la tarea sigue en otro sitio antes de enviar nada
+        // aquí, la pestaña no la toma por una conversación ajena.
+        if (tab.conv !== here) {
+          tab = { ...tab, conv: here }
+          await saveTab()
+        }
+        return null
+      }
       // La conversación "nueva" ya tiene mensajes: no es la que se abrió.
     } else if (h && Date.now() - h.at < OPEN_WAIT_MS) return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
     if ((h?.tries ?? 0) >= OPEN_TRIES) {
@@ -649,6 +637,17 @@
     await saveTab()
     location.assign(target.url)
     return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
+  }
+
+  // La página no deja enviar (aviso de límite de uso, ADR-0042): primero una
+  // conversación nueva del mismo sitio; si ya se está en ella (el traspaso
+  // sigue pendiente hasta que el sitio responda) y tampoco deja, se avisa al
+  // usuario, que puede esperar o seguir en otro chat.
+  async function limitReached(page, run) {
+    if (!run.new_conversation) return requestNewConversation(run, 'provider')
+    const opening = await openConversation(page, run)
+    if (opening) return opening
+    return ['limit', PAGE_WAIT.limit]
   }
 
   // Pide al motor que el texto del paso vaya a una conversación nueva (el
@@ -904,10 +903,11 @@
     else if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
     else if (moved) sendBlocked = `La tarea sigue en ${moved}, en otra pestaña. Cuando termine puedes escribir aquí.`
     else if (noticePending(page.site)) sendBlocked = `Lee el aviso sobre ${page.adapter?.label ?? page.site} y acéptalo para empezar.`
-    else if (!ready && page.state !== 'conv_full') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    // Con el aviso de límite se puede empezar igual: la tarea prueba en una
+    // conversación nueva y avisa si tampoco deja (ADR-0042).
+    else if (!ready && page.state !== 'conv_full' && page.state !== 'limit') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
     const firstInChat = !tab?.chatId
     const others = earlier.projectId === projectId() ? earlier.total : 0
-    const use = page.site ? usageOf(page.site) : null
     return {
       tabId,
       page: pageInfo,
@@ -931,21 +931,9 @@
       // Contarle a un chat nuevo lo hecho antes en el proyecto.
       offerSummary: firstInChat && others > 0 ? others : 0,
       moved,
-      // Mensajes del agente a este sitio en su ventana, y aviso si está cerca
-      // de su cupo estimado (TASK-040).
-      // Con tight, la tarea que se empiece parece mayor que el cupo que queda
-      // (TASK-050): el panel avisa antes de empezar y ofrece otro chat.
-      usage: use && page.adapter ? usageView(page, use) : null,
       send: sendView(page),
       error: engineError,
     }
-  }
-
-  function usageView(page, use) {
-    const estimate = taskEstimate()
-    const tight = use.left != null && !use.limitAt && estimate > use.left
-    const others = use.near || tight ? otherSites(page.site) : []
-    return { ...use, label: page.adapter.label, others: others.map((x) => x.label), sites: tight ? others : [], estimate, tight }
   }
 
   function sendView(page) {
@@ -1166,7 +1154,6 @@
 
   let timer = null
   let queued = false
-  let limitSentAt = 0
   function tick() {
     if (queued) return
     queued = true
@@ -1176,10 +1163,6 @@
       try {
         indicator.ensureAttached()
         const page = inspectPage()
-        if (page.state === 'limit' && Date.now() - limitSentAt > 30_000) {
-          limitSentAt = Date.now()
-          send({ type: 'usage:limit', site: page.site }).catch(() => {})
-        }
         await refreshProjects()
         await followConversation(page)
         if (tab?.runId) await withRun(page)
@@ -1196,11 +1179,10 @@
     })
   }
 
-  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get(['sendPrefs', 'usage'])]).then(([hello, r, prefs]) => {
+  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get(['sendPrefs'])]).then(([hello, r, prefs]) => {
     tabId = hello?.tabId ?? null
     tab = r?.value ?? null
     sendPrefs = prefs.sendPrefs ?? {}
-    usage = prefs.usage ?? {}
     started = true
     tick()
   })

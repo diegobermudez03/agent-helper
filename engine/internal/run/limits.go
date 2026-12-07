@@ -33,11 +33,6 @@ type Limits struct {
 	MaxReadLines int `json:"max_read_lines,omitempty"`
 	// MaxSearchResults: coincidencias por búsqueda.
 	MaxSearchResults int `json:"max_search_results,omitempty"`
-	// MessagesLeft: mensajes que le quedaban al sitio en su ventana de uso
-	// al empezar el ciclo, contando el primero (lo estima la extensión; nil
-	// = sin cupo conocido). La IA lo sabe en cada mensaje, descontados los
-	// ya enviados.
-	MessagesLeft *int `json:"messages_left,omitempty"`
 }
 
 // budget es el presupuesto de lectura que reciben las herramientas.
@@ -108,11 +103,6 @@ func (l Limits) Validate() error {
 		return nil
 	}
 	h := hardLimits
-	if l.MessagesLeft != nil {
-		if err := check("messages_left", int64(*l.MessagesLeft), 0, 100000); err != nil {
-			return err
-		}
-	}
 	for _, c := range []struct {
 		name      string
 		v, lo, hi int64

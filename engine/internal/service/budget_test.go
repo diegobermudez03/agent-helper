@@ -57,48 +57,28 @@ func TestSiteBudgetsByPlan(t *testing.T) {
 	if got["assisted:chatgpt"] == got["assisted:gemini"] || got["assisted:gemini"] == got["assisted:gemini+pago"] {
 		t.Fatalf("topes iguales en sitios o planes distintos: %+v", got)
 	}
-
-	// El cupo de mensajes: solo en chats web, acotado a [0, 1000].
-	for _, c := range []struct {
-		provider string
-		left     int
-		want     *int
-	}{
-		{"assisted:chatgpt", 7, ptr(7)},
-		{"assisted:chatgpt", -3, ptr(0)},
-		{"assisted:chatgpt", 5000, ptr(1000)},
-		{"script:patch", 7, nil},
-	} {
-		_, chat := h.chat(c.provider)
-		var r api.Run
-		left := c.left
-		h.must(api.MethodRunsStart, api.StartRunParams{ChatID: chat.ID, Goal: "x", MessagesLeft: &left}, &r)
-		l := limitsOf(r.ID)
-		if (l.MessagesLeft == nil) != (c.want == nil) || (l.MessagesLeft != nil && *l.MessagesLeft != *c.want) {
-			t.Errorf("%s con %d: messages_left = %v", c.provider, c.left, l.MessagesLeft)
-		}
-		h.must(api.MethodRunsCancel, api.RunParams{RunID: r.ID}, nil)
-	}
 }
 
-// El tope de lectura de ChatGPT gratis llega a read_file por el socket, y la
-// IA sabe cuántos mensajes le quedan.
+// El tope de lectura de ChatGPT gratis llega a read_file por el socket. El
+// motor nunca dice a la IA cuántos mensajes le quedan, aunque una extensión
+// anterior a la 0.32.0 mande messages_left (ADR-0042).
 func TestReadBudgetAndMessagesOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	_, c := h.chat("assisted:chatgpt")
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("línea\n", 600)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	left := 6
+	left := 1
 	var r api.Run
 	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "lee big.txt", MessagesLeft: &left}, &r)
 	d := h.waitState(r.ID, api.RunAwaitingReply)
-	if !strings.Contains(d.Run.PendingPrompt, "About 5 more messages are left in this chat's usage window") {
-		t.Fatalf("primer mensaje:\n%s", d.Run.PendingPrompt)
+	if strings.Contains(d.Run.PendingPrompt, "messages are left") || strings.Contains(d.Run.PendingPrompt, "message limit") {
+		t.Fatalf("primer mensaje con cupo:\n%s", d.Run.PendingPrompt)
 	}
 	d = h.reply(d, "```json\n"+`{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"big.txt"}}]}`+"\n```", api.RunAwaitingReply)
 	p := d.Run.PendingPrompt
-	if !strings.Contains(p, "; more from start_line 251)") || !strings.Contains(p, `"more":{"path":"big.txt","start_line":251}`) || !strings.Contains(p, "About 4 more messages are left") || !strings.Contains(p, "---\nagent-helper protocol:") {
+	if !strings.Contains(p, "; more from start_line 251)") || !strings.Contains(p, `"more":{"path":"big.txt","start_line":251}`) || strings.Contains(p, "message is left") ||
+		strings.Contains(p, "messages are left") || strings.Contains(p, "message limit") || !strings.Contains(p, "---\nagent-helper protocol:") {
 		t.Fatalf("segundo mensaje:\n%s", p)
 	}
 }

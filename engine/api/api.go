@@ -682,9 +682,9 @@ type StartRunParams struct {
 	// una conversación nueva de ese sitio, con todo lo de un primer ciclo, y
 	// el chat pasa a ese proveedor cuando el sitio responde.
 	Provider string `json:"provider,omitempty"`
-	// MessagesLeft son los mensajes que le quedan al sitio en su ventana de
-	// uso, contando el primero del ciclo, si la extensión conoce su cupo
-	// (TASK-050; ausente = no se sabe). La IA lo sabe en cada mensaje.
+	// MessagesLeft lo mandaban las extensiones hasta la 0.31.0 (un cupo
+	// estimado por sitio). El motor lo ignora: no supone límites de los
+	// sitios (ADR-0042).
 	MessagesLeft *int `json:"messages_left,omitempty"`
 }
 

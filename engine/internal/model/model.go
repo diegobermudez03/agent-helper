@@ -45,14 +45,9 @@ type Request struct {
 	// a un chat web después del primero de la conversación, para que la IA
 	// no pierda el formato si olvida el principio. Vacía: la línea de
 	// siempre.
-	WebCard string
-	// QuotaKnown: el sitio tiene un cupo de mensajes conocido y
-	// MessagesLeft son los que le quedan después de este mensaje (puede ser
-	// 0 o menos: el cupo estimado se acabó).
-	QuotaKnown   bool
-	MessagesLeft int
-	Messages     []Message
-	Tools        []tools.Definition
+	WebCard  string
+	Messages []Message
+	Tools    []tools.Definition
 
 	// RunID y Step (el número del paso que se pide, desde 1) forman la marca
 	// del protocolo v2 en los mensajes a un chat web. Sin RunID no hay marca.

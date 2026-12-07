@@ -249,45 +249,6 @@ func TestHelpTool(t *testing.T) {
 	}
 }
 
-// El cupo de mensajes que da la extensión llega a la IA en el primer mensaje
-// y baja en cada uno; al acabarse, se le pide cerrar.
-func TestMessagesLeftInEveryMessage(t *testing.T) {
-	h := newHarness(t)
-	c := newChatSim(h)
-	left := 3
-	run := c.start(StartRequest{Limits: Limits{MessagesLeft: &left}})
-	run = c.drive(run.ID, func(n int, _ string) string {
-		if n < 4 {
-			return call("list_dir", obj{})
-		}
-		return `{"type":"final","text":"ok"}`
-	})
-	h.want(run, store.RunCompleted, "")
-	want := []string{
-		"About 2 more messages are left in this chat's usage window",
-		"About 1 more message is left in this chat's usage window: finish with your final answer in your next reply.",
-		"This chat is at its estimated message limit: finish now",
-		"This chat is at its estimated message limit: finish now",
-	}
-	for i, w := range want {
-		if !strings.Contains(c.prompts[i], w) {
-			t.Fatalf("mensaje %d sin %q:\n%s", i+1, w, c.prompts[i])
-		}
-	}
-	if !strings.Contains(c.prompts[0], w0) {
-		t.Fatalf("primer mensaje:\n%s", c.prompts[0])
-	}
-	// Sin cupo conocido, nada.
-	c.prompts = nil
-	run = c.start(StartRequest{})
-	c.drive(run.ID, func(int, string) string { return `{"type":"final","text":"ok"}` })
-	if strings.Contains(c.prompts[0], "usage window") {
-		t.Fatalf("sin cupo:\n%s", c.prompts[0])
-	}
-}
-
-const w0 = "About 2 more messages are left in this chat's usage window: group calls and finish before they run out.\nStart now. "
-
 // Los topes de lectura de la ejecución llegan a las herramientas.
 func TestReadBudgetReachesTools(t *testing.T) {
 	h := newHarness(t)
@@ -314,9 +275,5 @@ func TestReadBudgetReachesTools(t *testing.T) {
 	}
 	if err := (Limits{MaxReadLines: -1}).withDefaults().Validate(); err == nil {
 		t.Fatal("max_read_lines negativo aceptado")
-	}
-	neg := -1
-	if err := (Limits{MessagesLeft: &neg}).withDefaults().Validate(); err == nil {
-		t.Fatal("messages_left negativo aceptado")
 	}
 }

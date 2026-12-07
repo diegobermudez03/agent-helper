@@ -93,25 +93,3 @@ func (d *driver) recoveredIn(r store.Run) (used, began bool, err error) {
 	}
 	return false, began, nil
 }
-
-// quotaApplies indica si el cupo de mensajes que dio la extensión al empezar
-// el ciclo vale para el mensaje actual: no, si la tarea pasó a otro sitio a
-// mitad del ciclo (TASK-040), que tiene su propio cupo.
-func (d *driver) quotaApplies() (bool, error) {
-	if d.limits.MessagesLeft == nil {
-		return false, nil
-	}
-	if d.run.HandoffReason == store.HandoffSwitch && d.run.HandoffStep > 0 {
-		return false, nil
-	}
-	hs, err := d.st.Handoffs(d.bg, d.run.ID)
-	if err != nil {
-		return false, err
-	}
-	for _, h := range hs {
-		if h.Reason == store.HandoffSwitch && h.Step > 0 {
-			return false, nil
-		}
-	}
-	return true, nil
-}

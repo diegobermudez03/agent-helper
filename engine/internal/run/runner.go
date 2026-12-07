@@ -1109,12 +1109,6 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	}
 	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, WebShort: short, WebCard: ProtocolCard(defs),
 		Tools: defs, RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
-	if req.QuotaKnown, err = d.quotaApplies(); err != nil {
-		return model.Request{}, 0, err
-	} else if req.QuotaKnown {
-		// Cupo al empezar el ciclo menos los mensajes ya enviados y este.
-		req.MessagesLeft = *d.limits.MessagesLeft - d.run.StepCount - 1
-	}
 	if d.run.NewConversation() && d.run.StepCount > 0 {
 		if req.Handoff, err = d.handoffText(acts, steps); err != nil {
 			return model.Request{}, 0, err

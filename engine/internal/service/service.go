@@ -829,10 +829,6 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 		limits.MaxSteps = p.MaxSteps
 	}
 	limits = site.apply(limits)
-	if p.MessagesLeft != nil && s.cfg.Providers.MaxMessageBytes(transport) > 0 {
-		left := min(max(*p.MessagesLeft, 0), 1000)
-		limits.MessagesLeft = &left
-	}
 	maxMsg := s.cfg.Providers.MaxMessageBytes(transport)
 	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {
 		// El resumen de las tareas anteriores no cabe con el mensaje: el

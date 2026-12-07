@@ -1378,29 +1378,10 @@ const summaryBox = summaryRow.querySelector('input')
 let summaryTouched = false
 summaryBox.addEventListener('change', () => (summaryTouched = true))
 
-// Mensajes del agente al sitio en su ventana y aviso de cupo (TASK-040).
-function usageText(u) {
-  if (!u) return ''
-  const win = u.windowH === 24 ? 'las últimas 24 h' : `las últimas ${u.windowH} h`
-  let t = `${u.label}: ${plural(u.count, 'mensaje', 'mensajes')} del agente en ${win}`
-  if (u.quota) t += ` (el plan gratis admite unos ${u.quota})`
-  t += '.'
-  const others = u.others.join(' o ')
-  if (u.limitAt) t += ` Llegó a su límite de uso a las ${new Date(u.limitAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: mientras tanto puedes seguir tus tareas en ${others}.`
-  else if (u.near) t += ` Está cerca de su límite: una tarea larga puede quedarse a medias, y si llega, podrás seguirla en ${others}.`
-  return t
-}
-
 function renderComposer() {
   const v = view
   sendBtn.disabled = !v.canSend || sending
   $('#send-hint').textContent = v.sendBlocked
-  const usage = $('#usage-hint')
-  usage.textContent = usageText(v.usage)
-  usage.classList.toggle('warn-text', !!v.usage?.near)
-  usage.dataset.count = v.usage?.count ?? ''
-  usage.dataset.near = v.usage?.near ? 'yes' : 'no'
-  renderQuotaWarn()
   summaryRow.classList.toggle('hidden', !v.offerSummary)
   if (v.offerSummary) {
     summaryRow.querySelector('span').textContent = `Contarle a este chat lo hecho antes en el proyecto (${plural(v.offerSummary, 'tarea', 'tareas')})`
@@ -1408,39 +1389,9 @@ function renderComposer() {
   }
 }
 
-// Aviso de cupo antes de empezar (TASK-050): si la tarea parece mayor que los
-// mensajes que le quedan al sitio, Enviar pregunta primero y ofrece empezar
-// en otro chat.
-let quotaAsk = false
-function renderQuotaWarn() {
-  const box = $('#quota-warn')
-  const u = view?.usage
-  if (!quotaAsk || !u?.tight) {
-    box.classList.add('hidden')
-    return box.replaceChildren()
-  }
-  box.classList.remove('hidden')
-  box.replaceChildren(
-    h('p', { class: 'small warn-text', name: 'quota-warn-text' },
-      `${u.left === 0 ? `A ${u.label} no le quedan mensajes` : u.left === 1 ? `A ${u.label} le queda 1 mensaje` : `A ${u.label} le quedan unos ${u.left} mensajes`} en esta ventana y una tarea así suele usar unos ${u.estimate}: puede quedarse a medias.`),
-    h('div', { class: 'row' },
-      btn('start-here', 'Empezar aquí igualmente', () => sendMessage(null, true)),
-      ...u.sites.map((x) => {
-        const b = btn('start-elsewhere', `Empezar en ${x.label}`, () => sendMessage(x.site, true))
-        b.dataset.site = x.site
-        return b
-      })))
-}
-
 let sending = false
-async function sendMessage(site, confirmed) {
+async function sendMessage(site) {
   if (!view?.canSend || sending || !message.value.trim()) return
-  if (!confirmed && view.usage?.tight) {
-    quotaAsk = true
-    return renderQuotaWarn()
-  }
-  quotaAsk = false
-  renderQuotaWarn()
   sending = true
   sendBtn.disabled = true
   const err = await cmd('send', { text: message.value, withSummary: !!view.offerSummary && summaryBox.checked, attachments: attached.map((a) => a.path), site: site ?? '' })

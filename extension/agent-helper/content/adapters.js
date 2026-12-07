@@ -295,18 +295,6 @@ const ADAPTERS = {
   deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb], newConversation: '/', origin: 'https://chat.deepseek.com', testPath: '/d/' },
 }
 
-// Cupo estimado de mensajes por sitio (TASK-040): ningún sitio publica cifras
-// estables. windowH es la ventana en la que se cuentan los mensajes del
-// agente; free, cuántos admite el plan gratuito con el modelo principal (null
-// = sin cifra conocida: el aviso sale solo tras ver el límite). ChatGPT gratis:
-// ~10 mensajes cada 5 h (2026-12, sin medir: TASK-025). Con plan de pago no
-// se estima.
-const SITE_QUOTA = {
-  chatgpt: { windowH: 5, free: 10 },
-  gemini: { windowH: 24, free: null },
-  deepseek: { windowH: 24, free: null },
-}
-
 // Sitio por dirección. 127.0.0.1 es el sitio de pruebas (testsite/): /g/
 // imita Gemini, /d/ DeepSeek y el resto ChatGPT.
 function siteFor(loc = location) {
@@ -589,4 +577,4 @@ const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
 // crecer más la conversación antes de pasar a otra. DeepSeek no lo tiene.
 const PAID_SITES = new Set(['chatgpt', 'gemini'])
 
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, siteTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES, SITE_QUOTA }
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, siteTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES }
