@@ -51,6 +51,9 @@ const (
 	// firstMessageTitleBytes es el largo del nombre de un chat que nace con
 	// su primer mensaje (sus primeras palabras, ADR-0043).
 	firstMessageTitleBytes = 60
+	// placeholderTitle es el nombre de un chat creado sin nombre, hasta su
+	// primer mensaje.
+	placeholderTitle = "Chat nuevo"
 	// maxMemoryBytes es el tope de la memoria de un chat: viaja en el
 	// primer mensaje de cada chat nuevo (~4k tokens).
 	maxMemoryBytes = protocol.MaxMemoryBytes
@@ -509,6 +512,7 @@ func (s *Service) chatOut(c store.Chat, global store.PermissionMode) api.Chat {
 	if c.PermissionMode != "" {
 		out.EffectivePermissionMode = string(c.PermissionMode)
 	}
+	out.WorkdirOwn = c.Workdir == "" || (c.OwnWorkdir != "" && c.Workdir == c.OwnWorkdir)
 	if out.Workdir == "" && s.cfg.Home != "" {
 		out.WorkdirPlanned = filepath.Join(s.cfg.Home, run.ChatsFolder, run.FolderName(c.Title))
 	}
@@ -646,9 +650,15 @@ func (s *Service) getChat(ctx context.Context, p api.ChatParams) (api.ChatDetail
 }
 
 func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.ChatDetail, error) {
-	title, err := cleanTitle(p.Title)
-	if err != nil {
-		return api.ChatDetail{}, err
+	// Sin nombre: el panel lo crea antes del primer mensaje para darle una
+	// carpeta o un modo (TASK-070); el primer mensaje le pone nombre.
+	title, source := placeholderTitle, store.TitleFirstMessage
+	if strings.TrimSpace(p.Title) != "" {
+		var err error
+		if title, err = cleanTitle(p.Title); err != nil {
+			return api.ChatDetail{}, err
+		}
+		source = store.TitleUser
 	}
 	if err := s.cfg.Providers.Check(p.Provider); err != nil {
 		return api.ChatDetail{}, invalid("%v", err)
@@ -663,7 +673,7 @@ func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.C
 			return api.ChatDetail{}, err
 		}
 	}
-	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: title, TitleSource: store.TitleUser, Transport: p.Provider,
+	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: title, TitleSource: source, Transport: p.Provider,
 		Workdir: dir, PermissionMode: mode})
 	if err != nil {
 		return api.ChatDetail{}, err
@@ -823,6 +833,15 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	prev, err := s.cfg.Store.ListRuns(ctx, c.ID)
 	if err != nil {
 		return api.Run{}, err
+	}
+	if !created && len(prev) == 0 && c.TitleSource == store.TitleFirstMessage {
+		// Creado sin nombre (chats.create): el primer mensaje se lo pone,
+		// antes de que su primera tarea cree la carpeta con ese nombre.
+		title := titleFromMessage(goal)
+		if err := s.cfg.Store.RenameChat(ctx, c.ID, title, store.TitleFirstMessage); err != nil {
+			return api.Run{}, err
+		}
+		c.Title = title
 	}
 	// Primer ciclo del chat (o conversación nueva del proveedor): todas las
 	// instrucciones y la memoria. Si no, un recordatorio, y la memoria solo

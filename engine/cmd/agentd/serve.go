@@ -38,6 +38,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	uvPath := fs.String("uv", envOr("AGENTD_UV", "auto"), "uv binary that prepares the bundled Python: auto (uv next to agentd, as installed), a path, or off (no bundled Python); default $AGENTD_UV or auto")
 	nodeMode := fs.String("node", envOr("AGENTD_NODE", "auto"), "bundled Node.js (node, npm, npx for MCP servers and commands), downloaded from nodejs.org the first time: auto (on when the installation brings uv next to agentd), on or off; default $AGENTD_NODE or auto")
 	mcpRegistry := fs.String("mcp-registry", envOr("AGENTD_MCP_REGISTRY", ""), "MCP registry where mcp_search looks for connectors: empty (the official one), another URL with the same API, or off; default $AGENTD_MCP_REGISTRY or the official one")
+	home := fs.String("home", os.Getenv("AGENTD_HOME"), "development only: folder taken as the home folder (where chats get their own folders under \"Agent Helper\", and whose sensitive paths are protected); default $AGENTD_HOME or the user's")
 	nodeMirror := fs.String("node-mirror", envOr("AGENTD_NODE_MIRROR", nodeenv.DefaultBaseURL), "where the bundled Node.js is downloaded from (a mirror of nodejs.org/dist with the same files); default $AGENTD_NODE_MIRROR or nodejs.org")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -45,6 +46,11 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	if fs.NArg() != 0 {
 		fmt.Fprintln(a.stderr, "agentd serve: takes no arguments")
 		return exitUsage
+	}
+	if *home != "" {
+		if err := os.MkdirAll(*home, 0o700); err != nil {
+			return a.fail(err)
+		}
 	}
 	if *dir == "" {
 		d, err := ipc.DefaultDir()
@@ -172,6 +178,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		DataDir:   dataDir,
 		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay, ConversationOverride: *convBytes},
 		Keyring:   kr,
+		Home:      *home,
 		MCPShell:  command.UserShell(os.Environ()),
 		Extract:   documentExtractor(),
 		Trash:     bin,

@@ -376,7 +376,8 @@ func TestValidationErrors(t *testing.T) {
 		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "gpt"}, api.CodeInvalid},
 		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:../final"}, api.CodeInvalid},
 		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:noexiste"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Title: " ", Provider: "script:final"}, api.CodeInvalid},
+		// Sin nombre vale (se llama "Chat nuevo" hasta su primer mensaje, TASK-070); sin proveedor, no.
+		{api.MethodChatsCreate, api.CreateChatParams{Title: " "}, api.CodeInvalid},
 		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:final", PermissionMode: "nunca"}, api.CodeInvalid},
 		{api.MethodChatsGet, api.ChatParams{ChatID: "chat_x"}, api.CodeNotFound},
 		{api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, Workdir: ptr("relativo")}, api.CodeInvalid},

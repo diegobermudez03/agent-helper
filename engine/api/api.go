@@ -252,6 +252,9 @@ type Chat struct {
 	Workdir        string `json:"workdir,omitempty"`
 	WorkdirIsHome  bool   `json:"workdir_is_home,omitempty"`
 	WorkdirPlanned string `json:"workdir_planned,omitempty"`
+	// WorkdirOwn: trabaja (o trabajará) en su carpeta propia, no en una que
+	// le dio el usuario (TASK-070: el panel ofrece volver a ella).
+	WorkdirOwn bool `json:"workdir_own,omitempty"`
 	// PermissionMode es el modo propio del chat (vacío = el global);
 	// EffectivePermissionMode, el que vale ahora (ver Permission*).
 	PermissionMode          string `json:"permission_mode,omitempty"`
@@ -301,7 +304,10 @@ type ChatsResult struct {
 	Chats []Chat `json:"chats"`
 }
 
-// CreateChatParams son los parámetros de chats.create. Workdir vacío = la
+// CreateChatParams son los parámetros de chats.create. Title vacío: el chat
+// se llama "Chat nuevo" hasta su primer mensaje, que le pone nombre como a
+// uno creado por runs.start (el panel lo crea así para darle una carpeta o un
+// modo antes de escribir, TASK-070). Workdir vacío = la
 // carpeta propia del chat, que el motor crea al empezar la primera tarea.
 // PermissionMode vacío = el global.
 type CreateChatParams struct {

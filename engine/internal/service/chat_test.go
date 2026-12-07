@@ -81,9 +81,34 @@ func TestStartWithoutChatCreatesChatAndFolder(t *testing.T) {
 	}
 	h.waitState(r3.ID, api.RunCompleted)
 
+	// Sin nombre (el panel, para darle carpeta antes de escribir): se llama
+	// "Chat nuevo" y el primer mensaje le pone nombre y carpeta.
+	var unnamed api.ChatDetail
+	h.must(api.MethodChatsCreate, api.CreateChatParams{Provider: "script:final"}, &unnamed)
+	if unnamed.Title != "Chat nuevo" || unnamed.TitleSource != "first_message" || !unnamed.WorkdirOwn {
+		t.Fatalf("unnamed = %+v", unnamed)
+	}
+	r4 := h.startRun(unnamed.ID, "Ordena mis fotos del viaje")
+	named := filepath.Join(home, "Agent Helper", "Ordena mis fotos del viaje")
+	if r4.Workdir != named {
+		t.Fatalf("unnamed first task workdir %q", r4.Workdir)
+	}
+	h.waitState(r4.ID, api.RunCompleted)
+	h.must(api.MethodChatsGet, api.ChatParams{ChatID: unnamed.ID}, &unnamed)
+	if unnamed.Title != "Ordena mis fotos del viaje" || unnamed.TitleSource != "first_message" || !unnamed.WorkdirOwn || unnamed.Workdir != named {
+		t.Fatalf("unnamed after its first message = %+v", unnamed.Chat)
+	}
+	// El segundo mensaje ya no lo renombra.
+	r5 := h.startRun(unnamed.ID, "Otra cosa")
+	h.waitState(r5.ID, api.RunCompleted)
+	h.must(api.MethodChatsGet, api.ChatParams{ChatID: unnamed.ID}, &unnamed)
+	if unnamed.Title != "Ordena mis fotos del viaje" {
+		t.Fatalf("renamed by its second message: %q", unnamed.Title)
+	}
+
 	var list api.ChatsResult
 	h.must(api.MethodChatsList, api.ChatsParams{}, &list)
-	if len(list.Chats) != 3 || list.Chats[0].ID != made.ID || list.Chats[0].Runs != 1 {
+	if len(list.Chats) != 4 || list.Chats[0].ID != unnamed.ID || list.Chats[1].ID != made.ID || list.Chats[1].Runs != 1 {
 		t.Fatalf("list = %+v", list.Chats)
 	}
 	h.must(api.MethodChatsList, api.ChatsParams{Limit: 1}, &list)
@@ -105,7 +130,7 @@ func TestChatInHomeWithoutSecrets(t *testing.T) {
 
 	var c api.ChatDetail
 	h.must(api.MethodChatsCreate, api.CreateChatParams{Title: "  Mis   notas ", Provider: "script:home", Workdir: h.home}, &c)
-	if c.Title != "Mis notas" || !c.WorkdirIsHome || c.Workdir != home || c.Memory != "" || c.MemoryRev != 0 {
+	if c.Title != "Mis notas" || !c.WorkdirIsHome || c.WorkdirOwn || c.Workdir != home || c.Memory != "" || c.MemoryRev != 0 {
 		t.Fatalf("created = %+v", c)
 	}
 	r := h.startRun(c.ID, "revisa")

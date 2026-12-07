@@ -81,6 +81,12 @@ export interface Chat {
     "workdir_planned"?: string;
 
     /**
+     * WorkdirOwn: trabaja (o trabajará) en su carpeta propia, no en una que
+     * le dio el usuario (TASK-070: el panel ofrece volver a ella).
+     */
+    "workdir_own"?: boolean;
+
+    /**
      * PermissionMode es el modo propio del chat (vacío = el global);
      * EffectivePermissionMode, el que vale ahora (ver Permission*).
      */
