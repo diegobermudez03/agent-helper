@@ -81,7 +81,10 @@ child.on('close', () => {
   })
   for (const k of stale.sort()) console.log(`::warning::${k} está en la lista de fallos conocidos pero ya pasa: quítala de ${listPath}`)
   if (fresh.length) {
-    for (const f of fresh) {
+    // Las anotaciones se cortan en 10: un resumen con todos los nombres.
+    const all = `${fresh.length} fallo(s) nuevo(s):\n${fresh.join('\n')}`.replace(/%/g, '%25').replace(/\n/g, '%0A')
+    console.log(`::error title=Resumen::${all}`)
+    for (const f of fresh.slice(0, 5)) {
       // Las anotaciones se leen sin entrar al registro: llevan el final de la salida.
       const tail = (outputs.get(f) ?? '').trim().split('\n').slice(-12).join('\n')
       const msg = `Fallo nuevo: ${f}\n${tail}`.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')

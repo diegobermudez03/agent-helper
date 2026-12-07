@@ -114,7 +114,16 @@ func TestCallCancelAndClose(t *testing.T) {
 }
 
 func TestServerExits(t *testing.T) {
-	c := start(t, spec("dies", "--exit-after-init"))
+	// El servidor se va justo después de responder a initialize: en una
+	// máquina rápida el cliente aún no mandó "initialized" y Start falla con
+	// la tubería rota. Las dos cosas son una caída bien detectada.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := Start(ctx, spec("dies", "--exit-after-init"), "test")
+	if err != nil {
+		return
+	}
+	t.Cleanup(func() { c.Close() })
 	select {
 	case <-c.Done():
 	case <-time.After(5 * time.Second):
