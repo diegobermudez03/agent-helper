@@ -106,14 +106,21 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Bloqueada (D9, D6, D11) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
-| TASK-068 | Motor: el chat como única unidad (ADR-0043) | Pendiente | — |
+| TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
 | TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
 | TASK-070 | Extensión y panel sin proyectos | Pendiente | 068 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-068 (motor: el chat como única unidad, ADR-0043), y justo después TASK-070 (extensión y panel sin proyectos) y TASK-069 (nombre del chat por la IA): Juan Diego decidió el 2026-12-06 quitar los proyectos del producto para que una persona común solo abra un chat y hable, como en Claude Code. TASK-059 y TASK-060 siguen después; TASK-061 depende de TASK-070. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-070 (extensión y panel sin proyectos), que debe ir justo después de TASK-068; luego TASK-069 (nombre del chat por la IA). TASK-059 y TASK-060 siguen después; TASK-061 depende de TASK-070. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-068 quedó hecha (ADR-0043; esquema 18, `ipc.ProtocolVersion` 4, `projfile.Version` 2):
+
+- El motor solo tiene chats: cada uno con su memoria, su carpeta, sus adjuntos, sus reglas y su modo de permisos (vacío = el global, en `settings.get|update`). La migración 0018 copia a cada chat lo de su proyecto.
+- Un chat nuevo trabaja en `~/Agent Helper/<nombre>`, que el motor crea en su primera tarea (nombre único). `runs.start` sin chat crea uno con el nombre del primer mensaje.
+- La API `projects.*` desaparece; `chats.*` la reemplaza. La herramienta `project_history` pasa a `chat_history` (el nombre viejo sigue aceptado). Exportar e importar es por chat; un archivo de proyecto de antes da un chat por cada chat suyo.
+- **La extensión no funciona con este motor hasta TASK-070** (versión del protocolo IPC). No ejecutes `scripts/register-host.sh` hasta entonces: tu motor sigue en la versión anterior.
 
 TASK-067 quedó hecha (ADR-0042, decisión de Juan Diego; extensión 0.32.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 
@@ -289,7 +296,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-068 y, seguida, TASK-070 (sin proyectos, ADR-0043); luego TASK-069. Después TASK-059.
+Para Claude, en una sesión nueva: TASK-070 (extensión y panel sin proyectos, ADR-0043): TASK-068 ya está hecha y la extensión no funciona con el motor nuevo hasta TASK-070. Luego TASK-069. Después TASK-059.
+
+Para Juan Diego, hasta que TASK-070 esté hecha: no ejecutar `scripts/register-host.sh` (el motor nuevo rechaza la extensión actual).
 
 Para Juan Diego:
 
