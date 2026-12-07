@@ -58,10 +58,14 @@ const (
 	CodeInternal         = "internal"
 )
 
-// Error es un error del protocolo o de un método.
+// Error es un error del protocolo o de un método. Message va en inglés (para
+// registros y clientes sin catálogo); Reason y Params, si están, dicen a la
+// interfaz qué texto mostrar en el idioma de la persona (ADR-0048).
 type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Reason  string         `json:"reason,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("ipc %s: %s", e.Code, e.Message) }

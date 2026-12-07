@@ -173,9 +173,9 @@ func (p *Providers) List(ctx context.Context) api.ProvidersResult {
 	}
 	names, err := p.ollamaModels(ctx)
 	if err != nil {
-		out.Notice = fmt.Sprintf("Ollama no responde en %s (%v). Ábrelo para usar modelos locales.", p.ollamaURL(), err)
+		out.Notice = fmt.Sprintf("Ollama is not answering at %s (%v). Start it to use local models.", p.ollamaURL(), err)
 	} else if len(names) == 0 {
-		out.Notice = "Ollama está corriendo pero no tiene modelos descargados (ollama pull <modelo>)."
+		out.Notice = "Ollama is running but has no models downloaded (ollama pull <model>)."
 	}
 	for _, n := range names {
 		out.Providers = append(out.Providers, api.Provider{ID: kindOllama + ":" + n, Label: "Ollama · " + n, Kind: kindOllama, Available: true})

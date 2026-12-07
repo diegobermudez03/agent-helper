@@ -1,0 +1,50 @@
+{
+  "en": {
+    "oauth_invalid_title": "Invalid link",
+    "oauth_invalid_message": "This sign-in link does not match the one Agent Helper opened. Go back to the panel and press Connect again.",
+    "oauth_failed_title": "Could not connect {name}",
+    "oauth_failed_retry": "Go back to the Agent Helper panel and try again.",
+    "oauth_denied": "The service did not grant access ({error}).",
+    "oauth_no_token": "The service did not hand over the access.",
+    "oauth_changed": "The connector changed or was removed while you were signing in.",
+    "oauth_keyring": "The access could not be saved in the system keychain.",
+    "oauth_ok_title": "Done: {name} is connected",
+    "oauth_ok_message": "Agent Helper can now use this connector with your account. You can close this tab and go back to the panel."
+  },
+  "es": {
+    "oauth_invalid_title": "Enlace no válido",
+    "oauth_invalid_message": "Este enlace de inicio de sesión no corresponde al que abrió Agent Helper. Vuelve al panel y pulsa Conectar otra vez.",
+    "oauth_failed_title": "No se pudo conectar {name}",
+    "oauth_failed_retry": "Vuelve al panel de Agent Helper e inténtalo de nuevo.",
+    "oauth_denied": "El servicio no dio acceso ({error}).",
+    "oauth_no_token": "El servicio no entregó el acceso.",
+    "oauth_changed": "El conector cambió o se quitó mientras iniciabas sesión.",
+    "oauth_keyring": "No se pudo guardar el acceso en el llavero del sistema.",
+    "oauth_ok_title": "Listo: {name} está conectado",
+    "oauth_ok_message": "Agent Helper ya puede usar este conector con tu cuenta. Puedes cerrar esta pestaña y volver al panel."
+  },
+  "pt_BR": {
+    "oauth_invalid_title": "Link inválido",
+    "oauth_invalid_message": "Este link de login não corresponde ao que o Agent Helper abriu. Volte ao painel e clique em Conectar novamente.",
+    "oauth_failed_title": "Não foi possível conectar {name}",
+    "oauth_failed_retry": "Volte ao painel do Agent Helper e tente novamente.",
+    "oauth_denied": "O serviço não concedeu acesso ({error}).",
+    "oauth_no_token": "O serviço não entregou o acesso.",
+    "oauth_changed": "O conector mudou ou foi removido enquanto você fazia login.",
+    "oauth_keyring": "Não foi possível salvar o acesso no chaveiro do sistema.",
+    "oauth_ok_title": "Pronto: {name} está conectado",
+    "oauth_ok_message": "O Agent Helper já pode usar este conector com a sua conta. Você pode fechar esta aba e voltar ao painel."
+  },
+  "fr": {
+    "oauth_invalid_title": "Lien non valide",
+    "oauth_invalid_message": "Ce lien de connexion ne correspond pas à celui qu’Agent Helper a ouvert. Revenez au panneau et cliquez à nouveau sur Connecter.",
+    "oauth_failed_title": "Impossible de connecter {name}",
+    "oauth_failed_retry": "Revenez au panneau d’Agent Helper et réessayez.",
+    "oauth_denied": "Le service n’a pas accordé l’accès ({error}).",
+    "oauth_no_token": "Le service n’a pas fourni l’accès.",
+    "oauth_changed": "Le connecteur a été modifié ou supprimé pendant votre connexion.",
+    "oauth_keyring": "Impossible d’enregistrer l’accès dans le trousseau du système.",
+    "oauth_ok_title": "C’est fait : {name} est connecté",
+    "oauth_ok_message": "Agent Helper peut maintenant utiliser ce connecteur avec votre compte. Vous pouvez fermer cet onglet et revenir au panneau."
+  }
+}

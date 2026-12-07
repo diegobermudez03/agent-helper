@@ -9,7 +9,24 @@ import (
 
 // Ajustes globales del motor (TASK-068, ADR-0043): lo que no es de un chat.
 
-const settingPermissionMode = "permission_mode"
+const (
+	settingPermissionMode = "permission_mode"
+	settingUILanguage     = "ui_language"
+)
+
+// UILanguage es el idioma de la interfaz que eligió la persona en el panel
+// (ADR-0048): en, es, pt_BR o fr; vacío si nunca lo comunicó.
+func (s *Store) UILanguage(ctx context.Context) (string, error) {
+	return s.setting(ctx, settingUILanguage)
+}
+
+// SetUILanguage guarda el idioma de la interfaz (la validación es del
+// servicio).
+func (s *Store) SetUILanguage(ctx context.Context, lang string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, settingUILanguage, lang)
+	return err
+}
 
 // GlobalPermissionMode es el modo de permisos de los chats sin modo propio.
 // Sin ajuste guardado, PermissionAsk.

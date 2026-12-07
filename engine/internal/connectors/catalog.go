@@ -37,6 +37,43 @@ type Entry struct {
 	TokenHint   string `json:"tokenHint,omitempty"`
 	// Keywords ayudan a mcp_search (en inglés y español); no se muestran.
 	Keywords string `json:"keywords,omitempty"`
+	// I18n trae Summary, Sees y TokenHint en otros idiomas de la interfaz
+	// (en, pt_BR, fr; ADR-0048). Los campos de arriba están en español.
+	I18n map[string]Texts `json:"i18n,omitempty"`
+}
+
+// Texts son los textos de una entrada que ve la persona, en un idioma.
+type Texts struct {
+	Title     string `json:"title,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+	Sees      string `json:"sees,omitempty"`
+	TokenHint string `json:"tokenHint,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// textsFor elige la traducción de lang: vacío es inglés (el respaldo de la
+// interfaz) y es, el texto base.
+func textsFor(m map[string]Texts, lang string) (Texts, bool) {
+	if lang == "" {
+		lang = "en"
+	}
+	t, ok := m[lang]
+	return t, ok
+}
+
+func pick(base, tr string) string {
+	if tr != "" {
+		return tr
+	}
+	return base
+}
+
+// In devuelve la entrada con los textos para la persona en lang.
+func (e Entry) In(lang string) Entry {
+	if t, ok := textsFor(e.I18n, lang); ok {
+		e.Title, e.Summary, e.Sees, e.TokenHint = pick(e.Title, t.Title), pick(e.Summary, t.Summary), pick(e.Sees, t.Sees), pick(e.TokenHint, t.TokenHint)
+	}
+	return e
 }
 
 // Unavailable es un servicio muy pedido que aún no se puede conectar desde
@@ -48,12 +85,22 @@ type Unavailable struct {
 	Name      string `json:"name"`
 	Title     string `json:"title"`
 	Publisher string `json:"publisher"`
-	// Reason es el motivo para el panel (en español).
+	// Reason es el motivo para el panel (en español; I18n, en los demás
+	// idiomas de la interfaz).
 	Reason string `json:"reason"`
 	// Note es el motivo para la IA (en inglés, como el resto del protocolo).
-	Note     string `json:"note"`
-	Docs     string `json:"docs,omitempty"`
-	Keywords string `json:"keywords,omitempty"`
+	Note     string           `json:"note"`
+	Docs     string           `json:"docs,omitempty"`
+	Keywords string           `json:"keywords,omitempty"`
+	I18n     map[string]Texts `json:"i18n,omitempty"`
+}
+
+// In devuelve el servicio con el motivo para la persona en lang.
+func (u Unavailable) In(lang string) Unavailable {
+	if t, ok := textsFor(u.I18n, lang); ok {
+		u.Reason = pick(u.Reason, t.Reason)
+	}
+	return u
 }
 
 //go:embed catalog.json

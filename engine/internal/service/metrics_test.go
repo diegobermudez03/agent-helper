@@ -83,7 +83,7 @@ func TestMetricsTwoSites(t *testing.T) {
 	if paid.Site != "gemini" || !paid.Paid || paid.Tasks != 1 || paid.Messages != 1 {
 		t.Fatalf("gemini pago = %+v", paid)
 	}
-	for _, want := range []string{"| chatgpt | gratis | 2 | 2 | 6 | 3.0 | 1 |", "| gemini | pago | 1 | 1 | 1 |", "1 (no_json 1)", "chatgpt → gemini", "1/1"} {
+	for _, want := range []string{"| chatgpt | free | 2 | 2 | 6 | 3.0 | 1 |", "| gemini | paid | 1 | 1 | 1 |", "1 (no_json 1)", "chatgpt → gemini", "1/1"} {
 		if !strings.Contains(m.Text, want) {
 			t.Errorf("text lacks %q:\n%s", want, m.Text)
 		}

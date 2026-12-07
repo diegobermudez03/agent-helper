@@ -44,7 +44,8 @@ func TestAttachmentsOverAPI(t *testing.T) {
 		filepath.Join(docs, "notas.txt"), filepath.Join(h.project, "main.go"), filepath.Join(h.home, ".ssh", "id_ed25519"), filepath.Join(docs, "enlace.txt"),
 	}}, &chk)
 	if len(chk.Files) != 4 || chk.Files[0].Shown != "@attached/notas.txt" || chk.Files[0].Size != 11 || chk.Files[0].Kind != "text file" ||
-		!chk.Files[1].InFolder || chk.Files[1].Shown != "main.go" || chk.Files[2].Error == "" || !strings.Contains(chk.Files[3].Error, "enlace") {
+		!chk.Files[1].InFolder || chk.Files[1].Shown != "main.go" || chk.Files[2].ErrorCode != "private" ||
+		chk.Files[3].ErrorCode != "symlink" || chk.Files[3].ErrorParams["name"] != "enlace.txt" || !strings.Contains(chk.Files[3].Error, "shortcut") {
 		t.Fatalf("check = %+v", chk.Files)
 	}
 	var list api.AttachmentsResult

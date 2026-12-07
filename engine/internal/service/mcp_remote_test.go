@@ -83,7 +83,8 @@ func TestRemoteMCPSignIn(t *testing.T) {
 	if got := h.mcpServer(s.ID); !got.AuthPending {
 		t.Fatalf("not pending %+v", got)
 	}
-	if page := signIn(t, conn.AuthURL); !strings.Contains(page, `data-ok="true"`) || !strings.Contains(page, "notas") {
+	// Sin idioma comunicado por el panel, la página va en inglés (ADR-0048).
+	if page := signIn(t, conn.AuthURL); !strings.Contains(page, `data-ok="true"`) || !strings.Contains(page, "Done: notas is connected") || !strings.Contains(page, `lang="en"`) {
 		t.Fatalf("callback page %s", page)
 	}
 	got := h.mcpServer(s.ID)
@@ -187,6 +188,16 @@ func TestRemoteMCPSignInDenied(t *testing.T) {
 	srv := &mcptest.Server{Tools: &mcptest.Tools{Name: "r"}, Auth: auth}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
+	lang := "es"
+	var set api.Settings
+	h.must(api.MethodSettingsUpdate, api.UpdateSettingsParams{UILanguage: &lang}, &set)
+	if set.UILanguage != "es" {
+		t.Fatalf("settings %+v", set)
+	}
+	bad := "de"
+	if err := h.call(api.MethodSettingsUpdate, api.UpdateSettingsParams{UILanguage: &bad}, nil); code(err) != api.CodeInvalid {
+		t.Fatalf("unknown language: %v", err)
+	}
 	var s api.MCPServer
 	h.must(api.MethodMCPSave, api.SaveMCPParams{Name: "r", Transport: "http", URL: ts.URL + "/mcp"}, &s)
 	var conn api.MCPConnectResult
@@ -198,7 +209,9 @@ func TestRemoteMCPSignInDenied(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(b), `data-ok="false"`) || !strings.Contains(string(b), "access_denied") {
+	// En el idioma que comunicó el panel antes de conectar.
+	if !strings.Contains(string(b), `data-ok="false"`) || !strings.Contains(string(b), "access_denied") ||
+		!strings.Contains(string(b), "No se pudo conectar r") || !strings.Contains(string(b), `lang="es"`) {
 		t.Fatalf("denied page %s", b)
 	}
 	got := h.mcpServer(s.ID)

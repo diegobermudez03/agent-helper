@@ -207,3 +207,29 @@ func TestUnavailable(t *testing.T) {
 		t.Fatalf("propose unavailable: %v", err)
 	}
 }
+
+// Cada entrada trae sus textos en los otros tres idiomas de la interfaz
+// (ADR-0048); el texto base es el español.
+func TestCatalogTranslations(t *testing.T) {
+	for _, e := range Builtin() {
+		for _, lang := range []string{"en", "pt_BR", "fr"} {
+			tr := e.I18n[lang]
+			if tr.Summary == "" || tr.Sees == "" || (e.TokenHint != "") != (tr.TokenHint != "") {
+				t.Errorf("%s: missing %s texts: %+v", e.Name, lang, tr)
+			}
+			if got := e.In(lang); got.Summary != tr.Summary || got.Sees != tr.Sees {
+				t.Errorf("%s.In(%s) = %q", e.Name, lang, got.Summary)
+			}
+		}
+		if got := e.In("es"); got.Summary != e.Summary {
+			t.Errorf("%s.In(es) = %q, want the base text", e.Name, got.Summary)
+		}
+	}
+	for _, u := range BuiltinUnavailable() {
+		for _, lang := range []string{"en", "pt_BR", "fr"} {
+			if u.I18n[lang].Reason == "" || u.In(lang).Reason != u.I18n[lang].Reason {
+				t.Errorf("unavailable %s: missing %s reason", u.Name, lang)
+			}
+		}
+	}
+}

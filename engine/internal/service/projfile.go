@@ -231,7 +231,7 @@ func (s *Service) uploadChat(_ context.Context, p api.UploadParams) (api.UploadR
 	}
 	if len(x.data)+len(chunk) > projfile.MaxFileBytes {
 		s.xfers.drop(id)
-		return api.UploadResult{}, invalid("El archivo es demasiado grande: el máximo es %d MB.", projfile.MaxFileBytes>>20)
+		return api.UploadResult{}, invalidFor("import_too_large", map[string]any{"max_mb": projfile.MaxFileBytes >> 20}, "the file is too large: the maximum is %d MB", projfile.MaxFileBytes>>20)
 	}
 	x.data = append(x.data, chunk...)
 	out := api.UploadResult{TransferID: id, Size: len(x.data)}
@@ -247,24 +247,24 @@ func (s *Service) uploadChat(_ context.Context, p api.UploadParams) (api.UploadR
 	x.archive, x.data = a, nil
 	if len(a.Chats) == 0 {
 		s.xfers.drop(id)
-		return api.UploadResult{}, invalid("Este archivo no trae ningún chat que importar.")
+		return api.UploadResult{}, invalidFor("import_empty", nil, "this file has no chat to import")
 	}
 	out.Preview = &api.ImportPreview{Name: a.Manifest.Name, AppVersion: a.Manifest.AppVersion, ExportedAt: a.Manifest.ExportedAt,
 		Chats: len(a.Chats), Runs: len(a.Runs), Memory: a.Chats[0].Memory}
 	return out, nil
 }
 
-// importError dice al usuario, en español, por qué no se puede importar.
+// importError dice por qué no se puede importar (el panel lo traduce por su motivo).
 func importError(err error) error {
 	switch {
 	case errors.Is(err, projfile.ErrNewer):
-		return invalid("Este chat se exportó con una versión más nueva de Agent Helper. Actualiza Agent Helper para importarlo.")
+		return invalidFor("import_newer", nil, "this chat was exported with a newer version of Agent Helper")
 	case errors.Is(err, projfile.ErrTooLarge):
-		return invalid("El archivo es demasiado grande para importarlo.")
+		return invalidFor("import_too_large_content", nil, "the file is too large to import")
 	case errors.Is(err, projfile.ErrDamaged):
-		return invalid("El archivo está dañado y no se puede importar.")
+		return invalidFor("import_damaged", nil, "the file is damaged and cannot be imported")
 	default:
-		return invalid("Este archivo no es un chat exportado de Agent Helper.")
+		return invalidFor("import_not_chat", nil, "this file is not a chat exported from Agent Helper")
 	}
 }
 
@@ -297,7 +297,8 @@ func (s *Service) importChats(ctx context.Context, p api.ImportParams) (api.Impo
 	}()
 	for _, c := range a.Chats {
 		if len(c.Memory) > maxMemoryBytes {
-			return api.ImportResult{}, invalid("La memoria del chat %q es demasiado larga (%d bytes; el máximo es %d).", c.Title, len(c.Memory), maxMemoryBytes)
+			return api.ImportResult{}, invalidFor("import_memory_too_long", map[string]any{"title": c.Title, "bytes": len(c.Memory), "max": maxMemoryBytes},
+				"the memory of chat %q is too long (%d bytes; the maximum is %d)", c.Title, len(c.Memory), maxMemoryBytes)
 		}
 		title := c.Title
 		if strings.TrimSpace(p.Name) != "" {

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/diegobermudez03/agent-helper/engine/ipc"
 	"io"
 	"os"
 	"path/filepath"
@@ -241,23 +243,25 @@ func TestImportRejectsBadFiles(t *testing.T) {
 		data []byte
 		want string
 	}{
-		{"texto", []byte("hola"), "no es un chat"},
-		{"zip ajeno", withEntries(map[string]string{"a.txt": "x"}), "no es un chat"},
-		{"otro formato", withEntries(map[string]string{"manifest.json": `{"format":"otro","version":1}`}), "no es un chat"},
-		{"versión nueva", withEntries(map[string]string{"manifest.json": manifest(projfile.Version + 1), "project.json": "{}"}), "versión más nueva"},
-		{"sin contenido", withEntries(map[string]string{"manifest.json": manifest(1)}), "dañado"},
-		{"json roto", withEntries(map[string]string{"manifest.json": manifest(1), "project.json": `{"project":`}), "dañado"},
-		{"sin chats", withEntries(map[string]string{"manifest.json": manifest(2), "project.json": `{"chats":[],"runs":[]}`}), "dañado"},
+		{"texto", []byte("hola"), "import_not_chat"},
+		{"zip ajeno", withEntries(map[string]string{"a.txt": "x"}), "import_not_chat"},
+		{"otro formato", withEntries(map[string]string{"manifest.json": `{"format":"otro","version":1}`}), "import_not_chat"},
+		{"versión nueva", withEntries(map[string]string{"manifest.json": manifest(projfile.Version + 1), "project.json": "{}"}), "import_newer"},
+		{"sin contenido", withEntries(map[string]string{"manifest.json": manifest(1)}), "import_damaged"},
+		{"json roto", withEntries(map[string]string{"manifest.json": manifest(1), "project.json": `{"project":`}), "import_damaged"},
+		{"sin chats", withEntries(map[string]string{"manifest.json": manifest(2), "project.json": `{"chats":[],"runs":[]}`}), "import_damaged"},
 		{"chat desconocido", withEntries(map[string]string{"manifest.json": manifest(1),
-			"project.json": `{"project":{"name":"x"},"chats":[],"runs":[{"ref":"r1","chat":"c9","state":"completed","steps":[],"actions":[],"events":[]}]}`}), "dañado"},
+			"project.json": `{"project":{"name":"x"},"chats":[],"runs":[{"ref":"r1","chat":"c9","state":"completed","steps":[],"actions":[],"events":[]}]}`}), "import_damaged"},
 		{"acción sin paso", withEntries(map[string]string{"manifest.json": manifest(2),
-			"project.json": `{"chats":[{"ref":"c1","title":"x","provider":"script:final"}],"runs":[{"ref":"r1","chat":"c1","state":"completed","steps":[],"actions":[{"step":1,"idx":0,"tool":"read_file","state":"done"}],"events":[]}]}`}), "dañado"},
-		{"cortado", good[:len(good)/2], "no es un chat"},
+			"project.json": `{"chats":[{"ref":"c1","title":"x","provider":"script:final"}],"runs":[{"ref":"r1","chat":"c1","state":"completed","steps":[],"actions":[{"step":1,"idx":0,"tool":"read_file","state":"done"}],"events":[]}]}`}), "import_damaged"},
+		{"cortado", good[:len(good)/2], "import_not_chat"},
 	}
 	for _, tc := range cases {
 		_, err := h.upload(tc.data, 1)
-		if code(err) != api.CodeInvalid || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v (want %q)", tc.name, err, tc.want)
+		// El panel lo dice en el idioma de la persona por su motivo (ADR-0048).
+		var ie *ipc.Error
+		if code(err) != api.CodeInvalid || !errors.As(err, &ie) || ie.Reason != tc.want {
+			t.Errorf("%s: %v (want reason %q)", tc.name, err, tc.want)
 		}
 	}
 	var list api.ChatsResult

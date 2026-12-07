@@ -10,21 +10,21 @@ import (
 func TestLine(t *testing.T) {
 	r := Redactor{Home: []string{"/Users/maria.perez"}, User: "maria.perez", Secrets: []string{"s3cr3t-valor-del-conector", "1"}, Names: []string{"notas"}}
 	cases := []struct{ in, want string }{
-		{`run abc stopped: open /Users/maria.perez/Documents/Banco/extracto.pdf: permission denied`, `run abc stopped: open <ruta>: permission denied`},
-		{`mcp notas: secret TOKEN: s3cr3t-valor-del-conector not found`, `mcp <conector>: secret TOKEN: <secreto> not found`},
+		{`run abc stopped: open /Users/maria.perez/Documents/Banco/extracto.pdf: permission denied`, `run abc stopped: open <path>: permission denied`},
+		{`mcp notas: secret TOKEN: s3cr3t-valor-del-conector not found`, `mcp <connector>: secret TOKEN: <secret> not found`},
 		{`ipc: read: connection reset (peer uid 501, err <nil>)`, `ipc: read: connection reset (peer uid 501, err <nil>)`},
-		{`agentd-host: start pid 12 origin "chrome-extension://hnpd/"`, `agentd-host: start pid 12 origin "<texto>"`},
-		{`run 1: invalid reply: 'quiero que borres el informe de Ana'`, `run 1: invalid reply: '<texto>'`},
+		{`agentd-host: start pid 12 origin "chrome-extension://hnpd/"`, `agentd-host: start pid 12 origin "<text>"`},
+		{`run 1: invalid reply: 'quiero que borres el informe de Ana'`, `run 1: invalid reply: '<text>'`},
 		{`http: GET https://user:pw@api.example.com/v1/items?key=abc failed`, `http: GET https://api.example.com/… failed`},
 		{`http: GET https://example.com failed`, `http: GET https://example.com failed`},
-		{`send to maria@example.com failed`, `send to <correo> failed`},
-		{`auth failed: Authorization: Bearer abcdefghijklmnop`, `auth failed: Authorization: <secreto> <secreto>`},
-		{`using key sk-proj-ABCDEFGHIJKLMNOPQRSTUV`, `using key <secreto>`},
-		{`token=xyz123 rejected`, `token=<secreto> rejected`},
-		{`C:\Users\maria\Desktop\nota.txt cannot be read`, `<ruta> cannot be read`},
-		{`~/Desktop/x.txt missing; and/or 1/2 kept`, `<ruta> missing; and/or 1/2 kept`},
-		{`account Maria.Perez locked`, `account <usuario> locked`},
-		{`hash 0123456789abcdef0123456789abcdef0123456789 bad`, `hash <secreto> bad`},
+		{`send to maria@example.com failed`, `send to <email> failed`},
+		{`auth failed: Authorization: Bearer abcdefghijklmnop`, `auth failed: Authorization: <secret> <secret>`},
+		{`using key sk-proj-ABCDEFGHIJKLMNOPQRSTUV`, `using key <secret>`},
+		{`token=xyz123 rejected`, `token=<secret> rejected`},
+		{`C:\Users\maria\Desktop\nota.txt cannot be read`, `<path> cannot be read`},
+		{`~/Desktop/x.txt missing; and/or 1/2 kept`, `<path> missing; and/or 1/2 kept`},
+		{`account Maria.Perez locked`, `account <user> locked`},
+		{`hash 0123456789abcdef0123456789abcdef0123456789 bad`, `hash <secret> bad`},
 	}
 	for _, c := range cases {
 		if got := r.Line(c.in); got != c.want {
@@ -54,7 +54,7 @@ func TestErrors(t *testing.T) {
 		t.Fatalf("got %d lines, want %d", len(lines), maxLines)
 	}
 	last := lines[len(lines)-1]
-	if last != `agentd: run z stopped: write <ruta>: "<texto>" denied` {
+	if last != `agentd: run z stopped: write <path>: "<text>" denied` {
 		t.Errorf("last line = %q", last)
 	}
 	for _, l := range lines {

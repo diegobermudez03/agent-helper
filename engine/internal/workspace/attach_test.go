@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,11 +152,16 @@ func TestCheckAttachment(t *testing.T) {
 		}
 		return c
 	}
+	// El motivo viaja como código (el panel lo traduce, ADR-0048).
 	bad := func(p, want string) {
 		t.Helper()
 		_, err := CheckAttachment(p, proj, home)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s: err = %v, want %q", p, err, want)
+		var ae *AttachError
+		if !errors.As(err, &ae) || ae.Code != want {
+			t.Fatalf("%s: err = %v, want code %q", p, err, want)
+		}
+		if want != "bad_path" && ae.Name != filepath.Base(p) {
+			t.Fatalf("%s: name %q", p, ae.Name)
 		}
 	}
 	if c := ok(filepath.Join(home, "Downloads", "tesis.pdf")); c.InProject || c.Size != 4 {
@@ -171,14 +177,14 @@ func TestCheckAttachment(t *testing.T) {
 	if c := ok(filepath.Join(base, "dl", "tesis.pdf")); c.Path != filepath.Join(realPath(home), "Downloads", "tesis.pdf") {
 		t.Fatalf("resolved %q", c.Path)
 	}
-	bad(filepath.Join(home, "Downloads", "server.key"), "claves")
-	bad(filepath.Join(home, ".aws", "credentials"), "claves")
-	bad(filepath.Join(home, ".config", "app.json"), "claves")
-	bad(filepath.Join(home, "Library", "Cookies", "c.txt"), "claves")
-	bad(filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs", ".env"), "claves")
-	bad(filepath.Join(home, "enlace.pdf"), "enlace")
-	bad(filepath.Join(home, "Downloads"), "carpeta")
-	bad(filepath.Join(home, "Downloads", "nada.pdf"), "ya no existe")
-	bad("Downloads/tesis.pdf", "no es válida")
-	bad(filepath.Join(home, "Downloads", "a\nb.pdf"), "no es válida")
+	bad(filepath.Join(home, "Downloads", "server.key"), "private")
+	bad(filepath.Join(home, ".aws", "credentials"), "private")
+	bad(filepath.Join(home, ".config", "app.json"), "private")
+	bad(filepath.Join(home, "Library", "Cookies", "c.txt"), "private")
+	bad(filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs", ".env"), "private")
+	bad(filepath.Join(home, "enlace.pdf"), "symlink")
+	bad(filepath.Join(home, "Downloads"), "is_dir")
+	bad(filepath.Join(home, "Downloads", "nada.pdf"), "gone")
+	bad("Downloads/tesis.pdf", "bad_path")
+	bad(filepath.Join(home, "Downloads", "a\nb.pdf"), "bad_path")
 }

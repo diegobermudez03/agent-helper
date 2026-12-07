@@ -21,12 +21,12 @@ import (
 
 // Marcas que reemplazan lo que se quita.
 const (
-	MarkSecret = "<secreto>"
-	MarkPath   = "<ruta>"
-	MarkUser   = "<usuario>"
-	MarkEmail  = "<correo>"
-	MarkText   = "<texto>"
-	MarkName   = "<conector>"
+	MarkSecret = "<secret>"
+	MarkPath   = "<path>"
+	MarkUser   = "<user>"
+	MarkEmail  = "<email>"
+	MarkText   = "<text>"
+	MarkName   = "<connector>"
 )
 
 // Redactor quita de un texto lo que no puede salir en un informe.

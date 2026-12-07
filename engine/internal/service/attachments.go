@@ -100,6 +100,10 @@ func (s *Service) checkFiles(ctx context.Context, p api.CheckFilesParams) (api.C
 		ck, err := workspace.CheckAttachment(path, s.chatDir(c), s.cfg.Home)
 		if err != nil {
 			fc.Error = err.Error()
+			var ae *workspace.AttachError
+			if errors.As(err, &ae) {
+				fc.ErrorCode, fc.ErrorParams = ae.Code, map[string]string{"name": ae.Name}
+			}
 			out.Files = append(out.Files, fc)
 			continue
 		}
@@ -134,6 +138,10 @@ func (s *Service) attachFiles(ctx context.Context, ch store.Chat, paths []string
 	for _, p := range paths {
 		c, err := workspace.CheckAttachment(p, s.chatDir(ch), s.cfg.Home)
 		if err != nil {
+			var ae *workspace.AttachError
+			if errors.As(err, &ae) {
+				return "", undo, invalidFor("attach_"+ae.Code, map[string]any{"name": ae.Name}, "%v", err)
+			}
 			return "", undo, invalid("%v", err)
 		}
 		checks = append(checks, c)

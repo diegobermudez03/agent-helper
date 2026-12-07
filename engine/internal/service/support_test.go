@@ -141,7 +141,7 @@ func TestSupportReportPrivacy(t *testing.T) {
 			t.Errorf("report contains %q:\n%s", leak, all)
 		}
 	}
-	for _, want := range []string{"launch failed: open <ruta>: permission denied", "<ruta>", "<secreto>", "<conector>", "connection refused"} {
+	for _, want := range []string{"launch failed: open <path>: permission denied", "<path>", "<secret>", "<connector>", "connection refused"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("report lacks %q:\n%s", want, all)
 		}

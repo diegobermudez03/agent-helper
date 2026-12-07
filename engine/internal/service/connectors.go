@@ -376,12 +376,37 @@ func (s *Service) connectorLiveView(a store.Action, out *api.Action) {
 	c.Phase, c.AuthURL, c.AuthServer = l.phase, l.authURL, l.authServer
 }
 
+// uiLanguage es el idioma de la interfaz que comunicó el panel (vacío:
+// inglés), para los textos que el motor elige por la persona (ADR-0048).
+func (s *Service) uiLanguage(ctx context.Context) string {
+	lang, _ := s.cfg.Store.UILanguage(ctx)
+	return lang
+}
+
+// localizeConnector pone en el idioma de la interfaz los textos de una
+// propuesta de conector que sale del catálogo revisado.
+func (s *Service) localizeConnector(ctx context.Context, c *api.Connector) {
+	if c == nil || c.Source != "catalog" {
+		return
+	}
+	for _, e := range s.connectors.Catalog() {
+		if e.Name == c.SourceID {
+			e = e.In(s.uiLanguage(ctx))
+			c.Summary, c.Sees = e.Summary, e.Sees
+			return
+		}
+	}
+}
+
 func (s *Service) mcpCatalogList(ctx context.Context, _ struct{}) (api.MCPCatalogResult, error) {
 	out := api.MCPCatalogResult{Entries: []api.CatalogEntry{}, Unavailable: []api.CatalogUnavailable{}}
+	lang := s.uiLanguage(ctx)
 	for _, u := range s.connectors.Unavailable() {
+		u = u.In(lang)
 		out.Unavailable = append(out.Unavailable, api.CatalogUnavailable{Name: u.Name, Title: u.Title, Publisher: u.Publisher, Reason: u.Reason, Docs: u.Docs})
 	}
 	for _, e := range s.connectors.Catalog() {
+		e = e.In(lang)
 		out.Entries = append(out.Entries, api.CatalogEntry{Name: e.Name, Title: e.Title, Publisher: e.Publisher, Summary: e.Summary,
 			Sees: e.Sees, Docs: e.Docs, Kind: e.Kind, Transport: e.Transport, URL: e.URL, Command: e.Command, Args: e.Args,
 			Needs: e.Needs, TokenHeader: e.TokenHeader, TokenHint: e.TokenHint})

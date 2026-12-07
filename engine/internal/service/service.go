@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/diegobermudez03/agent-helper/engine/internal/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -436,11 +437,24 @@ func handle[P, R any](fn func(context.Context, P) (R, error)) ipc.Handler {
 	}
 }
 
-type invalidError struct{ msg string }
+// invalidError es un error de parámetros. msg va en inglés; reason y params
+// dejan que el panel lo diga en el idioma de la persona (ADR-0048).
+type invalidError struct {
+	msg    string
+	reason string
+	params map[string]any
+}
 
 func (e *invalidError) Error() string { return e.msg }
 
-func invalid(format string, args ...any) error { return &invalidError{fmt.Sprintf(format, args...)} }
+func invalid(format string, args ...any) error {
+	return &invalidError{msg: fmt.Sprintf(format, args...)}
+}
+
+// invalidFor es invalid con un motivo que el panel sabe traducir.
+func invalidFor(reason string, params map[string]any, format string, args ...any) error {
+	return &invalidError{msg: fmt.Sprintf(format, args...), reason: reason, params: params}
+}
 
 func toIPC(err error) error {
 	var ie *ipc.Error
@@ -469,7 +483,11 @@ func toIPC(err error) error {
 	if code == "" {
 		return err // ipc lo informa como internal
 	}
-	return &ipc.Error{Code: code, Message: err.Error()}
+	out := &ipc.Error{Code: code, Message: err.Error()}
+	if inv != nil {
+		out.Reason, out.Params = inv.reason, inv.params
+	}
+	return out
 }
 
 // --- proveedores, proyectos y chats -----------------------------------------
@@ -744,7 +762,11 @@ func (s *Service) setMemory(ctx context.Context, p api.SetMemoryParams) (api.Cha
 
 func (s *Service) settings(ctx context.Context, _ struct{}) (api.Settings, error) {
 	mode, err := s.cfg.Store.GlobalPermissionMode(ctx)
-	return api.Settings{PermissionMode: string(mode)}, err
+	if err != nil {
+		return api.Settings{}, err
+	}
+	lang, err := s.cfg.Store.UILanguage(ctx)
+	return api.Settings{PermissionMode: string(mode), UILanguage: lang}, err
 }
 
 func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams) (api.Settings, error) {
@@ -757,6 +779,14 @@ func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams
 			return api.Settings{}, err
 		}
 		s.cfg.Logf("global permission mode %s", mode)
+	}
+	if p.UILanguage != nil {
+		if !i18n.Valid(*p.UILanguage) {
+			return api.Settings{}, invalid("unknown interface language %q", *p.UILanguage)
+		}
+		if err := s.cfg.Store.SetUILanguage(ctx, *p.UILanguage); err != nil {
+			return api.Settings{}, err
+		}
 	}
 	return s.settings(ctx, struct{}{})
 }
@@ -1029,6 +1059,9 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	for _, a := range acts {
 		v := actionOut(a)
 		s.connectorLiveView(a, &v)
+		if v.Effect != nil {
+			s.localizeConnector(ctx, v.Effect.Connector)
+		}
 		if a.State == store.ActionStarted {
 			v.Progress = s.progressOf(a.ID)
 		}

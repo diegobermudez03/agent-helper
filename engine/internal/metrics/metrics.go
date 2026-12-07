@@ -155,12 +155,13 @@ func reasonCode(reason string) string {
 }
 
 // Text escribe el resumen como tablas Markdown: una fila por tarea y una
-// por sitio y plan.
+// por sitio y plan. Etiquetas fijas en inglés (ADR-0048): se comparan entre
+// personas y se pegan en informes.
 func Text(m api.Metrics) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Métricas de Agent Helper · motor %s · protocolo %d\n\n", m.Engine, m.Protocol)
-	fmt.Fprintf(&b, "Totales por sitio y plan (%d tareas)\n\n", len(m.Tasks))
-	b.WriteString("| Sitio | Plan | Tareas | Completadas | Mensajes | Msj/tarea | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Reenvíos | Traspasos | Acciones | Aprobaciones pedidas/rechazadas (pausas) | Tiempo activo |\n")
+	fmt.Fprintf(&b, "Agent Helper metrics · engine %s · protocol %d\n\n", m.Engine, m.Protocol)
+	fmt.Fprintf(&b, "Totals by site and plan (%d tasks)\n\n", len(m.Tasks))
+	b.WriteString("| Site | Plan | Tasks | Completed | Messages | Msg/task | Too long | KB sent | KB received | Format errors | Memory reminders | Notes | Resends | Handoffs | Actions | Approvals asked/rejected (pauses) | Active time |\n")
 	b.WriteString("|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---|---:|\n")
 	for _, t := range m.Totals {
 		per := "-"
@@ -171,8 +172,8 @@ func Text(m api.Metrics) string {
 			t.Site, plan(t.Web, t.Paid), t.Tasks, t.Completed, t.Messages, per, t.TooLong, kb(t.SentBytes), kb(t.ReplyBytes),
 			counted(t.FormatErrors), t.MemoryReminders, t.Notes, t.Resends, counted(t.Handoffs), t.Actions, t.ApprovalsAsked, t.ApprovalsRejected, t.ApprovalStops, dur(t.ActiveMs))
 	}
-	b.WriteString("\nTareas\n\n")
-	b.WriteString("| Tarea | Inicio | Sitio | Plan | Resultado | Mensajes | Rechazos por largo | KB enviados | KB recibidos | Errores de formato | Recordatorios de memoria | Notas | Reenvíos | Traspasos | Acciones | Aprobaciones pedidas/rechazadas (pausas) | Tiempo activo |\n")
+	b.WriteString("\nTasks\n\n")
+	b.WriteString("| Task | Start | Site | Plan | Result | Messages | Too long | KB sent | KB received | Format errors | Memory reminders | Notes | Resends | Handoffs | Actions | Approvals asked/rejected (pauses) | Active time |\n")
 	b.WriteString("|---|---|---|---|---|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---|---:|\n")
 	for _, t := range m.Tasks {
 		result := t.Result
@@ -192,9 +193,9 @@ func plan(web, paid bool) string {
 		return "-"
 	}
 	if paid {
-		return "pago"
+		return "paid"
 	}
-	return "gratis"
+	return "free"
 }
 
 func kb(n int64) string { return fmt.Sprintf("%.1f", float64(n)/1024) }

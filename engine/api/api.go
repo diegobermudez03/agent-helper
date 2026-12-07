@@ -341,15 +341,20 @@ type RenameChatParams struct {
 }
 
 // Settings son los ajustes globales (settings.get, settings.update).
-// PermissionMode es el modo de los chats sin modo propio.
+// PermissionMode es el modo de los chats sin modo propio. UILanguage es el
+// idioma de la interfaz que comunica el panel (en, es, pt_BR o fr; vacío si
+// nunca lo hizo): el motor lo usa en lo poco que muestra por su cuenta
+// (ADR-0048).
 type Settings struct {
 	PermissionMode string `json:"permission_mode"`
+	UILanguage     string `json:"ui_language"`
 }
 
 // UpdateSettingsParams son los parámetros de settings.update. Los campos
 // ausentes no cambian.
 type UpdateSettingsParams struct {
 	PermissionMode *string `json:"permission_mode,omitempty"`
+	UILanguage     *string `json:"ui_language,omitempty"`
 }
 
 // MemorySection es una sección de la memoria del chat. UpdatedAt es
@@ -385,8 +390,9 @@ type CheckFilesParams struct {
 }
 
 // FileCheck es un archivo elegido para adjuntar; Path es la ruta tal como se
-// pidió (la que hay que mandar a runs.start). Error no vacío (en español,
-// para el usuario): no se puede adjuntar. Si no, Shown es la ruta con la que
+// pidió (la que hay que mandar a runs.start). Error no vacío (en inglés;
+// el panel lo muestra por ErrorCode con ErrorParams, ADR-0048): no se puede
+// adjuntar. Si no, Shown es la ruta con la que
 // lo verá la IA: relativa si está dentro de la carpeta del chat (InFolder)
 // o "@attached/<nombre>" si está fuera.
 type FileCheck struct {
@@ -397,6 +403,10 @@ type FileCheck struct {
 	InFolder bool   `json:"in_folder,omitempty"`
 	Shown    string `json:"shown,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// ErrorCode: bad_path, no_folder, gone, unreadable, symlink, is_dir,
+	// not_regular, private o bad_name; ErrorParams lleva name.
+	ErrorCode   string            `json:"error_code,omitempty"`
+	ErrorParams map[string]string `json:"error_params,omitempty"`
 }
 
 // CheckFilesResult responde a chats.check_files, en el orden pedido.

@@ -146,14 +146,19 @@ type AttachmentCheck struct {
 	Size      int64
 }
 
-// AttachError es un adjunto rechazado. Message está en español: lo lee el
-// usuario en el panel.
-type AttachError struct{ Message string }
+// AttachError es un adjunto rechazado. Message va en inglés (registros); el
+// panel lo muestra en el idioma de la persona por Code, con Name (el nombre
+// del archivo) como parámetro (ADR-0048).
+type AttachError struct {
+	Code    string
+	Name    string
+	Message string
+}
 
 func (e *AttachError) Error() string { return e.Message }
 
-func attachErr(format string, args ...any) error {
-	return &AttachError{Message: fmt.Sprintf(format, args...)}
+func attachErr(code, name, format string, args ...any) error {
+	return &AttachError{Code: code, Name: name, Message: fmt.Sprintf(format, args...)}
 }
 
 // CheckAttachment decide si el archivo p (absoluto, elegido por el usuario)
@@ -165,30 +170,30 @@ func attachErr(format string, args ...any) error {
 // otros servicios en la nube dentro de ~/Library.
 func CheckAttachment(p, projectRoot, home string) (AttachmentCheck, error) {
 	if p == "" || !filepath.IsAbs(p) || strings.ContainsAny(p, "\x00\n\r") || len(p) > 4096 {
-		return AttachmentCheck{}, attachErr("la ruta del archivo no es válida")
+		return AttachmentCheck{}, attachErr("bad_path", "", "the file path is not valid")
 	}
 	p = filepath.Clean(p)
 	base := filepath.Base(p)
 	dir, err := filepath.EvalSymlinks(filepath.Dir(p))
 	if err != nil {
-		return AttachmentCheck{}, attachErr("no se encuentra la carpeta de %s", base)
+		return AttachmentCheck{}, attachErr("no_folder", base, "the folder of %s cannot be found", base)
 	}
 	full := filepath.Join(dir, base)
 	info, err := os.Lstat(full)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return AttachmentCheck{}, attachErr("%s ya no existe", base)
+		return AttachmentCheck{}, attachErr("gone", base, "%s no longer exists", base)
 	case err != nil:
-		return AttachmentCheck{}, attachErr("no se puede leer %s", base)
+		return AttachmentCheck{}, attachErr("unreadable", base, "%s cannot be read", base)
 	case info.Mode()&fs.ModeSymlink != 0:
-		return AttachmentCheck{}, attachErr("%s es un acceso directo (enlace); adjunta el archivo original", base)
+		return AttachmentCheck{}, attachErr("symlink", base, "%s is a shortcut (link); attach the original file", base)
 	case info.IsDir():
-		return AttachmentCheck{}, attachErr("%s es una carpeta; adjunta archivos", base)
+		return AttachmentCheck{}, attachErr("is_dir", base, "%s is a folder; attach files", base)
 	case !info.Mode().IsRegular():
-		return AttachmentCheck{}, attachErr("%s no es un archivo normal", base)
+		return AttachmentCheck{}, attachErr("not_regular", base, "%s is not a regular file", base)
 	}
 	if secretPath(full, home) {
-		return AttachmentCheck{}, attachErr("%s guarda claves, contraseñas o datos privados de aplicaciones y no se puede adjuntar", base)
+		return AttachmentCheck{}, attachErr("private", base, "%s holds keys, passwords or private app data and cannot be attached", base)
 	}
 	out := AttachmentCheck{Path: full, Size: info.Size()}
 	if projectRoot != "" {
@@ -198,7 +203,7 @@ func CheckAttachment(p, projectRoot, home string) (AttachmentCheck, error) {
 		}
 	}
 	if !out.InProject && !validAttachName(base) {
-		return AttachmentCheck{}, attachErr("el nombre de %s es demasiado largo o tiene caracteres que no se pueden usar", base)
+		return AttachmentCheck{}, attachErr("bad_name", base, "the name of %s is too long or has characters that cannot be used", base)
 	}
 	return out, nil
 }
