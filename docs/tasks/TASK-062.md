@@ -2,7 +2,7 @@
 
 - Estado: Pendiente
 - Fase: F3-X
-- Depende de: —
+- Depende de: TASK-072
 - Modelo sugerido: Opus, esfuerzo alto
 
 ## Objetivo
@@ -14,12 +14,13 @@ Que el panel se lea como un chat con un asistente y no como un formulario con un
 - **`docs/DESIGN.md`** antes de tocar código: para quién es y qué hace en el panel (operar una tarea, no leer un panel de control), escala tipográfica (cuatro tamaños, dos pesos, mínimo 12 px), color (neutros, un acento propio usado solo para la acción principal y el estado activo, colores de estado), radios (controles y tarjetas), espaciado en rejilla de 4 px, estados de cada componente (reposo, foco, activo, desactivado, cargando, error, vacío) y la lista de cosas que no se hacen: degradados, brillos, vidrio, emojis como iconos, insignias decorativas, movimiento en bucle que no indique actividad real, tarjetas dentro de tarjetas, texto en mayúsculas con espaciado.
 - **Estructura**:
   - Cabecera de una línea: proyecto y carpeta en un solo control que abre el detalle (cambiar carpeta, memoria, exportar).
-  - Vistas: Chat, Historial, Conectores, Ajustes. Ajustes reúne Permisos, Envío, Entorno (Python, Node, versiones) y Ayuda; salen del pie.
+  - Vistas: Chat, Historial, Conectores, Ajustes. Ajustes reúne Permisos, Envío, Entorno (Python, Node, versiones), Idioma, Licencia y Ayuda; salen del pie.
   - Pie: solo el cuadro de texto, adjuntar y enviar. El cupo del chat aparece cuando importa (cerca del límite o al empezar).
   - Avisos de estado (modo automático, sin preguntar, datos del sitio) como una línea con "ver detalle", no bloques apilados.
   - La acción que espera al usuario (aprobar, enviar al chat) queda siempre a la vista, pegada sobre el cuadro de texto, y el chat se desplaza por detrás.
 - **Una sola cola de "te toca"**: enviar al chat y aprobar una acción se presentan en el mismo lugar y con la misma forma, con texto que dice qué pasa al pulsar.
 - **Accesibilidad**: foco visible, orden de tabulación, nombres accesibles en botones de icono, contraste AA en los dos temas, objetivos de al menos 28 px de alto.
+- Idiomas (ADR-0048): `DESIGN.md` dice cómo se comportan los textos largos (el francés y el portugués suelen ocupar un 20–30 % más que el inglés): botones y líneas sin cortes ni desbordes; las capturas se revisan también en francés.
 - El controlador sigue en el script de contenido; el panel es solo vista (ADR-0019). Los atributos `data-*` que usan las pruebas se conservan o se actualizan con ellas.
 
 ## Criterios de aceptación

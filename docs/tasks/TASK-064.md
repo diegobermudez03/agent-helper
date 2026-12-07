@@ -2,7 +2,7 @@
 
 - Estado: Pendiente
 - Fase: F3-X
-- Depende de: TASK-062
+- Depende de: TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
 
 ## Objetivo
@@ -15,6 +15,7 @@ Que alguien que no sabe qué es un parche entienda qué está haciendo la IA y e
 - **Resumen en vivo**: una línea con lo que pasa ahora y cuántos mensajes lleva la tarea, en vez de la lista completa abierta.
 - **Entregables**: al terminar, "Archivos de esta tarea" con los creados y cambiados, cada uno con "Abrir" y "Mostrar en la carpeta" (los hace el host, como el diálogo de carpetas; nuevo `host.open_path` limitado a rutas que la tarea tocó dentro de las raíces del proyecto).
 - **Tarjetas de aprobación**: primero qué va a pasar en una frase ("Crear un archivo nuevo: notes.txt, 1 línea"), después el diff o el comando. Para un documento generado por un script, decir qué archivo va a aparecer si el comando lo nombra.
+- Los textos de los pasos (la tabla por herramienta) van en los cuatro catálogos (ADR-0048).
 - **Vista para quien sí programa**: un ajuste "Mostrar detalle técnico" deja los pasos como hoy.
 
 ## Criterios de aceptación

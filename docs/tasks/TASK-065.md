@@ -1,9 +1,11 @@
 # TASK-065: Distribución: Chrome Web Store e instalador firmado
 
-- Estado: Bloqueada (decisiones D9 y D6 de Juan Diego)
+- Estado: Sustituida (2026-12-07) por TASK-079 (instalador de macOS), TASK-080 (releases), TASK-081 (asistente de instalación) y TASK-084 (ficha de la tienda), según ADR-0047. Se conserva como historia.
 - Fase: F4
 - Depende de: D9 (cuenta de la Chrome Web Store), D6 (Apple Developer), D11 (nombre)
 - Modelo sugerido: Opus, esfuerzo medio
+
+> **Sustituida (ADR-0047):** ya no hay instalador firmado ni notarizado (D6: sin Apple Developer Program al inicio). La ficha no listada de la tienda sigue en TASK-084; el instalador de macOS con firma ad hoc y la prueba de viabilidad, en TASK-079; el aviso "falta el programa", en TASK-081.
 
 ## Objetivo
 

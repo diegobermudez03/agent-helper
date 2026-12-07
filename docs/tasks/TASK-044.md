@@ -1,13 +1,15 @@
 # TASK-044: Windows, canal del motor, host de Chrome, diálogos y llavero
 
 - Estado: Pendiente
-- Fase: F3-W (equipo Windows)
+- Fase: F4-W (equipo Windows; ADR-0049)
 - Depende de: TASK-043
 - Modelo sugerido: Opus, esfuerzo medio
 
 ## Objetivo
 
 ADR-0027: que la extensión hable con el motor en Windows como en macOS.
+
+> **Cambio 2026-12-07 (ADR-0047, ADR-0046):** el registro en HKCU para el público lo hace el instalador de Inno Setup (TASK-046); aquí queda `register-host.ps1` para desarrollo. El llavero de Windows guarda también la clave de la licencia (ADR-0046). `host.open_path` (TASK-064), si ya existe, se porta aquí.
 
 ## Alcance
 

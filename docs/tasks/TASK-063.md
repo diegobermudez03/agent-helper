@@ -2,7 +2,7 @@
 
 - Estado: Pendiente
 - Fase: F3-X
-- Depende de: TASK-062
+- Depende de: TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
 
 ## Objetivo
@@ -11,6 +11,7 @@ Que cada texto del panel se lea de un vistazo y diga qué hacer. Hoy los avisos 
 
 ## Alcance
 
+- **Idiomas** (ADR-0048): todo lo de esta ficha se hace en los cuatro catálogos; el vocabulario se fija por idioma.
 - **Vocabulario** en `docs/DESIGN.md`, una palabra por cosa: quién actúa en el equipo, quién responde en la pestaña, qué es una tarea, un paso, un mensaje, un proyecto, un conector. Se aplica en panel, indicador de la página, instalador, `LEEME.txt` y mensajes de error del motor que llegan al usuario.
 - **Avisos**: una frase con el efecto y la acción, y el detalle detrás de "ver detalle". El contenido legal del aviso de datos y de los modos con riesgo no se recorta: se reordena (primero qué pasa, luego cómo evitarlo).
 - **Botones**: dicen lo que hacen ("Enviar al chat", "Crear notes.txt", "Ejecutar el comando"), no "Aprobar" o "Aceptar" a secas.
@@ -21,7 +22,7 @@ Que cada texto del panel se lea de un vistazo y diga qué hacer. Hoy los avisos 
 ## Criterios de aceptación
 
 - [ ] Tabla de vocabulario en `DESIGN.md` y ninguna cadena del panel que la contradiga (búsqueda por las palabras descartadas).
-- [ ] Ningún aviso visible sin desplegar pasa de 30 palabras.
+- [ ] Ningún aviso visible sin desplegar pasa de 30 palabras, en ninguno de los cuatro idiomas.
 - [ ] Juan Diego revisa los textos con riesgo (datos, automático, sin preguntar) antes de cerrar: el sentido no puede cambiar.
 - [ ] Batería E2E en verde (las pruebas que buscan textos se actualizan).
 

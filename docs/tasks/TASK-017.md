@@ -5,6 +5,8 @@
 - Depende de: TASK-061, TASK-062, TASK-063, TASK-064 y TASK-066 (ADR-0039); antes: TASK-020, 021, 024, 027
 - Modelo sugerido: — (la hace Juan Diego; Claude prepara el guion y resume)
 
+> **Cambio 2026-12-07 (ADR-0047, ADR-0046):** las sesiones pueden usar el kit de prueba o, si ya existen, los instaladores (TASK-046, TASK-079). La licencia no interfiere: los motores de prueba la tienen apagada. Es recomendable antes del lanzamiento (TASK-087), no un bloqueante.
+
 ## Objetivo
 
 Comprobar con 3–5 personas no técnicas que el modo asistido (un clic de enviar por paso) es aceptable en una tarea real, antes de invertir en más proveedores.

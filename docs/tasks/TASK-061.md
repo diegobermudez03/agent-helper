@@ -2,7 +2,7 @@
 
 - Estado: Pendiente
 - Fase: F3-X
-- Depende de: —
+- Depende de: TASK-070, TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
 
 ## Objetivo
@@ -10,6 +10,8 @@
 Que la primera tarea de una persona nueva salga bien sin leer nada, y que ningún proyecto trabaje sobre toda la carpeta personal sin que el usuario lo haya decidido. ADR-0039, decisión 3 (cambia ADR-0017).
 
 ## Alcance
+
+> **Cambio 2026-12-07 (ADR-0047, ADR-0048, ADR-0046):** el caso "sin motor conectado" pasa al asistente de instalación (TASK-081). Los textos van en los cuatro idiomas y la carpeta de práctica y la tarea de ejemplo, en el idioma de la interfaz. El primer uso dice en una línea que hay 14 días de prueba y después un pago único desde USD 3,99 (el texto es de TASK-078).
 
 > **Cambio 2026-12-06 (ADR-0043):** ya no hay proyectos. La carpeta deja de pedirse antes de empezar: cada chat trabaja en su carpeta `~/Agent Helper/<nombre>` y el usuario da acceso a otras desde el panel (TASK-068, TASK-070). De esta ficha queda el primer uso guiado (sin el paso 2), el estado vacío y el aviso sin motor; lo de "Crear proyecto" y "Proyectos existentes" no aplica. Depende de TASK-070.
 

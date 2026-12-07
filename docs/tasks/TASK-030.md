@@ -1,7 +1,7 @@
 # TASK-030: Prueba manual de DeepSeek
 
 - Estado: Pendiente (al final de todo, por decisión de Juan Diego)
-- Fase: F4 (antes de publicar)
+- Fase: F5 (antes del lanzamiento, junto a TASK-086)
 - Depende de: TASK-024
 - Modelo sugerido: Sonnet, esfuerzo medio (para ajustar el adaptador con el diagnóstico)
 
