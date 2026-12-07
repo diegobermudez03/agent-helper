@@ -4,7 +4,6 @@ import { EngineService } from '../bindings/github.com/diegobermudez03/agent-help
 import type {
   Action,
   Chat,
-  Project,
   Provider,
   ProvidersResult,
   Run,
@@ -13,7 +12,7 @@ import type {
 import type { Status } from '../bindings/github.com/diegobermudez03/agent-helper/engine/enginelink'
 
 export { EngineService }
-export type { Action, Chat, Project, Provider, ProvidersResult, Run, RunDetail, Status }
+export type { Action, Chat, Provider, ProvidersResult, Run, RunDetail, Status }
 
 export const TERMINAL = new Set(['completed', 'cancelled', 'failed'])
 

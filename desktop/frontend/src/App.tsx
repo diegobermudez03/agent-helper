@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type Chat,
-  type Project,
   type ProvidersResult,
   type Run,
   type Status,
@@ -66,153 +65,92 @@ export default function App() {
 }
 
 function Workspace({ status }: { status: Status }) {
-  const projects = usePoll<Project[]>('projects', async () => (await EngineService.Projects()) ?? [], 5000)
-  const [projectId, setProjectId] = useState<string | undefined>(() => remembered('project'))
-  const [addError, setAddError] = useState<string>()
+  const chats = usePoll<Chat[]>('chats', async () => (await EngineService.Chats()) ?? [], 1500)
+  const providers = usePoll<ProvidersResult>('providers', () => EngineService.Providers(), 15000)
+  const [chatId, setChatId] = useState<string | undefined>(() => remembered('chat'))
+  const [creating, setCreating] = useState(false)
 
-  const list = projects.data ?? []
-  const project = list.find((p) => p.id === projectId) ?? list[0]
+  const list = chats.data ?? []
+  const chat = list.find((c) => c.id === chatId) ?? list[0]
 
-  const selectProject = (id: string) => {
-    setProjectId(id)
-    remember('project', id)
-  }
-
-  const addProject = async () => {
-    setAddError(undefined)
-    try {
-      const root = await EngineService.PickFolder()
-      if (!root) return
-      const p = await EngineService.AddProject(root)
-      projects.refresh()
-      selectProject(p.id)
-    } catch (err) {
-      setAddError(errorText(err))
-    }
+  const selectChat = (id: string) => {
+    setChatId(id)
+    remember('chat', id)
   }
 
   return (
     <div className="layout">
       <aside className="sidebar">
         <div className="drag" />
-        <h2>Proyectos</h2>
+        <h2>Chats</h2>
         <ul className="projects">
-          {list.map((p) => (
-            <li key={p.id}>
-              <button className={`project ${p.id === project?.id ? 'selected' : ''}`} title={p.root} onClick={() => selectProject(p.id)}>
-                <span className="project-name">{p.name}</span>
-                <span className="project-root mono">{p.root}</span>
+          {list.map((c) => (
+            <li key={c.id}>
+              <button
+                className={`project ${c.id === chat?.id ? 'selected' : ''}`}
+                title={c.workdir || c.workdir_planned}
+                onClick={() => selectChat(c.id)}
+              >
+                <span className="project-name">
+                  {c.active_run_id ? '● ' : ''}
+                  {c.title}
+                </span>
+                <span className="project-root mono">{c.workdir || c.workdir_planned}</span>
               </button>
             </li>
           ))}
         </ul>
-        <button className="add" onClick={addProject}>
-          + Agregar carpeta
+        <button className="add" onClick={() => setCreating(true)} data-testid="new-chat">
+          + Nuevo chat
         </button>
-        {addError && <p className="notice error">{addError}</p>}
-        {projects.error && <p className="notice error">{projects.error}</p>}
+        {chats.error && <p className="notice error">{chats.error}</p>}
         <footer className="engine muted" title={status.socket}>
           Motor {status.engine} · pid {status.pid}
         </footer>
       </aside>
-      {project ? (
-        <ProjectView key={project.id} project={project} />
-      ) : (
-        <section className="main empty">
+      <section className="main">
+        <header className="header">
           <div className="drag" />
+          <div className="header-row">
+            {chat ? <span className="crumb">{chat.title}</span> : <span className="muted">sin chats</span>}
+            {chat?.active_run_state && <span className="muted">{STATE_LABEL[chat.active_run_state] ?? chat.active_run_state}</span>}
+            {chat && <span className="badge provider">{providerLabel(chat.provider)}</span>}
+            <span className="grow" />
+            {creating && <button onClick={() => setCreating(false)}>Cerrar</button>}
+          </div>
+          {creating && (
+            <NewChat
+              providers={providers.data}
+              providersError={providers.error}
+              onCreated={(c) => {
+                setCreating(false)
+                chats.refresh()
+                selectChat(c.id)
+              }}
+            />
+          )}
+          <ActiveElsewhere chats={list} current={chat?.id} onSelect={selectChat} />
+        </header>
+        {chat ? (
+          <ChatView key={chat.id} chat={chat} onChanged={chats.refresh} />
+        ) : (
           <div className="empty-state">
             <h1>Agent Helper</h1>
-            <p className="muted">Agrega una carpeta para empezar. El agente solo lee y propone cambios dentro de ella.</p>
-            <button className="primary" onClick={addProject}>
-              Agregar carpeta
-            </button>
+            <p className="muted">Crea un chat y elige el modelo. Cada chat trabaja en su propia carpeta, o en la que le des.</p>
+            {!creating && (
+              <button className="primary" onClick={() => setCreating(true)}>
+                Nuevo chat
+              </button>
+            )}
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   )
 }
 
-function ProjectView({ project }: { project: Project }) {
-  const chats = usePoll<Chat[]>(`chats:${project.id}`, async () => (await EngineService.Chats(project.id)) ?? [], 1500)
-  const providers = usePoll<ProvidersResult>('providers', () => EngineService.Providers(), 15000)
-  const memoryKey = `chat:${project.id}`
-  const [chatId, setChatId] = useState<string | undefined>(() => remembered(memoryKey))
-  const [creating, setCreating] = useState(false)
-
-  const list = chats.data ?? []
-  const chat = list.find((c) => c.id === chatId) ?? list[list.length - 1]
-
-  const selectChat = (id: string) => {
-    setChatId(id)
-    remember(memoryKey, id)
-  }
-
-  return (
-    <section className="main">
-      <header className="header">
-        <div className="drag" />
-        <div className="header-row">
-          <span className="crumb">{project.name}</span>
-          <span className="sep">/</span>
-          {list.length > 0 ? (
-            <select
-              className="chat-select"
-              aria-label="Chat"
-              data-testid="chat-select"
-              value={chat?.id ?? ''}
-              onChange={(e) => selectChat(e.target.value)}
-            >
-              {list.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.active_run_id ? '● ' : ''}
-                  {c.title}
-                  {c.active_run_state ? ` — ${STATE_LABEL[c.active_run_state] ?? c.active_run_state}` : ''}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="muted">sin chats</span>
-          )}
-          {chat && <span className="badge provider">{providerLabel(chat.provider)}</span>}
-          <span className="grow" />
-          <button onClick={() => setCreating((v) => !v)} data-testid="new-chat">
-            {creating ? 'Cerrar' : '+ Nuevo chat'}
-          </button>
-        </div>
-        {creating && (
-          <NewChat
-            project={project}
-            providers={providers.data}
-            providersError={providers.error}
-            onCreated={(c) => {
-              setCreating(false)
-              chats.refresh()
-              selectChat(c.id)
-            }}
-          />
-        )}
-        <ActiveElsewhere chats={list} current={chat?.id} onSelect={selectChat} />
-      </header>
-      {chat ? (
-        <ChatView key={chat.id} chat={chat} onChanged={chats.refresh} />
-      ) : (
-        <div className="empty-state">
-          <p className="muted">Crea un chat y elige el modelo con el que vas a trabajar en {project.name}.</p>
-          {!creating && (
-            <button className="primary" onClick={() => setCreating(true)}>
-              Nuevo chat
-            </button>
-          )}
-        </div>
-      )}
-      {chats.error && <p className="notice error">{chats.error}</p>}
-    </section>
-  )
-}
-
-// ActiveElsewhere avisa de ejecuciones activas en otros chats del proyecto:
-// siguen corriendo en el motor aunque no se estén mirando.
+// ActiveElsewhere avisa de ejecuciones activas en otros chats: siguen
+// corriendo en el motor aunque no se estén mirando.
 function ActiveElsewhere({ chats, current, onSelect }: { chats: Chat[]; current?: string; onSelect: (id: string) => void }) {
   const others = chats.filter((c) => c.id !== current && c.active_run_id)
   if (others.length === 0) return null
@@ -228,12 +166,10 @@ function ActiveElsewhere({ chats, current, onSelect }: { chats: Chat[]; current?
 }
 
 function NewChat({
-  project,
   providers,
   providersError,
   onCreated,
 }: {
-  project: Project
   providers?: ProvidersResult
   providersError?: string
   onCreated: (c: Chat) => void
@@ -241,15 +177,26 @@ function NewChat({
   const options = providers?.providers ?? []
   const [provider, setProvider] = useState<string>(() => remembered('provider') ?? '')
   const [title, setTitle] = useState('')
+  const [folder, setFolder] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const chosen = options.find((p) => p.id === provider)?.id ?? options[0]?.id ?? ''
+
+  const pick = async () => {
+    setError(undefined)
+    try {
+      const dir = await EngineService.PickFolder()
+      if (dir) setFolder(dir)
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
 
   const create = async () => {
     setBusy(true)
     setError(undefined)
     try {
-      const c = await EngineService.CreateChat(project.id, title.trim() || 'Chat nuevo', chosen)
+      const c = await EngineService.CreateChat(folder, title.trim() || 'Chat nuevo', chosen)
       remember('provider', chosen)
       onCreated(c)
     } catch (err) {
@@ -275,6 +222,9 @@ function NewChat({
           </option>
         ))}
       </select>
+      <button type="button" onClick={pick} title={folder || 'Carpeta propia del chat'}>
+        {folder ? folder.split('/').pop() : 'Carpeta…'}
+      </button>
       <button className="primary" type="submit" disabled={busy || !chosen}>
         Crear
       </button>

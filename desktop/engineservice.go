@@ -99,8 +99,6 @@ func (s *EngineService) drop() {
 // idempotent son los métodos que se pueden repetir sin efectos dobles.
 var idempotent = map[string]bool{
 	api.MethodProvidersList: true,
-	api.MethodProjectsList:  true,
-	api.MethodProjectsAdd:   true, // devuelve el proyecto existente
 	api.MethodChatsList:     true,
 	api.MethodRunsList:      true,
 	api.MethodRunsGet:       true,
@@ -125,20 +123,6 @@ func (s *EngineService) Providers(ctx context.Context) (api.ProvidersResult, err
 	return out, err
 }
 
-// Projects lista los proyectos.
-func (s *EngineService) Projects(ctx context.Context) ([]api.Project, error) {
-	var out api.ProjectsResult
-	err := s.call(ctx, api.MethodProjectsList, nil, &out)
-	return out.Projects, err
-}
-
-// AddProject registra una carpeta como proyecto (o devuelve el existente).
-func (s *EngineService) AddProject(ctx context.Context, root string) (api.Project, error) {
-	var out api.Project
-	err := s.call(ctx, api.MethodProjectsAdd, api.AddProjectParams{Root: root}, &out)
-	return out, err
-}
-
 // PickFolder abre el selector de carpetas del sistema. Devuelve "" si el
 // usuario cancela.
 func (s *EngineService) PickFolder() (string, error) {
@@ -150,7 +134,7 @@ func (s *EngineService) PickFolder() (string, error) {
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		CanCreateDirectories(true).
-		SetTitle("Elige la carpeta del proyecto").
+		SetTitle("Elige la carpeta del chat").
 		PromptForSingleSelection()
 	if err != nil && path == "" {
 		return "", nil // cancelado
@@ -158,18 +142,20 @@ func (s *EngineService) PickFolder() (string, error) {
 	return path, err
 }
 
-// Chats lista los chats de un proyecto con su ejecución activa.
-func (s *EngineService) Chats(ctx context.Context, projectID string) ([]api.Chat, error) {
+// Chats lista los chats con su ejecución activa, del más reciente al más
+// viejo.
+func (s *EngineService) Chats(ctx context.Context) ([]api.Chat, error) {
 	var out api.ChatsResult
-	err := s.call(ctx, api.MethodChatsList, api.ChatsParams{ProjectID: projectID}, &out)
+	err := s.call(ctx, api.MethodChatsList, api.ChatsParams{}, &out)
 	return out.Chats, err
 }
 
-// CreateChat crea un chat con un proveedor fijo.
-func (s *EngineService) CreateChat(ctx context.Context, projectID, title, provider string) (api.Chat, error) {
-	var out api.Chat
-	err := s.call(ctx, api.MethodChatsCreate, api.CreateChatParams{ProjectID: projectID, Title: title, Provider: provider}, &out)
-	return out, err
+// CreateChat crea un chat con un proveedor fijo. workdir vacío = la carpeta
+// propia del chat, que el motor crea en su primera tarea.
+func (s *EngineService) CreateChat(ctx context.Context, workdir, title, provider string) (api.Chat, error) {
+	var out api.ChatDetail
+	err := s.call(ctx, api.MethodChatsCreate, api.CreateChatParams{Workdir: workdir, Title: title, Provider: provider}, &out)
+	return out.Chat, err
 }
 
 // Runs lista las ejecuciones de un chat.

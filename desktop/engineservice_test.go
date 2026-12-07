@@ -70,15 +70,11 @@ func TestServiceAgainstRealEngine(t *testing.T) {
 	if err != nil || scripted != 2 { // más los modelos de Ollama, si corre
 		t.Fatalf("providers = %+v, %v", prov, err)
 	}
-	p, err := s.AddProject(ctx, project)
+	chatA, err := s.CreateChat(ctx, project, "A", "script:patch")
 	if err != nil {
 		t.Fatal(err)
 	}
-	chatA, err := s.CreateChat(ctx, p.ID, "A", "script:patch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chatB, err := s.CreateChat(ctx, p.ID, "B", "script:final")
+	chatB, err := s.CreateChat(ctx, project, "B", "script:final")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +113,12 @@ func TestServiceAgainstRealEngine(t *testing.T) {
 	if dB := wait(runB.ID, api.RunCompleted); dB.Run.ChatID != chatB.ID {
 		t.Fatalf("run B = %+v", dB.Run)
 	}
-	chats, err := s.Chats(ctx, p.ID)
-	if err != nil || len(chats) != 2 || chats[0].ActiveRunID != runA.ID {
+	chats, err := s.Chats(ctx)
+	active := map[string]string{}
+	for _, c := range chats {
+		active[c.ID] = c.ActiveRunID
+	}
+	if err != nil || len(chats) != 2 || active[chatA.ID] != runA.ID || active[chatB.ID] != "" {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
 	if _, err := s.Decide(ctx, runA.ID, act.ID, true); err != nil {

@@ -12,7 +12,6 @@ export type {
     Header,
     Process,
     Progress,
-    Project,
     Proposal,
     ProposalFile,
     Provider,

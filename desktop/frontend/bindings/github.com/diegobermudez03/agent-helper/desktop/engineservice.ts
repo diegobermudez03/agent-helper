@@ -20,13 +20,6 @@ import * as api$0 from "../engine/api/models.js";
 import * as enginelink$0 from "../engine/enginelink/models.js";
 
 /**
- * AddProject registra una carpeta como proyecto (o devuelve el existente).
- */
-export function AddProject(root: string): $CancellablePromise<api$0.Project> {
-    return $Call.ByID(2914783195, root);
-}
-
-/**
  * Cancel cancela una ejecución.
  */
 export function Cancel(runID: string): $CancellablePromise<api$0.Run> {
@@ -34,17 +27,19 @@ export function Cancel(runID: string): $CancellablePromise<api$0.Run> {
 }
 
 /**
- * Chats lista los chats de un proyecto con su ejecución activa.
+ * Chats lista los chats con su ejecución activa, del más reciente al más
+ * viejo.
  */
-export function Chats(projectID: string): $CancellablePromise<api$0.Chat[] | null> {
-    return $Call.ByID(3123212006, projectID);
+export function Chats(): $CancellablePromise<api$0.Chat[] | null> {
+    return $Call.ByID(3123212006);
 }
 
 /**
- * CreateChat crea un chat con un proveedor fijo.
+ * CreateChat crea un chat con un proveedor fijo. workdir vacío = la carpeta
+ * propia del chat, que el motor crea en su primera tarea.
  */
-export function CreateChat(projectID: string, title: string, provider: string): $CancellablePromise<api$0.Chat> {
-    return $Call.ByID(2760397033, projectID, title, provider);
+export function CreateChat(workdir: string, title: string, provider: string): $CancellablePromise<api$0.Chat> {
+    return $Call.ByID(2760397033, workdir, title, provider);
 }
 
 /**
@@ -67,13 +62,6 @@ export function GetRun(runID: string): $CancellablePromise<api$0.RunDetail> {
  */
 export function PickFolder(): $CancellablePromise<string> {
     return $Call.ByID(4236093290);
-}
-
-/**
- * Projects lista los proyectos.
- */
-export function Projects(): $CancellablePromise<api$0.Project[] | null> {
-    return $Call.ByID(1063504397);
 }
 
 /**

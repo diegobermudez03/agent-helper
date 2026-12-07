@@ -55,14 +55,47 @@ export interface Action {
 }
 
 /**
- * Chat es una conversación de un proyecto con un proveedor fijo.
+ * Chat es la única unidad del producto (ADR-0043): una conversación del
+ * usuario con un proveedor, su memoria, su carpeta, sus adjuntos, sus reglas
+ * y su modo de permisos.
  */
 export interface Chat {
     "id": string;
-    "project_id": string;
     "title": string;
+
+    /**
+     * TitleSource dice quién puso el nombre: user, ai o first_message (las
+     * primeras palabras del primer mensaje).
+     */
+    "title_source": string;
     "provider": string;
+
+    /**
+     * Workdir es la ruta absoluta de la carpeta de trabajo, o vacía si el
+     * chat aún no tiene: el motor crea WorkdirPlanned (en "Agent Helper"
+     * de la carpeta personal) al empezar la primera tarea. WorkdirIsHome:
+     * es la carpeta personal.
+     */
+    "workdir"?: string;
+    "workdir_is_home"?: boolean;
+    "workdir_planned"?: string;
+
+    /**
+     * PermissionMode es el modo propio del chat (vacío = el global);
+     * EffectivePermissionMode, el que vale ahora (ver Permission*).
+     */
+    "permission_mode"?: string;
+    "effective_permission_mode": string;
+    "memory_rev": number;
+    "memory_updated_at"?: number;
     "created_at": number;
+
+    /**
+     * LastActivity es la última vez que cambió una de sus tareas (o su
+     * creación); Runs, cuántas tiene.
+     */
+    "last_activity": number;
+    "runs": number;
 
     /**
      * ActiveRunID es la ejecución sin terminar del chat, si hay.
@@ -113,7 +146,7 @@ export interface Command {
     /**
      * Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
      * el comando o prefijo, su tipo (exact o prefix) y su alcance (run o
-     * project).
+     * chat; project en los planes de antes de TASK-068).
      */
     "rule"?: string;
     "rule_match"?: string;
@@ -335,40 +368,6 @@ export interface Progress {
 }
 
 /**
- * Project es un proyecto: nombre, memoria, historial y la carpeta donde
- * trabajan sus ejecuciones nuevas (ADR-0016). El proyecto no es la carpeta:
- * cambiarla no cambia el proyecto ni su memoria.
- */
-export interface Project {
-    "id": string;
-    "name": string;
-
-    /**
-     * Workdir es la ruta absoluta de la carpeta de trabajo efectiva: la
-     * elegida o, si no se eligió ninguna, la personal del usuario.
-     */
-    "workdir": string;
-
-    /**
-     * WorkdirIsHome indica que no se eligió carpeta y se usa la personal.
-     */
-    "workdir_is_home": boolean;
-
-    /**
-     * Root es igual a Workdir. Se mantiene para los clientes de ADR-0015.
-     */
-    "root": string;
-    "memory_rev": number;
-    "memory_updated_at"?: number;
-
-    /**
-     * PermissionMode es ask, accept_edits o no_ask (ver Permission*).
-     */
-    "permission_mode": string;
-    "created_at": number;
-}
-
-/**
  * Proposal es un parche que espera (o esperó) aprobación.
  */
 export interface Proposal {
@@ -436,7 +435,6 @@ export interface ProvidersResult {
  */
 export interface Run {
     "id": string;
-    "project_id": string;
     "chat_id": string;
 
     /**
@@ -467,7 +465,7 @@ export interface Run {
 
     /**
      * DriverError es el último error que detuvo al motor sin cambiar el
-     * estado (p. ej. la carpeta del proyecto ya no existe). runs.resume
+     * estado (p. ej. la carpeta del chat ya no existe). runs.resume
      * reintenta.
      */
     "driver_error"?: string;
@@ -494,7 +492,7 @@ export interface Run {
     "format_errors_in_row"?: number;
 
     /**
-     * WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
+     * WithSummary: el primer mensaje llevó contexto del chat (memoria o
      * resumen del trabajo anterior).
      */
     "with_summary"?: boolean;
@@ -511,7 +509,7 @@ export interface Run {
     "max_message_bytes"?: number;
 
     /**
-     * MemorySavedRev es la revisión de la memoria del proyecto que guardó
+     * MemorySavedRev es la revisión de la memoria del chat que guardó
      * el ciclo (0 = no la cambió).
      */
     "memory_saved_rev"?: number;
@@ -519,7 +517,7 @@ export interface Run {
     /**
      * MemoryProposal es la memoria que propuso la IA y no se guardó porque
      * el usuario la editó durante el ciclo. Para aceptarla:
-     * projects.set_memory con la revisión actual.
+     * chats.set_memory con la revisión actual.
      */
     "memory_proposal"?: string;
 
