@@ -1,7 +1,7 @@
 # ADR-0001: Estructura del repositorio y stack inicial
 
 - Fecha: 2026-11-29
-- Estado: Aceptada
+- Estado: Aceptada. ADR-0045 (2026-12-07) descarta `backend/` y `telemetry/`: no habrá backend ni receptor propios. Los instaladores y el sitio de documentación tendrán su carpeta cuando lleguen (TASK-046, TASK-079, TASK-082). La extensión quedó en JavaScript sin paso de compilación, no en TypeScript.
 
 ## Contexto
 

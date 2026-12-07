@@ -1,7 +1,7 @@
 # ADR-0010: Condiciones de uso de los chats web (investigación de TASK-011)
 
 - Fecha: 2026-11-29
-- Estado: Hallazgos aceptados como investigación. La "Decisión propuesta" original queda reemplazada por la sección "Opciones dentro de ADR-0009"; D3 sigue pendiente de Juan Diego.
+- Estado: Hallazgos aceptados como investigación. La "Decisión propuesta" original queda reemplazada por la sección "Opciones dentro de ADR-0009"; D3 sigue pendiente de Juan Diego. Antes del lanzamiento público se vuelve a leer el texto vigente de cada proveedor (TASK-086, ADR-0045): es un posible bloqueante del lanzamiento.
 
 > Esto no es asesoría legal. Es una lectura del texto de los términos publicados, consultados el 2026-11-29. Lo que conviene revisar con un abogado está al final.
 

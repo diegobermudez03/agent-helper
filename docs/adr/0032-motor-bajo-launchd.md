@@ -1,7 +1,7 @@
 # ADR-0032: El motor corre como trabajo de launchd en macOS (sin la cuarentena de Chrome)
 
 - Fecha: 2026-12-03
-- Estado: Aceptada (TASK-031). Cambia cómo lanza el motor ADR-0013 (antes, proceso propio con `setsid`); el resto de ADR-0013 sigue igual.
+- Estado: Aceptada (TASK-031). Cambia cómo lanza el motor ADR-0013 (antes, proceso propio con `setsid`); el resto de ADR-0013 sigue igual. ADR-0047 (2026-12-07): el instalador público de macOS (TASK-079) decide si deja un LaunchAgent permanente y comprueba si la limpieza de cuarentena del entorno incluido sigue haciendo falta.
 
 ## Contexto
 

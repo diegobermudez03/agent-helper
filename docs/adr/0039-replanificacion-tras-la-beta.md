@@ -1,7 +1,7 @@
 # ADR-0039: Replanificación tras la beta del protocolo
 
 - Fecha: 2026-12-05
-- Estado: Aceptada (las decisiones marcadas "Juan Diego" siguen abiertas)
+- Estado: Aceptada (las decisiones marcadas "Juan Diego" siguen abiertas). ADR-0045 a ADR-0049 (2026-12-07) deciden D5, D6 y D7, mueven Windows al final y añaden las fases de licencia, distribución y lanzamiento; D8, D10 y D11 siguen abiertas.
 - Contexto completo: [auditoría del 2026-12-05](../auditoria/2026-12-05-beta-y-producto.md)
 
 ## Contexto

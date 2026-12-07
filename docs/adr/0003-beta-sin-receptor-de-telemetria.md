@@ -1,7 +1,7 @@
 # ADR-0003: La beta funciona sin receptor de telemetría
 
 - Fecha: 2026-11-29
-- Estado: Aceptada
+- Estado: Aceptada. ADR-0045 (2026-12-07) la extiende al producto publicado: no habrá receptor ni telemetría remota, tampoco opcional, así que la frase sobre construir el receptor "cuando se decida observar una cohorte" queda sin efecto.
 
 ## Contexto
 

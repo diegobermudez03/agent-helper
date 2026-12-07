@@ -1,7 +1,7 @@
 # ADR-0030: Actualizaciones del motor y la extensión, e informe para soporte
 
 - Fecha: 2026-12-03
-- Estado: Aceptada (TASK-041). Amplía ADR-0013 (host de Native Messaging) y ADR-0003 (beta sin telemetría).
+- Estado: Aceptada (TASK-041). Amplía ADR-0013 (host de Native Messaging) y ADR-0003 (beta sin telemetría). ADR-0047 (2026-12-07) añade la versión mínima y la recomendada del motor dentro de la extensión, y el asistente de instalación (TASK-081) reemplaza el aviso "vuelve a ejecutar el instalador" con un enlace a GitHub Releases.
 
 ## Contexto
 

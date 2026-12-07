@@ -1,7 +1,7 @@
 # ADR-0027: Entorno de trabajo incluido, qué va dentro del motor y Windows como plataforma de primera
 
 - Fecha: 2026-12-03
-- Estado: Aceptada (decisión de Juan Diego; diseño de Claude). Complementa ADR-0021 (la IA trabaja como Claude Code, con terminal) y reemplaza el alcance original de TASK-031 (herramientas propias para crear Word y Excel). Adelanta Windows desde F4.
+- Estado: Aceptada (decisión de Juan Diego; diseño de Claude). Complementa ADR-0021 (la IA trabaja como Claude Code, con terminal) y reemplaza el alcance original de TASK-031 (herramientas propias para crear Word y Excel). Adelanta Windows desde F4. ADR-0049 (2026-12-07) cambia el momento: el desarrollo sigue en macOS, la adaptación a Windows va al final y la integración continua compila y prueba Windows desde ya. ADR-0047 decide D7: sin firma comercial de Windows al inicio.
 
 ## Contexto
 
