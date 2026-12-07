@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -53,7 +52,7 @@ func helloVia(t *testing.T, bin, dir string) (*hostProc, nmhost.HelloResult) {
 	return h, hello
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+func alive(pid int) bool { return procAlive(pid) }
 
 // TASK-041: un motor viejo vivo y un binario nuevo instalado. Sin tareas en
 // marcha, el siguiente contacto lo reinicia; con una tarea, espera a que
@@ -79,7 +78,7 @@ func TestHostRestartsOutdatedEngine(t *testing.T) {
 	var pids []int
 	t.Cleanup(func() {
 		for _, pid := range pids {
-			syscall.Kill(pid, syscall.SIGTERM)
+			termProc(pid)
 		}
 	})
 

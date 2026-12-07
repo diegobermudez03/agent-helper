@@ -63,13 +63,6 @@ func TestToolClasses(t *testing.T) {
 	}
 }
 
-func (h *harness) setMode(m store.PermissionMode) {
-	h.t.Helper()
-	if err := h.st.SetChatPermissionMode(context.Background(), h.chat.ID, m); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
 // Una tarea con un cambio de archivo y un comando en cada modo.
 func TestPermissionModes(t *testing.T) {
 	script := func(h *harness) {

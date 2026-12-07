@@ -19,8 +19,6 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
 
-func cmdArgs(c string) obj { return obj{"command": c} }
-
 // Nada corre sin aprobación; aprobado, el resultado llega al modelo. Cada
 // comando empieza en la carpeta del proyecto: el cd del primero no pasa al
 // segundo (TASK-051). Rechazado con motivo, el motivo llega a la IA. Los dos

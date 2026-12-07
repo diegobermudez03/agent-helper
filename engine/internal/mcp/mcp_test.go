@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -54,7 +53,7 @@ func start(t *testing.T, s Spec) *Client {
 	return c
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+func alive(pid int) bool { return procAlive(pid) }
 
 func TestClientToolsAndCalls(t *testing.T) {
 	c := start(t, spec("notes", "--noise"))

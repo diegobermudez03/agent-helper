@@ -13,7 +13,14 @@ import (
 
 // launchers son los lanzadores que se prueban: el de la plataforma y el
 // directo, que queda como respaldo sin sesión gráfica.
-var launchers = []string{"", "direct"}
+// La integración continua (AGENTD_CI=1) no tiene sesión gráfica de launchd:
+// ahí solo se prueba el directo. La batería local sigue probando los dos.
+var launchers = func() []string {
+	if os.Getenv("AGENTD_CI") != "" {
+		return []string{"direct"}
+	}
+	return []string{"", "direct"}
+}()
 
 func unloadJob(dir string) {
 	_ = exec.Command(launchctl, "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+JobLabel(dir)).Run()
@@ -70,6 +77,9 @@ func TestParseList(t *testing.T) {
 // Un motor que falla al arrancar bajo launchd da un error con el código, no
 // una espera hasta el plazo.
 func TestLaunchdReportsCrash(t *testing.T) {
+	if os.Getenv("AGENTD_CI") != "" {
+		t.Skip("AGENTD_CI: no launchd session in CI")
+	}
 	dir := engineDir(t)
 	bad := filepath.Join(t.TempDir(), "agentd")
 	if err := os.WriteFile(bad, []byte("#!/bin/sh\necho boom >&2\nexit 3\n"), 0o755); err != nil {

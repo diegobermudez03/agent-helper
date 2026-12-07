@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -124,8 +123,8 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	}
 	pid := hello.PID
 	t.Cleanup(func() {
-		syscall.Kill(pid, syscall.SIGTERM)
-		for i := 0; i < 200 && syscall.Kill(pid, 0) == nil; i++ {
+		termProc(pid)
+		for i := 0; i < 200 && procAlive(pid); i++ {
 			time.Sleep(25 * time.Millisecond)
 		}
 	})
@@ -145,8 +144,8 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	h1.close()
 
 	// El motor sigue vivo tras cerrarse el host, y otro host lo reutiliza.
-	if err := syscall.Kill(pid, 0); err != nil {
-		t.Fatalf("engine %d died with the host: %v", pid, err)
+	if !procAlive(pid) {
+		t.Fatalf("engine %d died with the host", pid)
 	}
 	h2 := startHost(t, bin, dir)
 	var hello2 nmhost.HelloResult

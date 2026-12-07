@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
@@ -235,7 +234,7 @@ func launchDirect(bin, dir string) (*launch, error) {
 	cmd := exec.Command(bin, "serve", "--dir", dir)
 	cmd.Stdout = logf
 	cmd.Stderr = logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	err = cmd.Start()
 	logf.Close()
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -39,13 +38,13 @@ func engineDir(t *testing.T) string {
 
 func stopEngine(t *testing.T, pid int, sock string) {
 	t.Helper()
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+	if err := termProc(pid); err != nil {
 		t.Fatalf("kill %d: %v", pid, err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		_, err := os.Lstat(sock)
-		alive := syscall.Kill(pid, 0) == nil
+		alive := procAlive(pid)
 		if errors.Is(err, os.ErrNotExist) && !alive {
 			return
 		}
