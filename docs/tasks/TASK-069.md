@@ -24,3 +24,5 @@ Que cada chat tenga un nombre reconocible sin que el usuario lo escriba (ADR-004
 ## Evidencia
 
 ## Notas
+
+- Desde TASK-070, el panel crea el chat antes del primer mensaje cuando el usuario le da una carpeta o un modo (`chats.create` sin nombre): se llama "Chat nuevo" con `title_source = first_message` y el primer mensaje le pone nombre (`startRun`). La IA puede cambiar ese nombre igual que el de un chat creado por `runs.start`.

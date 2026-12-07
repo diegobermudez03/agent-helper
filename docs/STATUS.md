@@ -108,19 +108,27 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
 | TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
-| TASK-070 | Extensión y panel sin proyectos | Pendiente | 068 |
+| TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-070 (extensión y panel sin proyectos), que debe ir justo después de TASK-068; luego TASK-069 (nombre del chat por la IA). TASK-059 y TASK-060 siguen después; TASK-061 depende de TASK-070. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-069 (nombre del chat por la IA). TASK-059 y TASK-060 siguen después; TASK-061 ya puede empezar (dependía de TASK-070). Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
+
+- El panel ya no muestra proyectos. Arriba está el nombre del chat (un clic para renombrar), "Chats recientes" y "Chat nuevo". Una conversación nueva del sitio no tiene chat hasta el primer mensaje, que lo crea con el nombre de ese mensaje y su carpeta en `~/Agent Helper/<nombre>`.
+- "Ajustes del chat" (plegado) tiene la carpeta ("Dar acceso a una carpeta…" o volver a la propia), la memoria y exportar. Los adjuntos, el modo de permisos ("Como siempre" sigue el global) y las reglas son del chat. En Ayuda están el modo de permisos de siempre e importar un chat.
+- Abrir un chat de "Chats recientes" lleva a su última conversación con marcas; si no la hay, abre una conversación nueva del sitio y el chat sigue ahí con el traspaso.
+- El informe para soporte quita también la carpeta personal real cuando el motor corre con otra (`--home`, nuevo, solo para pruebas).
+- **Ya puedes actualizar**: `scripts/register-host.sh` y recargar la extensión 0.33.0. Tus proyectos pasaron a chats con la migración de TASK-068.
 
 TASK-068 quedó hecha (ADR-0043; esquema 18, `ipc.ProtocolVersion` 4, `projfile.Version` 2):
 
 - El motor solo tiene chats: cada uno con su memoria, su carpeta, sus adjuntos, sus reglas y su modo de permisos (vacío = el global, en `settings.get|update`). La migración 0018 copia a cada chat lo de su proyecto.
 - Un chat nuevo trabaja en `~/Agent Helper/<nombre>`, que el motor crea en su primera tarea (nombre único). `runs.start` sin chat crea uno con el nombre del primer mensaje.
 - La API `projects.*` desaparece; `chats.*` la reemplaza. La herramienta `project_history` pasa a `chat_history` (el nombre viejo sigue aceptado). Exportar e importar es por chat; un archivo de proyecto de antes da un chat por cada chat suyo.
-- **La extensión no funciona con este motor hasta TASK-070** (versión del protocolo IPC). No ejecutes `scripts/register-host.sh` hasta entonces: tu motor sigue en la versión anterior.
+- La extensión de antes no funciona con este motor (versión del protocolo IPC); TASK-070 la pone al día.
 
 TASK-067 quedó hecha (ADR-0042, decisión de Juan Diego; extensión 0.32.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 
@@ -296,9 +304,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-070 (extensión y panel sin proyectos, ADR-0043): TASK-068 ya está hecha y la extensión no funciona con el motor nuevo hasta TASK-070. Luego TASK-069. Después TASK-059.
+Para Claude, en una sesión nueva: TASK-069 (la IA le pone nombre al chat). Después TASK-059.
 
-Para Juan Diego, hasta que TASK-070 esté hecha: no ejecutar `scripts/register-host.sh` (el motor nuevo rechaza la extensión actual).
+Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.33.0. Abrir ChatGPT, escribir sin elegir nada y comprobar que el chat aparece en "Chats recientes" con su carpeta en `~/Agent Helper/`; los proyectos de antes deben salir como chats.
 
 Para Juan Diego:
 
@@ -313,6 +321,6 @@ Para Juan Diego:
 
 - TASK-067: tras `scripts/register-host.sh` y recargar la extensión 0.32.0, si ChatGPT muestra el aviso de límite a mitad de una tarea, comprobar que se abre una conversación nueva y, si también está limitada, que el panel lo dice y ofrece Gemini o DeepSeek.
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.32.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.33.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").
