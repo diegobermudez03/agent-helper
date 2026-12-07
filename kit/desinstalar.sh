@@ -5,7 +5,7 @@
 #
 # Detiene el motor, quita el registro del host en Chrome, los binarios, el
 # Python y el Node incluidos y la copia de la extensión. Deja ~/AgentHelper/practica y
-# los datos del motor (proyectos e historial) con los secretos y las sesiones de los conectores
+# los datos del motor (chats e historial) con los secretos y las sesiones de los conectores
 # en el llavero. Con --borrar-datos borra también esos datos, toda la carpeta ~/AgentHelper y
 # los elementos del llavero de Agent Helper (servicio "agent-helper").
 # La extensión hay que quitarla a mano en chrome://extensions.

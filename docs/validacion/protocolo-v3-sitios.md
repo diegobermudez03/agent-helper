@@ -63,7 +63,7 @@ Si el chat no lo repite tal cual (lo resume, lo mete en otro bloque o quita las 
 
 ## 2. Una tarea real
 
-En el mismo sitio, con un proyecto cuya carpeta sea una carpeta de prueba (nunca la carpeta personal de un equipo de trabajo), pide algo que termine con un archivo y una respuesta larga, por ejemplo la tarea 1 del banco (`node scripts/bench.mjs tareas`). Al terminar, Panel → Ayuda → "Copiar métricas" y pega la fila de la tarea en el mismo archivo de resultados. Lo que importa: la columna de errores de formato.
+En el mismo sitio, en un chat nuevo al que le diste acceso a una carpeta de prueba ("Ajustes del chat" → "Dar acceso a una carpeta…"; nunca la carpeta personal de un equipo de trabajo), pide algo que termine con un archivo y una respuesta larga, por ejemplo la tarea 1 del banco (`node scripts/bench.mjs tareas`). Al terminar, Panel → Ayuda → "Copiar métricas" y pega la fila de la tarea en el mismo archivo de resultados. Lo que importa: la columna de errores de formato.
 
 ## Qué decide
 

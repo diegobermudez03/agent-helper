@@ -35,8 +35,10 @@ No pide contraseña ni instala nada fuera de tu carpeta personal. Crea:
   ~/AgentHelper/extension   la extensión que cargas en Chrome
   ~/AgentHelper/practica    archivos de ejemplo para probar
   ~/Library/Application Support/AgentHelper   el programa
-  ~/Library/Application Support/agent-helper  tus proyectos, y el Python y el
+  ~/Library/Application Support/agent-helper  tus chats, y el Python y el
                                               Node.js incluidos
+Cada chat trabaja en su propia carpeta, dentro de ~/Agent Helper (se crea
+con el primer mensaje de cada chat).
 
 
 USAR
@@ -45,9 +47,13 @@ USAR
    Chrome y pulsa el ícono de Agent Helper en la barra
    de Chrome (si no lo ves, está en el ícono de piezas de rompecabezas).
    Se abre el panel lateral de Agent Helper.
-2. Crea un proyecto (un nombre basta). Trabaja en tu carpeta personal; con
-   "Cambiar…" eliges otra (por ejemplo ~/AgentHelper/practica).
-3. Escribe en el panel lo que quieres que haga y pulsa "Enviar".
+2. Escribe en el panel lo que quieres que haga y pulsa "Enviar". No hay
+   que crear nada antes: el primer mensaje empieza un chat, con su propia
+   carpeta en ~/Agent Helper. Para que trabaje con tus archivos, antes de
+   escribir abre "Ajustes del chat" y pulsa "Dar acceso a una carpeta…"
+   (por ejemplo ~/AgentHelper/practica), o adjunta archivos.
+3. Arriba en el panel ves el nombre del chat (un clic lo cambia) y "Chats
+   recientes", para volver a un chat anterior.
 4. Cuando Agent Helper prepare el siguiente mensaje, el panel lo muestra con
    el botón "Enviar al chat": revísalo y pulsa ese botón. Repite hasta que
    la tarea termine. Los pasos quedan en el panel; la respuesta final
@@ -73,7 +79,8 @@ DeepSeek procesa tus mensajes en servidores de China, bajo ley china: lo
 que el agente lea de tus archivos sale de tu equipo hacia allá. El panel te
 lo recuerda la primera vez y pide que lo aceptes.
 
-Permisos (en "Permisos", abajo en el panel; valen para todo el proyecto):
+Permisos (en "Permisos", abajo en el panel; valen para ese chat. El modo
+de siempre, para todos los chats, se elige en "Ayuda"):
   Preguntar         (por defecto) apruebas cada cambio de archivo y cada
                     comando.
   Aceptar cambios   los cambios de archivos se aplican solos; los comandos
@@ -90,7 +97,8 @@ DESINSTALAR
 -----------
   bash desinstalar.sh                 quita el programa, y el Python y el
                                       Node.js incluidos; deja tus datos
-  bash desinstalar.sh --borrar-datos  quita también proyectos e historial
+  bash desinstalar.sh --borrar-datos  quita también tus chats e historial
+                                      (no toca ~/Agent Helper ni tus archivos)
 Después quita la extensión en chrome://extensions.
 
 

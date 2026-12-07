@@ -23,7 +23,7 @@ La carpeta del banco la genera `scripts/bench.mjs` (archivos inventados, iguales
 
 ## Qué se mide
 
-Panel → Ayuda → **Copiar métricas** (o `agentd stats --db <base> --project <id>` en la terminal) da dos tablas Markdown: totales por sitio y plan, y una fila por tarea. Solo números, sitios, estados y códigos: nunca el pedido, las respuestas, nombres de proyectos o archivos ni rutas.
+Panel → Ayuda → **Copiar métricas** (o `agentd stats --db <base> --chat <id>` en la terminal) da dos tablas Markdown: totales por sitio y plan, y una fila por tarea. Solo números, sitios, estados y códigos: nunca el pedido, las respuestas, nombres de chats o archivos ni rutas.
 
 | Columna | Qué cuenta |
 |---|---|
@@ -58,7 +58,7 @@ Antes, una vez:
 Cada medición:
 
 1. Carpeta nueva, siempre fuera de las carpetas de trabajo: `node scripts/bench.mjs generar ~/banco-chatgpt-gratis` (cambia el nombre en cada medición; no reutilices una carpeta ya usada).
-2. En el panel, proyecto nuevo (p. ej. «Banco ChatGPT gratis») con esa carpeta. Modo de permisos **Sin preguntar** (la carpeta es de prueba; lo que pida aprobación igual se aprueba). Envío: el que uses normalmente; el automático mide lo mismo con menos clics. Marca «plan de pago» en los ajustes de envío solo si la cuenta lo tiene.
+2. En el panel, en una conversación nueva del sitio, "Ajustes del chat" → "Dar acceso a una carpeta…" con esa carpeta, antes del primer mensaje; las tareas siguientes van en el mismo chat (si cambias de conversación, "Chats recientes" lo vuelve a abrir). Copiar métricas desde ese chat da solo sus tareas. Modo de permisos **Sin preguntar** (la carpeta es de prueba; lo que pida aprobación igual se aprueba). Envío: el que uses normalmente; el automático mide lo mismo con menos clics. Marca «plan de pago» en los ajustes de envío solo si la cuenta lo tiene.
 3. Para cada tarea, en orden: abre una **conversación nueva** del sitio, pega el pedido en el panel y espera a que termine. Si la IA pregunta algo o se queda parada, no la ayudes con el contenido: anota qué pasó y pasa a la siguiente. Si el sitio llega a su límite de uso, anótalo y sigue cuando vuelva el cupo (o deja las tareas restantes sin hacer).
 4. Al final: `node scripts/bench.mjs verificar ~/banco-chatgpt-gratis` y Panel → Ayuda → Copiar métricas.
 5. Crea `docs/validacion/resultados/<fecha>-<sitio>-<plan>.md` con la plantilla de [resultados/README.md](resultados/README.md): pega la salida de `verificar`, las métricas y tus notas. No pegues transcripciones de las conversaciones ni rutas de tu equipo.
