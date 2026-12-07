@@ -13,9 +13,9 @@
     <span class="badge" id="page-badge"></span>
   </div>
   <nav>
-    <button type="button" name="tab-chat" class="tab on">Chat</button>
-    <button type="button" name="tab-history" class="tab">Historial</button>
-    <button type="button" name="tab-mcp" class="tab">Conectores</button>
+    <button type="button" name="tab-chat" class="tab on" data-i18n="tab_chat">Chat</button>
+    <button type="button" name="tab-history" class="tab" data-i18n="tab_history">Historial</button>
+    <button type="button" name="tab-mcp" class="tab" data-i18n="tab_connectors">Conectores</button>
   </nav>
 </header>
 <div id="offline" class="notice hidden"></div>
@@ -32,42 +32,45 @@
 <footer id="composer">
   <div id="status"></div>
   <div class="send-row">
-    <textarea name="message" rows="3" placeholder="Escribe lo que quieres que haga el agente"></textarea>
-    <button type="button" name="send" class="primary">Enviar</button>
+    <textarea name="message" rows="3" data-i18n-placeholder="message_placeholder" placeholder="Escribe lo que quieres que haga el agente"></textarea>
+    <button type="button" name="send" class="primary" data-i18n="send_button">Enviar</button>
   </div>
   <div class="attach-row">
-    <button type="button" name="attach" class="link">Adjuntar archivo…</button>
+    <button type="button" name="attach" class="link" data-i18n="attach_button">Adjuntar archivo…</button>
     <div id="attachments" class="chips"></div>
   </div>
   <p class="err small hidden" id="attach-error"></p>
   <p class="muted small" id="send-hint"></p>
   <p class="err small hidden" id="send-error"></p>
   <details id="perm-settings" class="hidden">
-    <summary>Permisos</summary>
+    <summary data-i18n="perm_heading">Permisos</summary>
     <div id="perm-settings-body"></div>
     <div id="chat-files"></div>
     <div id="trust-rules"></div>
   </details>
   <details id="send-settings" class="hidden">
-    <summary>Envío</summary>
+    <summary data-i18n="send_heading">Envío</summary>
     <div id="send-settings-body"></div>
   </details>
   <details id="help">
-    <summary>Ayuda</summary>
-    <p class="muted small">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos decide qué apruebas aquí: por defecto, cada cambio de archivos, cada comando y cada uso de un conector. Cada chat trabaja en su propia carpeta dentro de "Agent Helper", en tu carpeta personal, salvo que le des otra.</p>
-    <h3>Todos los chats</h3>
+    <summary data-i18n="help_summary">Ayuda</summary>
+    <p class="muted small" data-i18n="help_intro">Agent Helper escribe cada mensaje en el chat de la pestaña. Según el modo de envío, lo envías tú allí, lo apruebas aquí para que la extensión lo envíe, o la extensión lo envía sola. El modo de permisos decide qué apruebas aquí: por defecto, cada cambio de archivos, cada comando y cada uso de un conector. Cada chat trabaja en su propia carpeta dentro de "Agent Helper", en tu carpeta personal, salvo que le des otra.</p>
+    <h3 data-i18n="help_language">Idioma</h3>
+    <div id="language-box"></div>
+    <h3 data-i18n="help_all_chats">Todos los chats</h3>
     <div id="global-settings"></div>
     <div id="help-data"></div>
     <h3>Python</h3>
     <div id="pyenv-box"></div>
     <h3>Node.js</h3>
     <div id="nodeenv-box"></div>
-    <h3>Versiones</h3>
+    <h3 data-i18n="help_versions">Versiones</h3>
     <p class="small" id="versions"></p>
     <div id="support-box"></div>
     <div id="diagnosis-box"></div>
   </details>
 </footer>
+<script src="../i18n.js"></script>
 <script src="markdown.js"></script>
 <script src="catalog.js"></script>
 <script src="panel.js"></script>

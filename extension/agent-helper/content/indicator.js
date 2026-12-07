@@ -32,7 +32,6 @@ b{font-weight:600}.text{overflow:hidden;text-overflow:ellipsis;white-space:nowra
   text.className = 'text'
   const pill = document.createElement('div')
   pill.className = 'pill'
-  pill.title = 'Agent Helper: ábrelo con el ícono de la extensión en la barra de Chrome.'
   pill.append(dot, text)
   root.append(style, pill)
   // Un clic encoge o abre la etiqueta (no hace nada más).
@@ -41,6 +40,9 @@ b{font-weight:600}.text{overflow:hidden;text-overflow:ellipsis;white-space:nowra
   return {
     ensureAttached() {
       if (!host.isConnected) document.body.append(host)
+    },
+    setTitle(title) {
+      pill.title = title
     },
     set(attrs, message, tone) {
       for (const [k, v] of Object.entries(attrs)) {

@@ -13,7 +13,10 @@
 //
 // Los scripts de contenido piden:
 //   {type: 'hello'}                   → {tabId}; activa el panel de su pestaña
-//   {type: 'rpc', method, params}     → {result} | {error: {code, message}}
+//   {type: 'rpc', method, params}     → {result} | {error: {code, message, reason?, params?}}
+//   {type: 'i18n'}                    → catálogos del idioma elegido (ADR-0048);
+//                                       los scripts de contenido no los leen
+//                                       de la extensión por su cuenta
 //   {type: 'tab:get'}                 → estado de su pestaña
 //   {type: 'tab:set', value}          → reemplaza ese estado (null lo borra)
 //   {type: 'tab:open', url, value}    → abre una pestaña junto a la suya con
@@ -67,13 +70,19 @@ const PANEL_ONLY = new Set(['runs.approve_connector', 'mcp.catalog', 'runs.stop_
 const IDEMPOTENT = new Set(['providers.list', 'chats.list', 'chats.get', 'chats.summary', 'chats.history', 'settings.get', 'runs.list', 'runs.get', 'runs.undo_preview', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])
 
 let port = null
+importScripts('i18n.js')
+
 let ready = null // Promise del hello del puerto actual
 let nextId = 0
 const pending = new Map()
 
-function rpcError(code, message) {
+// reason y params llegan del motor cuando el error tiene texto para la
+// persona (ADR-0048): el panel lo traduce con ellos.
+function rpcError(code, message, reason, params) {
   const e = new Error(message)
   e.code = code
+  if (reason) e.reason = reason
+  if (params) e.params = params
   return e
 }
 
@@ -103,7 +112,7 @@ function connect() {
     if (!waiter) return
     pending.delete(msg.id)
     clearTimeout(waiter.timer)
-    if (msg.error) waiter.reject(rpcError(msg.error.code, msg.error.message))
+    if (msg.error) waiter.reject(rpcError(msg.error.code, msg.error.message, msg.error.reason, msg.error.params))
     else waiter.resolve(msg.result ?? {})
   })
   p.onDisconnect.addListener(() => {
@@ -196,6 +205,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const result = await rpc(msg.method, msg.params ?? {})
         if (msg.method === 'host.pick_files' && Array.isArray(result?.paths)) await rememberPicked(result.paths)
         return { result }
+      case 'i18n':
+        return await self.AHI18n.catalogs()
       case 'tab:get':
         return { value: (await chrome.storage.session.get(tabKey(tabId)))[tabKey(tabId)] ?? null }
       case 'tab:open': {
@@ -219,7 +230,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       default:
         throw rpcError('invalid', 'unknown message')
     }
-  })().then(reply, (err) => reply({ error: { code: err.code ?? 'internal', message: String(err.message ?? err) } }))
+  })().then(reply, (err) => reply({ error: { code: err.code ?? 'internal', message: String(err.message ?? err), reason: err.reason, params: err.params } }))
   return true
 })
 

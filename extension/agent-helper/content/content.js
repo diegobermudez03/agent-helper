@@ -91,6 +91,7 @@
 // {type: 'ack', id, error?} (y {type: 'diagnosis', text} si lo pidió).
 ;(() => {
   if (window.top !== window || document.getElementById('agent-helper-root')) return
+  const { t } = self.AHI18n
 
   const TICK_MS = 600
   const CHAT_RUNS = 20 // ciclos del chat que se muestran en el panel
@@ -187,18 +188,23 @@
   let picking = false // el diálogo de carpetas del sistema está abierto
   let typePath = false // mostrar el campo para escribir la ruta
 
-  const TOOK_OVER = 'Seguiste escribiendo en el chat, así que la tarea se detuvo.'
-  const PAGE_WAIT = {
-    ui_unrecognized: 'No reconozco esta página del chat, así que no escribiré nada en ella.',
-    logged_out: 'Inicia sesión en el chat para continuar.',
-    limit: 'El chat no deja enviar mensajes, tampoco en una conversación nueva. Espera a que vuelva a dejar o sigue la tarea en otro chat.',
-    streaming: 'Espera a que el chat termine de responder.',
-    error: 'El chat mostró un error. Reinténtalo en el chat.',
-    not_ready: 'Abre una conversación del chat para continuar.',
-    too_long: 'El chat rechazó el último mensaje por largo.',
-    too_long_stuck: 'El chat rechaza el mensaje por largo y no se puede partir más. Cancela la tarea y pídela en partes más pequeñas.',
-    conv_full: 'El chat dice que esta conversación llegó a su límite.',
-  }
+  const tookOver = () => t('took_over')
+  // Motivo por el que el sitio no acepta el envío de la extensión (se guarda como código).
+  const rejectedText = (r, page) => !r ? ''
+    : r.why === 'send_not_accepted' ? t('rejected_send_not_accepted', { site: page.adapter?.label ?? page.site })
+    : r.why === 'no_send_button' ? t('rejected_no_send_button', { site: page.adapter?.label ?? page.site })
+    : r.reason ?? ''
+  const PAGE_WAIT = () => ({
+    ui_unrecognized: t('wait_ui_unrecognized'),
+    logged_out: t('wait_logged_out'),
+    limit: t('wait_limit'),
+    streaming: t('wait_streaming'),
+    error: t('wait_error'),
+    not_ready: t('wait_not_ready'),
+    too_long: t('wait_too_long'),
+    too_long_stuck: t('wait_too_long_stuck'),
+    conv_full: t('wait_conv_full'),
+  })
 
   // Exclusión mutua entre el ciclo y las órdenes del panel: las dos cambian
   // `tab` tras esperar al motor.
@@ -220,7 +226,7 @@
   async function ensureChat() {
     if (tab?.chatId) return tab.chatId
     const page = inspectPage()
-    if (!page.adapter) throw new Error('esta página no es de un chat conocido')
+    if (!page.adapter) throw new Error('this page is not from a known chat')
     const c = await rpc('chats.create', { provider: page.adapter.provider })
     tab = { ...tab, chatId: c.id, conv: tab?.conv ?? conversationKey() }
     chatInfo = c
@@ -247,8 +253,8 @@
   // global. Lo guarda el motor; "Sin preguntar" exige confirmar el aviso.
   const PERMISSION_MODES = new Set(['', 'ask', 'accept_edits', 'no_ask'])
   async function setPermissionMode(mode, acknowledged) {
-    if (!PERMISSION_MODES.has(mode)) return 'Modo de permisos desconocido.'
-    if (mode === 'no_ask' && !acknowledged) return 'Confirma el aviso para activar "Sin preguntar".'
+    if (!PERMISSION_MODES.has(mode)) return t('err_perm_mode_unknown')
+    if (mode === 'no_ask' && !acknowledged) return t('err_confirm_no_ask')
     const id = await ensureChat()
     chatInfo = await rpc('chats.update', { chat_id: id, permission_mode: mode })
     chatInfoAt = Date.now()
@@ -257,8 +263,8 @@
 
   async function renameChat(title) {
     title = String(title ?? '').trim()
-    if (!title) return 'Escribe un nombre.'
-    if (!tab?.chatId) return 'El chat aún no existe: escribe tu primer mensaje.'
+    if (!title) return t('err_write_name')
+    if (!tab?.chatId) return t('err_chat_not_yet')
     chatInfo = await rpc('chats.rename', { chat_id: tab.chatId, title: title.slice(0, 200) })
     chatInfoAt = Date.now()
     recentAt = 0
@@ -271,16 +277,16 @@
     picking = true
     tick()
     try {
-      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta a la que Agent Helper puede acceder en este chat' })
+      const r = await rpc('host.pick_folder', { prompt: t('pick_folder_prompt') })
       if (r.path) return await locked(() => setFolder(r.path))
       return null
     } catch (err) {
       if (err.code === 'unsupported') {
         typePath = true
-        return 'No puedo abrir el selector de carpetas en este equipo. Escribe la ruta de la carpeta.'
+        return t('err_picker_unsupported')
       }
-      if (err.code === 'busy') return 'Ya hay una ventana abierta para elegir la carpeta.'
-      return 'No pude abrir el selector de carpetas: ' + err.message
+      if (err.code === 'busy') return t('err_picker_busy')
+      return t('err_picker_failed', { error: err.message })
     } finally {
       picking = false
     }
@@ -293,7 +299,7 @@
       recentAt = Date.now()
       engineError = ''
     } catch (err) {
-      engineError = 'No pude hablar con el motor de Agent Helper: ' + err.message
+      engineError = t('err_engine_unreachable_detail', { error: err.message })
     }
   }
 
@@ -336,24 +342,24 @@
   // Abre un chat de "Chats recientes" (TASK-070): su última conversación con
   // marcas o, si no hay, una nueva de su sitio. Otro sitio va en otra pestaña.
   async function openChat(id) {
-    if (tab?.runId) return 'Espera a que termine la tarea en curso.'
+    if (tab?.runId) return t('err_wait_task')
     let c = recent.find((x) => x.id === id)
     if (!c) {
       try {
         c = await rpc('chats.get', { chat_id: id })
       } catch (err) {
-        return err.code === 'not_found' ? 'Ese chat ya no existe.' : 'No pude abrir el chat: ' + err.message
+        return err.code === 'not_found' ? t('err_chat_gone') : t('err_open_chat', { error: err.message })
       }
     }
     const here = inspectPage().site
     const site = siteOfProvider(c.provider) || here
     const saved = ((await chrome.storage.local.get('chatUrls')).chatUrls ?? {})[id]
     const target = saved?.site === site ? { url: saved.url, key: saved.key } : site === here ? newConversationTarget() : siteTarget(site)
-    if (!target) return 'No sé abrir ese chat.'
+    if (!target) return t('err_cannot_open_chat')
     const value = { chatId: id, conv: target.key, keep: { chatId: id, until: Date.now() + KEEP_MS } }
     if (site !== here) {
       const r = await send({ type: 'tab:open', url: new URL(target.url, location.href).href, value })
-      if (!r || r.error) return 'No pude abrir el chat: ' + (r?.error?.message ?? 'sin respuesta')
+      if (!r || r.error) return t('err_open_chat', { error: r?.error?.message ?? t('no_answer') })
       return null
     }
     tab = value
@@ -366,7 +372,7 @@
 
   // "Chat nuevo": una conversación nueva del sitio, sin chat hasta escribir.
   async function newChat() {
-    if (tab?.runId) return 'Espera a que termine la tarea en curso.'
+    if (tab?.runId) return t('err_wait_task')
     const target = newConversationTarget()
     tab = { conv: target.key }
     chatInfo = null
@@ -478,12 +484,12 @@
   // (TASK-040). Sin chat, el motor crea uno con este mensaje (ADR-0043).
   async function startRun(text, attachments, site) {
     text = String(text ?? '').trim()
-    if (!text) return 'Escribe un mensaje.'
-    if (tab?.runId) return 'Espera a que termine la tarea en curso.'
+    if (!text) return t('err_write_message')
+    if (tab?.runId) return t('err_wait_task')
     const page = inspectPage()
-    if (noticePending(page.site)) return `Lee el aviso sobre ${page.adapter.label} y acéptalo para empezar.`
+    if (noticePending(page.site)) return t('blocked_notice', { site: page.adapter.label })
     // conv_full: el ciclo empieza y pasa enseguida a una conversación nueva.
-    if (page.state !== 'ready' && page.state !== 'conv_full') return PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    if (page.state !== 'ready' && page.state !== 'conv_full') return PAGE_WAIT()[page.state] ?? t('wait_not_ready_generic')
     let chatId = tab?.chatId ?? ''
     // Las instrucciones van una vez por conversación. Si la conversación de
     // la página no muestra ninguna marca nuestra (otra conversación, o
@@ -496,7 +502,7 @@
     // provider: si la tarea anterior siguió en otro sitio, el motor pasa el
     // chat a este en una conversación nueva (TASK-040).
     const target = site && site !== page.site ? siteTarget(site) : null
-    if (site && site !== page.site && (!ADAPTERS[site] || !target)) return 'Elige otro chat.'
+    if (site && site !== page.site && (!ADAPTERS[site] || !target)) return t('err_pick_other_chat')
     const runSite = target ? site : page.site
     const params = { goal: text, with_summary: !!withSummary, fresh_conversation: fresh || !!target, paid_plan: prefsFor(runSite).paid, provider: ADAPTERS[runSite].provider }
     // Chats híbridos (ADR-0044): lo que la persona escribió a mano desde el
@@ -536,7 +542,7 @@
   function insert(page, run) {
     insertRequested = false
     if (!insertText(page.composer, run.pending_prompt)) {
-      runError = 'No pude escribir en el cuadro del chat. Pulsa "Insertar el mensaje" para reintentar.'
+      runError = t('err_insert_failed')
       return false
     }
     runError = ''
@@ -546,15 +552,15 @@
   // Ejecución esperando la respuesta del chat. Devuelve [fase, mensaje, opciones].
   async function awaitingReply(page, run) {
     const step = run.step_count
-    if (run.reply_delivered || tab.deliveredStep === step) return ['delivered', 'Leyendo la respuesta del chat…']
+    if (run.reply_delivered || tab.deliveredStep === step) return ['delivered', t('phase_reading_reply')]
     // El texto va a otro sitio (TASK-040) y esta pestaña aún lo tiene: la
     // pestaña de ese sitio no se abrió.
     if (run.handoff_provider && run.handoff_provider !== page.adapter?.provider) {
       const to = Object.values(ADAPTERS).find((a) => a.provider === run.handoff_provider)?.label ?? run.handoff_provider
-      return ['switch_elsewhere', `La tarea sigue en ${to}, pero no se abrió su pestaña. Pulsa "Seguir en ${to}" para abrirla.`]
+      return ['switch_elsewhere', t('phase_switch_elsewhere', { site: to })]
     }
     if (!page.variant || page.state === 'not_ready' || page.state === 'logged_out')
-      return ['waiting_page', PAGE_WAIT[page.state]]
+      return ['waiting_page', PAGE_WAIT()[page.state]]
     // Límite de uso (TASK-040, ADR-0042): la página no deja enviar. El texto
     // va a una conversación nueva del sitio; si ahí tampoco deja, se avisa.
     // Una respuesta que ya llegó se lee (el aviso suele aparecer justo
@@ -562,7 +568,7 @@
     if (page.state === 'limit' && tab.insertedStep !== step) return limitReached(page, run)
     // La tarea llegó de otro sitio y el aviso de datos de este aún no se
     // aceptó: no se escribe nada hasta aceptarlo.
-    if (tab.insertedStep !== step && noticePending(page.site)) return ['site_notice', `Lee el aviso sobre ${page.adapter.label} en el panel y acéptalo para seguir la tarea aquí.`]
+    if (tab.insertedStep !== step && noticePending(page.site)) return ['site_notice', t('phase_site_notice', { site: page.adapter.label })]
     const v = page.variant
     if (tab.insertedStep !== step) {
       if (run.new_conversation) {
@@ -571,10 +577,10 @@
       } else if (page.state === 'conv_full') return requestNewConversation(run, 'provider')
       // too_long: el aviso del mensaje rechazado sigue en la página, pero el
       // cuadro sirve para el mensaje rehecho.
-      if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT[page.state]]
+      if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT()[page.state]]
       if (composerText(page.composer).trim() && !insertRequested)
-        return ['composer_busy', 'El cuadro del chat tiene texto. Pulsa "Insertar el mensaje" para reemplazarlo.', { canInsert: true }]
-      if (!insert(page, run)) return ['insert_failed', 'No se escribió el mensaje.', { canInsert: true }]
+        return ['composer_busy', t('phase_composer_busy'), { canInsert: true }]
+      if (!insert(page, run)) return ['insert_failed', t('phase_insert_failed'), { canInsert: true }]
       tab = { ...tab, insertedStep: step, readyAt: Date.now(), baseUserKey: lastUserKey(v), clicked: null }
       lastReply = null
       await saveTab()
@@ -593,8 +599,8 @@
       }
       if (!composerText(page.composer).trim()) {
         // La extensión acaba de pulsar enviar: el chat puede tardar en mostrarlo.
-        if (tab.clicked?.step === step && Date.now() - tab.clicked.at < 3 * SEND_CONFIRM_MS) return ['sending', 'Enviando el mensaje al chat…']
-        return ['reinsert', 'El mensaje ya no está en el cuadro del chat.', { canInsert: true }]
+        if (tab.clicked?.step === step && Date.now() - tab.clicked.at < 3 * SEND_CONFIRM_MS) return ['sending', t('phase_sending')]
+        return ['reinsert', t('phase_reinsert'), { canInsert: true }]
       }
       return beforeSend(page, run)
     }
@@ -604,24 +610,24 @@
     // escribiendo a mano. Su respuesta no es del protocolo y la tarea se
     // detiene (ADR-0044).
     const mark = markOf(lastUser)
-    if (!mark || mark.run !== run.id || mark.step !== step + 1) return ['took_over', TOOK_OVER]
+    if (!mark || mark.run !== run.id || mark.step !== step + 1) return ['took_over', tookOver()]
     const replies = v.messages('assistant').filter((a) => lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
     if (!replies.length) {
       if (page.state === 'limit') return limitReached(page, run)
       if (page.state === 'too_long') return messageTooLong(v, run)
       if (page.state === 'conv_full') {
         if (!run.new_conversation) return requestNewConversation(run, 'provider')
-        return ['chat_error', 'El chat dice que la conversación nueva también llegó a su límite. Acorta la tarea o cancélala.']
+        return ['chat_error', t('phase_new_conv_full')]
       }
-      if (page.state === 'error') return ['chat_error', PAGE_WAIT.error]
-      return ['waiting_reply', 'Esperando la respuesta del chat…']
+      if (page.state === 'error') return ['chat_error', PAGE_WAIT().error]
+      return ['waiting_reply', t('phase_waiting_reply')]
     }
-    if (page.state === 'streaming') return ['reply_streaming', 'El chat está respondiendo…']
+    if (page.state === 'streaming') return ['reply_streaming', t('phase_streaming')]
     const text = messageText(replies.at(-1))
-    if (!text) return ['waiting_reply', 'Esperando la respuesta del chat…']
+    if (!text) return ['waiting_reply', t('phase_waiting_reply')]
     if (lastReply?.step !== step || lastReply.text !== text) {
       lastReply = { step, text }
-      return ['reply_streaming', 'El chat está respondiendo…']
+      return ['reply_streaming', t('phase_streaming')]
     }
     try {
       await rpc('runs.reply', { run_id: run.id, step, text })
@@ -629,13 +635,13 @@
       // wrong_state: ya se entregó o la ejecución avanzó; la siguiente
       // consulta lo muestra.
       if (err.code !== 'wrong_state') {
-        runError = 'No pude entregar la respuesta: ' + err.message
-        return ['reply_failed', 'La respuesta del chat no llegó al motor.']
+        runError = t('err_deliver_reply', { error: err.message })
+        return ['reply_failed', t('phase_reply_failed')]
       }
     }
     tab = { ...tab, deliveredStep: step }
     await saveTab()
-    return ['delivered', 'Leyendo la respuesta del chat…']
+    return ['delivered', t('phase_reading_reply')]
   }
 
   // La persona escribió en el chat durante la tarea (ADR-0044): la tarea se
@@ -648,7 +654,7 @@
       // Ya terminó (wrong_state): da igual. Si el motor no responde, se
       // reintenta en la consulta siguiente.
       if (err.code !== 'wrong_state' && err.code !== 'not_found') {
-        active = { runId: run.id, state: run.state, phase: 'engine_error', message: TOOK_OVER, error: err.message, canCancel: true }
+        active = { runId: run.id, state: run.state, phase: 'engine_error', message: tookOver(), error: err.message, canCancel: true }
         return
       }
     }
@@ -667,44 +673,44 @@
   async function beforeSend(page, run) {
     const step = run.step_count
     const p = prefsFor(page.site)
-    const manual = ['prompt_inserted', 'Revisa el mensaje en el cuadro del chat y pulsa enviar.']
+    const manual = ['prompt_inserted', t('phase_prompt_inserted')]
     if (tab.clicked?.step === step) {
-      if (Date.now() - tab.clicked.at < SEND_CONFIRM_MS) return ['sending', 'Enviando el mensaje al chat…']
+      if (Date.now() - tab.clicked.at < SEND_CONFIRM_MS) return ['sending', t('phase_sending')]
       // Pasó el plazo, el texto sigue en el cuadro y el chat no muestra el
       // mensaje: el sitio no acepta el envío de la extensión. No se insiste
       // (podría duplicar el mensaje): el sitio pasa a modo manual.
-      if (p.effective !== 'manual') await rejectSite(page, 'no aceptó el envío hecho por la extensión')
+      if (p.effective !== 'manual') await rejectSite(page, 'send_not_accepted')
       return manual
     }
     if (p.effective === 'manual')
-      return protocolLost(run) ? ['prompt_inserted', 'La IA no siguió el formato del protocolo dos veces seguidas. Puedes enviar la corrección desde el chat, o seguir en una conversación nueva o en otro chat.'] : manual
-    if (tab.hold) return ['send_stopped', 'Envío detenido. Pulsa "Seguir" o envía tú el mensaje en el chat.', { canContinue: true }]
+      return protocolLost(run) ? ['prompt_inserted', t('phase_protocol_lost_manual')] : manual
+    if (tab.hold) return ['send_stopped', t('phase_send_stopped'), { canContinue: true }]
     // La IA dejó de seguir el protocolo dos veces seguidas (TASK-050): la
     // corrección no se envía sola; el usuario elige entre enviarla, una
     // conversación nueva u otro chat.
     if (protocolLost(run) && tab.approvedStep !== step)
-      return ['approve_send', 'La IA no siguió el formato del protocolo dos veces seguidas. Puedes enviar la corrección, seguir en una conversación nueva o en otro chat.', { canApproveSend: true }]
+      return ['approve_send', t('phase_protocol_lost_approve'), { canApproveSend: true }]
     if (p.mode === 'approve' && tab.approvedStep !== step)
-      return ['approve_send', 'Revisa el mensaje y pulsa "Enviar al chat" en el panel.', { canApproveSend: true }]
+      return ['approve_send', t('phase_approve_send'), { canApproveSend: true }]
     // El intervalo empieza cuando el mensaje queda listo (se suma al
     // procesamiento). El primer mensaje del ciclo lo escribió el usuario.
     const sendAt = (tab.readyAt ?? 0) + (step === 0 ? 0 : p.interval * 1000)
-    if (Date.now() < sendAt) return ['countdown', 'El mensaje se enviará al chat en unos segundos.', { sendAt, canStop: true }]
-    if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT[page.state] ?? 'El chat no está listo.']
+    if (Date.now() < sendAt) return ['countdown', t('phase_countdown'), { sendAt, canStop: true }]
+    if (page.state !== 'ready' && page.state !== 'too_long') return ['waiting_page', PAGE_WAIT()[page.state] ?? t('wait_not_ready_generic')]
     const button = page.variant.sendButton?.()
     if (!button || button.disabled) {
       if (Date.now() - sendAt > BUTTON_WAIT_MS) {
-        await rejectSite(page, 'no muestra un botón de enviar que la extensión pueda usar')
+        await rejectSite(page, 'no_send_button')
         return manual
       }
-      return ['sending', 'Enviando el mensaje al chat…']
+      return ['sending', t('phase_sending')]
     }
     // Se guarda antes de pulsar: si la página se recarga a mitad, no se
     // vuelve a pulsar sin comprobar.
     tab = { ...tab, clicked: { step, at: Date.now() } }
     await saveTab()
     clickSend(page.variant)
-    return ['sending', 'Enviando el mensaje al chat…']
+    return ['sending', t('phase_sending')]
   }
 
   // El texto pendiente es un traspaso: va a una conversación nueva del sitio.
@@ -727,7 +733,7 @@
         return null
       }
       // La conversación "nueva" ya tiene mensajes: no es la que se abrió.
-    } else if (h && Date.now() - h.at < OPEN_WAIT_MS) return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
+    } else if (h && Date.now() - h.at < OPEN_WAIT_MS) return ['new_conversation', t('phase_opening_conv')]
     if ((h?.tries ?? 0) >= OPEN_TRIES) {
       // No se pudo abrir sola: vale una conversación vacía que abra el usuario.
       if (here !== h.from && page.state === 'ready' && !page.variant.messages('user').length) {
@@ -735,14 +741,14 @@
         await saveTab()
         return null
       }
-      return ['handoff_failed', 'No pude abrir una conversación nueva en el chat. Ábrela tú (nuevo chat) y el mensaje se escribirá ahí, o cancela la tarea.']
+      return ['handoff_failed', t('phase_handoff_failed')]
     }
-    if (page.state === 'streaming') return ['waiting_page', PAGE_WAIT.streaming]
+    if (page.state === 'streaming') return ['waiting_page', PAGE_WAIT().streaming]
     const target = newConversationTarget()
     tab = { ...tab, handoff: { runId: run.id, step, key: target.key, from: here, tries: (h?.tries ?? 0) + 1, at: Date.now() }, clicked: null }
     await saveTab()
     location.assign(target.url)
-    return ['new_conversation', 'Abriendo una conversación nueva en el chat…']
+    return ['new_conversation', t('phase_opening_conv')]
   }
 
   // La página no deja enviar (aviso de límite de uso, ADR-0042): primero una
@@ -753,7 +759,7 @@
     if (!run.new_conversation) return requestNewConversation(run, 'provider')
     const opening = await openConversation(page, run)
     if (opening) return opening
-    return ['limit', PAGE_WAIT.limit]
+    return ['limit', PAGE_WAIT().limit]
   }
 
   // Pide al motor que el texto del paso vaya a una conversación nueva (el
@@ -766,14 +772,14 @@
       await rpc('runs.new_conversation', { run_id: run.id, step, reason })
     } catch (err) {
       if (err.code !== 'wrong_state') {
-        runError = 'No pude pedir una conversación nueva: ' + err.message
-        return ['reply_failed', 'No pude pasar a una conversación nueva.']
+        runError = t('err_request_new_conv', { error: err.message })
+        return ['reply_failed', t('phase_new_conv_failed')]
       }
-      return ['chat_error', 'El chat no acepta más mensajes en esta conversación y no pude pasar a otra. Cancela la tarea o pide seguir en una nueva.']
+      return ['chat_error', t('phase_conv_stuck')]
     }
     tab = { ...tab, insertedStep: null, approvedStep: step === 0 ? 0 : null, clicked: null, handoff: null, hold: false }
     await saveTab()
-    return ['new_conversation', 'Preparo el traspaso a una conversación nueva…']
+    return ['new_conversation', t('phase_preparing_handoff')]
   }
 
   // Sigue la tarea en otro sitio (TASK-040): el motor arma un traspaso para
@@ -782,14 +788,14 @@
   async function switchSite(run, site) {
     const a = ADAPTERS[site]
     const target = siteTarget(site)
-    if (!a || !target || site === inspectPage().site) return 'Elige otro chat.'
+    if (!a || !target || site === inspectPage().site) return t('err_pick_other_chat')
     const step = run.step_count
     // Si el sitio ya era el destino (la pestaña no se abrió), basta abrirla.
     if (run.handoff_provider !== a.provider || !run.new_conversation) {
       try {
         await rpc('runs.new_conversation', { run_id: run.id, step, reason: 'switch', provider: a.provider, paid_plan: prefsFor(site).paid })
       } catch (err) {
-        if (err.code === 'wrong_state') return 'La tarea ya no espera ese mensaje; inténtalo otra vez en un momento.'
+        if (err.code === 'wrong_state') return t('err_not_waiting_message')
         throw err
       }
     }
@@ -811,7 +817,7 @@
     }
     const r = await send({ type: 'tab:open', url: target.url, value })
     if (!r || r.error) {
-      runError = `No pude abrir ${a.label}: ` + (r?.error?.message ?? 'sin respuesta')
+      runError = t('err_open_site', { site: a.label, error: r?.error?.message ?? t('no_answer') })
       return runError
     }
     tab = { ...idleTab(), movedTo: { runId: run.id, site, label: a.label } }
@@ -822,7 +828,7 @@
   }
 
   async function rejectSite(page, why) {
-    await updatePrefs(page.site, { rejected: { at: Date.now(), reason: `${page.adapter.label} ${why}.` } })
+    await updatePrefs(page.site, { rejected: { at: Date.now(), why } })
   }
 
   // El chat rechazó el mensaje por largo (protocolo v2): el motor baja el
@@ -830,29 +836,29 @@
   // (la IA lee el resto con read_more). Luego se escribe de nuevo.
   async function messageTooLong(v, run) {
     const step = run.step_count
-    if (tab.tooLongStuck === step) return ['chat_error', PAGE_WAIT.too_long_stuck]
+    if (tab.tooLongStuck === step) return ['chat_error', PAGE_WAIT().too_long_stuck]
     try {
       await rpc('runs.message_too_long', { run_id: run.id, step })
     } catch (err) {
       if (err.code !== 'wrong_state') {
-        runError = 'No pude pedir un mensaje más corto: ' + err.message
-        return ['reply_failed', 'El chat rechazó el mensaje por largo.']
+        runError = t('err_request_shorter', { error: err.message })
+        return ['reply_failed', t('phase_rejected_long')]
       }
       tab = { ...tab, tooLongStuck: step }
       await saveTab()
-      return ['chat_error', PAGE_WAIT.too_long_stuck]
+      return ['chat_error', PAGE_WAIT().too_long_stuck]
     }
     // El mensaje rehecho es otro texto: en "aprobar y enviar" se aprueba otra vez.
     tab = { ...tab, insertedStep: null, baseUserKey: lastUserKey(v), approvedStep: null, clicked: null }
     await saveTab()
-    return ['too_long', 'El chat rechazó el mensaje por largo. Preparo uno más corto…']
+    return ['too_long', t('phase_too_long')]
   }
 
   // Una llamada a un conector en curso (TASK-056). El progreso que mande el
   // servidor lo muestra el panel en su tarjeta.
   function connectorBusy(actions) {
     const a = actions.find((x) => x.state === 'started' && x.effect?.kind === 'mcp')
-    return a ? `Esperando al conector ${a.effect.server}…` : ''
+    return a ? t('phase_connector_busy', { server: a.effect.server }) : ''
   }
 
   async function withRun(page) {
@@ -866,7 +872,7 @@
         active = null
         return
       }
-      active = { runId: tab.runId, state: 'unknown', phase: 'engine_error', message: 'No pude hablar con el motor de Agent Helper.', error: err.message, canCancel: false }
+      active = { runId: tab.runId, state: 'unknown', phase: 'engine_error', message: t('err_engine_unreachable'), error: err.message, canCancel: false }
       return
     }
     const run = detail.run
@@ -893,16 +899,16 @@
         {
           const waiting = (detail.actions ?? []).filter((a) => a.state === 'awaiting_approval')
           message = waiting.some((a) => a.command)
-            ? 'Revisa el comando propuesto en el panel y apruébalo o recházalo.'
+            ? t('phase_approve_command')
             : waiting.some((a) => a.proposal)
-              ? 'Revisa el cambio propuesto en el panel y apruébalo o recházalo.'
+              ? t('phase_approve_patch')
               : waiting.some((a) => a.effect?.kind === 'connector')
-                ? 'El agente propone añadir un conector: revísalo en el panel.'
+                ? t('phase_approve_connector')
               : waiting.some((a) => a.effect?.kind === 'mcp')
-                ? 'Revisa la llamada al conector en el panel y apruébala o recházala.'
+                ? t('phase_approve_mcp')
                 : waiting.some((a) => a.effect)
-                ? 'Revisa la acción propuesta en el panel y apruébala o recházala.'
-                : 'Esperando una decisión sobre una acción.'
+                ? t('phase_approve_action')
+                : t('phase_waiting_decision')
         }
         break
       case 'created':
@@ -911,20 +917,20 @@
         {
           // Un conector aprobado espera a que el usuario inicie sesión (TASK-055).
           const signin = (detail.actions ?? []).find((a) => a.state === 'started' && a.effect?.connector?.phase === 'signin')
-          message = run.driver_error ? 'Se detuvo: ' + run.driver_error
-            : signin ? `Inicia sesión en ${signin.effect.connector.auth_server || 'el servicio'} en la pestaña que se abrió.`
-            : connectorBusy(detail.actions ?? []) || 'Trabajando en tu carpeta…'
+          message = run.driver_error ? t('phase_stopped', { error: run.driver_error })
+            : signin ? (signin.effect.connector.auth_server ? t('phase_signin', { server: signin.effect.connector.auth_server }) : t('phase_signin_service'))
+            : connectorBusy(detail.actions ?? []) || t('phase_working')
         }
         opts = { canResume: !!run.driver_error }
         break
       case 'paused':
         phase = 'paused'
-        message = 'La tarea está en pausa.'
+        message = t('phase_paused')
         opts = { canResume: true }
         break
       case 'indeterminate':
         phase = 'indeterminate'
-        message = 'Una acción quedó a medias: revisa en el panel si llegó a hacerse.'
+        message = t('phase_indeterminate')
         break
       default:
         phase = 'unknown'
@@ -1006,12 +1012,12 @@
     const movedRun = tab?.movedTo && details.get(tab.movedTo.runId)?.run
     const moved = tab?.movedTo && !(movedRun && FINISHED.has(movedRun.state)) ? tab.movedTo.label : ''
     let sendBlocked = ''
-    if (tab?.runId) sendBlocked = 'Hay una tarea en curso en este chat.'
-    else if (moved) sendBlocked = `La tarea sigue en ${moved}, en otra pestaña. Cuando termine puedes escribir aquí.`
-    else if (noticePending(page.site)) sendBlocked = `Lee el aviso sobre ${page.adapter?.label ?? page.site} y acéptalo para empezar.`
+    if (tab?.runId) sendBlocked = t('blocked_task_running')
+    else if (moved) sendBlocked = t('blocked_moved', { site: moved })
+    else if (noticePending(page.site)) sendBlocked = t('blocked_notice', { site: page.adapter?.label ?? page.site })
     // Con el aviso de límite se puede empezar igual: la tarea prueba en una
     // conversación nueva y avisa si tampoco deja (ADR-0042).
-    else if (!ready && page.state !== 'conv_full' && page.state !== 'limit') sendBlocked = PAGE_WAIT[page.state] ?? 'El chat no está listo.'
+    else if (!ready && page.state !== 'conv_full' && page.state !== 'limit') sendBlocked = PAGE_WAIT()[page.state] ?? t('wait_not_ready_generic')
     const c = chatInfo && chatInfo.id === tab?.chatId ? chatInfo : null
     return {
       tabId,
@@ -1053,7 +1059,7 @@
     const p = prefsFor(page.site)
     return {
       site: page.site, label: page.adapter?.label ?? page.site, mode: p.mode, effective: p.effective, interval: p.interval,
-      autoAllowed: AUTO_SITES.has(page.site), rejected: p.rejected?.reason ?? '',
+      autoAllowed: AUTO_SITES.has(page.site), rejected: rejectedText(p.rejected, page),
       paid: p.paid, paidAllowed: PAID_SITES.has(page.site),
       notice: noticePending(page.site) ? page.site : '',
     }
@@ -1075,14 +1081,14 @@
     // Indicador en la página: lo que pasa ahora, en una línea.
     let msg, tone
     if (active) {
-      if (active.phase === 'approval') msg = 'revisa el cambio en el panel lateral.'
-      else if (active.phase === 'indeterminate') msg = 'revisa en el panel lateral una acción que quedó a medias.'
-      else if (active.phase === 'approve_send') msg = 'aprueba el envío del mensaje en el panel lateral.'
-      else if (active.phase === 'countdown') msg = `envío al chat en ${Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000))} s (puedes detenerlo en el panel).`
+      if (active.phase === 'approval') msg = t('ind_approval')
+      else if (active.phase === 'indeterminate') msg = t('ind_indeterminate')
+      else if (active.phase === 'approve_send') msg = t('ind_approve_send')
+      else if (active.phase === 'countdown') msg = t('ind_countdown', { s: Math.max(1, Math.ceil((active.sendAt - Date.now()) / 1000)) })
       else msg = active.message
       tone = ['prompt_inserted', 'reinsert', 'composer_busy', 'approval', 'approve_send', 'send_stopped', 'indeterminate', 'handoff_failed', 'limit', 'site_notice', 'switch_elsewhere'].includes(active.phase) ? 'act' : ''
     } else if (page.state === 'ui_unrecognized') {
-      msg = 'no reconozco esta página.'
+      msg = t('ind_unrecognized')
       tone = 'bad'
     } else msg = ''
     indicator.set({
@@ -1097,7 +1103,7 @@
     switch (m.name) {
       case 'setFolder': {
         const path = String(m.path ?? '').trim()
-        if (!path) return 'Escribe la ruta de la carpeta.'
+        if (!path) return t('err_write_path')
         return setFolder(path)
       }
       case 'ownFolder':
@@ -1119,7 +1125,7 @@
       case 'approveSend': {
         // Solo el mensaje que el panel mostró: el del paso que sigue escrito.
         if (!tab?.runId || m.runId !== tab.runId || Number(m.step) !== tab.insertedStep || tab.deliveredStep === tab.insertedStep)
-          return 'Ese mensaje ya no espera aprobación.'
+          return t('err_message_not_waiting')
         tab = { ...tab, approvedStep: tab.insertedStep, hold: false }
         await saveTab()
         return null
@@ -1138,11 +1144,11 @@
         return null
       case 'setSendMode': {
         const site = inspectPage().site
-        if (!site) return 'Esta página no es de un chat conocido.'
+        if (!site) return t('err_unknown_site')
         const mode = String(m.mode ?? '')
-        if (!MODES.includes(mode)) return 'Modo desconocido.'
-        if (mode === 'auto' && !AUTO_SITES.has(site)) return 'El modo automático no está disponible en este chat.'
-        if (mode === 'auto' && m.acknowledged !== true) return 'Confirma el aviso para activar el modo automático.'
+        if (!MODES.includes(mode)) return t('err_mode_unknown')
+        if (mode === 'auto' && !AUTO_SITES.has(site)) return t('err_auto_unavailable')
+        if (mode === 'auto' && m.acknowledged !== true) return t('err_confirm_auto')
         // Elegir un modo es pedir que se use: también vuelve a probar el envío
         // en un sitio que lo había rechazado.
         await updatePrefs(site, { mode, rejected: null, ...(mode === 'auto' ? { autoAcknowledgedAt: Date.now() } : {}) })
@@ -1155,22 +1161,22 @@
       case 'setInterval': {
         const site = inspectPage().site
         const n = Number(m.seconds)
-        if (!site) return 'Esta página no es de un chat conocido.'
-        if (!Number.isInteger(n) || n < INTERVAL.min || n > INTERVAL.max) return `El intervalo va de ${INTERVAL.min} a ${INTERVAL.max} segundos.`
+        if (!site) return t('err_unknown_site')
+        if (!Number.isInteger(n) || n < INTERVAL.min || n > INTERVAL.max) return t('err_interval_range', { min: INTERVAL.min, max: INTERVAL.max })
         await updatePrefs(site, { interval: n })
         return null
       }
       case 'setPaidPlan': {
         // Vale desde el siguiente ciclo: el motor fija el tope al empezarlo.
         const site = inspectPage().site
-        if (!PAID_SITES.has(site)) return 'Este chat no tiene un plan de pago con más contexto.'
+        if (!PAID_SITES.has(site)) return t('err_no_paid_plan')
         await updatePrefs(site, { paid: m.paid === true })
         return null
       }
       case 'ackNotice': {
         const site = inspectPage().site
         if (!SITE_NOTICE.has(site)) return null
-        if (m.acknowledged !== true) return 'Confirma el aviso.'
+        if (m.acknowledged !== true) return t('err_confirm_notice')
         await updatePrefs(site, { noticeAckAt: Date.now() })
         return null
       }
@@ -1189,13 +1195,13 @@
         // El usuario pide seguir en una conversación nueva (p. ej. el chat
         // pasó a un modelo más pequeño o va lento).
         const run = details.get(tab?.runId)?.run
-        if (!run || m.runId !== run.id || !active?.canNewConversation) return 'Ahora no se puede pasar a una conversación nueva.'
+        if (!run || m.runId !== run.id || !active?.canNewConversation) return t('err_cannot_new_conv')
         await requestNewConversation(run, 'user')
         return null
       }
       case 'switchSite': {
         const run = details.get(tab?.runId)?.run
-        if (!run || m.runId !== run.id || !active?.switchTo?.some((x) => x.site === m.site)) return 'Ahora no se puede seguir la tarea en otro chat.'
+        if (!run || m.runId !== run.id || !active?.switchTo?.some((x) => x.site === m.site)) return t('err_cannot_switch')
         return switchSite(run, String(m.site))
       }
       case 'cancel':
@@ -1205,7 +1211,7 @@
         if (tab?.runId) await rpc('runs.resume', { run_id: tab.runId })
         return null
       case 'decide': {
-        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
+        if (m.runId !== tab?.runId) return t('err_not_waiting_decision')
         // trust: permitir el comando sin volver a preguntar (TASK-053). El
         // motor arma la regla con el comando de la acción.
         const trust = m.approve && m.trust && TRUST_MATCH.has(m.trust.match) && TRUST_SCOPE.has(m.trust.scope) ? { match: m.trust.match, scope: m.trust.scope } : undefined
@@ -1214,21 +1220,21 @@
       }
       case 'decideAll': {
         // "Aprobar todo" del paso (TASK-053).
-        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera una decisión.'
+        if (m.runId !== tab?.runId) return t('err_not_waiting_decision')
         const ids = Array.isArray(m.actionIds) ? m.actionIds.filter((x) => typeof x === 'string').slice(0, 200) : []
-        if (!ids.length) return 'No hay nada que aprobar.'
+        if (!ids.length) return t('err_nothing_to_approve')
         await rpc('runs.decide_all', { run_id: m.runId, action_ids: ids })
         return null
       }
       case 'resolve':
-        if (m.runId !== tab?.runId) return 'Esa tarea ya no espera esa respuesta.'
+        if (m.runId !== tab?.runId) return t('err_not_waiting_answer')
         await rpc('runs.resolve', { run_id: m.runId, action_id: m.actionId, applied: !!m.applied })
         return null
       case 'setPermissionMode':
         return setPermissionMode(String(m.mode ?? ''), !!m.acknowledged)
       case 'acceptMemory': {
         const proposal = details.get(m.runId)?.run.memory_proposal
-        if (!proposal) return 'No hay una memoria propuesta en esa tarea.'
+        if (!proposal) return t('err_no_memory_proposal')
         const c = await rpc('chats.get', { chat_id: details.get(m.runId).run.chat_id })
         await rpc('chats.set_memory', { chat_id: c.id, memory: proposal, base_rev: c.memory_rev })
         chatInfoAt = 0
@@ -1242,7 +1248,7 @@
         port.postMessage({ type: 'diagnosis', text: pageSignature() })
         return null
       default:
-        return 'Orden desconocida.'
+        return t('err_unknown_command')
     }
   }
 
@@ -1257,7 +1263,7 @@
     port.onMessage.addListener((m) => {
       if (m?.type !== 'cmd') return
       const run = m.name === 'pickFolder' ? pickFolder() : locked(() => command(m, port))
-      run.then((error) => error, (err) => 'No se pudo: ' + err.message).then((error) => {
+      run.then((error) => error, (err) => t('err_failed', { error: err.message })).then((error) => {
         try {
           port.postMessage({ type: 'ack', id: m.id, error: error ?? null })
         } catch {}
@@ -1297,7 +1303,15 @@
     })
   }
 
-  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get(['sendPrefs'])]).then(([hello, r, prefs]) => {
+  // Al cambiar el idioma se vuelven a escribir los textos del indicador y del panel.
+  self.AHI18n.onChange(() => {
+    lastViewKey = ''
+    indicator.setTitle(t('indicator_title'))
+    if (started) tick()
+  })
+
+  Promise.all([send({ type: 'hello' }), send({ type: 'tab:get' }), chrome.storage.local.get(['sendPrefs']), self.AHI18n.load().catch(() => {})]).then(([hello, r, prefs]) => {
+    indicator.setTitle(t('indicator_title'))
     tabId = hello?.tabId ?? null
     tab = r?.value ?? null
     sendPrefs = prefs.sendPrefs ?? {}

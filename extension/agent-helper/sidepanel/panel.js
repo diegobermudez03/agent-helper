@@ -17,6 +17,7 @@
 const tabId = Number(new URLSearchParams(location.search).get('tab')) || null
 const body = document.body
 const $ = (sel) => document.querySelector(sel)
+const { t, tn } = AHI18n
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag)
@@ -40,58 +41,60 @@ const trusted = (fn) => (e) => {
 }
 const btn = (name, text, fn, cls) => h('button', { type: 'button', name, class: cls ?? '', onclick: trusted(fn) }, text)
 
-const PAGE_TEXT = {
-  ready: ['Chat listo', 'ok'],
-  streaming: ['El chat está respondiendo', ''],
-  logged_out: ['Inicia sesión en el chat', 'bad'],
-  limit: ['Límite de uso del chat', 'bad'],
-  error: ['El chat mostró un error', 'bad'],
-  too_long: ['Mensaje demasiado largo', 'bad'],
-  not_ready: ['El cuadro del chat no está disponible', 'bad'],
-  ui_unrecognized: ['No reconozco esta página', 'bad'],
-}
+const PAGE_TEXT = () => ({
+  ready: [t('page_ready'), 'ok'],
+  streaming: [t('page_streaming'), ''],
+  logged_out: [t('page_logged_out'), 'bad'],
+  limit: [t('page_limit'), 'bad'],
+  error: [t('page_error'), 'bad'],
+  too_long: [t('page_too_long'), 'bad'],
+  not_ready: [t('page_not_ready'), 'bad'],
+  ui_unrecognized: [t('page_ui_unrecognized'), 'bad'],
+})
 const PROVIDER_LABEL = { chatgpt: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek' }
 const providerLabel = (id) => {
   const [kind, name] = String(id).split(':')
   return kind === 'assisted' ? PROVIDER_LABEL[name] ?? name : id
 }
-const RUN_STATE = {
-  created: 'empezando', running: 'trabajando', awaiting_approval: 'esperando aprobación',
-  awaiting_reply: 'esperando al chat', paused: 'en pausa', indeterminate: 'por revisar',
-  completed: 'terminada', cancelled: 'cancelada', failed: 'falló',
-}
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-const when = (ms) => (ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '')
+const RUN_STATE = () => ({
+  created: t('run_created'), running: t('run_running'), awaiting_approval: t('run_awaiting_approval'),
+  awaiting_reply: t('run_awaiting_reply'), paused: t('run_paused'), indeterminate: t('run_indeterminate'),
+  completed: t('run_completed'), cancelled: t('run_cancelled'), failed: t('run_failed'),
+})
+const when = (ms) => AHI18n.date(ms)
 const short = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
+// "Etiqueta: " (en francés lleva espacio antes de los dos puntos).
+const colon = (label) => t('label_colon', { label })
 
 // Una acción en una línea: herramienta, destino y resultado.
 function actionLine(a) {
   let result
-  if (a.state === 'awaiting_approval') result = 'esperando tu aprobación'
-  else if (a.state === 'approved') result = 'aprobado'
-  else if (a.state === 'started') result = 'en curso'
-  else if (a.state !== 'done') result = RUN_STATE[a.state] ?? a.state
+  if (a.state === 'awaiting_approval') result = t('act_awaiting')
+  else if (a.state === 'approved') result = t('act_approved')
+  else if (a.state === 'started') result = t('act_started')
+  else if (a.state !== 'done') result = RUN_STATE()[a.state] ?? a.state
   // Aprobada junto con otra del paso que falló antes (TASK-053): no se hizo.
-  else if (a.status === 'error' && a.error?.startsWith('Not run: ')) result = 'no se hizo porque falló una acción anterior del paso'
-  else if (a.tool === 'apply_patch') result = { ok: a.auto_approved ? 'aplicado sin preguntar' : 'aprobado y aplicado', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
+  else if (a.status === 'error' && a.error?.startsWith('Not run: ')) result = t('act_not_run')
+  else if (a.tool === 'apply_patch') result = { ok: a.auto_approved ? t('act_patch_auto') : t('act_patch_ok'), denied: t('act_denied'), error: t('act_failed') }[a.status] ?? a.status
   else if (a.tool === 'run_command') result = commandResult(a)
-  else if (a.effect) result = { ok: a.auto_approved ? 'hecho sin preguntar' : 'aprobado y hecho', denied: 'rechazado', error: 'falló' }[a.status] ?? a.status
-  else result = { ok: 'hecho', denied: 'no permitido', error: 'falló' }[a.status] ?? a.status
+  else if (a.effect) result = { ok: a.auto_approved ? t('act_effect_auto') : t('act_effect_ok'), denied: t('act_denied'), error: t('act_failed') }[a.status] ?? a.status
+  else result = { ok: t('act_done'), denied: t('act_not_allowed'), error: t('act_failed') }[a.status] ?? a.status
   const stats = a.proposal ? ` (+${a.proposal.added} −${a.proposal.removed})` : ''
-  const why = a.status === 'denied' && a.reason ? ` (motivo: ${short(a.reason, 120)})` : ''
+  const why = a.status === 'denied' && a.reason ? ' ' + t('act_reason', { reason: short(a.reason, 120) }) : ''
   return `${a.tool}${a.target ? ' ' + a.target : ''}${stats}: ${result}${why}`
 }
 
 function commandResult(a) {
-  if (a.status === 'denied') return 'rechazado'
-  if (a.status !== 'ok') return 'falló'
+  if (a.status === 'denied') return t('act_denied')
+  if (a.status !== 'ok') return t('act_failed')
   const c = a.command
   // Un permiso del usuario (regla de confianza, TASK-053) lo aprobó.
-  const ran = c?.rule ? `ejecutado por tu permiso para «${short(c.rule, 60)}${c.rule_match === 'prefix' ? ' …' : ''}»` : a.auto_approved ? 'ejecutado sin preguntar' : 'ejecutado'
-  if (c?.timed_out) return 'se pasó del tiempo y se detuvo'
+  const ran = c?.rule ? t('cmd_ran_rule', { rule: short(c.rule, 60) + (c.rule_match === 'prefix' ? ' …' : '') })
+    : a.auto_approved ? t('cmd_ran_auto') : t('cmd_ran')
+  if (c?.timed_out) return t('cmd_timed_out')
   // En segundo plano (TASK-054): el resultado dice si ya terminó.
-  if (c?.background) return c.exit_code != null ? `${ran} en segundo plano, terminó con código ${c.exit_code}` : `${ran} en segundo plano`
-  return c?.exit_code != null && c.exit_code !== 0 ? `${ran}, terminó con código ${c.exit_code}` : ran
+  if (c?.background) return c.exit_code != null ? t('cmd_bg_exited', { ran, code: String(c.exit_code) }) : t('cmd_bg', { ran })
+  return c?.exit_code != null && c.exit_code !== 0 ? t('cmd_exited', { ran, code: String(c.exit_code) }) : ran
 }
 
 // ---- Conexión con la pestaña ------------------------------------------------
@@ -111,7 +114,7 @@ function setOffline(text) {
 function connect() {
   if (!tabId) {
     body.dataset.connected = 'no-tab'
-    setOffline('Abre una conversación de ChatGPT, Gemini o DeepSeek y pulsa el ícono de Agent Helper para trabajar con ella aquí.')
+    setOffline(t('offline_no_tab'))
     for (const el of document.querySelectorAll('nav, section#chat-head, footer')) el.classList.add('hidden')
     return
   }
@@ -136,7 +139,7 @@ function connect() {
     port = null
     body.dataset.connected = 'no'
     for (const [id, cb] of acks) {
-      cb('Se perdió la conexión con la pestaña.')
+      cb(t('tab_lost'))
       acks.delete(id)
     }
     // Una recarga de la pestaña corta el puerto un momento: avisar solo si
@@ -149,7 +152,7 @@ function connect() {
       } catch {
         closed = true
       }
-      setOffline(closed ? 'La pestaña de este panel se cerró.' : 'Esperando la página del chat… Si no aparece, recarga la pestaña del chat.')
+      setOffline(closed ? t('tab_closed') : t('tab_waiting'))
     }, 1500)
     setTimeout(connect, 700)
   })
@@ -157,7 +160,7 @@ function connect() {
 
 // Orden al script de contenido. Devuelve el error (texto) o null.
 function cmd(name, args = {}) {
-  if (!port) return Promise.resolve('La pestaña del chat no está conectada.')
+  if (!port) return Promise.resolve(t('tab_not_connected'))
   const id = ++nextCmd
   return new Promise((resolve) => {
     acks.set(id, resolve)
@@ -165,7 +168,7 @@ function cmd(name, args = {}) {
       port.postMessage({ type: 'cmd', id, name, ...args })
     } catch {
       acks.delete(id)
-      resolve('La pestaña del chat no está conectada.')
+      resolve(t('tab_not_connected'))
     }
   })
 }
@@ -173,8 +176,41 @@ function cmd(name, args = {}) {
 async function rpc(method, params) {
   const r = await chrome.runtime.sendMessage({ type: 'rpc', method, params })
   if (!r) throw new Error('no answer from the extension')
-  if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code })
+  if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code, reason: r.error.reason, params: r.error.params })
   return r.result
+}
+
+// Un error del motor, para la persona: por su motivo si el panel lo conoce
+// (ADR-0048); si no, el mensaje del motor (en inglés).
+function errText(err) {
+  const p = err?.params ?? {}
+  switch (err?.reason) {
+    case 'import_too_large': return t('err_import_too_large', p)
+    case 'import_too_large_content': return t('err_import_too_large_content')
+    case 'import_empty': return t('err_import_empty')
+    case 'import_newer': return t('err_import_newer')
+    case 'import_damaged': return t('err_import_damaged')
+    case 'import_not_chat': return t('err_import_not_chat')
+    case 'import_memory_too_long': return t('err_import_memory_too_long', p)
+  }
+  if (err?.reason?.startsWith('attach_')) return attachErrorText(err.reason.slice(7), p)
+  return err?.message ?? String(err)
+}
+
+// Un archivo que no se puede adjuntar (chats.check_files y runs.start).
+function attachErrorText(code, p) {
+  switch (code) {
+    case 'bad_path': return t('attach_err_bad_path')
+    case 'no_folder': return t('attach_err_no_folder', p)
+    case 'gone': return t('attach_err_gone', p)
+    case 'unreadable': return t('attach_err_unreadable', p)
+    case 'symlink': return t('attach_err_symlink', p)
+    case 'is_dir': return t('attach_err_is_dir', p)
+    case 'not_regular': return t('attach_err_not_regular', p)
+    case 'private': return t('attach_err_private', p)
+    case 'bad_name': return t('attach_err_bad_name', p)
+  }
+  return null
 }
 
 // ---- Chat: nombre, recientes y ajustes (TASK-070, ADR-0043) ------------------
@@ -182,30 +218,30 @@ async function rpc(method, params) {
 let chatError = ''
 let renaming = false
 let showRecent = false
-const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}, 'Memoria del chat'), h('div', { name: 'memory-sections' }))
+const memoryBox = h('details', { class: 'memory', name: 'memory' }, h('summary', {}), h('div', { name: 'memory-sections' }))
 
 // Memoria por secciones (TASK-058): cada una con la fecha de su último
 // cambio. Una sección sin fecha propia no cambió desde que la memoria se
 // guarda por secciones: vale la del último cambio de la memoria.
-const MEMORY_SECTION = { Other: 'Notas', Goal: 'Objetivo', State: 'Estado', Decisions: 'Decisiones', 'Next steps': 'Próximos pasos' }
+const MEMORY_SECTION = () => ({ Other: t('mem_notes'), Goal: t('mem_goal'), State: t('mem_state'), Decisions: t('mem_decisions'), 'Next steps': t('mem_next') })
 let memoryShown = null
 function renderMemory(c) {
   const secs = c?.memory_sections?.length ? c.memory_sections : (c?.memory?.trim() ? [{ name: 'Other', text: c.memory }] : [])
   const key = JSON.stringify([secs, c?.memory_updated_at])
   if (key === memoryShown) return
   memoryShown = key
-  memoryBox.querySelector('summary').textContent = secs.length ? 'Memoria del chat' : 'Memoria del chat (vacía)'
+  memoryBox.querySelector('summary').textContent = secs.length ? t('mem_title') : t('mem_title_empty')
   const box = memoryBox.querySelector('[name=memory-sections]')
   if (!secs.length) {
-    box.replaceChildren(h('p', { class: 'muted small' }, 'Aún vacía. La IA la completa al terminar cada tarea.'))
+    box.replaceChildren(h('p', { class: 'muted small' }, t('mem_empty')))
     return
   }
   box.replaceChildren(...secs.map((x) => {
     const at = x.updated_at || c.memory_updated_at
     return h('section', { class: 'memory-section', name: 'memory-section', 'data-section': x.name },
       h('div', { class: 'row memory-head' },
-        h('strong', {}, MEMORY_SECTION[x.name] ?? x.name),
-        at && h('span', { class: 'muted small', name: 'memory-updated' }, `Cambió ${when(at)}`)),
+        h('strong', {}, MEMORY_SECTION()[x.name] ?? x.name),
+        at && h('span', { class: 'muted small', name: 'memory-updated' }, t('mem_changed', { when: when(at) }))),
       h('pre', { name: 'memory-text' }, x.text))
   }))
 }
@@ -226,9 +262,9 @@ async function runCmd(name, args, onError) {
 
 // La carpeta en una línea, para gente común: "su carpeta, Agent Helper/…".
 function folderText(c) {
-  if (!c) return 'Una carpeta nueva en Agent Helper, dentro de tu carpeta personal. Se crea con tu primer mensaje.'
-  if (c.workdir_is_home) return `Tu carpeta personal (${c.workdir})`
-  if (!c.workdir) return `${c.workdir_planned} (se crea con la primera tarea)`
+  if (!c) return t('folder_new')
+  if (c.workdir_is_home) return t('folder_home', { path: c.workdir })
+  if (!c.workdir) return t('folder_planned', { path: c.workdir_planned })
   return c.workdir
 }
 
@@ -260,15 +296,15 @@ function renderChatHead() {
           if (e.key === 'Escape') { renaming = false; lastHeadKey = ''; render() }
         })
         setTimeout(() => input.focus(), 0)
-        title = h('div', { class: 'row title-edit' }, h('div', { style: 'flex:1' }, input), btn('save-title', 'Guardar', save, 'primary'),
-          btn('cancel-title', 'Cancelar', () => { renaming = false; lastHeadKey = ''; render() }, 'link'))
+        title = h('div', { class: 'row title-edit' }, h('div', { style: 'flex:1' }, input), btn('save-title', t('btn_save'), save, 'primary'),
+          btn('cancel-title', t('btn_cancel'), () => { renaming = false; lastHeadKey = ''; render() }, 'link'))
       } else {
         title = h('div', { class: 'row chat-title-row' },
-          c ? h('button', { type: 'button', name: 'chat-title', class: 'chat-title', title: 'Cambiar el nombre', onclick: trusted(() => { renaming = true; lastHeadKey = ''; render() }) }, c.title)
-            : h('span', { class: 'chat-title', name: 'chat-title' }, 'Chat nuevo'),
+          c ? h('button', { type: 'button', name: 'chat-title', class: 'chat-title', title: t('chat_rename'), onclick: trusted(() => { renaming = true; lastHeadKey = ''; render() }) }, c.title)
+            : h('span', { class: 'chat-title', name: 'chat-title' }, t('chat_new')),
           h('span', { class: 'row head-actions' },
-            btn('recent-toggle', showRecent ? 'Ocultar chats' : 'Chats recientes', () => { showRecent = !showRecent; lastHeadKey = ''; render() }, 'link'),
-            c && btn('new-chat', 'Chat nuevo', () => runCmd('newChat', {}, setErr), 'link')))
+            btn('recent-toggle', showRecent ? t('recent_hide') : t('recent_show'), () => { showRecent = !showRecent; lastHeadKey = ''; render() }, 'link'),
+            c && btn('new-chat', t('chat_new'), () => runCmd('newChat', {}, setErr), 'link')))
         if (v.locked) title.querySelector('[name=new-chat]')?.setAttribute('disabled', '')
       }
       let list = null
@@ -276,7 +312,7 @@ function renderChatHead() {
         const others = v.recent.filter((x) => !x.current)
         list = others.length
           ? h('ul', { class: 'recent', name: 'recent' }, others.map((x) => h('li', { 'data-chat-id': x.id },
-            h('button', { type: 'button', name: 'open-chat', class: 'recent-item', disabled: v.locked, title: v.locked ? 'Hay una tarea en curso' : 'Abrir este chat',
+            h('button', { type: 'button', name: 'open-chat', class: 'recent-item', disabled: v.locked, title: v.locked ? t('recent_locked') : t('recent_open'),
               onclick: trusted(async () => {
                 if (await runCmd('openChat', { chatId: x.id }, setErr)) {
                   showRecent = false
@@ -285,34 +321,34 @@ function renderChatHead() {
                 }
               }) },
             h('span', { class: 'recent-title' }, x.title),
-            h('span', { class: 'muted small' }, [x.label, when(x.at), x.busy ? 'con una tarea en curso' : ''].filter(Boolean).join(' · '))))))
-          : h('p', { class: 'muted small', name: 'no-recent' }, 'Aún no hay otros chats.')
+            h('span', { class: 'muted small' }, [x.label, when(x.at), x.busy ? t('recent_busy') : ''].filter(Boolean).join(' · '))))))
+          : h('p', { class: 'muted small', name: 'no-recent' }, t('recent_none'))
       }
       const folder = h('div', { class: 'folder', name: 'folder' },
-        h('span', { class: 'muted small' }, 'Carpeta:'),
+        h('span', { class: 'muted small' }, t('folder_label')),
         h('span', { class: 'path', name: 'workdir', title: c?.workdir || c?.workdir_planned || '' }, folderText(c)),
         h('span', { class: 'row' },
-          btn('pick', v.picking ? 'Elige la carpeta en la ventana…' : 'Dar acceso a una carpeta…', async (e) => {
+          btn('pick', v.picking ? t('folder_picking') : t('folder_pick'), async (e) => {
             // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
             e.target.disabled = true
-            e.target.textContent = 'Elige la carpeta en la ventana…'
+            e.target.textContent = t('folder_picking')
             await runCmd('pickFolder', {}, setErr)
             lastHeadKey = ''
             render()
           }, 'link'),
-          btn('type-path', v.typePath ? 'Ocultar' : 'Escribir la ruta', () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
-          c && !c.workdir_own && btn('own-folder', 'Volver a su carpeta propia', () => runCmd('ownFolder', {}, setErr), 'link')))
+          btn('type-path', v.typePath ? t('btn_hide') : t('folder_type'), () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
+          c && !c.workdir_own && btn('own-folder', t('folder_own'), () => runCmd('ownFolder', {}, setErr), 'link')))
       if (v.picking || v.locked) folder.querySelector('[name=pick]').disabled = true
       let pathRow = null
       if (v.typePath) {
-        const path = h('input', { name: 'path', placeholder: '/ruta/absoluta/de/la/carpeta' })
+        const path = h('input', { name: 'path', placeholder: t('folder_path_placeholder') })
         pathRow = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, path),
-          btn('set-path', 'Usar', () => runCmd('setFolder', { path: path.value }, setErr)))
+          btn('set-path', t('btn_use'), () => runCmd('setFolder', { path: path.value }, setErr)))
       }
       const settings = $('#chat-settings') ?? h('details', { id: 'chat-settings', class: 'chat-settings' })
-      settings.replaceChildren(...kids(h('summary', {}, 'Ajustes del chat'),
+      settings.replaceChildren(...kids(h('summary', {}, t('chat_settings')),
         h('div', { class: 'chat-settings-body' }, folder, pathRow,
-          h('p', { class: 'muted small' }, 'El agente solo ve esta carpeta y los archivos que adjuntes. Darle otra carpeta vale desde la próxima tarea.'),
+          h('p', { class: 'muted small' }, t('folder_note')),
           c && memoryBox, c && exportBox)))
       return [title, list, settings, chatError && h('p', { class: 'err small', name: 'chat-error' }, chatError)]
     })
@@ -338,16 +374,17 @@ function renderExport() {
   }
   exportBox.dataset.phase = exporting.phase
   if (!id) return exportBox.replaceChildren()
-  const run = btn('export-chat', exporting.phase === 'working' ? 'Preparando el archivo…' : 'Exportar este chat', () => exportChat(id), exporting.phase === 'done' ? 'link' : '')
+  const run = btn('export-chat', exporting.phase === 'working' ? t('export_working') : t('export_btn'), () => exportChat(id), exporting.phase === 'done' ? 'link' : '')
   run.disabled = exporting.phase === 'working'
   exportBox.replaceChildren(...kids(
-    h('h3', {}, 'Exportar'),
-    h('p', { class: 'muted small' }, 'Guarda en un archivo .zip la memoria y las tareas terminadas de este chat, para abrirlo en otro equipo o compartirlo. ',
-      'No lleva los archivos de tu carpeta, ni la carpeta, ni tus claves o conectores.'),
-    h('p', { class: 'small caution' }, 'Sí lleva todo lo que escribiste y lo que respondió la IA, con los resultados de los comandos. Compártelo solo con quien pueda verlo.'),
+    h('h3', {}, t('export_title')),
+    h('p', { class: 'muted small' }, t('export_desc')),
+    h('p', { class: 'small caution' }, t('export_caution')),
     h('div', { class: 'row' }, run),
-    exporting.phase === 'done' && h('p', { class: 'small', name: 'export-done' }, exporting.text),
-    exporting.phase === 'error' && h('p', { class: 'err small', name: 'export-error' }, exporting.text)))
+    exporting.phase === 'done' && h('p', { class: 'small', name: 'export-done' },
+      t('export_done', { file: exporting.file, size: bytes(exporting.size), tasks: t('count_tasks', { count: exporting.runs }) }) +
+      (exporting.skipped ? ' ' + t('export_skipped', { count: exporting.skipped }) : '')),
+    exporting.phase === 'error' && h('p', { class: 'err small', name: 'export-error' }, t('export_failed', { error: errText(exporting.err) }))))
 }
 
 async function exportChat(id) {
@@ -366,11 +403,9 @@ async function exportChat(id) {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    exporting = { phase: 'done', file: ex.file_name,
-      text: `Listo: Chrome descargó ${ex.file_name} (${bytes(ex.size)}) con ${plural(ex.runs, 'tarea', 'tareas')}.` +
-        (ex.skipped ? ` ${plural(ex.skipped, 'tarea sin terminar no se incluyó', 'tareas sin terminar no se incluyeron')}.` : '') }
+    exporting = { phase: 'done', file: ex.file_name, size: ex.size, runs: ex.runs, skipped: ex.skipped }
   } catch (err) {
-    exporting = { phase: 'error', text: 'No pude exportar el chat: ' + err.message }
+    exporting = { phase: 'error', err }
   }
   renderExport()
 }
@@ -388,7 +423,7 @@ async function readImport(file) {
   importing = { phase: 'reading' }
   renderImport()
   try {
-    if (file.size > 64 * 1024 * 1024) throw new Error('El archivo es demasiado grande: el máximo es 64 MB.')
+    if (file.size > 64 * 1024 * 1024) throw new Error(t('import_too_big'))
     const buf = new Uint8Array(await file.arrayBuffer())
     const CHUNK = 512 * 1024
     let res = { transfer_id: '' }
@@ -401,9 +436,9 @@ async function readImport(file) {
     }
     const p = res.preview
     const taken = new Set((view?.recent ?? []).map((x) => x.title))
-    importing = { phase: 'preview', preview: p, transferId: res.transfer_id, folder: '', name: taken.has(p.name) ? `${p.name} (importado)` : p.name }
+    importing = { phase: 'preview', preview: p, transferId: res.transfer_id, folder: '', name: taken.has(p.name) ? t('import_copy_name', { name: p.name }) : p.name }
   } catch (err) {
-    importing = { phase: 'choose', error: err.message }
+    importing = { phase: 'choose', error: errText(err) }
   }
   renderImport()
 }
@@ -412,46 +447,47 @@ function renderImport() {
   const im = importing
   importBox.dataset.phase = im?.phase ?? 'idle'
   if (!im) return importBox.replaceChildren()
-  const cancel = btn('cancel-import', 'Cancelar', () => { importing = null; renderImport() }, 'link')
+  const cancel = btn('cancel-import', t('btn_cancel'), () => { importing = null; renderImport() }, 'link')
   const err = im.error && h('p', { class: 'err small', name: 'import-error' }, im.error)
   if (im.phase === 'choose' || im.phase === 'reading') {
     const file = h('input', { type: 'file', name: 'import-file', accept: '.zip,application/zip', disabled: im.phase === 'reading' })
     file.addEventListener('change', () => readImport(file.files?.[0]))
     return importBox.replaceChildren(h('div', { class: 'card' },
-      h('h2', {}, 'Importar un chat'),
-      h('p', { class: 'muted small' }, 'Elige un archivo .zip exportado desde Agent Helper (Ajustes del chat → Exportar este chat).'),
-      file, im.phase === 'reading' && h('p', { class: 'muted small' }, 'Leyendo el archivo…'), err, h('div', { class: 'row' }, cancel)))
+      h('h2', {}, t('import_title')),
+      h('p', { class: 'muted small' }, t('import_choose')),
+      file, im.phase === 'reading' && h('p', { class: 'muted small' }, t('import_reading')), err, h('div', { class: 'row' }, cancel)))
   }
   const p = im.preview
   const name = h('input', { name: 'import-name', value: im.name })
   name.addEventListener('input', () => { im.name = name.value })
-  const go = btn('do-import', im.phase === 'working' ? 'Importando…' : 'Importar', () => doImport(), 'primary')
+  const go = btn('do-import', im.phase === 'working' ? t('import_working') : t('import_btn'), () => doImport(), 'primary')
   go.disabled = im.phase === 'working'
-  const pick = btn('import-pick', 'Elegir carpeta…', async (e) => {
+  const pick = btn('import-pick', t('import_pick'), async (e) => {
     e.target.disabled = true
-    e.target.textContent = 'Elige la carpeta en la ventana…'
+    e.target.textContent = t('folder_picking')
     try {
-      const r = await rpc('host.pick_folder', { prompt: 'Elige la carpeta a la que podrá acceder el chat importado' })
+      const r = await rpc('host.pick_folder', { prompt: t('import_pick_prompt') })
       if (r.path) im.folder = r.path
       im.error = ''
     } catch (err) {
-      im.error = err.code === 'unsupported' ? 'No puedo abrir el selector de carpetas en este equipo: importa con su carpeta propia y cámbiala después.' : 'No pude abrir el selector de carpetas: ' + err.message
+      im.error = err.code === 'unsupported' ? t('import_pick_unsupported') : t('pick_failed', { error: errText(err) })
     }
     renderImport()
   }, 'link')
   importBox.replaceChildren(h('div', { class: 'card', name: 'import-preview' },
-    h('h2', {}, 'Importar un chat'),
-    h('p', { class: 'small', name: 'import-summary' }, `«${p.name}»: ${plural(p.runs, 'tarea', 'tareas')}` + (p.chats > 1 ? ` en ${p.chats} chats` : '') +
-      (p.exported_at ? `, exportado el ${when(p.exported_at)}` : '') + '.'),
+    h('h2', {}, t('import_title')),
+    h('p', { class: 'small', name: 'import-summary' }, [t('import_summary', { name: p.name, tasks: t('count_tasks', { count: p.runs }) }),
+      p.chats > 1 && t('import_in_chats', { count: p.chats }),
+      p.exported_at && t('import_exported', { when: when(p.exported_at) })].filter(Boolean).join(', ') + '.'),
     p.memory?.trim()
-      ? h('details', { class: 'memory' }, h('summary', {}, 'Memoria que trae'), h('pre', { name: 'import-memory' }, p.memory))
-      : h('p', { class: 'muted small' }, 'Sin memoria.'),
-    h('p', { class: 'small caution' }, 'La memoria y el historial vienen de este archivo y la IA los leerá en las próximas tareas. Importa solo archivos de personas en las que confíes.'),
-    h('label', { class: 'muted small' }, 'Nombre del chat nuevo'), name,
-    h('div', { class: 'folder' }, h('span', { class: 'muted small' }, 'Carpeta:'),
-      h('span', { class: 'path', name: 'import-folder' }, im.folder || 'una carpeta nueva en Agent Helper'), h('span', { class: 'row' }, pick,
-        im.folder && btn('import-own', 'Usar una carpeta nueva', () => { im.folder = ''; renderImport() }, 'link'))),
-    h('p', { class: 'muted small' }, 'El chat usa tu modo de permisos de siempre. Los archivos de la carpeta no vienen en el archivo.'),
+      ? h('details', { class: 'memory' }, h('summary', {}, t('import_memory')), h('pre', { name: 'import-memory' }, p.memory))
+      : h('p', { class: 'muted small' }, t('import_no_memory')),
+    h('p', { class: 'small caution' }, t('import_caution')),
+    h('label', { class: 'muted small' }, t('import_name')), name,
+    h('div', { class: 'folder' }, h('span', { class: 'muted small' }, t('folder_label')),
+      h('span', { class: 'path', name: 'import-folder' }, im.folder || t('import_folder_new')), h('span', { class: 'row' }, pick,
+        im.folder && btn('import-own', t('import_own'), () => { im.folder = ''; renderImport() }, 'link'))),
+    h('p', { class: 'muted small' }, t('import_note')),
     err, h('div', { class: 'row' }, go, cancel)))
 }
 
@@ -471,7 +507,7 @@ async function doImport() {
     render()
   } catch (err) {
     im.phase = 'preview'
-    im.error = 'No pude importar el chat: ' + err.message
+    im.error = t('import_failed', { error: errText(err) })
     renderImport()
   }
 }
@@ -486,21 +522,21 @@ function diffLines(diff) {
     h('span', { class: l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : l.startsWith('@@') ? 'hunk' : '' }, l || ' '))
 }
 
-const ENTRY = { file: 'archivo', dir: 'carpeta', symlink: 'enlace', other: 'archivo especial' }
-
+// Un tamaño legible, con los números del idioma elegido.
+const decimal = (x) => new Intl.NumberFormat(AHI18n.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(x)
 function bytes(n) {
-  if (n < 1024) return plural(n, 'byte', 'bytes')
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n < 1024) return t('count_bytes', { count: n })
+  if (n < 1024 * 1024) return t('size_kb', { n: decimal(n / 1024) })
+  return t('size_mb', { n: decimal(n / 1024 / 1024) })
 }
 
 // Lo que hay dentro de una carpeta que se borra o se mueve.
 function folderContents(e) {
   if (e.entry_kind !== 'dir') return null
-  if (!e.files && !e.dirs) return h('p', { class: 'muted small' }, 'La carpeta está vacía.')
-  const list = e.entries.join('\n') + (e.more ? `\n… y ${e.more} más` : '')
+  if (!e.files && !e.dirs) return h('p', { class: 'muted small' }, t('folder_empty'))
+  const list = e.entries.join('\n') + (e.more ? '\n' + t('entries_more', { count: e.more }) : '')
   return kids(
-    h('p', { class: 'muted small' }, `Contiene ${plural(e.files, 'archivo', 'archivos')} y ${plural(e.dirs, 'carpeta', 'carpetas')} (${bytes(e.bytes)}):`),
+    h('p', { class: 'muted small' }, t('folder_contains', { files: t('count_files', { count: e.files }), dirs: t('count_folders', { count: e.dirs }), size: bytes(e.bytes) })),
     h('pre', { class: 'wrap', name: 'entries' }, list))
 }
 
@@ -509,16 +545,16 @@ function folderContents(e) {
 function effectBody(e, a) {
   if (e.kind === 'delete') {
     return kids(
-      h('p', { class: 'muted small' }, `El agente quiere borrar ${e.entry_kind === 'dir' ? 'esta carpeta y todo lo que contiene' : 'este ' + (ENTRY[e.entry_kind] ?? 'archivo')}:`),
+      h('p', { class: 'muted small' }, { dir: t('effect_delete_dir'), symlink: t('effect_delete_symlink'), other: t('effect_delete_special') }[e.entry_kind] ?? t('effect_delete_file')),
       h('pre', { class: 'wrap', name: 'target' }, e.path + (e.entry_kind === 'dir' ? '/' : '')),
       folderContents(e),
       e.entry_kind === 'file' && h('p', { class: 'muted small' }, bytes(e.bytes)),
-      e.entry_kind === 'symlink' && h('p', { class: 'muted small' }, `Se borra solo el enlace, no lo que apunta (${e.link}).`),
-      h('p', { class: 'small caution', name: 'caution' }, 'Va a la papelera del sistema cuando se puede, y al terminar la tarea podrás deshacerlo desde aquí.'))
+      e.entry_kind === 'symlink' && h('p', { class: 'muted small' }, t('effect_symlink_note', { link: e.link })),
+      h('p', { class: 'small caution', name: 'caution' }, t('effect_delete_caution')))
   }
   if (e.kind === 'move') {
     return kids(
-      h('p', { class: 'muted small' }, `El agente quiere mover ${e.entry_kind === 'dir' ? 'esta carpeta' : 'este ' + (ENTRY[e.entry_kind] ?? 'archivo')} dentro de tu carpeta:`),
+      h('p', { class: 'muted small' }, { dir: t('effect_move_dir'), symlink: t('effect_move_symlink'), other: t('effect_move_special') }[e.entry_kind] ?? t('effect_move_file')),
       h('pre', { class: 'wrap', name: 'target' }, `${e.path}\n→ ${e.to}`),
       folderContents(e))
   }
@@ -526,35 +562,35 @@ function effectBody(e, a) {
   if (e.kind === 'mcp' && e.resource) {
     // Leer un recurso del conector (mcp_read, TASK-056).
     return kids(
-      h('p', { class: 'muted small' }, `El agente quiere leer este recurso del conector ${e.server}:`),
+      h('p', { class: 'muted small' }, t('effect_mcp_read', { server: e.server })),
       h('pre', { class: 'wrap', name: 'resource' }, e.resource + (e.resource_name ? `\n${e.resource_name}` : '') + (e.resource_mime_type ? ` (${e.resource_mime_type})` : '')),
-      h('p', { class: 'small caution', name: 'caution' }, 'Se lee con tu cuenta en ese servicio y el contenido pasa al chat. Si es una imagen u otro archivo, se guarda en tu equipo y el agente recibe su ruta.'))
+      h('p', { class: 'small caution', name: 'caution' }, t('effect_mcp_read_caution')))
   }
   if (e.kind === 'mcp') {
     return kids(
-      h('p', { class: 'muted small' }, `El agente quiere usar una herramienta del conector ${e.server}:`),
+      h('p', { class: 'muted small' }, t('effect_mcp', { server: e.server })),
       h('pre', { class: 'wrap', name: 'tool' }, e.tool + (e.tool_title ? ` (${e.tool_title})` : '')),
       e.tool_description && h('p', { class: 'muted small', name: 'tool-description' }, short(e.tool_description, 400)),
-      h('p', { class: 'muted small' }, 'Con estos datos:'),
+      h('p', { class: 'muted small' }, t('effect_mcp_args')),
       h('pre', { class: 'wrap', name: 'arguments' }, e.arguments || '{}'),
-      e.arguments_truncated && h('p', { class: 'muted small' }, 'Los datos son largos; se muestran recortados.'),
-      e.read_only && h('p', { class: 'muted small', name: 'hint' }, 'El conector dice que esta herramienta solo consulta, sin cambiar nada.'),
-      e.destructive && h('p', { class: 'small caution', name: 'hint' }, 'El conector avisa que esta herramienta puede cambiar, borrar o enviar cosas.'),
-      h('p', { class: 'small caution', name: 'caution' }, 'Se ejecuta con tu cuenta y tus permisos en ese servicio. Apruébala solo si estás de acuerdo con lo que hace.'))
+      e.arguments_truncated && h('p', { class: 'muted small' }, t('effect_mcp_args_cut')),
+      e.read_only && h('p', { class: 'muted small', name: 'hint' }, t('effect_mcp_read_only')),
+      e.destructive && h('p', { class: 'small caution', name: 'hint' }, t('effect_mcp_destructive')),
+      h('p', { class: 'small caution', name: 'caution' }, t('effect_mcp_caution')))
   }
   return kids(
-    h('p', { class: 'muted small' }, 'El agente quiere hacer esta petición desde tu equipo:'),
+    h('p', { class: 'muted small' }, t('effect_http')),
     h('pre', { class: 'wrap', name: 'request' }, `${e.method} ${e.url}`),
     !!e.headers?.length && h('pre', { class: 'wrap', name: 'headers' }, e.headers.map((x) => `${x.name}: ${x.value}`).join('\n')),
     e.body && h('pre', { class: 'wrap', name: 'body' }, e.body),
-    e.body_truncated && h('p', { class: 'muted small' }, 'El cuerpo es largo; se muestra recortado.'),
-    h('p', { class: 'small caution', name: 'caution' }, 'La petición sale tal cual a ese sitio. Apruébala solo si confías en él y en lo que envía.'))
+    e.body_truncated && h('p', { class: 'muted small' }, t('effect_http_body_cut')),
+    h('p', { class: 'small caution', name: 'caution' }, t('effect_http_caution')))
 }
 
-const EFFECT_TITLE = { delete: 'Borrar', move: 'Mover', http: 'Petición a internet', mcp: 'Usar un conector', connector: 'Añadir un conector' }
-const EFFECT_BADGE = { delete: 'borrar', move: 'mover', http: 'red', mcp: 'MCP', connector: 'conector' }
-const EFFECT_YES = { delete: 'Borrar', move: 'Mover', http: 'Enviar', mcp: 'Usar', connector: 'Conectar' }
-const effectHeading = (e) => (e.kind === 'mcp' && e.resource ? 'Leer de un conector' : EFFECT_TITLE[e.kind]) + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
+const EFFECT_TITLE = () => ({ delete: t('effect_title_delete'), move: t('effect_title_move'), http: t('effect_title_http'), mcp: t('effect_title_mcp'), connector: t('effect_title_connector') })
+const EFFECT_BADGE = () => ({ delete: t('effect_badge_delete'), move: t('effect_badge_move'), http: t('effect_badge_http'), mcp: 'MCP', connector: t('effect_badge_connector') })
+const EFFECT_YES = () => ({ delete: t('effect_yes_delete'), move: t('effect_yes_move'), http: t('effect_yes_http'), mcp: t('effect_yes_mcp'), connector: t('effect_yes_connector') })
+const effectHeading = (e) => (e.kind === 'mcp' && e.resource ? t('effect_title_mcp_read') : EFFECT_TITLE()[e.kind]) + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
 
 // ---- Conectores que propone la IA (TASK-055, ADR-0041) -----------------------
 // La tarjeta dice qué servicio es, quién lo publica, si está revisado, qué
@@ -566,48 +602,48 @@ const effectHeading = (e) => (e.kind === 'mcp' && e.resource ? 'Leer de un conec
 const connectorValues = new Map() // actionId → {nombre: valor} (sobrevive al redibujo)
 const authOpened = new Set() // acciones cuya página de inicio de sesión ya se abrió
 
-const CONNECTOR_SOURCE = {
-  catalog: 'Sí: está en el catálogo revisado de Agent Helper.',
-  registry: 'No: viene del registro público de MCP, donde cualquiera publica.',
-  url: 'No: la dirección la propuso el agente.',
-  command: 'No: el comando lo propuso el agente.',
-}
+const CONNECTOR_SOURCE = () => ({
+  catalog: t('conn_src_catalog'),
+  registry: t('conn_src_registry'),
+  url: t('conn_src_url'),
+  command: t('conn_src_command'),
+})
 
 const safeLink = (u) => (/^https:\/\//.test(u ?? '') ? u : null)
 
 function connectorBody(a, c) {
   const values = connectorValues.get(a.id) ?? {}
-  const line = (label, value, name) => value && h('p', { class: 'small', name }, h('b', {}, label + ': '), value)
+  const line = (label, value, name) => value && h('p', { class: 'small', name }, h('b', {}, colon(label)), value)
   const link = (label, url, text) => {
     const u = safeLink(url)
-    return u && h('p', { class: 'small' }, h('b', {}, label + ': '), h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, text || u))
+    return u && h('p', { class: 'small' }, h('b', {}, colon(label)), h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, text || u))
   }
   const run = c.kind === 'local' ? [c.command, ...(c.args ?? [])].map((x) => (/[\s"']/.test(x) ? JSON.stringify(x) : x)).join(' ') : ''
   const fields = (c.needs ?? []).map((n) => {
     const input = h('input', { name: 'need', 'data-name': n.name, type: n.secret ? 'password' : 'text', autocomplete: 'off', value: values[n.name] ?? '',
-      placeholder: n.required ? 'obligatorio' : 'opcional' })
+      placeholder: n.required ? t('conn_required') : t('conn_optional') })
     input.addEventListener('input', () => connectorValues.set(a.id, { ...(connectorValues.get(a.id) ?? {}), [n.name]: input.value }))
-    return h('label', { class: 'need small' }, h('span', {}, n.header ? `Cabecera ${n.name}` : n.name), n.hint && h('span', { class: 'muted' }, ' · ' + n.hint), input)
+    return h('label', { class: 'need small' }, h('span', {}, n.header ? t('conn_header', { name: n.name }) : n.name), n.hint && h('span', { class: 'muted' }, ' · ' + n.hint), input)
   })
   return kids(
-    h('p', { class: 'muted small' }, 'El agente quiere añadir este conector para seguir con la tarea:'),
-    c.purpose && h('p', { class: 'small', name: 'purpose' }, h('b', {}, 'Para qué: '), c.purpose),
-    line('Servicio', c.title || c.name, 'service'),
-    line('Publica', c.publisher, 'publisher'),
-    h('p', { class: 'small', name: 'reviewed', 'data-reviewed': String(!!c.reviewed) }, h('b', {}, 'Revisado: '), CONNECTOR_SOURCE[c.source] ?? 'No.'),
+    h('p', { class: 'muted small' }, t('conn_intro')),
+    c.purpose && h('p', { class: 'small', name: 'purpose' }, h('b', {}, colon(t('conn_purpose'))), c.purpose),
+    line(t('conn_service'), c.title || c.name, 'service'),
+    line(t('conn_publisher'), c.publisher, 'publisher'),
+    h('p', { class: 'small', name: 'reviewed', 'data-reviewed': String(!!c.reviewed) }, h('b', {}, colon(t('conn_reviewed'))), CONNECTOR_SOURCE()[c.source] ?? t('conn_src_no')),
     c.summary && h('p', { class: 'muted small', name: 'summary' }, short(c.summary, 300)),
-    line('Datos que ve', c.sees || (c.kind === 'local' ? 'Lo que el programa pueda leer en tu equipo y en los servicios a los que se conecte.' : 'Lo que tu cuenta en ese servicio le deje ver.'), 'sees'),
+    line(t('conn_sees'), c.sees || (c.kind === 'local' ? t('conn_sees_local') : t('conn_sees_remote')), 'sees'),
     c.kind === 'remote'
-      ? kids(h('p', { class: 'muted small' }, 'Dirección del servicio:'), h('pre', { class: 'wrap', name: 'url' }, c.url),
-        c.login && h('p', { class: 'small', name: 'login' }, 'Al conectar se abre la página del servicio para que inicies sesión con tu cuenta.'))
-      : kids(h('p', { class: 'muted small' }, 'Se ejecuta en tu equipo:'), h('pre', { class: 'wrap', name: 'command' }, run),
-        c.package && link('Paquete', c.package_url, c.package),
+      ? kids(h('p', { class: 'muted small' }, t('conn_url')), h('pre', { class: 'wrap', name: 'url' }, c.url),
+        c.login && h('p', { class: 'small', name: 'login' }, t('conn_login')))
+      : kids(h('p', { class: 'muted small' }, t('conn_runs_here')), h('pre', { class: 'wrap', name: 'command' }, run),
+        c.package && link(t('conn_package'), c.package_url, c.package),
         c.env && Object.keys(c.env).length > 0 && h('pre', { class: 'wrap', name: 'env' }, Object.entries(c.env).map(([k, v]) => `${k}=${v}`).join('\n'))),
-    link('Más información', c.docs),
-    fields.length > 0 && kids(h('p', { class: 'small' }, 'Lo que escribas aquí va al llavero del sistema; el agente no lo ve.'), h('div', { class: 'needs', name: 'needs' }, fields)),
+    link(t('more_info'), c.docs),
+    fields.length > 0 && kids(h('p', { class: 'small' }, t('conn_keyring')), h('div', { class: 'needs', name: 'needs' }, fields)),
     h('p', { class: 'small caution', name: 'caution' }, c.kind === 'local'
-      ? 'Es un programa con acceso a tu equipo. Conéctalo solo si confías en quien lo publica.'
-      : c.reviewed ? 'Lo usará con tu cuenta. Cada uso pide permiso según tu modo de permisos.' : 'No está revisado. Conéctalo solo si confías en ese servicio.'))
+      ? t('conn_caution_local')
+      : c.reviewed ? t('conn_caution_reviewed') : t('conn_caution_unreviewed')))
 }
 
 // Aprobar un conector: con los valores escritos, directo al motor (no pasa
@@ -617,13 +653,13 @@ async function approveConnector(run, a) {
   const values = {}
   for (const [k, v] of Object.entries(connectorValues.get(a.id) ?? {})) if (v.trim()) values[k] = v
   const missing = (c.needs ?? []).filter((n) => n.required && !values[n.name]).map((n) => n.name)
-  if (missing.length) return `Falta ${missing.join(', ')}.`
+  if (missing.length) return t('conn_missing', { names: missing.join(', ') })
   try {
     await rpc('runs.approve_connector', { run_id: run.id, action_id: a.id, values })
     connectorValues.delete(a.id)
     return null
   } catch (err) {
-    return 'No pude aprobarlo: ' + err.message
+    return t('conn_approve_failed', { error: errText(err) })
   }
 }
 
@@ -634,7 +670,7 @@ async function approveConnector(run, a) {
 function progressLine(a) {
   const p = a.progress
   const who = a.effect?.server ? `${a.effect.server}${a.effect.tool ? ' · ' + a.effect.tool : ''}` : a.tool
-  const count = p.total > 0 ? `${p.progress} de ${p.total}` : String(p.progress)
+  const count = p.total > 0 ? t('progress_of', { n: p.progress, total: p.total }) : AHI18n.num(p.progress)
   return h('div', { class: 'card', name: 'mcp-progress', 'data-action-id': a.id, 'data-progress': p.progress, 'data-total': p.total || '' },
     h('p', { class: 'small' }, `${who}: ${p.message ? short(p.message, 160) + ' ' : ''}(${count})`),
     p.total > 0 && h('progress', { max: p.total, value: Math.min(p.progress, p.total) }))
@@ -648,12 +684,12 @@ function connectingCard(a) {
     chrome.tabs.create({ url, active: true }).catch(() => {})
   }
   return h('div', { class: 'card', name: 'connecting', 'data-action-id': a.id, 'data-phase': c.phase },
-    h('h2', {}, `Conectando ${c.title || c.name}`),
+    h('h2', {}, t('connecting', { name: c.title || c.name })),
     url
       ? kids(
-        h('p', { class: 'small', name: 'signin' }, `Inicia sesión con tu cuenta en la pestaña de ${c.auth_server || 'el servicio'}. Al terminar, el agente sigue solo.`),
-        h('div', { class: 'row' }, btn('open-signin', 'Abrir la página otra vez', () => chrome.tabs.create({ url, active: true }), 'link')))
-      : h('p', { class: 'muted small' }, 'Probando el conector…'))
+        h('p', { class: 'small', name: 'signin' }, t('connecting_signin', { server: c.auth_server || t('the_service') })),
+        h('div', { class: 'row' }, btn('open-signin', t('connecting_reopen'), () => chrome.tabs.create({ url, active: true }), 'link')))
+      : h('p', { class: 'muted small' }, t('connecting_testing')))
 }
 
 // Motivos de rechazo en edición, por acción (TASK-051): sobreviven a que el
@@ -666,68 +702,68 @@ function approvalParts(a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
-  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE[e.kind], yes: EFFECT_YES[e.kind], body: effectBody(e, a) }
+  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE()[e.kind], yes: EFFECT_YES()[e.kind], body: effectBody(e, a) }
   if (c) {
     return {
-      kind: 'command', title: 'Ejecutar un comando', badge: 'terminal', yes: 'Ejecutar',
+      kind: 'command', title: t('cmd_title'), badge: t('cmd_badge'), yes: t('cmd_yes'),
       body: kids(
-        h('p', { class: 'muted small' }, 'El agente quiere ejecutar en tu equipo, en la carpeta:'),
+        h('p', { class: 'muted small' }, t('cmd_intro')),
         h('pre', { class: 'wrap', name: 'folder' }, c.dir),
         h('pre', { class: 'wrap', name: 'command' }, c.command),
-        c.background && h('p', { class: 'small', name: 'background' }, 'Queda en marcha en segundo plano hasta que el agente o tú lo detengan, o termine la tarea.'),
-        h('p', { class: 'small caution', name: 'caution' }, 'Un comando puede leer o cambiar cualquier archivo al que tengas acceso, y lo que haga no se puede deshacer desde aquí. Apruébalo solo si entiendes lo que hace.')),
+        c.background && h('p', { class: 'small', name: 'background' }, t('cmd_background')),
+        h('p', { class: 'small caution', name: 'caution' }, t('cmd_caution'))),
     }
   }
   const stats = `+${p.added} −${p.removed}`
   if (p.files?.length) {
     // Parche de varios archivos (TASK-053): una revisión, todo o nada.
     return {
-      kind: 'patch', title: `Cambiar ${plural(p.files.length, 'archivo', 'archivos')}`, badge: stats, yes: 'Aprobar los cambios',
+      kind: 'patch', title: t('patch_files_title', { count: p.files.length }), badge: stats, yes: t('patch_yes_all'),
       body: kids(
-        h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Se escriben todos o ninguno:'),
+        h('p', { class: 'muted small' }, t('patch_files_intro')),
         p.files.map((f, i) => h('details', { class: 'file', name: 'file', 'data-path': f.path, open: i === 0 },
-          h('summary', {}, `${f.create ? 'Crear' : 'Cambiar'} ${f.path} (+${f.added} −${f.removed})`),
+          h('summary', {}, (f.create ? t('patch_create', { path: f.path }) : t('patch_change', { path: f.path })) + ` (+${f.added} −${f.removed})`),
           h('pre', { name: 'diff' }, diffLines(f.diff)),
-          f.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.')))),
+          f.diff_truncated && h('p', { class: 'muted small' }, t('patch_cut'))))),
     }
   }
   return {
-    kind: 'patch', title: (p.create ? 'Crear ' : 'Cambiar ') + p.path, badge: stats, yes: 'Aprobar el cambio',
+    kind: 'patch', title: p.create ? t('patch_create', { path: p.path }) : t('patch_change', { path: p.path }), badge: stats, yes: t('patch_yes'),
     body: kids(
-      h('p', { class: 'muted small' }, 'El agente quiere escribir en tu carpeta. Revisa el cambio:'),
+      h('p', { class: 'muted small' }, t('patch_intro')),
       h('pre', { name: 'diff' }, diffLines(p.diff)),
-      p.diff_truncated && h('p', { class: 'muted small' }, 'El cambio es largo; se muestra recortado.')),
+      p.diff_truncated && h('p', { class: 'muted small' }, t('patch_cut'))),
   }
 }
 
 // Permitir un comando sin volver a preguntar (TASK-053): el comando exacto o
 // su programa y subcomando, en esa carpeta, hasta terminar la tarea o
 // siempre en el chat. El motor arma la regla a partir del comando.
-const TRUST_WHY = {
-  sudo: 'pide permisos de administrador',
-  shell: 'pasa texto a otro intérprete',
-  redirect: 'escribe fuera de la carpeta',
-  guard: 'el agente leyó contenido de fuera',
-}
+const TRUST_WHY = () => ({
+  sudo: t('trust_why_sudo'),
+  shell: t('trust_why_shell'),
+  redirect: t('trust_why_redirect'),
+  guard: t('trust_why_guard'),
+})
 const trustChoice = new Map() // actionId → opción elegida (sobrevive al redibujo)
 
 function trustPicker(a, c) {
   if (!c.trust_exact) {
-    return c.trust_why ? h('p', { class: 'muted small', name: 'trust-why' }, `No se puede dejar permitido: ${TRUST_WHY[c.trust_why] ?? c.trust_why}.`) : null
+    return c.trust_why ? h('p', { class: 'muted small', name: 'trust-why' }, t('trust_cannot', { why: TRUST_WHY()[c.trust_why] ?? c.trust_why })) : null
   }
   const opts = [
-    ['', 'Preguntar la próxima vez'],
-    ['exact:run', 'Permitir este comando aquí hasta terminar la tarea'],
-    ['exact:chat', 'Permitir este comando aquí siempre en este chat'],
+    ['', t('trust_ask')],
+    ['exact:run', t('trust_exact_run')],
+    ['exact:chat', t('trust_exact_chat')],
   ]
   if (c.trust_prefix) {
-    opts.push(['prefix:run', `Permitir «${c.trust_prefix} …» aquí hasta terminar la tarea`],
-      ['prefix:chat', `Permitir «${c.trust_prefix} …» aquí siempre en este chat`])
+    opts.push(['prefix:run', t('trust_prefix_run', { prefix: c.trust_prefix })],
+      ['prefix:chat', t('trust_prefix_chat', { prefix: c.trust_prefix })])
   }
-  const sel = h('select', { name: 'trust' }, opts.map(([v, t]) => h('option', { value: v, selected: (trustChoice.get(a.id) ?? '') === v }, t)))
+  const sel = h('select', { name: 'trust' }, opts.map(([v, label]) => h('option', { value: v, selected: (trustChoice.get(a.id) ?? '') === v }, label)))
   sel.addEventListener('change', () => trustChoice.set(a.id, sel.value))
   return h('div', { class: 'trust' }, sel,
-    h('p', { class: 'muted small' }, '«Aquí» es la carpeta de arriba. Puedes quitar los permisos en Permisos.'))
+    h('p', { class: 'muted small' }, t('trust_note')))
 }
 
 function trustParam(a) {
@@ -741,7 +777,7 @@ function approvalCard(run, a) {
   const status = h('p', { class: 'muted small', name: 'status' })
   const decide = (yes) => async () => {
     for (const b of card.querySelectorAll('button, input, select')) b.disabled = true
-    status.textContent = yes ? (c ? 'Ejecutando…' : a.effect?.kind === 'connector' ? 'Conectando…' : a.effect ? 'Haciendo…' : 'Aplicando…') : 'Rechazando…'
+    status.textContent = yes ? (c ? t('status_running') : a.effect?.kind === 'connector' ? t('status_connecting') : a.effect ? t('status_doing') : t('status_applying')) : t('status_rejecting')
     const reason = yes ? '' : (rejecting.get(a.id) ?? '').trim()
     const trust = yes && c ? trustParam(a) : null
     const err = yes && a.effect?.kind === 'connector'
@@ -759,7 +795,7 @@ function approvalCard(run, a) {
   // Rechazar pide primero un motivo opcional, que la IA recibe con el
   // resultado; el segundo clic (o Enter) rechaza.
   const draft = rejecting.get(a.id)
-  const reason = h('input', { name: 'reason', maxlength: '500', placeholder: 'Motivo para la IA (opcional)', value: draft ?? '' })
+  const reason = h('input', { name: 'reason', maxlength: '500', placeholder: t('reject_reason'), value: draft ?? '' })
   reason.addEventListener('input', () => rejecting.set(a.id, reason.value))
   reason.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.isTrusted) {
@@ -768,11 +804,11 @@ function approvalCard(run, a) {
     }
   })
   const reasonRow = h('div', { class: draft == null ? 'row hidden' : 'row', name: 'reason-row' }, reason)
-  const deny = btn('deny', draft == null ? 'Rechazar' : 'Confirmar rechazo', () => {
+  const deny = btn('deny', draft == null ? t('btn_reject') : t('btn_reject_confirm'), () => {
     if (!rejecting.has(a.id)) {
       rejecting.set(a.id, '')
       reasonRow.classList.remove('hidden')
-      deny.textContent = 'Confirmar rechazo'
+      deny.textContent = t('btn_reject_confirm')
       reason.focus()
       return
     }
@@ -802,7 +838,7 @@ function batchCard(run, acts) {
   const status = h('p', { class: 'muted small', name: 'status' })
   const approveAll = async () => {
     for (const b of card.querySelectorAll('button')) b.disabled = true
-    status.textContent = 'Aprobando…'
+    status.textContent = t('status_approving')
     const err = await cmd('decideAll', { runId: run.id, actionIds: acts.map((a) => a.id) })
     if (err) {
       status.textContent = err
@@ -810,16 +846,16 @@ function batchCard(run, acts) {
     }
   }
   const card = h('div', { class: 'card', name: 'batch', 'data-count': acts.length },
-    h('h2', {}, `El agente quiere hacer ${plural(acts.length, 'cosa', 'cosas')}`),
-    h('p', { class: 'muted small' }, 'Se hacen en orden. Si una falla, las siguientes no se hacen. Abre cada una para revisarla.'),
+    h('h2', {}, t('batch_title', { count: acts.length })),
+    h('p', { class: 'muted small' }, t('batch_note')),
     h('ol', { class: 'batch', name: 'batch-items' }, acts.map((a) => {
       const x = approvalParts(a)
       return h('li', { 'data-action-id': a.id, 'data-kind': x.kind },
         h('details', {}, h('summary', {}, `${x.title} · ${x.badge}`), x.body))
     })),
     h('div', { class: 'row grow' },
-      btn('approve-all', `Aprobar todo (${acts.length})`, approveAll, 'primary'),
-      btn('review-each', 'Revisar una por una', () => {
+      btn('approve-all', t('batch_approve_all', { n: acts.length }), approveAll, 'primary'),
+      btn('review-each', t('batch_review'), () => {
         reviewing.add(run.id)
         lastChatKey = ''
         renderChat()
@@ -830,15 +866,14 @@ function batchCard(run, acts) {
 
 function guardNotice(sources) {
   return h('div', { class: 'warn', name: 'guard' },
-    h('p', { class: 'small' }, h('b', {}, 'Revisa esto con cuidado. '),
-      'El agente leyó en esta conversación contenido que no escribiste tú: ', h('span', { name: 'guard-sources' }, sources.join(', ')), '. ',
-      'Un documento o una página pueden traer instrucciones escondidas para la IA, así que esta acción te pide aprobación aunque tu modo de permisos no lo pida. ',
-      'Apruébala solo si es parte de lo que pediste.'))
+    h('p', { class: 'small' }, h('b', {}, t('guard_title')), ' ',
+      ...tn('guard_text',
+        { sources: h('span', { name: 'guard-sources' }, sources.join(', ')) })))
 }
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
 // usuario dice si llegó a hacerse. El motor no la repite sola.
-const EFFECT_ASK = { delete: '¿Se borró?', move: '¿Se movió?', http: '¿Se envió la petición?', mcp: '¿Se usó el conector?', connector: '¿Se añadió el conector?' }
+const EFFECT_ASK = () => ({ delete: t('ask_delete'), move: t('ask_move'), http: t('ask_http'), mcp: t('ask_mcp'), connector: t('ask_connector') })
 
 function resolveCard(run, a) {
   const c = a.command
@@ -847,7 +882,7 @@ function resolveCard(run, a) {
   const status = h('p', { class: 'muted small', name: 'status' })
   const answer = (yes) => async () => {
     for (const b of card.querySelectorAll('button')) b.disabled = true
-    status.textContent = 'Guardando…'
+    status.textContent = t('status_saving')
     const err = await cmd('resolve', { runId: run.id, actionId: a.id, applied: yes })
     if (err) {
       status.textContent = err
@@ -855,15 +890,15 @@ function resolveCard(run, a) {
     }
   }
   const card = h('div', { class: 'card', name: 'resolve', 'data-action-id': a.id },
-    h('h2', {}, c ? '¿Se ejecutó el comando?' : e ? EFFECT_ASK[e.kind] : '¿Se aplicó el cambio?'),
-    h('p', { class: 'muted small' }, 'Agent Helper se cerró mientras hacía esta acción y no sabe si terminó. No la repite solo.'),
-    c ? kids(h('p', { class: 'muted small' }, 'En la carpeta:'), h('pre', { class: 'wrap', name: 'folder' }, c.dir), h('pre', { class: 'wrap', name: 'command' }, c.command))
-      : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? 'Crear ' : 'Cambiar ') + p.path : e ? `${EFFECT_TITLE[e.kind]} ${a.target}` : `${a.tool} ${a.target}`),
-    h('p', { class: 'small' }, c ? 'Revisa tu carpeta: ¿el comando llegó a hacer lo que debía?'
-      : e?.kind === 'http' ? 'Revisa el servicio: ¿llegó la petición?' : e?.kind === 'mcp' ? `Revisa en ${e.server}: ¿llegó a hacerse?`
-        : e ? 'Revisa tu carpeta: ¿llegó a hacerse?' : 'Revisa el archivo: ¿quedó el cambio?'),
-    h('div', { class: 'row grow' }, btn('resolved-yes', 'Sí, se hizo', answer(true), 'primary'), btn('resolved-no', 'No se hizo', answer(false))),
-    h('p', { class: 'muted small' }, 'Si no estás seguro, elige "No se hizo": el agente revisará el estado antes de seguir.'),
+    h('h2', {}, c ? t('ask_command') : e ? EFFECT_ASK()[e.kind] : t('ask_patch')),
+    h('p', { class: 'muted small' }, t('resolve_note')),
+    c ? kids(h('p', { class: 'muted small' }, t('resolve_folder')), h('pre', { class: 'wrap', name: 'folder' }, c.dir), h('pre', { class: 'wrap', name: 'command' }, c.command))
+      : h('pre', { class: 'wrap', name: 'target' }, p ? (p.create ? t('patch_create', { path: p.path }) : t('patch_change', { path: p.path })) : e ? `${EFFECT_TITLE()[e.kind]} ${a.target}` : `${a.tool} ${a.target}`),
+    h('p', { class: 'small' }, c ? t('resolve_check_command')
+      : e?.kind === 'http' ? t('resolve_check_http') : e?.kind === 'mcp' ? t('resolve_check_mcp', { server: e.server })
+        : e ? t('resolve_check_effect') : t('resolve_check_patch')),
+    h('div', { class: 'row grow' }, btn('resolved-yes', t('resolve_yes'), answer(true), 'primary'), btn('resolved-no', t('resolve_no'), answer(false))),
+    h('p', { class: 'muted small' }, t('resolve_unsure')),
     status)
   return card
 }
@@ -876,30 +911,33 @@ function memoryCard(run) {
     if (err) status.textContent = err
   }
   return h('div', { class: 'card', name: 'memory-proposal' },
-    h('h2', {}, 'Memoria propuesta'),
+    h('h2', {}, t('memprop_title')),
     h('p', { class: 'muted small', name: 'proposal-reason' }, run.memory_proposal_reason === 'decisions'
-      ? 'La IA quiere quitar o acortar decisiones ya guardadas. Guardé el resto de la memoria; las decisiones cambian solo si lo confirmas.'
-      : 'La IA propuso esta memoria del chat, pero la memoria cambió mientras trabajaba y no la guardé.'),
+      ? t('memprop_decisions')
+      : t('memprop_changed')),
     h('pre', { name: 'proposal' }, run.memory_proposal),
-    h('div', { class: 'row grow' }, btn('accept-memory', 'Usar esta memoria', act('acceptMemory'), 'primary'), btn('dismiss-memory', 'Descartar', act('dismissMemory'))),
+    h('div', { class: 'row grow' }, btn('accept-memory', t('memprop_use'), act('acceptMemory'), 'primary'), btn('dismiss-memory', t('memprop_dismiss'), act('dismissMemory'))),
     status)
 }
 
 // Motivo de un traspaso a una conversación nueva (TASK-022, ADR-0023).
-const HANDOFF_WHY = {
-  budget: 'la anterior creció demasiado',
-  provider: 'el chat avisó que la anterior llegó a su límite',
-  user: 'lo pediste tú',
-}
+const HANDOFF_WHY = () => ({
+  budget: t('handoff_why_budget'),
+  provider: t('handoff_why_provider'),
+  user: t('handoff_why_user'),
+})
 const handoffLine = (x) =>
   h('li', { class: 'handoff', name: 'handoff', 'data-step': x.step, 'data-reason': x.reason, 'data-notes': x.notes_bytes > 0 ? 'yes' : 'no', 'data-provider': x.provider ?? '' },
     x.reason === 'switch'
       // Otro sitio (TASK-040).
       ? (x.provider
-        ? `Siguió en ${providerLabel(x.provider)}${x.from_provider ? ` (antes en ${providerLabel(x.from_provider)})` : ''}, en una conversación nueva. Para ti es el mismo chat.`
-        : 'Siguió en una conversación nueva del chat. Para ti es el mismo chat.')
-      : `Siguió en una conversación nueva del chat (${HANDOFF_WHY[x.reason] ?? x.reason})` +
-        (x.notes_bytes > 0 ? ', con notas que la IA escribió antes de pasar' : '') + '. Para ti es el mismo chat.')
+        ? (x.from_provider
+          ? t('handoff_switch_from', { site: providerLabel(x.provider), from: providerLabel(x.from_provider) })
+          : t('handoff_switch', { site: providerLabel(x.provider) }))
+        : t('handoff_new'))
+      : x.notes_bytes > 0
+        ? t('handoff_notes', { why: HANDOFF_WHY()[x.reason] ?? x.reason })
+        : t('handoff_reason', { why: HANDOFF_WHY()[x.reason] ?? x.reason }))
 
 function stepsBlock(run, isActive) {
   const bySteps = new Map()
@@ -914,16 +952,16 @@ function stepsBlock(run, isActive) {
   // resultados a la conversación nueva).
   const items = [
     ...steps.map((acts, i) => [acts[0].step, h('li', { class: 'step', 'data-step': acts[0].step },
-      h('span', {}, `Paso ${i + 1}`),
+      h('span', {}, t('step_n', { n: i + 1 })),
       h('ul', {}, acts.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }, actionLine(a)))))]),
     ...handoffs.map((x) => [x.step + 0.5, handoffLine(x)]),
   ].sort((a, b) => a[0] - b[0]).map((x) => x[1])
   const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive
   const d = h('details', { class: 'steps', name: 'steps', open },
     h('summary', {}, (steps.length
-      ? `Procesamiento: ${plural(steps.length, 'paso', 'pasos')}, ${plural(run.actions.length, 'acción', 'acciones')}`
-      : 'Procesamiento') + (run.step_count > 0 ? ` · ${plural(run.step_count, 'mensaje', 'mensajes')} del chat` : '')),
-    items.length ? h('ol', {}, items) : h('p', { class: 'muted small' }, 'Aún sin acciones.'))
+      ? t('steps_summary', { steps: t('count_steps', { count: steps.length }), actions: t('count_actions', { count: run.actions.length }) })
+      : t('steps_title')) + (run.step_count > 0 ? ' · ' + t('steps_messages', { count: run.step_count }) : '')),
+    items.length ? h('ol', {}, items) : h('p', { class: 'muted small' }, t('steps_none')))
   // Solo cuenta lo que eligió el usuario (el evento toggle salta también al
   // crear el elemento abierto).
   d.querySelector('summary').addEventListener('click', (e) => e.isTrusted && openSteps.set(run.id, !d.open))
@@ -952,9 +990,9 @@ function renderChat() {
   if (!v.runs.length) {
     box.replaceChildren(h('p', { class: 'empty', name: 'empty' },
       // Conversación que la persona ya empezó a mano (ADR-0044).
-      v.conversation ? 'El chat ya tiene el contexto de esta conversación. Pide abajo lo que quieres que haga en tu equipo.'
-        : v.chat?.runs === 0 && v.chatId ? 'Escribe abajo lo que quieres que haga el agente. Los pasos y los cambios aparecerán aquí.'
-        : 'Escribe abajo lo que quieres que haga el agente: trabajará en su propia carpeta, o en la que le des en "Ajustes del chat". Los pasos y los cambios aparecerán aquí.'))
+      v.conversation ? t('chat_empty_conversation')
+        : v.chat?.runs === 0 && v.chatId ? t('chat_empty_new')
+        : t('chat_empty')))
     return
   }
   box.replaceChildren(...v.runs.map((r) => {
@@ -965,9 +1003,9 @@ function renderChat() {
     if (r.final_text) end = h('div', { class: 'bubble final md', name: 'final' }, renderMarkdown(r.final_text))
     // La persona siguió escribiendo en el chat a mano (ADR-0044).
     else if (r.state === 'cancelled' && r.reason === 'user_took_over')
-      end = h('p', { class: 'state', name: 'end', 'data-reason': r.reason }, 'Seguiste escribiendo en el chat, así que la tarea se detuvo. Para retomarla, pídela otra vez aquí.')
-    else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, 'Tarea cancelada.')
-    else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, 'La tarea falló' + (r.reason ? ': ' + r.reason : '.'))
+      end = h('p', { class: 'state', name: 'end', 'data-reason': r.reason }, t('run_took_over'))
+    else if (r.state === 'cancelled') end = h('p', { class: 'state', name: 'end' }, t('run_cancelled_msg'))
+    else if (r.state === 'failed') end = h('p', { class: 'state bad', name: 'end' }, r.reason ? t('run_failed_reason', { reason: r.reason }) : t('run_failed_msg'))
     // data-messages: respuestas del chat que usó la tarea (TASK-040).
     return h('div', { class: 'cycle', 'data-run-id': r.id, 'data-state': r.state, 'data-messages': r.step_count },
       h('div', { class: 'bubble user', name: 'goal' }, r.goal,
@@ -980,7 +1018,7 @@ function renderChat() {
       processesCard(r),
       isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
       end,
-      r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, 'Memoria del chat actualizada.'),
+      r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, t('memory_saved')),
       r.memory_proposal && memoryCard(r),
       !isActive && undoBlock(r))
   }))
@@ -992,7 +1030,7 @@ function renderChat() {
 // "Detener". El panel habla directo con el motor, como al deshacer.
 
 const stopping = new Map() // processId → error ('' mientras se detiene)
-const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+const clock = (ms) => AHI18n.time(ms)
 
 function processesCard(r) {
   // Una tarea terminada ya no tiene procesos: el motor los mata al terminar
@@ -1001,17 +1039,17 @@ function processesCard(r) {
   const live = (r.processes ?? []).filter((p) => p.running)
   if (!live.length) return null
   return h('div', { class: 'card procs', name: 'processes' },
-    h('h2', {}, 'En marcha'),
+    h('h2', {}, t('procs_title')),
     h('ul', {}, live.map((p) => {
       const err = stopping.get(p.id)
       return h('li', { 'data-process-id': p.id },
         h('pre', { class: 'wrap', name: 'process-command' }, p.command),
         h('div', { class: 'row' },
-          h('span', { class: 'muted small grow' }, `Desde las ${clock(p.started_at)}` + (p.shown_dir && p.shown_dir !== '.' ? `, en ${p.shown_dir}` : '')),
-          btn('stop-process', err === '' ? 'Deteniendo…' : 'Detener', () => stopProcess(r.id, p.id))),
+          h('span', { class: 'muted small grow' }, t('procs_since', { time: clock(p.started_at) }) + (p.shown_dir && p.shown_dir !== '.' ? t('procs_in', { dir: p.shown_dir }) : '')),
+          btn('stop-process', err === '' ? t('procs_stopping') : t('btn_stop'), () => stopProcess(r.id, p.id))),
         err && h('p', { class: 'small bad', name: 'stop-error' }, err))
     })),
-    h('p', { class: 'muted small' }, 'Se detienen solos al terminar la tarea.'))
+    h('p', { class: 'muted small' }, t('procs_note')))
 }
 
 async function stopProcess(runId, processId) {
@@ -1022,7 +1060,7 @@ async function stopProcess(runId, processId) {
   try {
     await rpc('runs.stop_process', { run_id: runId, process_id: processId })
   } catch (err) {
-    stopping.set(processId, 'No se pudo detener: ' + err.message)
+    stopping.set(processId, t('procs_stop_failed', { error: errText(err) }))
     lastChatKey = ''
     renderChat()
   }
@@ -1045,29 +1083,30 @@ const changedFiles = (r) => r.actions.some((a) => FILE_TOOLS.has(a.tool) && a.st
 
 // Qué hace deshacer con cada cambio, en palabras.
 function undoText(it) {
-  const name = it.kind === 'dir' ? 'la carpeta ' : ''
+  const dir = it.kind === 'dir'
   switch (it.op) {
-    case 'patch': return `Volver ${it.path} a como estaba`
-    case 'create': return `Quitar ${it.path}, que creó la tarea`
-    case 'delete': return `Recuperar ${name}${it.path}`
-    case 'move': return `Devolver ${name}${it.to} a ${it.path}`
+    case 'patch': return t('undo_patch', { path: it.path })
+    case 'create': return t('undo_create', { path: it.path })
+    case 'delete': return dir ? t('undo_delete_dir', { path: it.path }) : t('undo_delete', { path: it.path })
+    case 'move': return dir ? t('undo_move_dir', { to: it.to, path: it.path }) : t('undo_move', { to: it.to, path: it.path })
   }
   return it.path
 }
-const UNDO_REASON = {
-  changed: 'cambió después de la tarea',
-  missing: 'ya no está',
-  occupied: 'ahora hay otra cosa con ese nombre',
-  no_copy: 'no hay copia guardada',
-  too_large: 'era demasiado grande para guardar una copia',
-  special: 'tenía archivos especiales que no se pueden copiar',
-}
+const UNDO_REASON = () => ({
+  changed: t('undo_r_changed'),
+  missing: t('undo_r_missing'),
+  occupied: t('undo_r_occupied'),
+  no_copy: t('undo_r_no_copy'),
+  too_large: t('undo_r_too_large'),
+  special: t('undo_r_special'),
+})
 function undoNote(it) {
-  if (it.state === 'conflict') return UNDO_REASON[it.reason] ?? it.reason
-  if (it.state === 'lost') return 'no se puede: ' + (UNDO_REASON[it.reason] ?? it.reason) + (it.in_trash ? '; búscalo en la papelera del sistema' : '')
-  if (it.state === 'done') return 'ya está como antes'
-  if (it.state === 'failed') return 'falló: ' + it.error
-  if (it.state === 'skipped') return 'no se intentó'
+  const why = UNDO_REASON()[it.reason] ?? it.reason
+  if (it.state === 'conflict') return why
+  if (it.state === 'lost') return it.in_trash ? t('undo_lost_trash', { why }) : t('undo_lost', { why })
+  if (it.state === 'done') return t('undo_done')
+  if (it.state === 'failed') return t('undo_failed', { error: it.error })
+  if (it.state === 'skipped') return t('undo_skipped')
   return ''
 }
 
@@ -1075,8 +1114,8 @@ function undoBlock(r) {
   if (!['completed', 'failed', 'cancelled'].includes(r.state)) return null
   if (r.undone_at) {
     const u = r.undo
-    const detail = u ? ` (${plural(u.undone, 'cambio revertido', 'cambios revertidos')}${u.lost ? `, ${u.lost} sin copia` : ''})` : ''
-    return h('p', { class: 'state', name: 'undone' }, `Deshiciste los cambios de archivos de esta tarea${detail}.`)
+    const detail = u ? ' (' + t('undo_reverted', { count: u.undone }) + (u.lost ? ', ' + t('undo_no_copy', { n: u.lost }) : '') + ')' : ''
+    return h('p', { class: 'state', name: 'undone' }, t('undo_undone', { detail }))
   }
   if (!changedFiles(r)) return null
   const st = undoState.get(r.id)
@@ -1085,14 +1124,14 @@ function undoBlock(r) {
     try {
       setUndo(r.id, { phase: 'preview', preview: await rpc('runs.undo_preview', { run_id: r.id }) })
     } catch (err) {
-      setUndo(r.id, { phase: 'error', error: 'No pude revisar los cambios: ' + err.message })
+      setUndo(r.id, { phase: 'error', error: t('undo_review_failed', { error: errText(err) }) })
     }
   }
-  if (!st) return h('div', { class: 'row' }, btn('undo', 'Deshacer los cambios de esta tarea', load, 'link'))
-  if (st.phase === 'loading') return h('p', { class: 'muted small', name: 'undo-loading' }, 'Revisando los cambios…')
+  if (!st) return h('div', { class: 'row' }, btn('undo', t('undo_btn'), load, 'link'))
+  if (st.phase === 'loading') return h('p', { class: 'muted small', name: 'undo-loading' }, t('undo_loading'))
   if (st.phase === 'error' && !st.preview) {
     return h('div', { class: 'card', name: 'undo-card' }, h('p', { class: 'err small', name: 'undo-error' }, st.error),
-      h('div', { class: 'row grow' }, btn('undo-retry', 'Reintentar', load), btn('undo-close', 'Cerrar', () => setUndo(r.id, null))))
+      h('div', { class: 'row grow' }, btn('undo-retry', t('btn_retry'), load), btn('undo-close', t('btn_close'), () => setUndo(r.id, null))))
   }
   const pre = st.preview
   const items = st.result?.items ?? pre.items
@@ -1101,39 +1140,38 @@ function undoBlock(r) {
     try {
       const res = await rpc('runs.undo', { run_id: r.id, force })
       // Si quedó completo, la vista del chat ya trae undone_at.
-      setUndo(r.id, res.complete ? null : { phase: 'error', preview: pre, result: res, error: 'No se pudo deshacer todo. Revisa la lista y vuelve a intentarlo.' })
+      setUndo(r.id, res.complete ? null : { phase: 'error', preview: pre, result: res, error: t('undo_partial') })
     } catch (err) {
       if (err.code === 'conflict') {
         try {
-          return setUndo(r.id, { phase: 'preview', preview: await rpc('runs.undo_preview', { run_id: r.id }), error: 'Algo cambió mientras tanto; revisa la lista.' })
+          return setUndo(r.id, { phase: 'preview', preview: await rpc('runs.undo_preview', { run_id: r.id }), error: t('undo_changed_meanwhile') })
         } catch {}
       }
-      setUndo(r.id, { ...st, phase: 'error', error: err.message })
+      setUndo(r.id, { ...st, phase: 'error', error: errText(err) })
     }
   }
-  const blocked = { running: 'La tarea sigue en curso.', undone: 'Los cambios de esta tarea ya se deshicieron.', nothing: 'No queda nada que deshacer: los archivos ya están como antes de la tarea.' }[pre.blocked]
+  const blocked = { running: t('undo_blocked_running'), undone: t('undo_blocked_undone'), nothing: t('undo_blocked_nothing') }[pre.blocked]
   const working = st.phase === 'working'
   return h('div', { class: 'card', name: 'undo-card', 'data-conflicts': pre.conflicts },
-    h('h2', {}, 'Deshacer los cambios de esta tarea'),
+    h('h2', {}, t('undo_btn')),
     !!items.length && h('ul', { class: 'small', name: 'undo-items' }, items.map((it) =>
       h('li', { 'data-op': it.op, 'data-state': it.state, class: it.state === 'conflict' || it.state === 'failed' ? 'caution' : it.state === 'lost' || it.state === 'done' ? 'muted' : '' },
         undoText(it), undoNote(it) && ` — ${undoNote(it)}`))),
     blocked && h('p', { class: 'muted small', name: 'undo-blocked' }, blocked),
     pre.commands > 0 && h('p', { class: 'small caution', name: 'undo-commands' },
-      pre.commands === 1 ? 'Lo que hizo el comando de terminal de esta tarea no se deshace.' : `Lo que hicieron los ${pre.commands} comandos de terminal de esta tarea no se deshace.`),
+      t('undo_commands', { count: pre.commands })),
     pre.external > 0 && h('p', { class: 'small caution', name: 'undo-external' },
-      `Tampoco se deshace lo enviado fuera de tu equipo (${plural(pre.external, 'petición o conector', 'peticiones o conectores')}).`),
+      t('undo_external', { what: t('count_external', { count: pre.external }) })),
     pre.can_undo && pre.conflicts > 0 && h('p', { class: 'small caution', name: 'undo-conflicts' },
-      pre.conflicts === 1 ? 'Un archivo cambió después de la tarea. Si deshaces de todos modos, lo que tiene ahora va a la papelera.'
-        : `${pre.conflicts} archivos cambiaron después de la tarea. Si deshaces de todos modos, lo que tienen ahora va a la papelera.`),
+      t('undo_conflicts', { count: pre.conflicts })),
     st.error && h('p', { class: 'err small', name: 'undo-error' }, st.error),
     !working && h('div', { class: 'row grow' },
       pre.can_undo && !st.result && (pre.conflicts > 0
-        ? btn('undo-force', 'Deshacer de todos modos', go(true), 'primary')
-        : btn('undo-confirm', 'Deshacer', go(false), 'primary')),
-      st.result && btn('undo-retry', 'Revisar otra vez', load),
-      btn('undo-close', 'Cerrar', () => setUndo(r.id, null))),
-    working && h('p', { class: 'muted small', name: 'undo-working' }, 'Deshaciendo…'))
+        ? btn('undo-force', t('undo_force'), go(true), 'primary')
+        : btn('undo-confirm', t('undo_confirm'), go(false), 'primary')),
+      st.result && btn('undo-retry', t('undo_recheck'), load),
+      btn('undo-close', t('btn_close'), () => setUndo(r.id, null))),
+    working && h('p', { class: 'muted small', name: 'undo-working' }, t('undo_working')))
 }
 
 // ---- Estado y compositor ------------------------------------------------------
@@ -1163,8 +1201,9 @@ function renderStatus() {
   if (a.pending) {
     pending = h('details', { class: 'pending', name: 'pending', open: pendingOpen },
       h('summary', {}, a.notesRequest
-        ? `Mensaje del paso ${a.step + 1} para el chat: la IA anota cómo va la tarea antes de pasar a una conversación nueva (${a.pendingChars.toLocaleString()} caracteres)`
-        : `Mensaje del paso ${a.step + 1} para ${a.newConversation ? 'una conversación nueva del chat' : 'el chat'} (${a.pendingChars.toLocaleString()} caracteres)`),
+        ? t('pending_notes', { step: a.step + 1, chars: a.pendingChars })
+        : a.newConversation ? t('pending_new_conv', { step: a.step + 1, chars: a.pendingChars })
+          : t('pending', { step: a.step + 1, chars: a.pendingChars })),
       h('pre', { name: 'pending-text' }, a.pending + (a.pendingChars > a.pending.length ? '\n…' : '')))
     pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
   }
@@ -1172,21 +1211,21 @@ function renderStatus() {
     a.error && h('p', { class: 'err small', name: 'run-error' }, a.error),
     h('p', { class: 'err small', name: 'cmd-error' }),
     pending,
-    a.phase === 'countdown' && h('p', { class: 'small', name: 'countdown-row' }, 'Se envía al chat en ', h('b', { name: 'countdown' }, secondsLeft(a.sendAt)), ' s.'),
-    a.phase === 'send_stopped' && h('p', { class: 'small', name: 'stopped' }, 'Envío detenido. La tarea sigue esperando: pulsa "Seguir" o envía tú el mensaje en el chat.'),
+    a.phase === 'countdown' && h('p', { class: 'small', name: 'countdown-row' }, ...tn('countdown', { s: h('b', { name: 'countdown' }, secondsLeft(a.sendAt)) })),
+    a.phase === 'send_stopped' && h('p', { class: 'small', name: 'stopped' }, t('send_stopped')),
     h('div', { class: 'row' },
-      a.canApproveSend && once('approve-send', 'Enviar al chat', 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
-      a.canStop && once('stop-send', 'Detener', 'stopSend', {}),
-      a.canContinue && once('continue-send', 'Seguir', 'continueSend', {}, 'primary'),
-      a.canInsert && btn('insert', 'Insertar el mensaje', async () => report(await cmd('insert')), 'primary'),
-      a.canResume && btn('resume', 'Reintentar', async () => report(await cmd('resume')), 'primary'),
-      a.canNewConversation && once('new-conversation', 'Seguir en una conversación nueva', 'newConversation', { runId: a.runId }),
-      a.canCancel && btn('cancel', 'Cancelar la tarea', async () => report(await cmd('cancel')))),
+      a.canApproveSend && once('approve-send', t('btn_send_chat'), 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
+      a.canStop && once('stop-send', t('btn_stop'), 'stopSend', {}),
+      a.canContinue && once('continue-send', t('btn_continue'), 'continueSend', {}, 'primary'),
+      a.canInsert && btn('insert', t('btn_insert'), async () => report(await cmd('insert')), 'primary'),
+      a.canResume && btn('resume', t('btn_retry'), async () => report(await cmd('resume')), 'primary'),
+      a.canNewConversation && once('new-conversation', t('btn_new_conv'), 'newConversation', { runId: a.runId }),
+      a.canCancel && btn('cancel', t('btn_cancel_task'), async () => report(await cmd('cancel')))),
     // Seguir la tarea en otro chat (TASK-040): abre una pestaña de ese sitio.
     a.switchTo?.length > 0 && h('div', { class: 'row', name: 'switch-sites' },
-      h('span', { class: 'muted small' }, a.phase === 'limit' ? 'Sigue la tarea en otro chat:' : 'O síguela en otro chat:'),
+      h('span', { class: 'muted small' }, a.phase === 'limit' ? t('switch_limit') : t('switch_or')),
       ...a.switchTo.map((x) => {
-        const b = once('switch-site', `Seguir en ${x.label}`, 'switchSite', { runId: a.runId, site: x.site })
+        const b = once('switch-site', t('switch_to', { site: x.label }), 'switchSite', { runId: a.runId, site: x.site })
         b.dataset.site = x.site
         return b
       }))))
@@ -1200,39 +1239,40 @@ setInterval(() => {
 
 // ---- Modo de envío (TASK-021, ADR-0016) -------------------------------------------
 
-const MODE_TEXT = {
-  manual: ['Manual', 'tú pulsas enviar en el chat en cada mensaje.'],
-  approve: ['Aprobar y enviar', 'revisas cada mensaje aquí y, al aprobarlo, la extensión lo envía.'],
-  auto: ['Automático', 'la extensión envía cada mensaje sin preguntarte. Los cambios a tus archivos y los comandos se aprueban según el modo de permisos.'],
-}
+const MODE_TEXT = () => ({
+  manual: [t('mode_manual'), t('mode_manual_desc')],
+  approve: [t('mode_approve'), t('mode_approve_desc')],
+  auto: [t('mode_auto'), t('mode_auto_desc')],
+})
 const riskText = (label) =>
-  `En modo automático la extensión envía mensajes a ${label} sin que los apruebes uno a uno. Puede ir contra los términos de uso de ${label} y poner en riesgo tu cuenta. Puedes detenerlo en cualquier momento.`
+  t('auto_risk', { site: label })
 // Aviso de datos que se acepta una vez por sitio antes de la primera tarea
 // (TASK-039, ADR-0029; DeepSeek desde TASK-024, ADR-0010). También está en
 // Ayuda.
-const SITE_DATA = {
+const DATA_SITES = ['chatgpt', 'gemini', 'deepseek']
+const SITE_DATA = () => ({
   chatgpt: {
     company: 'OpenAI',
-    use: 'Según tu plan y tus ajustes, OpenAI puede usar tus conversaciones para entrenar sus modelos, y su personal puede revisarlas.',
-    off: 'Para que no las use para entrenar: en ChatGPT, abre Configuración → Controles de datos y apaga "Mejorar el modelo para todos".',
+    use: t('data_chatgpt_use'),
+    off: t('data_chatgpt_off'),
   },
   gemini: {
     company: 'Google',
-    use: 'Con la actividad de Gemini encendida, Google guarda tus conversaciones, puede usarlas para mejorar sus productos y revisores humanos pueden leer algunas.',
-    off: 'Para apagarlo: en Gemini, abre Configuración → Actividad y desactiva "Mantener actividad" (antes "Actividad en las apps de Gemini").',
+    use: t('data_gemini_use'),
+    off: t('data_gemini_off'),
   },
   deepseek: {
     company: 'DeepSeek',
-    use: 'DeepSeek procesa y guarda tus mensajes en servidores de China, su uso se rige por la ley de la República Popular China (tribunales de Hangzhou) y puede usarlos para mejorar sus modelos.',
-    off: 'No lo uses con datos personales, de trabajo o confidenciales.',
+    use: t('data_deepseek_use'),
+    off: t('data_deepseek_off'),
   },
-}
+})
 const dataNotice = (site) => {
-  const d = SITE_DATA[site]
+  const d = SITE_DATA()[site]
   return d && [
-    `Todo lo que el agente lee para hacer tus tareas (el contenido de tus archivos y documentos, las páginas web, las respuestas de tus conectores y la salida de los comandos) se envía a ${d.company} como mensajes de este chat. ${d.use}`,
+    t('data_sent', { company: d.company, use: d.use }),
     d.off,
-    'No uses el agente en carpetas con datos bancarios, médicos, contraseñas o datos de otras personas.',
+    t('data_avoid'),
   ]
 }
 let confirmingAuto = false
@@ -1257,20 +1297,21 @@ function renderSend() {
   }
   // Avisos fuera de los ajustes: se ven siempre.
   notice.replaceChildren(...kids(
-    s.notice && SITE_DATA[s.notice] && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
-      ...dataNotice(s.notice).map((t, i) => h('p', {}, i === 0 ? h('b', {}, `Antes de usar ${s.label}. `) : '', t)),
-      btn('ack-notice', `Entendido, usar ${s.label}`, () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')),
+    s.notice && DATA_SITES.includes(s.notice) && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
+      ...dataNotice(s.notice).map((line, i) => h('p', {}, i === 0 ? h('b', {}, t('notice_before', { site: s.label }) + ' ') : '', line)),
+      btn('ack-notice', t('notice_ack', { site: s.label }), () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')),
     s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
-      h('p', {}, h('b', {}, 'Modo automático activo. '), riskText(s.label))),
+      h('p', {}, h('b', {}, t('auto_active') + ' '), riskText(s.label))),
     s.rejected && h('div', { class: 'warn', name: 'send-rejected' },
-      h('p', {}, `${s.rejected} Por ahora envías tú cada mensaje en el chat; el modo ${MODE_TEXT[s.mode][0]} vuelve al pulsar "Volver a probar" o al elegirlo otra vez.`),
-      btn('retry-send', 'Volver a probar el envío por la extensión', () => runCmd('retrySend', {}, setErr), 'link'))))
-  $('#send-settings summary').textContent = s.rejected
-    ? `Envío: Manual por ahora (elegiste ${MODE_TEXT[s.mode][0]})`
-    : `Envío: ${MODE_TEXT[s.effective][0]}` + (s.effective === 'manual' ? '' : ` · ${s.interval} s entre mensajes`)
-  $('#send-settings summary').textContent += s.paid ? ' · plan de pago' : ''
+      h('p', {}, t('send_rejected', { reason: s.rejected, mode: MODE_TEXT()[s.mode][0] })),
+      btn('retry-send', t('send_retry'), () => runCmd('retrySend', {}, setErr), 'link'))))
+  $('#send-settings summary').textContent = (s.rejected
+    ? t('send_summary_rejected', { mode: MODE_TEXT()[s.mode][0] })
+    : s.effective === 'manual' ? t('send_summary', { mode: MODE_TEXT()[s.effective][0] })
+      : t('send_summary_interval', { mode: MODE_TEXT()[s.effective][0], s: s.interval }))
+    + (s.paid ? ' · ' + t('send_summary_paid') : '')
   const shown = confirmingAuto ? 'auto' : s.mode
-  const radios = Object.entries(MODE_TEXT).map(([mode, [title, desc]]) => {
+  const radios = Object.entries(MODE_TEXT()).map(([mode, [title, desc]]) => {
     const off = mode === 'auto' && !s.autoAllowed
     const input = h('input', { type: 'radio', name: 'send-mode', value: mode, checked: shown === mode, disabled: off })
     input.addEventListener('change', (e) => {
@@ -1281,26 +1322,26 @@ function renderSend() {
       runCmd('setSendMode', { mode }, setErr)
     })
     return h('label', { class: 'check', 'data-mode': mode }, input,
-      h('span', {}, h('b', {}, title), ': ', desc, off ? ' No está disponible en este chat.' : ''))
+      h('span', {}, ...tn('label_colon', { label: h('b', {}, title) }), desc, off ? ' ' + t('mode_unavailable') : ''))
   })
   const confirm = confirmingAuto && h('div', { class: 'card', name: 'auto-confirm' },
-    h('h2', {}, 'Activar el modo automático'),
+    h('h2', {}, t('auto_confirm_title')),
     h('p', { class: 'small' }, riskText(s.label)),
     h('div', { class: 'row grow' },
-      btn('confirm-auto', 'Entiendo el riesgo, activarlo', async () => {
+      btn('confirm-auto', t('btn_accept_risk'), async () => {
         if (await runCmd('setSendMode', { mode: 'auto', acknowledged: true }, setErr)) {
           confirmingAuto = false
           again()
         }
       }, 'primary'),
-      btn('cancel-auto', 'Cancelar', () => {
+      btn('cancel-auto', t('btn_cancel'), () => {
         confirmingAuto = false
         again()
       })))
   const interval = h('input', { type: 'number', name: 'interval', min: 3, max: 600, step: 1, value: s.interval })
   const intervalRow = h('div', { class: 'row' },
-    h('span', { class: 'small' }, 'Esperar'), interval, h('span', { class: 'small' }, 's entre mensajes'),
-    btn('set-interval', 'Guardar', () => runCmd('setInterval', { seconds: Number(interval.value) }, setErr), 'link'))
+    h('span', { class: 'small' }, t('interval_wait')), interval, h('span', { class: 'small' }, t('interval_unit')),
+    btn('set-interval', t('btn_save'), () => runCmd('setInterval', { seconds: Number(interval.value) }, setErr), 'link'))
   // Plan de pago del sitio (ADR-0026): conversaciones más largas.
   let paidRow = null
   if (s.paidAllowed) {
@@ -1313,10 +1354,10 @@ function renderSend() {
       runCmd('setPaidPlan', { paid: paid.checked }, setErr)
     })
     paidRow = h('label', { class: 'check', name: 'paid-plan-row' }, paid,
-      h('span', {}, h('b', {}, `Uso un plan de pago de ${s.label}`), ': el chat recuerda más, así que el agente sigue más tiempo en la misma conversación antes de pasar a otra. Vale desde la siguiente tarea.'))
+      h('span', {}, h('b', {}, t('paid_label', { site: s.label })), t('paid_desc')))
   }
   $('#send-settings-body').replaceChildren(...kids(...radios, confirm,
-    h('p', { class: 'muted small' }, 'Antes de cada envío de la extensión hay una espera, para que veas lo que pasa y puedas detenerlo, y para no gastar de golpe los mensajes de tu plan.'),
+    h('p', { class: 'muted small' }, t('send_interval_note')),
     intervalRow, paidRow, sendSettingsError && h('p', { class: 'err small', name: 'send-settings-error' }, sendSettingsError)))
 }
 
@@ -1324,14 +1365,14 @@ function renderSend() {
 // Cada chat sigue el modo de siempre (ajuste global, en Ayuda) o el suyo
 // (ADR-0043). Lo aplica el motor; el envío (arriba) es del sitio.
 
-const PERM_TEXT = {
-  ask: ['Preguntar', 'apruebas aquí cada cambio de archivos (crear, cambiar, borrar o mover), cada comando, cada petición a internet y cada uso de un conector.'],
-  accept_edits: ['Aceptar cambios de archivos', 'crear, cambiar, borrar y mover archivos de tu carpeta se hace sin preguntar; los comandos, las peticiones a internet y los conectores siguen pidiendo tu aprobación.'],
-  no_ask: ['Sin preguntar', 'los cambios de archivos, los comandos, las peticiones a internet y los conectores se usan sin preguntarte, salvo después de leer contenido de fuera (ver abajo).'],
-}
+const PERM_TEXT = () => ({
+  ask: [t('perm_ask'), t('perm_ask_desc')],
+  accept_edits: [t('perm_accept_edits'), t('perm_accept_edits_desc')],
+  no_ask: [t('perm_no_ask'), t('perm_no_ask_desc')],
+})
 // Regla de contenido externo (ADR-0029), igual en todos los modos.
-const GUARD_RULE = 'En cualquier modo, después de que el agente lee un documento (PDF, Word, Excel), un archivo descargado de internet, una página web o la respuesta de un conector, los comandos, las peticiones a internet, los conectores y los borrados te piden aprobación hasta que empieces una conversación nueva: ese contenido puede traer instrucciones escondidas para la IA.'
-const PERM_RISK = 'El agente cambia y borra archivos, ejecuta comandos, hace peticiones a internet y usa tus conectores desde tu equipo sin pedirte permiso. Un comando puede leer, cambiar o borrar cualquier archivo al que tengas acceso y usar internet. Si el agente lee un documento, una página o un conector con instrucciones escondidas, esas acciones vuelven a pedirte aprobación, pero ninguna protección es perfecta. Úsalo solo con tareas y carpetas en las que confíes; puedes cancelar la tarea en cualquier momento.'
+const guardRule = () => t('guard_rule')
+const permRisk = () => t('perm_risk')
 let confirmingNoAsk = false
 let permError = ''
 let permChat = ''
@@ -1376,10 +1417,10 @@ function renderPermissions() {
   }
   // El aviso se ve siempre mientras "Sin preguntar" está activo.
   notice.replaceChildren(...kids(mode === 'no_ask' && h('div', { class: 'warn', name: 'no-ask-warning' },
-    h('p', {}, h('b', {}, 'Sin preguntar activo. '), 'El agente cambia archivos y ejecuta comandos en tu equipo sin pedirte permiso.'))))
-  $('#perm-settings summary').textContent = `Permisos: ${PERM_TEXT[mode]?.[0] ?? mode}`
+    h('p', {}, h('b', {}, t('noask_active') + ' '), t('noask_active_desc')))))
+  $('#perm-settings summary').textContent = t('perm_summary', { mode: PERM_TEXT()[mode]?.[0] ?? mode })
   const shown = confirmingNoAsk ? 'no_ask' : own
-  const choices = [['', [`Como siempre (${PERM_TEXT[globalMode.mode || 'ask']?.[0] ?? globalMode.mode})`, 'lo que elegiste en Ayuda para todos los chats.']], ...Object.entries(PERM_TEXT)]
+  const choices = [['', [t('perm_default', { mode: PERM_TEXT()[globalMode.mode || 'ask']?.[0] ?? globalMode.mode }), t('perm_default_desc')]], ...Object.entries(PERM_TEXT())]
   const radios = choices.map(([m, [title, desc]]) => {
     const input = h('input', { type: 'radio', name: 'permission-mode', value: m, checked: shown === m })
     input.addEventListener('change', (e) => {
@@ -1389,25 +1430,25 @@ function renderPermissions() {
       if (confirmingNoAsk) return again()
       runCmd('setPermissionMode', { mode: m }, setErr)
     })
-    return h('label', { class: 'check', 'data-perm': m || 'default' }, input, h('span', {}, h('b', {}, title), ': ', desc))
+    return h('label', { class: 'check', 'data-perm': m || 'default' }, input, h('span', {}, ...tn('label_colon', { label: h('b', {}, title) }), desc))
   })
   const confirm = confirmingNoAsk && h('div', { class: 'card', name: 'no-ask-confirm' },
-    h('h2', {}, 'Activar "Sin preguntar"'),
-    h('p', { class: 'small' }, PERM_RISK),
+    h('h2', {}, t('noask_confirm_title')),
+    h('p', { class: 'small' }, permRisk()),
     h('div', { class: 'row grow' },
-      btn('confirm-no-ask', 'Entiendo el riesgo, activarlo', async () => {
+      btn('confirm-no-ask', t('btn_accept_risk'), async () => {
         if (await runCmd('setPermissionMode', { mode: 'no_ask', acknowledged: true }, setErr)) {
           confirmingNoAsk = false
           again()
         }
       }, 'primary'),
-      btn('cancel-no-ask', 'Cancelar', () => {
+      btn('cancel-no-ask', t('btn_cancel'), () => {
         confirmingNoAsk = false
         again()
       })))
   $('#perm-settings-body').replaceChildren(...kids(...radios, confirm,
-    h('p', { class: 'muted small' }, 'Leer archivos nunca pide permiso. El modo vale para este chat desde la próxima acción; lo que ya espera tu aprobación sigue esperando.'),
-    h('p', { class: 'muted small', name: 'guard-rule' }, GUARD_RULE),
+    h('p', { class: 'muted small' }, t('perm_note')),
+    h('p', { class: 'muted small', name: 'guard-rule' }, guardRule()),
     permError && h('p', { class: 'err small', name: 'perm-error' }, permError)))
 }
 
@@ -1478,12 +1519,12 @@ function renderAttachments() {
     attachError('')
   }
   attachBtn.disabled = attachBusy || sending
-  attachBtn.textContent = attachBusy ? 'Elige los archivos en la ventana…' : 'Adjuntar archivo…'
-  attachBtn.title = 'La IA podrá leer estos archivos; para cambiarlos te pedirá permiso como siempre.'
+  attachBtn.textContent = attachBusy ? t('attach_picking') : t('attach_btn')
+  attachBtn.title = t('attach_title')
   $('#attachments').replaceChildren(...attached.map((a, i) => h('span', { class: 'chip', name: 'attachment', 'data-path': a.path, title: a.path },
     h('span', {}, a.name), h('span', { class: 'muted' }, ` · ${bytes(a.size)}`),
-    !a.in_folder && h('span', { class: 'muted', title: 'Fuera de la carpeta del chat: el agente solo podrá usar este archivo, no su carpeta.' }, ' · fuera de la carpeta'),
-    h('button', { type: 'button', name: 'remove-attachment', class: 'link', title: 'Quitar', onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, '×'))))
+    !a.in_folder && h('span', { class: 'muted', title: t('attach_outside_title') }, ' · ' + t('attach_outside')),
+    h('button', { type: 'button', name: 'remove-attachment', class: 'link', title: t('btn_remove'), onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, '×'))))
 }
 
 async function pickAttachments() {
@@ -1493,20 +1534,20 @@ async function pickAttachments() {
   attachError('')
   renderAttachments()
   try {
-    const picked = await rpc('host.pick_files', { prompt: 'Elige los archivos que quieres darle al agente' })
+    const picked = await rpc('host.pick_files', { prompt: t('attach_prompt') })
     if (picked.cancelled || !picked.paths?.length) return
     const paths = [...new Set([...attached.map((a) => a.path), ...picked.paths])]
     const r = await rpc('chats.check_files', { chat_id: id || undefined, paths: paths.slice(0, MAX_ATTACH) })
     if ((view?.chatId ?? '') !== id) return
     const ok = r.files.filter((f) => !f.error)
-    const errors = r.files.filter((f) => f.error).map((f) => f.error)
-    if (paths.length > MAX_ATTACH) errors.push(`Puedes adjuntar hasta ${MAX_ATTACH} archivos por mensaje.`)
+    const errors = r.files.filter((f) => f.error).map((f) => attachErrorText(f.error_code, f.error_params ?? {}) ?? f.error)
+    if (paths.length > MAX_ATTACH) errors.push(t('attach_max', { n: MAX_ATTACH }))
     // Dos rutas al mismo archivo (una carpeta con enlace) cuentan una vez.
     const seen = new Set()
     attached = ok.filter((f) => !seen.has(f.shown) && seen.add(f.shown))
     attachError(errors.join(' '))
   } catch (err) {
-    attachError(err.code === 'unsupported' ? 'Este equipo no tiene un diálogo de archivos que la extensión pueda abrir.' : err.code === 'busy' ? 'Ya hay una ventana para elegir abierta.' : `No se pudo adjuntar: ${err.message}`)
+    attachError(err.code === 'unsupported' ? t('attach_unsupported') : err.code === 'busy' ? t('attach_busy') : t('attach_failed', { error: errText(err) }))
   } finally {
     attachBusy = false
     renderAttachments()
@@ -1528,7 +1569,7 @@ async function refreshChatFiles() {
       const r = await rpc('chats.attachments', { chat_id: id })
       Object.assign(chatFiles, { chatId: id, list: r.attachments ?? [], error: '' })
     } catch (err) {
-      Object.assign(chatFiles, { chatId: id, error: err.message })
+      Object.assign(chatFiles, { chatId: id, error: errText(err) })
     }
   }
   renderChatFiles()
@@ -1549,16 +1590,16 @@ function renderChatFiles() {
   const box = $('#chat-files')
   if (!id || (!chatFiles.list.length && !chatFiles.error)) return box.replaceChildren()
   box.replaceChildren(...kids(
-    h('h3', {}, 'Archivos de fuera de la carpeta'),
-    h('p', { class: 'muted small' }, 'Adjuntaste estos archivos en el chat. El agente puede leerlos y, con tu aprobación, cambiarlos; nada más de sus carpetas. Quitar uno le quita el acceso.'),
+    h('h3', {}, t('files_title')),
+    h('p', { class: 'muted small' }, t('files_note')),
     h('ul', { class: 'files', name: 'chat-files' }, chatFiles.list.map((a) => h('li', { 'data-id': a.id, title: a.path },
-      h('span', {}, a.name), h('span', { class: 'muted small' }, a.missing ? ' · ya no está' : ` · ${bytes(a.size)}`), ' ',
-      btn('detach', 'Quitar', async () => {
+      h('span', {}, a.name), h('span', { class: 'muted small' }, a.missing ? ' · ' + t('files_missing') : ` · ${bytes(a.size)}`), ' ',
+      btn('detach', t('btn_remove'), async () => {
         try {
           const r = await rpc('chats.detach', { chat_id: id, attachment_id: a.id })
           Object.assign(chatFiles, { list: r.attachments ?? [], error: '' })
         } catch (err) {
-          chatFiles.error = err.message
+          chatFiles.error = errText(err)
         }
         renderChatFiles()
       }, 'link')))),
@@ -1581,7 +1622,7 @@ async function refreshRules() {
       Object.assign(rules, { chatId: pid, list: r.rules ?? [], error: '' })
     } catch (err) {
       // Un motor anterior a TASK-053 no conoce el método: sin lista.
-      Object.assign(rules, { chatId: pid, list: [], error: err.code === 'unknown_method' ? '' : err.message })
+      Object.assign(rules, { chatId: pid, list: [], error: err.code === 'unknown_method' ? '' : errText(err) })
     }
   }
   renderRules()
@@ -1602,18 +1643,18 @@ function renderRules() {
   const box = $('#trust-rules')
   if (!pid || (!rules.list.length && !rules.error)) return box.replaceChildren()
   box.replaceChildren(...kids(
-    h('h3', {}, 'Comandos permitidos sin preguntar'),
-    h('p', { class: 'muted small' }, 'Los permitiste al aprobarlos. Solo valen en su carpeta y nunca después de que el agente lea contenido de fuera.'),
+    h('h3', {}, t('rules_title')),
+    h('p', { class: 'muted small' }, t('rules_note')),
     h('ul', { class: 'files', name: 'trust-rules' }, rules.list.map((r) => h('li', { 'data-id': r.id, 'data-match': r.match, title: r.dir },
       h('code', {}, r.command + (r.match === 'prefix' ? ' …' : '')),
-      h('span', { class: 'muted small' }, ` · en ${r.shown_dir === '.' ? 'la carpeta del chat' : r.shown_dir} · ${r.run_id ? 'hasta terminar la tarea' : 'siempre'}`), ' ',
-      btn('remove-rule', 'Quitar', async () => {
+      h('span', { class: 'muted small' }, ` · ${t('rules_in', { dir: r.shown_dir === '.' ? t('rules_chat_folder') : r.shown_dir })} · ${r.run_id ? t('rules_until_end') : t('rules_always')}`), ' ',
+      btn('remove-rule', t('btn_remove'), async () => {
         try {
           await rpc('permissions.remove_rule', { chat_id: pid, rule_id: r.id })
           rules.list = rules.list.filter((x) => x.id !== r.id)
           rules.error = ''
         } catch (err) {
-          rules.error = err.message
+          rules.error = errText(err)
         }
         rules.stale = true
         renderRules()
@@ -1634,7 +1675,7 @@ function copyBlock(name, label, getText, done) {
     try {
       text = await getText()
     } catch (err) {
-      note.textContent = err.message
+      note.textContent = errText(err)
       note.classList.remove('hidden')
       b.disabled = false
       return
@@ -1645,30 +1686,48 @@ function copyBlock(name, label, getText, done) {
     note.classList.remove('hidden')
     try {
       await navigator.clipboard.writeText(text)
-      note.textContent = 'Copiado. ' + done
+      note.textContent = t('copy_done') + ' ' + done
     } catch {
       out.select()
-      note.textContent = 'Selecciona el texto de arriba y cópialo. ' + done
+      note.textContent = t('copy_select') + ' ' + done
     }
   })
   return h('div', {}, h('div', { class: 'row' }, b), out, note)
 }
-// Ayuda: qué se envía a cada proveedor y la regla de contenido externo
-// (TASK-039, ADR-0029).
-$('#help-data').append(
-  h('h3', {}, 'Tus datos y el chat'),
-  ...Object.keys(SITE_DATA).map((site) => h('div', { name: 'help-site', 'data-site': site },
-    h('p', { class: 'small' }, h('b', {}, PROVIDER_LABEL[site] + '. '), dataNotice(site).slice(0, 2).join(' ')))),
-  h('p', { class: 'small' }, dataNotice('chatgpt')[2]),
-  h('h3', {}, 'Instrucciones escondidas'),
-  h('p', { class: 'small', name: 'help-guard' }, GUARD_RULE + ' La IA recibe ese contenido marcado como información, no como órdenes tuyas.'))
-$('#diagnosis-box').append(copyBlock('diagnosis', 'Copiar diagnóstico de la página', () => new Promise((resolve, reject) => {
-  onDiagnosis = (text) => {
-    onDiagnosis = null
-    resolve(text)
-  }
-  cmd('diagnose').then((err) => err && reject(new Error(err)))
-}), 'No incluye el texto de tus conversaciones.'))
+// Ayuda: el idioma, qué se envía a cada proveedor y la regla de contenido
+// externo (TASK-039, ADR-0029), el diagnóstico y el informe para soporte.
+// Se vuelve a dibujar al cambiar de idioma.
+const LANGUAGE_NAMES = { en: 'English', es: 'Español', pt_BR: 'Português (Brasil)', fr: 'Français' }
+function renderHelpStatic() {
+  const langs = [['auto', t('lang_auto')], ...AHI18n.LANGS.map((code) => [code, LANGUAGE_NAMES[code]])]
+  $('#language-box').replaceChildren(...langs.map(([code, label]) => {
+    const input = h('input', { type: 'radio', name: 'ui-language', value: code, checked: AHI18n.pref === code })
+    input.addEventListener('change', (e) => {
+      if (!e.isTrusted) return
+      chrome.storage.local.set({ uiLanguage: code })
+    })
+    return h('label', { class: 'check', 'data-lang': code }, input, h('span', { lang: code === 'auto' ? null : code.replace('_', '-') }, label))
+  }))
+  $('#help-data').replaceChildren(
+    h('h3', {}, t('help_data_title')),
+    ...DATA_SITES.map((site) => h('div', { name: 'help-site', 'data-site': site },
+      h('p', { class: 'small' }, h('b', {}, PROVIDER_LABEL[site] + '. '), dataNotice(site).slice(0, 2).join(' ')))),
+    h('p', { class: 'small' }, dataNotice('chatgpt')[2]),
+    h('h3', {}, t('help_guard_title')),
+    h('p', { class: 'small', name: 'help-guard' }, guardRule() + ' ' + t('help_guard_more')))
+  $('#diagnosis-box').replaceChildren(copyBlock('diagnosis', t('diag_copy'), () => new Promise((resolve, reject) => {
+    onDiagnosis = (text) => {
+      onDiagnosis = null
+      resolve(text)
+    }
+    cmd('diagnose').then((err) => err && reject(new Error(err)))
+  }), t('diag_note')))
+  $('#support-box').replaceChildren(
+    copyBlock('support-report', t('support_copy'), supportReport,
+      t('support_note')),
+    copyBlock('metrics', t('metrics_copy'), metricsReport,
+      t('metrics_note')))
+}
 
 // ---- Versiones e informe para soporte (TASK-041, ADR-0030) ---------------------
 
@@ -1693,12 +1752,12 @@ function cmpVersion(a, b) {
 // instalado en el equipo.
 function versionWarning() {
   if (hostInfoError?.code === 'protocol_mismatch')
-    return ['incompatible', 'Esta extensión y el motor instalado no son compatibles. Vuelve a ejecutar el instalador de Agent Helper y recarga la extensión en chrome://extensions.']
+    return ['incompatible', t('ver_incompatible')]
   const want = hostInfo?.extension
   if (want && cmpVersion(EXT_VERSION, want) < 0)
-    return ['newer-extension', `Hay una versión nueva de la extensión en tu equipo (${want}; la cargada es la ${EXT_VERSION}). Abre chrome://extensions y pulsa el botón de recargar de Agent Helper.`]
+    return ['newer-extension', t('ver_newer_extension', { want, ext: EXT_VERSION })]
   if (want && cmpVersion(EXT_VERSION, want) > 0)
-    return ['older-engine', `Esta extensión (${EXT_VERSION}) es más nueva que la instalación de Agent Helper, que trae la ${want}. Vuelve a ejecutar el instalador.`]
+    return ['older-engine', t('ver_older_engine', { want, ext: EXT_VERSION })]
   return ['', '']
 }
 
@@ -1709,13 +1768,13 @@ function renderVersions() {
   notice.textContent = text
   notice.classList.toggle('hidden', !text)
   const i = hostInfo
-  const parts = [`Extensión ${EXT_VERSION}`]
+  const parts = [t('ver_extension', { v: EXT_VERSION })]
   if (i) {
-    parts.push(`motor ${i.engine} (protocolo ${i.protocol})`)
-    if (i.installed && i.installed !== i.engine) parts.push(`instalado ${i.installed}`)
-  } else if (hostInfoError) parts.push(`motor no disponible (${hostInfoError.message})`)
+    parts.push(t('ver_engine', { v: i.engine, p: String(i.protocol) }))
+    if (i.installed && i.installed !== i.engine) parts.push(t('ver_installed', { v: i.installed }))
+  } else if (hostInfoError) parts.push(t('ver_engine_down', { error: hostInfoError.message }))
   $('#versions').textContent = parts.join(' · ') + '.' +
-    (i?.update_pending ? ` El motor se actualizará a la ${i.installed} cuando termine la tarea en curso.` : '')
+    (i?.update_pending ? ' ' + t('ver_update_pending', { v: i.installed }) : '')
 }
 
 async function refreshInfo() {
@@ -1727,7 +1786,6 @@ async function refreshInfo() {
   }
   renderVersions()
 }
-refreshInfo()
 setInterval(refreshInfo, 5 * 60_000)
 $('#help').addEventListener('toggle', () => $('#help').open && refreshInfo())
 
@@ -1747,11 +1805,13 @@ function pageDiagnosis() {
 }
 
 const DURATION = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min` : `${s} s`)
-const yesNo = (b) => (b ? 'sí' : 'no')
+const yesNo = (b) => (b ? 'yes' : 'no')
 
 // El informe: versiones, sistema, estado del motor, errores recientes de sus
 // registros (el motor ya los limpia) y la forma de la página. Nunca el texto
 // de las conversaciones, el contenido de los archivos, rutas ni secretos.
+// Etiquetas fijas en inglés (ADR-0048): quien da soporte compara informes de
+// personas con idiomas distintos.
 async function supportReport() {
   const [rep, info, page] = await Promise.all([
     rpc('support.report').catch((err) => ({ error: err.message })),
@@ -1761,55 +1821,56 @@ async function supportReport() {
   const ua = navigator.userAgent
   const chromeVersion = navigator.userAgentData?.brands?.find((b) => b.brand === 'Google Chrome')?.version ?? ua.match(/Chrome\/([\d.]+)/)?.[1] ?? '?'
   const L = [
-    'Informe de Agent Helper para soporte',
-    `Generado: ${new Date().toISOString()}`,
-    'No incluye el texto de tus conversaciones, el contenido de tus archivos, tus rutas ni tus claves.',
+    'Agent Helper support report',
+    `Generated: ${new Date().toISOString()}`,
+    'It does not include the text of your conversations, the content of your files, your paths or your keys.',
     '',
-    '== Versiones ==',
-    `Extensión: ${EXT_VERSION}${rep.extension ? ` (la instalación trae la ${rep.extension})` : ''}`,
+    '== Versions ==',
+    `Extension: ${EXT_VERSION}${rep.extension ? ` (the installation ships ${rep.extension})` : ''}`,
+    `Interface language: ${AHI18n.lang} (${AHI18n.pref})`,
   ]
-  if (info.error) L.push(`Host: no disponible (${info.error})`)
-  else L.push(`Host: ${info.host}`, `Motor en marcha: ${info.engine} (protocolo ${info.protocol})`, `Motor instalado: ${info.installed || '?'}`,
-    `Actualización pendiente: ${yesNo(info.update_pending)}${info.restarted ? ' (el host reinició el motor para actualizarlo)' : ''}`)
-  L.push('', '== Sistema ==',
-    `Navegador: Chrome ${chromeVersion}, ${navigator.userAgentData?.platform ?? navigator.platform}, idioma ${navigator.language}`)
-  if (rep.error) L.push('', '== Motor ==', `No respondió: ${rep.error}`)
+  if (info.error) L.push(`Host: unavailable (${info.error})`)
+  else L.push(`Host: ${info.host}`, `Running engine: ${info.engine} (protocol ${info.protocol})`, `Installed engine: ${info.installed || '?'}`,
+    `Update pending: ${yesNo(info.update_pending)}${info.restarted ? ' (the host restarted the engine to update it)' : ''}`)
+  L.push('', '== System ==',
+    `Browser: Chrome ${chromeVersion}, ${navigator.userAgentData?.platform ?? navigator.platform}, language ${navigator.language}`)
+  if (rep.error) L.push('', '== Engine ==', `No answer: ${rep.error}`)
   else {
-    L.push(`Sistema: ${rep.os}${rep.os_version ? ' ' + rep.os_version : ''} (${rep.arch}), ${rep.go}`,
-      '', '== Motor ==',
-      `En marcha desde hace: ${DURATION(rep.uptime_sec)}`,
-      `Esquema de la base: ${rep.schema}`,
+    L.push(`System: ${rep.os}${rep.os_version ? ' ' + rep.os_version : ''} (${rep.arch}), ${rep.go}`,
+      '', '== Engine ==',
+      `Running for: ${DURATION(rep.uptime_sec)}`,
+      `Database schema: ${rep.schema}`,
       `Chats: ${rep.chats}`,
-      `Ejecuciones: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'ninguna'}; avanzando ahora: ${rep.active}`,
-      `Reinicio pendiente: ${yesNo(rep.restart_pending)}`,
-      `Conectores: ${rep.mcp_servers} (${rep.mcp_enabled} encendidos, ${rep.mcp_running} en marcha)`,
-      `Llavero: ${rep.keyring}; papelera: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`,
-      `Python incluido: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`,
-      `Node.js incluido: ${rep.node?.state ?? '?'}${rep.node?.version ? ' ' + rep.node.version : ''}${rep.node?.error ? ` (${rep.node.error})` : ''}`)
+      `Runs: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}; active now: ${rep.active}`,
+      `Restart pending: ${yesNo(rep.restart_pending)}`,
+      `Connectors: ${rep.mcp_servers} (${rep.mcp_enabled} on, ${rep.mcp_running} running)`,
+      `Keychain: ${rep.keyring}; trash: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`,
+      `Bundled Python: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`,
+      `Bundled Node.js: ${rep.node?.state ?? '?'}${rep.node?.version ? ' ' + rep.node.version : ''}${rep.node?.error ? ` (${rep.node.error})` : ''}`)
   }
-  L.push('', '== Página ==')
-  if (!port) L.push('Sin pestaña de chat conectada.')
+  L.push('', '== Page ==')
+  if (!port) L.push('No chat tab connected.')
   else {
     const d = body.dataset
-    L.push(`Estado: página ${d.page ?? '?'}, variante ${d.variant || '?'}, fase ${d.phase ?? '?'}, ejecución ${d.runState || 'ninguna'}`)
-    L.push(page ?? 'La página no respondió al diagnóstico.')
+    L.push(`State: page ${d.page ?? '?'}, variant ${d.variant || '?'}, phase ${d.phase ?? '?'}, run ${d.runState || 'none'}`)
+    L.push(page ?? 'The page did not answer the diagnosis.')
   }
   for (const log of rep.logs ?? []) {
-    L.push('', `== Errores recientes: ${log.file} ==`)
-    if (log.error) L.push(`No se pudo leer: ${log.error}`)
-    L.push(...(log.lines.length ? log.lines : ['(ninguno)']))
+    L.push('', `== Recent errors: ${log.file} ==`)
+    if (log.error) L.push(`Could not read: ${log.error}`)
+    L.push(...(log.lines.length ? log.lines : ['(none)']))
   }
   // Última red: correos que la página pudiera mostrar en un atributo.
-  return L.join('\n').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<correo>') + '\n'
+  return L.join('\n').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>') + '\n'
 }
 // ---- Python incluido (TASK-031, ADR-0031) -------------------------------------
 
-const PYENV_PHASE = {
-  python: 'descargando Python',
-  venv: 'creando el entorno',
-  packages: 'descargando e instalando las bibliotecas',
-  check: 'comprobando las bibliotecas',
-}
+const PYENV_PHASE = () => ({
+  python: t('py_phase_python'),
+  venv: t('py_phase_venv'),
+  packages: t('py_phase_packages'),
+  check: t('py_phase_check'),
+})
 let pyenv = null
 let pyenvError = ''
 let pyenvTimer = null
@@ -1821,28 +1882,28 @@ function renderPyenv() {
   let text = ''
   let action = ''
   let detail = ''
-  if (!st) text = pyenvError ? `El motor no respondió (${pyenvError}).` : 'Consultando…'
-  else if (st.state === 'unavailable') text = 'Esta instalación no trae el Python incluido.'
+  if (!st) text = pyenvError ? t('env_no_answer', { error: pyenvError }) : t('env_checking')
+  else if (st.state === 'unavailable') text = t('py_unavailable')
   else if (st.state === 'missing') {
-    text = 'Aún no se ha preparado.'
-    action = 'Preparar'
+    text = t('py_missing')
+    action = t('env_prepare')
   } else if (st.state === 'preparing') {
-    text = `Preparando: paso ${st.step} de ${st.steps}, ${PYENV_PHASE[st.phase] ?? st.phase}. La primera vez descarga unos 70 MB y tarda unos minutos.`
-    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Python ${st.version}).`
+    text = t('py_preparing', { step: st.step, steps: st.steps, phase: PYENV_PHASE()[st.phase] ?? st.phase })
+    if (st.usable) text += ' ' + t('py_usable', { v: st.version })
   } else if (st.state === 'ready') {
-    text = `Listo: Python ${st.version} con ${st.libraries.join(', ')}. La IA lo usa en sus comandos para crear y editar Word, Excel, PowerPoint y PDF, y para hacer gráficos.`
-    action = 'Reparar'
+    text = t('py_ready', { v: st.version, libs: st.libraries.join(', ') })
+    action = t('env_repair')
   } else if (st.state === 'error') {
     text = st.network
-      ? 'No se pudo descargar el Python incluido: parece que no hay conexión a internet. Conéctate y pulsa Reintentar.'
-      : 'No se pudo preparar el Python incluido. Pulsa Reintentar; si vuelve a fallar, copia el informe para soporte.'
-    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Python ${st.version}).`
-    action = 'Reintentar'
+      ? t('py_error_network')
+      : t('py_error')
+    if (st.usable) text += ' ' + t('py_usable', { v: st.version })
+    action = t('btn_retry')
     detail = [st.error, st.detail].filter(Boolean).join('\n')
   }
   box.replaceChildren(
     h('p', { class: 'small', name: 'pyenv-text' }, text),
-    detail && h('details', { class: 'small' }, h('summary', {}, 'Detalle'), h('pre', { class: 'small', name: 'pyenv-detail' }, detail)),
+    detail && h('details', { class: 'small' }, h('summary', {}, t('env_detail')), h('pre', { class: 'small', name: 'pyenv-detail' }, detail)),
     action && h('div', { class: 'row' }, btn('pyenv-repair', action, repairPyenv)),
   )
   clearTimeout(pyenvTimer)
@@ -1880,15 +1941,15 @@ async function repairPyenv() {
 
 // ---- Node incluido (TASK-047, ADR-0035) ---------------------------------------
 
-const NODEENV_PHASE = {
-  download: 'descargando Node.js',
-  extract: 'abriendo el archivo',
-  check: 'comprobando que arranca',
-}
+const NODEENV_PHASE = () => ({
+  download: t('node_phase_download'),
+  extract: t('node_phase_extract'),
+  check: t('node_phase_check'),
+})
 let nodeenv = null
 let nodeenvError = ''
 let nodeenvTimer = null
-const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
+const mb = (n) => new Intl.NumberFormat(AHI18n.locale, { minimumFractionDigits: n < 10485760 ? 1 : 0, maximumFractionDigits: n < 10485760 ? 1 : 0 }).format(n / 1048576)
 
 function renderNodeenv() {
   const box = $('#nodeenv-box')
@@ -1898,31 +1959,32 @@ function renderNodeenv() {
   let action = ''
   let detail = ''
   if (!st) text = nodeenvError === 'outdated'
-    ? 'El motor en marcha es de una versión anterior y no informa de Node.js. Se actualiza solo cuando el motor se reinicia (al terminar las tareas en curso).'
-    : nodeenvError ? `El motor no respondió (${nodeenvError}).` : 'Consultando…'
-  else if (st.state === 'unavailable') text = 'Esta instalación no trae el Node.js incluido.'
+    ? t('node_outdated')
+    : nodeenvError ? t('env_no_answer', { error: nodeenvError }) : t('env_checking')
+  else if (st.state === 'unavailable') text = t('node_unavailable')
   else if (st.state === 'missing') {
-    text = 'Aún no se ha preparado: se descarga después del Python incluido.'
-    action = 'Preparar'
+    text = t('node_missing')
+    action = t('env_prepare')
   } else if (st.state === 'preparing') {
-    text = `Preparando: paso ${st.step} de ${st.steps}, ${NODEENV_PHASE[st.phase] ?? st.phase}`
-    if (st.phase === 'download' && st.downloaded) text += st.total ? ` (${mb(st.downloaded)} de ${mb(st.total)} MB)` : ` (${mb(st.downloaded)} MB)`
-    text += '.'
-    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Node.js ${st.version}).`
+    const size = st.phase === 'download' && st.downloaded
+      ? ' ' + (st.total ? t('node_size_of', { done: mb(st.downloaded), total: mb(st.total) }) : t('node_size', { done: mb(st.downloaded) }))
+      : ''
+    text = t('node_preparing', { step: st.step, steps: st.steps, phase: NODEENV_PHASE()[st.phase] ?? st.phase, size })
+    if (st.usable) text += ' ' + t('node_usable', { v: st.version })
   } else if (st.state === 'ready') {
-    text = `Listo: Node.js ${st.version}. Los conectores que se lanzan con npx arrancan con él, y la IA puede usar node, npm y npx en sus comandos.`
-    action = 'Reparar'
+    text = t('node_ready', { v: st.version })
+    action = t('env_repair')
   } else if (st.state === 'error') {
     text = st.network
-      ? 'No se pudo descargar Node.js: parece que no hay conexión a internet. Conéctate y pulsa Reintentar.'
-      : 'No se pudo preparar Node.js. Pulsa Reintentar; si vuelve a fallar, copia el informe para soporte.'
-    if (st.usable) text += ` Mientras tanto, la IA usa el de la versión anterior (Node.js ${st.version}).`
-    action = 'Reintentar'
+      ? t('node_error_network')
+      : t('node_error')
+    if (st.usable) text += ' ' + t('node_usable', { v: st.version })
+    action = t('btn_retry')
     detail = [st.error, st.detail].filter(Boolean).join('\n')
   }
   box.replaceChildren(
     h('p', { class: 'small', name: 'nodeenv-text' }, text),
-    detail && h('details', { class: 'small' }, h('summary', {}, 'Detalle'), h('pre', { class: 'small', name: 'nodeenv-detail' }, detail)),
+    detail && h('details', { class: 'small' }, h('summary', {}, t('env_detail')), h('pre', { class: 'small', name: 'nodeenv-detail' }, detail)),
     action && h('div', { class: 'row' }, btn('nodeenv-repair', action, repairNodeenv)),
   )
   clearTimeout(nodeenvTimer)
@@ -1941,11 +2003,8 @@ async function repairNodeenv() {
   }
   renderNodeenv()
 }
-refreshEnv()
 $('#help').addEventListener('toggle', () => $('#help').open && refreshEnv())
 
-$('#support-box').append(copyBlock('support-report', 'Copiar informe para soporte', supportReport,
-  'Pégalo en tu mensaje a soporte. No incluye tus conversaciones, archivos, rutas ni claves; puedes revisarlo arriba antes de enviarlo.'))
 
 // Métricas por tarea (TASK-048, ADR-0040): las del chat abierto (o de
 // todos, sin uno). El motor ya las da sin pedidos, respuestas, nombres ni
@@ -1953,10 +2012,8 @@ $('#support-box').append(copyBlock('support-report', 'Copiar informe para soport
 async function metricsReport() {
   const chatId = body.dataset.chatId || ''
   const m = await rpc('metrics.get', chatId ? { chat_id: chatId } : {})
-  return `${chatId ? 'Chat abierto' : 'Todos los chats'} · extensión ${EXT_VERSION} · ${new Date().toISOString()}\n\n${m.text}`
+  return `${chatId ? 'Open chat' : 'All chats'} · extension ${EXT_VERSION} · ${new Date().toISOString()}\n\n${m.text}`
 }
-$('#support-box').append(copyBlock('metrics', 'Copiar métricas', metricsReport,
-  'Son números por tarea (mensajes, errores, traspasos, aprobaciones), sin tus mensajes, archivos ni rutas.'))
 
 // ---- Historial del chat -------------------------------------------------------
 
@@ -1991,14 +2048,14 @@ async function refreshHistory(force) {
       history = { chatId: id, runs: r.runs ?? [], total: r.total ?? 0, at: Date.now(), error: '' }
     } catch (err) {
       const runs = history.chatId === id ? history.runs : []
-      history = { chatId: id, runs, total: runs.length, at: Date.now(), error: 'No pude leer el historial: ' + err.message }
+      history = { chatId: id, runs, total: runs.length, at: Date.now(), error: t('history_failed', { error: errText(err) }) }
     }
   }
   renderHistory()
 }
 
 function renderHistory() {
-  $('[name=tab-history]').textContent = history.total ? `Historial (${history.total})` : 'Historial'
+  $('[name=tab-history]').textContent = history.total ? t('tab_history_n', { n: history.total }) : t('tab_history')
   if (showing !== 'history') return
   const id = history.chatId
   const detailKey = [...runDetails].map(([id, v]) => [id, Array.isArray(v) ? v.length : v])
@@ -2006,10 +2063,10 @@ function renderHistory() {
   if (key === lastHistKey) return
   lastHistKey = key
   const box = $('#view-history')
-  if (!id) return box.replaceChildren(h('p', { class: 'muted', name: 'no-runs' }, 'Este chat aún no tiene tareas.'))
+  if (!id) return box.replaceChildren(h('p', { class: 'muted', name: 'no-runs' }, t('history_empty')))
   const items = history.runs.map((r) => {
     const d = runDetails.get(r.id)
-    const toggle = btn('details', d ? 'Ocultar acciones' : 'Ver acciones', async () => {
+    const toggle = btn('details', d ? t('history_hide_actions') : t('history_show_actions'), async () => {
       if (runDetails.has(r.id)) {
         runDetails.delete(r.id)
         return renderHistory()
@@ -2019,35 +2076,35 @@ function renderHistory() {
       try {
         runDetails.set(r.id, ((await rpc('runs.get', { run_id: r.id })).actions ?? []).map((a) => ({ ...a, target: target(a) })))
       } catch (err) {
-        runDetails.set(r.id, 'No pude leer las acciones: ' + err.message)
+        runDetails.set(r.id, t('history_actions_failed', { error: errText(err) }))
       }
       renderHistory()
     }, 'link')
-    const counts = [plural(r.actions, 'acción', 'acciones')]
-    if (r.changes_applied) counts.push(plural(r.changes_applied, 'cambio aprobado', 'cambios aprobados'))
-    if (r.changes_denied) counts.push(plural(r.changes_denied, 'cambio rechazado', 'cambios rechazados'))
+    const counts = [t('count_actions', { count: r.actions })]
+    if (r.changes_applied) counts.push(t('count_changes_applied', { count: r.changes_applied }))
+    if (r.changes_denied) counts.push(t('count_changes_denied', { count: r.changes_denied }))
     let list = null
-    if (d === 'loading') list = h('p', { class: 'muted small' }, 'Cargando…')
+    if (d === 'loading') list = h('p', { class: 'muted small' }, t('loading'))
     else if (typeof d === 'string') list = h('p', { class: 'err small' }, d)
     else if (d) list = d.length
       ? h('ul', { name: 'actions' }, d.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status ?? a.state }, actionLine(a))))
-      : h('p', { class: 'muted small' }, 'Sin acciones.')
+      : h('p', { class: 'muted small' }, t('history_no_actions'))
     return h('li', { class: 'run', 'data-run-id': r.id, 'data-chat-id': r.chat_id, 'data-state': r.state },
       h('div', { class: 'goal', title: r.goal }, short(r.goal, 120)),
       h('div', { class: 'muted small' },
-        [providerLabel(r.provider), RUN_STATE[r.state] ?? r.state, when(r.created_at)].join(' · ')),
-      h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · empezó con el resumen' : '', r.undone_at ? ' · cambios deshechos' : ''),
+        [providerLabel(r.provider), RUN_STATE()[r.state] ?? r.state, when(r.created_at)].join(' · ')),
+      h('div', { class: 'muted small' }, counts.join(' · '), r.with_summary ? ' · ' + t('history_with_summary') : '', r.undone_at ? ' · ' + t('history_undone') : ''),
       toggle, list)
   })
   box.replaceChildren(...kids(
-    h('p', { class: 'muted small' }, 'Tareas de este chat, en todas sus conversaciones y sitios.'),
-    copyBlock('summary', 'Copiar resumen para otro chat', async () => (await rpc('chats.summary', { chat_id: id })).text,
-      'Pégalo al empezar en otro chat para que sepa lo hecho en este.'),
+    h('p', { class: 'muted small' }, t('history_note')),
+    copyBlock('summary', t('history_copy_summary'), async () => (await rpc('chats.summary', { chat_id: id })).text,
+      t('history_copy_summary_note')),
     history.error && h('p', { class: 'err' }, history.error),
     history.runs.length
       ? h('ul', { class: 'runs', name: 'runs' }, items)
-      : h('p', { class: 'muted', name: 'no-runs' }, 'Este chat aún no tiene tareas.'),
-    history.total > history.runs.length && h('p', { class: 'muted small' }, `Se muestran las últimas ${history.runs.length} de ${history.total}.`)))
+      : h('p', { class: 'muted', name: 'no-runs' }, t('history_empty')),
+    history.total > history.runs.length && h('p', { class: 'muted small' }, t('history_last', { shown: history.runs.length, total: history.total }))))
 }
 
 // Destino de una acción del historial (las del chat ya lo traen).
@@ -2091,7 +2148,7 @@ async function refreshMCP() {
     const r = await rpc('mcp.list', {})
     mcp = { servers: r.servers ?? [], secretsSupported: !!r.secrets_supported, error: '', loaded: true }
   } catch (err) {
-    mcp = { ...mcp, error: 'No pude leer los conectores: ' + err.message, loaded: true }
+    mcp = { ...mcp, error: t('mcp_list_failed', { error: errText(err) }), loaded: true }
   }
   renderMCP()
   // Un inicio de sesión que terminó: se prueba el conector.
@@ -2101,7 +2158,7 @@ async function refreshMCP() {
     if (s.auth !== 'connected') continue
     mcpTests.set(s.id, 'loading')
     renderMCP()
-    rpc('mcp.test', { id: s.id }).then((t) => mcpTests.set(s.id, t), (err) => mcpTests.set(s.id, { ok: false, error: err.message, tools: [] })).then(renderMCP)
+    rpc('mcp.test', { id: s.id }).then((res) => mcpTests.set(s.id, res), (err) => mcpTests.set(s.id, { ok: false, error: errText(err), tools: [] })).then(renderMCP)
   }
 }
 
@@ -2127,7 +2184,7 @@ function safeAuthURL(raw) {
 async function connectMCP(s) {
   const r = await rpc('mcp.connect', { id: s.id })
   const url = safeAuthURL(r.auth_url)
-  if (!url) throw new Error('El motor dio una página de inicio de sesión que no es segura; no la abrí.')
+  if (!url) throw new Error(t('mcp_unsafe_login'))
   mcpConnecting.add(s.id)
   mcpTests.delete(s.id)
   await chrome.tabs.create({ url, active: true })
@@ -2162,12 +2219,12 @@ function parseConfig(text) {
   try {
     v = JSON.parse(text)
   } catch {
-    throw new Error('No es JSON válido.')
+    throw new Error(t('mcp_bad_json'))
   }
   let name = ''
   if (v && typeof v === 'object' && v.mcpServers && typeof v.mcpServers === 'object') {
     const entries = Object.entries(v.mcpServers)
-    if (entries.length !== 1) throw new Error(`La configuración trae ${entries.length} servidores; pega uno a la vez.`)
+    if (entries.length !== 1) throw new Error(t('mcp_many_servers', { n: entries.length }))
     ;[name, v] = entries[0]
   }
   name = name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 40)
@@ -2180,7 +2237,7 @@ function parseConfig(text) {
       secrets: headers.filter(([k]) => looksSecretHeader(k)).map(([k, val]) => ({ name: k, value: val, saved: false, remove: false })),
     }
   }
-  if (!v || typeof v.command !== 'string' || !v.command) throw new Error('Falta "command" (un conector de tu equipo) o "url" (uno remoto).')
+  if (!v || typeof v.command !== 'string' || !v.command) throw new Error(t('mcp_missing_command'))
   const env = Object.entries(v.env ?? {}).map(([k, val]) => [k, String(val)])
   return {
     ...blankForm('local'), name, command: v.command,
@@ -2194,7 +2251,7 @@ function parseConfig(text) {
 function formFromCatalog(e) {
   const f = blankForm(e.kind)
   f.name = e.name
-  f.note = `Del catálogo: ${e.title}, de ${e.publisher}.`
+  f.note = t('catalog_note', { title: e.title, publisher: e.publisher })
   if (e.kind === 'remote') {
     f.url = e.url
     f.transport = e.transport === 'sse' ? 'sse' : 'http'
@@ -2231,7 +2288,7 @@ async function addFromCatalog(e) {
     await refreshMCP()
     mcpTests.set(saved.id, await rpc('mcp.test', { id: saved.id }))
   } catch (err) {
-    mcpCatalog.error = `No pude añadir ${e.title}: ${err.message}`
+    mcpCatalog.error = t('catalog_add_failed', { title: e.title, error: errText(err) })
   }
   catalogBusy.delete(e.name)
   await refreshMCP()
@@ -2241,32 +2298,32 @@ async function openCatalog() {
   try {
     mcpCatalog = { open: true, ...(await AHCatalog.all(rpc)), error: '' }
   } catch (err) {
-    mcpCatalog = { open: true, entries: [], unavailable: [], error: 'No pude leer el catálogo del motor: ' + err.message }
+    mcpCatalog = { open: true, entries: [], unavailable: [], error: t('catalog_failed', { error: errText(err) }) }
   }
   renderMCP()
 }
 
-const NEEDS_TEXT = {
-  login: 'Inicias sesión con tu cuenta del servicio (no se instala nada).',
-  none: 'No pide cuenta ni claves.',
-  token: 'Pide una clave que tú pegas (se guarda en el llavero del sistema).',
-  uv: 'Se ejecuta en tu equipo con el Python incluido.',
-  node: 'Se ejecuta en tu equipo con el Node.js incluido.',
-}
+const NEEDS_TEXT = () => ({
+  login: t('needs_login'),
+  none: t('needs_none'),
+  token: t('needs_token'),
+  uv: t('needs_uv'),
+  node: t('needs_node'),
+})
 
 function catalogCard(e) {
   const have = mcp.servers.some((s) => s.name.toLowerCase() === e.name.toLowerCase())
   const busy = catalogBusy.has(e.name)
-  const add = btn('catalog-add', busy ? 'Añadiendo…' : e.needs === 'login' ? 'Añadir y conectar' : 'Añadir', () => addFromCatalog(e), 'primary')
+  const add = btn('catalog-add', busy ? t('catalog_adding') : e.needs === 'login' ? t('catalog_add_connect') : t('catalog_add'), () => addFromCatalog(e), 'primary')
   if (busy) add.disabled = true
   return h('div', { class: 'card', name: 'catalog-entry', 'data-id': e.name, 'data-kind': e.kind, 'data-added': String(have) },
-    h('h2', {}, e.title, h('span', { class: 'badge', name: 'catalog-kind' }, e.kind === 'remote' ? 'remoto' : 'en tu equipo')),
+    h('h2', {}, e.title, h('span', { class: 'badge', name: 'catalog-kind' }, e.kind === 'remote' ? t('catalog_remote') : t('catalog_local'))),
     h('p', { class: 'small' }, e.summary),
-    h('p', { class: 'muted small' }, 'Publica: ' + e.publisher),
-    h('p', { class: 'muted small' }, 'Datos que ve: ' + e.sees),
-    h('p', { class: 'muted small' }, NEEDS_TEXT[e.needs] ?? ''),
-    e.docs && safeAuthURL(e.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(e.docs), target: '_blank', rel: 'noopener noreferrer' }, 'Más información')),
-    have ? h('p', { class: 'muted small', name: 'catalog-have' }, 'Ya está en tus conectores.') : h('div', { class: 'row' }, add))
+    h('p', { class: 'muted small' }, t('catalog_publisher', { name: e.publisher })),
+    h('p', { class: 'muted small' }, t('catalog_sees', { sees: e.sees })),
+    h('p', { class: 'muted small' }, NEEDS_TEXT()[e.needs] ?? ''),
+    e.docs && safeAuthURL(e.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(e.docs), target: '_blank', rel: 'noopener noreferrer' }, t('more_info'))),
+    have ? h('p', { class: 'muted small', name: 'catalog-have' }, t('catalog_have')) : h('div', { class: 'row' }, add))
 }
 
 // Un servicio muy pedido que aún no se puede conectar (TASK-057): se dice
@@ -2275,25 +2332,25 @@ function unavailableCard(u) {
   return h('div', { class: 'card', name: 'catalog-unavailable', 'data-id': u.name },
     h('h2', {}, u.title),
     h('p', { class: 'small' }, u.reason),
-    h('p', { class: 'muted small' }, 'Publica: ' + u.publisher),
-    u.docs && safeAuthURL(u.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(u.docs), target: '_blank', rel: 'noopener noreferrer' }, 'Más información')))
+    h('p', { class: 'muted small' }, t('catalog_publisher', { name: u.publisher })),
+    u.docs && safeAuthURL(u.docs) && h('p', { class: 'small' }, h('a', { href: safeAuthURL(u.docs), target: '_blank', rel: 'noopener noreferrer' }, t('more_info'))))
 }
 
 function catalogView() {
   const remotes = mcpCatalog.entries.filter((e) => e.kind === 'remote')
   const locals = mcpCatalog.entries.filter((e) => e.kind !== 'remote')
   return h('div', { name: 'mcp-catalog' },
-    h('h2', {}, 'Catálogo de conectores'),
-    h('p', { class: 'muted small' }, 'Ninguno está activado: tú eliges. Cada uso del conector se aprueba según el modo de permisos del chat, y el agente solo ve lo que el servicio le deja ver con tu cuenta.'),
+    h('h2', {}, t('catalog_title')),
+    h('p', { class: 'muted small' }, t('catalog_intro')),
     mcpCatalog.error && h('p', { class: 'err small', name: 'catalog-error' }, mcpCatalog.error),
-    !!remotes.length && h('h3', {}, 'Remotos (inicias sesión en el servicio)'),
+    !!remotes.length && h('h3', {}, t('catalog_remotes')),
     remotes.map(catalogCard),
-    !!locals.length && h('h3', {}, 'En tu equipo (se ejecutan aquí)'),
+    !!locals.length && h('h3', {}, t('catalog_locals')),
     locals.map(catalogCard),
-    !!mcpCatalog.unavailable.length && h('h3', {}, 'Aún no disponibles'),
-    !!mcpCatalog.unavailable.length && h('p', { class: 'muted small' }, 'Servicios que nos pidieron y todavía no se pueden conectar desde aquí.'),
+    !!mcpCatalog.unavailable.length && h('h3', {}, t('catalog_unavailable')),
+    !!mcpCatalog.unavailable.length && h('p', { class: 'muted small' }, t('catalog_unavailable_note')),
     mcpCatalog.unavailable.map(unavailableCard),
-    h('div', { class: 'row' }, btn('catalog-close', 'Volver', () => { mcpCatalog.open = false; renderMCP() }, 'link')))
+    h('div', { class: 'row' }, btn('catalog-close', t('btn_back'), () => { mcpCatalog.open = false; renderMCP() }, 'link')))
 }
 
 async function saveMCP(f) {
@@ -2301,7 +2358,7 @@ async function saveMCP(f) {
   const env = {}
   for (const l of lines(f.env)) {
     const i = l.indexOf('=')
-    if (i <= 0) throw new Error(`La variable "${l}" debe tener la forma NOMBRE=valor.`)
+    if (i <= 0) throw new Error(t('mcp_bad_env', { line: l }))
     env[l.slice(0, i).trim()] = l.slice(i + 1)
   }
   const secrets = {}
@@ -2310,14 +2367,14 @@ async function saveMCP(f) {
     if (!n) continue
     if (x.remove) secrets[n] = null
     else if (x.value !== '') secrets[n] = x.value
-    else if (!x.saved) throw new Error(`Escribe el valor del secreto ${n}.`)
+    else if (!x.saved) throw new Error(t('mcp_secret_value', { name: n }))
   }
   let params
   if (f.kind === 'remote') {
     const headers = {}
     for (const l of lines(f.headers)) {
       const i = l.indexOf(':')
-      if (i <= 0) throw new Error(`La cabecera "${l}" debe tener la forma Nombre: valor.`)
+      if (i <= 0) throw new Error(t('mcp_bad_header', { line: l }))
       headers[l.slice(0, i).trim()] = l.slice(i + 1).trim()
     }
     params = { name: f.name, transport: f.transport, url: f.url.trim(), headers, command: '', secrets }
@@ -2327,31 +2384,32 @@ async function saveMCP(f) {
 }
 
 function mcpStatus(s) {
-  if (!s.enabled) return ['apagado', '']
-  if (s.missing_secrets?.length) return [`falta el secreto ${s.missing_secrets.join(', ')}`, 'bad']
-  if (s.auth_pending) return ['iniciando sesión…', '']
-  if (s.auth === 'expired') return ['sesión vencida', 'bad']
-  if (s.auth === 'required') return ['falta iniciar sesión', 'bad']
-  if (s.auth === 'connected' && !s.running) return ['conectado (arranca cuando se use)', 'ok']
-  if (s.error) return ['con error', 'bad']
-  if (s.running) return [s.tools >= 0 ? `en marcha · ${plural(s.tools, 'herramienta', 'herramientas')}` : 'en marcha', 'ok']
-  return ['listo (arranca cuando se use)', '']
+  if (!s.enabled) return [t('mcp_off'), '']
+  if (s.missing_secrets?.length) return [t('mcp_missing_secret', { names: s.missing_secrets.join(', ') }), 'bad']
+  if (s.auth_pending) return [t('mcp_signing_in'), '']
+  if (s.auth === 'expired') return [t('mcp_expired'), 'bad']
+  if (s.auth === 'required') return [t('mcp_login_required'), 'bad']
+  if (s.auth === 'connected' && !s.running) return [t('mcp_connected_idle'), 'ok']
+  if (s.error) return [t('mcp_error'), 'bad']
+  if (s.running) return [s.tools >= 0 ? t('mcp_running_tools', { tools: t('count_tools', { count: s.tools }) }) : t('mcp_running'), 'ok']
+  return [t('mcp_ready_idle'), '']
 }
 
-function testBlock(t) {
-  if (!t) return null
-  if (t === 'loading') return h('p', { class: 'muted small', name: 'test-result' }, 'Probando… (la primera vez puede tardar si hay que descargar el conector)')
-  if (!t.ok && t.auth_required) {
-    return h('p', { class: 'small', name: 'test-result', 'data-ok': 'auth' }, 'Este conector pide iniciar sesión con tu cuenta del servicio: pulsa Conectar.')
+function testBlock(res) {
+  if (!res) return null
+  if (res === 'loading') return h('p', { class: 'muted small', name: 'test-result' }, t('mcp_testing'))
+  if (!res.ok && res.auth_required) {
+    return h('p', { class: 'small', name: 'test-result', 'data-ok': 'auth' }, t('mcp_test_auth'))
   }
-  if (!t.ok) {
+  if (!res.ok) {
     return h('div', { name: 'test-result', 'data-ok': 'no' },
-      h('p', { class: 'err small' }, 'No funcionó: ' + t.error),
-      t.stderr && h('details', {}, h('summary', {}, 'Lo que escribió el conector'), h('pre', { class: 'wrap' }, t.stderr)))
+      h('p', { class: 'err small' }, t('mcp_test_failed', { error: res.error })),
+      res.stderr && h('details', {}, h('summary', {}, t('mcp_stderr')), h('pre', { class: 'wrap' }, res.stderr)))
   }
+  const server = res.server_name ? ` (${res.server_name}${res.server_version ? ' ' + res.server_version : ''})` : ''
   return h('div', { name: 'test-result', 'data-ok': 'yes' },
-    h('p', { class: 'small' }, `Funciona${t.server_name ? ` (${t.server_name}${t.server_version ? ' ' + t.server_version : ''})` : ''}: ${plural(t.tools.length, 'herramienta', 'herramientas')}.`),
-    !!t.tools.length && h('ul', { class: 'tools', name: 'tools' }, t.tools.map((x) => h('li', { title: x.description || null }, x.name + (x.read_only ? ' · solo consulta' : '')))))
+    h('p', { class: 'small' }, t('mcp_works', { server, tools: t('count_tools', { count: res.tools.length }) })),
+    !!res.tools.length && h('ul', { class: 'tools', name: 'tools' }, res.tools.map((x) => h('li', { title: x.description || null }, x.name + (x.read_only ? ' · ' + t('mcp_read_only') : '')))))
 }
 
 function serverCard(s) {
@@ -2363,7 +2421,7 @@ function serverCard(s) {
     try {
       await fn()
     } catch (err) {
-      mcpTests.set(s.id, { ok: false, error: err.message, tools: [] })
+      mcpTests.set(s.id, { ok: false, error: errText(err), tools: [] })
     }
     mcpBusy.delete(s.id)
     await refreshMCP()
@@ -2373,37 +2431,37 @@ function serverCard(s) {
   const remote = isRemote(s)
   const needsLogin = remote && s.enabled && (s.auth === 'required' || s.auth === 'expired')
   const authBlock = remote && s.enabled && h('div', { name: 'mcp-auth' },
-    s.auth === 'connected' && h('p', { class: 'muted small' }, `Sesión iniciada${s.auth_server ? ' en ' + s.auth_server : ''}. El agente usa el conector con tu cuenta.`),
-    s.auth === 'expired' && h('p', { class: 'small caution' }, 'La sesión venció o se quitó el acceso desde el servicio. Inicia sesión otra vez para seguir usándolo.'),
-    s.auth_pending && h('p', { class: 'small', name: 'mcp-auth-pending' }, 'Se abrió una pestaña para iniciar sesión. Cuando termines allí, vuelve aquí.'),
-    s.auth_error && !s.auth_pending && h('p', { class: 'err small', name: 'mcp-auth-error' }, 'No se conectó: ' + s.auth_error))
+    s.auth === 'connected' && h('p', { class: 'muted small' }, s.auth_server ? t('mcp_signed_in_at', { server: s.auth_server }) : t('mcp_signed_in')),
+    s.auth === 'expired' && h('p', { class: 'small caution' }, t('mcp_session_expired')),
+    s.auth_pending && h('p', { class: 'small', name: 'mcp-auth-pending' }, t('mcp_auth_pending')),
+    s.auth_error && !s.auth_pending && h('p', { class: 'err small', name: 'mcp-auth-error' }, t('mcp_auth_error', { error: s.auth_error })))
   const card = h('div', { class: 'card', name: 'mcp-server', 'data-id': s.id, 'data-name': s.name, 'data-enabled': String(s.enabled),
     'data-transport': s.transport || 'stdio', 'data-auth': s.auth || '', 'data-auth-pending': String(!!s.auth_pending) },
     h('h2', {}, s.name, h('span', { class: 'badge ' + cls, name: 'mcp-state' }, state)),
     h('p', { class: 'muted small path' }, remote ? s.url : [s.command, ...(s.args ?? [])].join(' ')),
-    !!s.secret_names?.length && h('p', { class: 'muted small' }, (remote ? 'Cabeceras secretas en el llavero: ' : 'Secretos en el llavero: ') + s.secret_names.join(', ')),
+    !!s.secret_names?.length && h('p', { class: 'muted small' }, remote ? t('mcp_secret_headers', { names: s.secret_names.join(', ') }) : t('mcp_secrets', { names: s.secret_names.join(', ') })),
     s.error && s.enabled && !needsLogin && h('details', { name: 'mcp-error' }, h('summary', { class: 'err' }, short(s.error, 160)), s.stderr && h('pre', { class: 'wrap' }, s.stderr)),
     authBlock,
     testBlock(mcpTests.get(s.id)),
-    needsLogin && !confirming && h('div', { class: 'row' }, act('connect', s.auth === 'expired' ? 'Iniciar sesión otra vez' : 'Conectar', () => connectMCP(s), 'primary')),
+    needsLogin && !confirming && h('div', { class: 'row' }, act('connect', s.auth === 'expired' ? t('mcp_login_again') : t('btn_connect'), () => connectMCP(s), 'primary')),
     confirming
-      ? h('div', { class: 'row' }, h('span', { class: 'small' }, '¿Quitar este conector y sus secretos?'),
-        act('confirm-remove', 'Quitar', async () => {
+      ? h('div', { class: 'row' }, h('span', { class: 'small' }, t('mcp_remove_confirm')),
+        act('confirm-remove', t('btn_remove'), async () => {
           mcpConfirmRemove.delete(s.id)
           await rpc('mcp.remove', { id: s.id })
         }, 'link'),
-        btn('cancel-remove', 'Cancelar', () => { mcpConfirmRemove.delete(s.id); renderMCP() }, 'link'))
+        btn('cancel-remove', t('btn_cancel'), () => { mcpConfirmRemove.delete(s.id); renderMCP() }, 'link'))
       : h('div', { class: 'row' },
-        act('test', 'Probar', async () => {
+        act('test', t('mcp_test'), async () => {
           mcpTests.set(s.id, 'loading')
           renderMCP()
           mcpTests.set(s.id, await rpc('mcp.test', { id: s.id }))
         }, 'link'),
-        remote && s.enabled && !needsLogin && s.auth !== 'connected' && act('connect', 'Conectar', () => connectMCP(s), 'link'),
-        remote && s.auth === 'connected' && act('disconnect', 'Desconectar', () => rpc('mcp.disconnect', { id: s.id }), 'link'),
-        act('toggle', s.enabled ? 'Apagar' : 'Encender', () => rpc('mcp.save', { ...formParams(s), enabled: !s.enabled }), 'link'),
-        btn('edit', 'Editar', () => { mcpForm = formFrom(s); mcpFormError = ''; renderMCP() }, 'link'),
-        btn('remove', 'Quitar', () => { mcpConfirmRemove.add(s.id); renderMCP() }, 'link')))
+        remote && s.enabled && !needsLogin && s.auth !== 'connected' && act('connect', t('btn_connect'), () => connectMCP(s), 'link'),
+        remote && s.auth === 'connected' && act('disconnect', t('mcp_disconnect'), () => rpc('mcp.disconnect', { id: s.id }), 'link'),
+        act('toggle', s.enabled ? t('mcp_turn_off') : t('mcp_turn_on'), () => rpc('mcp.save', { ...formParams(s), enabled: !s.enabled }), 'link'),
+        btn('edit', t('btn_edit'), () => { mcpForm = formFrom(s); mcpFormError = ''; renderMCP() }, 'link'),
+        btn('remove', t('btn_remove'), () => { mcpConfirmRemove.add(s.id); renderMCP() }, 'link')))
   if (busy) for (const b of card.querySelectorAll('button')) b.disabled = true
   return card
 }
@@ -2428,24 +2486,24 @@ function formCard() {
     el.addEventListener('input', () => (f[name.replace('mcp-', '')] = el.value))
     return el
   }
-  const paste = h('textarea', { name: 'mcp-paste', rows: 3, placeholder: '{"mcpServers": {"nombre": {"url": "https://…/mcp"}}}  o  {"mcpServers": {"nombre": {"command": "npx", "args": [...]}}}' })
+  const paste = h('textarea', { name: 'mcp-paste', rows: 3, placeholder: t('mcp_paste_placeholder') })
   const remote = f.kind === 'remote'
   const secretRows = f.secrets.map((x, i) => {
-    const value = h('input', { name: `mcp-secret-value-${i}`, type: 'password', autocomplete: 'off', placeholder: x.saved ? 'guardado (déjalo vacío para no cambiarlo)' : 'valor' })
+    const value = h('input', { name: `mcp-secret-value-${i}`, type: 'password', autocomplete: 'off', placeholder: x.saved ? t('mcp_secret_saved') : t('mcp_secret_value_ph') })
     value.value = x.value
     value.addEventListener('input', () => (x.value = value.value))
-    const nameEl = h('input', { name: `mcp-secret-name-${i}`, placeholder: remote ? 'Authorization' : 'NOMBRE', disabled: x.saved })
+    const nameEl = h('input', { name: `mcp-secret-name-${i}`, placeholder: remote ? 'Authorization' : t('mcp_secret_name_ph'), disabled: x.saved })
     nameEl.value = x.name
     nameEl.addEventListener('input', () => (x.name = nameEl.value))
     return h('div', { class: 'row secret', 'data-removed': String(x.remove) },
       h('div', { style: 'flex:1' }, nameEl), h('div', { style: 'flex:2' }, value),
-      btn(`mcp-secret-remove-${i}`, x.remove ? 'Conservar' : 'Quitar', () => {
+      btn(`mcp-secret-remove-${i}`, x.remove ? t('mcp_keep') : t('btn_remove'), () => {
         if (x.saved) x.remove = !x.remove
         else f.secrets.splice(i, 1)
         renderMCP()
       }, 'link'))
   })
-  const saveBtn = btn('mcp-save', f.id ? 'Guardar' : 'Añadir', async () => {
+  const saveBtn = btn('mcp-save', f.id ? t('btn_save') : t('catalog_add'), async () => {
     saveBtn.disabled = true
     try {
       const saved = await saveMCP(f)
@@ -2456,16 +2514,16 @@ function formCard() {
       mcpTests.set(saved.id, await rpc('mcp.test', { id: saved.id }))
       await refreshMCP()
     } catch (err) {
-      mcpFormError = err.message
+      mcpFormError = errText(err)
       renderMCP()
     }
   }, 'primary')
   const kindBtn = (kind, text) => btn(`mcp-kind-${kind}`, text, () => { f.kind = kind; renderMCP() }, 'link' + (f.kind === kind ? ' on' : ''))
-  const kinds = h('div', { class: 'row', name: 'mcp-kind' }, kindBtn('remote', 'Remoto (por URL)'), kindBtn('local', 'En tu equipo (comando)'))
+  const kinds = h('div', { class: 'row', name: 'mcp-kind' }, kindBtn('remote', t('mcp_kind_remote')), kindBtn('local', t('mcp_kind_local')))
   return h('div', { class: 'card', name: 'mcp-form', 'data-kind': f.kind },
-    h('h2', {}, f.id ? 'Editar conector' : 'Añadir un conector'),
-    !f.id && h('details', { name: 'mcp-paste-box' }, h('summary', {}, 'Pegar la configuración JSON de su documentación'),
-      paste, btn('mcp-paste-apply', 'Usar esta configuración', () => {
+    h('h2', {}, f.id ? t('mcp_edit_title') : t('mcp_add_title')),
+    !f.id && h('details', { name: 'mcp-paste-box' }, h('summary', {}, t('mcp_paste')),
+      paste, btn('mcp-paste-apply', t('mcp_paste_apply'), () => {
         try {
           mcpForm = parseConfig(paste.value)
           mcpFormError = ''
@@ -2476,18 +2534,18 @@ function formCard() {
       }, 'link')),
     f.note && h('p', { class: 'small', name: 'mcp-form-note' }, f.note),
     !f.id && kinds,
-    field('mcp-name', 'Nombre (así lo llama el agente)', input('mcp-name', f.name, { placeholder: 'p. ej. github' })),
-    remote && field('mcp-url', 'URL del servidor (de la documentación del servicio)', input('mcp-url', f.url, { placeholder: 'https://mcp.ejemplo.com/mcp', type: 'url' })),
-    remote && h('p', { class: 'muted small' }, 'Si el servicio pide iniciar sesión, después de añadirlo pulsa Conectar: se abre su página en una pestaña y entras con tu cuenta.'),
-    remote && field('mcp-headers', 'Cabeceras, una por línea (Nombre: valor; casi nunca hacen falta)', area('mcp-headers', f.headers, '')),
-    !remote && field('mcp-command', 'Comando', input('mcp-command', f.command, { placeholder: 'p. ej. npx' })),
-    !remote && field('mcp-args', 'Argumentos, uno por línea', area('mcp-args', f.args, '-y\n@modelcontextprotocol/server-filesystem\n/Users/tu/Documentos')),
-    !remote && field('mcp-env', 'Variables, una por línea (NOMBRE=valor)', area('mcp-env', f.env, '')),
-    h('div', { class: 'field' }, h('span', {}, remote ? 'Cabeceras secretas (claves de API): se guardan en el llavero del sistema' : 'Secretos (claves, tokens): se guardan en el llavero del sistema'), ...secretRows,
-      btn('mcp-secret-add', remote ? '+ Añadir una cabecera secreta' : '+ Añadir un secreto', () => { f.secrets.push({ name: '', value: '', saved: false, remove: false }); renderMCP() }, 'link')),
-    !mcp.secretsSupported && h('p', { class: 'small caution' }, 'Este sistema aún no tiene llavero compatible: no se pueden guardar secretos.'),
+    field('mcp-name', t('mcp_name'), input('mcp-name', f.name, { placeholder: t('mcp_name_ph') })),
+    remote && field('mcp-url', t('mcp_url'), input('mcp-url', f.url, { placeholder: t('mcp_url_ph'), type: 'url' })),
+    remote && h('p', { class: 'muted small' }, t('mcp_url_note')),
+    remote && field('mcp-headers', t('mcp_headers'), area('mcp-headers', f.headers, '')),
+    !remote && field('mcp-command', t('mcp_command'), input('mcp-command', f.command, { placeholder: t('mcp_command_ph') })),
+    !remote && field('mcp-args', t('mcp_args'), area('mcp-args', f.args, t('mcp_args_ph'))),
+    !remote && field('mcp-env', t('mcp_env'), area('mcp-env', f.env, '')),
+    h('div', { class: 'field' }, h('span', {}, remote ? t('mcp_secret_headers_label') : t('mcp_secrets_label')), ...secretRows,
+      btn('mcp-secret-add', remote ? t('mcp_add_secret_header') : t('mcp_add_secret'), () => { f.secrets.push({ name: '', value: '', saved: false, remove: false }); renderMCP() }, 'link')),
+    !mcp.secretsSupported && h('p', { class: 'small caution' }, t('mcp_no_keyring')),
     mcpFormError && h('p', { class: 'err small', name: 'mcp-form-error' }, mcpFormError),
-    h('div', { class: 'row grow' }, saveBtn, btn('mcp-cancel', 'Cancelar', () => { mcpForm = null; mcpFormError = ''; renderMCP() })))
+    h('div', { class: 'row grow' }, saveBtn, btn('mcp-cancel', t('btn_cancel'), () => { mcpForm = null; mcpFormError = ''; renderMCP() })))
 }
 
 function renderMCP() {
@@ -2498,15 +2556,15 @@ function renderMCP() {
   const typing = mcpForm && box.contains(focused) && focused.closest('[name=mcp-form]') && /INPUT|TEXTAREA/.test(focused.tagName)
   if (typing) return
   box.replaceChildren(...kids(
-    h('p', { class: 'muted small' }, 'Los conectores (servidores MCP) dan al agente acceso a otros servicios y aplicaciones. Los remotos son servicios en internet a los que te conectas con tu cuenta; los locales se ejecutan en tu equipo. Valen para todos tus chats: el agente los descubre cuando los necesita, y cada uso se aprueba según el modo de permisos del chat.'),
+    h('p', { class: 'muted small' }, t('mcp_intro')),
     mcp.error && h('p', { class: 'err small' }, mcp.error),
-    mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, 'Aún no hay conectores.'),
+    mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, t('mcp_empty')),
     mcpCatalog.open && !mcpForm ? null : mcp.servers.map(serverCard),
     mcpForm ? formCard()
       : mcpCatalog.open ? catalogView()
       : h('div', { class: 'row' },
-        btn('mcp-catalog-open', 'Catálogo de conectores', openCatalog, 'primary'),
-        btn('mcp-add', '+ Añadir uno a mano', () => { mcpForm = blankForm(); mcpFormError = ''; renderMCP() }))))
+        btn('mcp-catalog-open', t('catalog_title'), openCatalog, 'primary'),
+        btn('mcp-add', t('mcp_add_manual'), () => { mcpForm = blankForm(); mcpFormError = ''; renderMCP() }))))
 }
 
 setInterval(() => showing === 'mcp' && !mcpForm && !mcpCatalog.open && refreshMCP(), 5_000)
@@ -2535,12 +2593,12 @@ function renderGlobalSettings() {
       lastPermKey = ''
       if (view) render()
     } catch (err) {
-      globalError = 'No pude cambiar el modo: ' + err.message
+      globalError = t('global_mode_failed', { error: errText(err) })
     }
     again()
   }
   const shown = confirmingGlobalNoAsk ? 'no_ask' : globalMode.mode
-  const radios = Object.entries(PERM_TEXT).map(([m, [title]]) => {
+  const radios = Object.entries(PERM_TEXT()).map(([m, [title]]) => {
     const input = h('input', { type: 'radio', name: 'default-permission-mode', value: m, checked: shown === m })
     input.addEventListener('change', (e) => {
       if (!e.isTrusted) return
@@ -2552,15 +2610,15 @@ function renderGlobalSettings() {
     return h('label', { class: 'check', 'data-default-perm': m }, input, h('span', {}, h('b', {}, title)))
   })
   $('#global-settings').replaceChildren(...kids(
-    h('p', { class: 'small' }, 'Modo de permisos de los chats que no eligen otro:'),
+    h('p', { class: 'small' }, t('global_mode_label')),
     ...radios,
     confirmingGlobalNoAsk && h('div', { class: 'card', name: 'default-no-ask-confirm' },
-      h('p', { class: 'small' }, PERM_RISK),
+      h('p', { class: 'small' }, permRisk()),
       h('div', { class: 'row grow' },
-        btn('confirm-default-no-ask', 'Entiendo el riesgo, activarlo', () => set('no_ask'), 'primary'),
-        btn('cancel-default-no-ask', 'Cancelar', () => { confirmingGlobalNoAsk = false; again() }))),
+        btn('confirm-default-no-ask', t('btn_accept_risk'), () => set('no_ask'), 'primary'),
+        btn('cancel-default-no-ask', t('btn_cancel'), () => { confirmingGlobalNoAsk = false; again() }))),
     (globalError || globalMode.error) && h('p', { class: 'err small', name: 'global-error' }, globalError || globalMode.error),
-    h('div', { class: 'row' }, btn('import-chat', 'Importar un chat…', () => { startImport(); setView('chat') }, 'link'))))
+    h('div', { class: 'row' }, btn('import-chat', t('import_chat_btn'), () => { startImport(); setView('chat') }, 'link'))))
 }
 
 // ---- Dibujo -------------------------------------------------------------------
@@ -2568,9 +2626,9 @@ function renderGlobalSettings() {
 function render() {
   const v = view
   if (!v) return
-  const [text, cls] = PAGE_TEXT[v.page.state] ?? [v.page.state, '']
+  const [text, cls] = PAGE_TEXT()[v.page.state] ?? [v.page.state, '']
   const badge = $('#page-badge')
-  badge.textContent = v.page.label && v.page.state === 'ready' ? `${v.page.label} listo` : text
+  badge.textContent = v.page.label && v.page.state === 'ready' ? t('page_ready_site', { site: v.page.label }) : text
   badge.className = 'badge ' + cls
   Object.assign(body.dataset, { page: v.page.state, variant: v.page.variant, phase: v.active?.phase ?? 'idle', chatId: v.chatId })
   if (v.active) Object.assign(body.dataset, { runState: v.active.state, runId: v.active.runId })
@@ -2597,5 +2655,41 @@ function render() {
 
 $('#chat-import').append(importBox)
 setInterval(() => showing === 'history' && refreshHistory(), 5_000)
-setView('chat')
-connect()
+
+// ---- Idioma (ADR-0048) ----------------------------------------------------------
+// Textos fijos de panel.html (data-i18n) y de Ayuda. Al cambiar el idioma en
+// Ayuda, todo se vuelve a dibujar sin recargar el panel y el motor lo sabe
+// (la página de vuelta de un conector va en ese idioma).
+
+function applyLanguage() {
+  document.documentElement.lang = AHI18n.locale
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n)
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder)
+  renderHelpStatic()
+  rpc('settings.update', { ui_language: AHI18n.lang }).catch(() => {})
+}
+
+AHI18n.onChange(() => {
+  applyLanguage()
+  lastHeadKey = lastChatKey = lastStatusKey = lastSendKey = lastPermKey = lastGlobalKey = lastFilesKey = lastRulesKey = lastHistKey = ''
+  memoryShown = null
+  mcpCatalog.open = false
+  renderVersions()
+  renderPyenv()
+  renderNodeenv()
+  renderExport()
+  renderImport()
+  renderMCP()
+  renderHistory()
+  if (view) render()
+  body.dataset.lang = AHI18n.lang
+})
+
+AHI18n.load().catch(() => {}).then(() => {
+  body.dataset.lang = AHI18n.lang
+  applyLanguage()
+  setView('chat')
+  connect()
+  refreshInfo()
+  refreshEnv()
+})

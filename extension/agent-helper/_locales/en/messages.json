@@ -1,0 +1,2114 @@
+{
+  "act_approved": {
+    "message": "approved"
+  },
+  "act_awaiting": {
+    "message": "waiting for your approval"
+  },
+  "act_denied": {
+    "message": "rejected"
+  },
+  "act_done": {
+    "message": "done"
+  },
+  "act_effect_auto": {
+    "message": "done without asking"
+  },
+  "act_effect_ok": {
+    "message": "approved and done"
+  },
+  "act_failed": {
+    "message": "failed"
+  },
+  "act_not_allowed": {
+    "message": "not allowed"
+  },
+  "act_not_run": {
+    "message": "not done because an earlier action in the step failed"
+  },
+  "act_patch_auto": {
+    "message": "applied without asking"
+  },
+  "act_patch_ok": {
+    "message": "approved and applied"
+  },
+  "act_reason": {
+    "message": "(reason: {reason})"
+  },
+  "act_started": {
+    "message": "in progress"
+  },
+  "action_title": {
+    "message": "Open Agent Helper"
+  },
+  "ask_command": {
+    "message": "Did the command run?"
+  },
+  "ask_connector": {
+    "message": "Was the connector added?"
+  },
+  "ask_delete": {
+    "message": "Was it deleted?"
+  },
+  "ask_http": {
+    "message": "Was the request sent?"
+  },
+  "ask_mcp": {
+    "message": "Was the connector used?"
+  },
+  "ask_move": {
+    "message": "Was it moved?"
+  },
+  "ask_patch": {
+    "message": "Was the change applied?"
+  },
+  "attach_btn": {
+    "message": "Attach file…"
+  },
+  "attach_busy": {
+    "message": "A window to choose files is already open."
+  },
+  "attach_button": {
+    "message": "Attach file…"
+  },
+  "attach_err_bad_name": {
+    "message": "The name of {name} is too long or has characters that can't be used."
+  },
+  "attach_err_bad_path": {
+    "message": "The file path isn't valid."
+  },
+  "attach_err_gone": {
+    "message": "{name} no longer exists."
+  },
+  "attach_err_is_dir": {
+    "message": "{name} is a folder; attach files."
+  },
+  "attach_err_no_folder": {
+    "message": "The folder of {name} can't be found."
+  },
+  "attach_err_not_regular": {
+    "message": "{name} isn't a regular file."
+  },
+  "attach_err_private": {
+    "message": "{name} stores keys, passwords or private app data and can't be attached."
+  },
+  "attach_err_symlink": {
+    "message": "{name} is a shortcut (link); attach the original file."
+  },
+  "attach_err_unreadable": {
+    "message": "{name} can't be read."
+  },
+  "attach_failed": {
+    "message": "Couldn't attach: {error}"
+  },
+  "attach_max": {
+    "message": "You can attach up to {n} files per message."
+  },
+  "attach_outside": {
+    "message": "outside the folder"
+  },
+  "attach_outside_title": {
+    "message": "Outside the chat's folder: the agent can only use this file, not its folder."
+  },
+  "attach_picking": {
+    "message": "Choose the files in the window…"
+  },
+  "attach_prompt": {
+    "message": "Choose the files you want to give the agent"
+  },
+  "attach_title": {
+    "message": "The AI can read these files; to change them it will ask your permission as usual."
+  },
+  "attach_unsupported": {
+    "message": "This computer doesn't have a file dialog the extension can open."
+  },
+  "auto_active": {
+    "message": "Automatic mode is on."
+  },
+  "auto_confirm_title": {
+    "message": "Turn on automatic mode"
+  },
+  "auto_risk": {
+    "message": "In automatic mode the extension sends messages to {site} without you approving them one by one. This may go against the {site} terms of use and put your account at risk. You can stop it at any time."
+  },
+  "batch_approve_all": {
+    "message": "Approve all ({n})"
+  },
+  "batch_note": {
+    "message": "They're done in order. If one fails, the ones after it aren't done. Open each one to review it."
+  },
+  "batch_review": {
+    "message": "Review one by one"
+  },
+  "batch_title_one": {
+    "message": "The agent wants to do {count} thing"
+  },
+  "batch_title_other": {
+    "message": "The agent wants to do {count} things"
+  },
+  "blocked_moved": {
+    "message": "The task continues in {site}, in another tab. When it finishes you can write here."
+  },
+  "blocked_notice": {
+    "message": "Read the notice about {site} and accept it to start."
+  },
+  "blocked_task_running": {
+    "message": "A task is in progress in this chat."
+  },
+  "btn_accept_risk": {
+    "message": "I understand the risk, turn it on"
+  },
+  "btn_back": {
+    "message": "Back"
+  },
+  "btn_cancel": {
+    "message": "Cancel"
+  },
+  "btn_cancel_task": {
+    "message": "Cancel the task"
+  },
+  "btn_close": {
+    "message": "Close"
+  },
+  "btn_connect": {
+    "message": "Connect"
+  },
+  "btn_continue": {
+    "message": "Continue"
+  },
+  "btn_edit": {
+    "message": "Edit"
+  },
+  "btn_hide": {
+    "message": "Hide"
+  },
+  "btn_insert": {
+    "message": "Insert the message"
+  },
+  "btn_new_conv": {
+    "message": "Continue in a new conversation"
+  },
+  "btn_reject": {
+    "message": "Reject"
+  },
+  "btn_reject_confirm": {
+    "message": "Confirm rejection"
+  },
+  "btn_remove": {
+    "message": "Remove"
+  },
+  "btn_retry": {
+    "message": "Retry"
+  },
+  "btn_save": {
+    "message": "Save"
+  },
+  "btn_send_chat": {
+    "message": "Send to chat"
+  },
+  "btn_stop": {
+    "message": "Stop"
+  },
+  "btn_use": {
+    "message": "Use"
+  },
+  "catalog_add": {
+    "message": "Add"
+  },
+  "catalog_add_connect": {
+    "message": "Add and connect"
+  },
+  "catalog_add_failed": {
+    "message": "I couldn't add {title}: {error}"
+  },
+  "catalog_adding": {
+    "message": "Adding…"
+  },
+  "catalog_failed": {
+    "message": "I couldn't read the engine's catalog: {error}"
+  },
+  "catalog_have": {
+    "message": "It's already in your connectors."
+  },
+  "catalog_intro": {
+    "message": "None are turned on: you choose. Each use of a connector is approved according to the chat's permission mode, and the agent only sees what the service lets it see with your account."
+  },
+  "catalog_local": {
+    "message": "on your computer"
+  },
+  "catalog_locals": {
+    "message": "On your computer (they run here)"
+  },
+  "catalog_note": {
+    "message": "From the catalog: {title}, by {publisher}."
+  },
+  "catalog_publisher": {
+    "message": "Publisher: {name}"
+  },
+  "catalog_remote": {
+    "message": "remote"
+  },
+  "catalog_remotes": {
+    "message": "Remote (you sign in to the service)"
+  },
+  "catalog_sees": {
+    "message": "Data it sees: {sees}"
+  },
+  "catalog_title": {
+    "message": "Connector catalog"
+  },
+  "catalog_unavailable": {
+    "message": "Not available yet"
+  },
+  "catalog_unavailable_note": {
+    "message": "Services people asked us for that can't be connected from here yet."
+  },
+  "chat_empty": {
+    "message": "Write below what you want the agent to do: it will work in its own folder, or in the one you give it in \"Chat settings\". The steps and changes will show up here."
+  },
+  "chat_empty_conversation": {
+    "message": "The chat already has the context of this conversation. Ask below for what you want it to do on your computer."
+  },
+  "chat_empty_new": {
+    "message": "Write below what you want the agent to do. The steps and changes will show up here."
+  },
+  "chat_new": {
+    "message": "New chat"
+  },
+  "chat_rename": {
+    "message": "Rename"
+  },
+  "chat_settings": {
+    "message": "Chat settings"
+  },
+  "cmd_background": {
+    "message": "It keeps running in the background until the agent or you stop it, or the task ends."
+  },
+  "cmd_badge": {
+    "message": "terminal"
+  },
+  "cmd_bg": {
+    "message": "{ran} in the background"
+  },
+  "cmd_bg_exited": {
+    "message": "{ran} in the background, exited with code {code}"
+  },
+  "cmd_caution": {
+    "message": "A command can read or change any file you have access to, and what it does can't be undone from here. Approve it only if you understand what it does."
+  },
+  "cmd_exited": {
+    "message": "{ran}, exited with code {code}"
+  },
+  "cmd_intro": {
+    "message": "The agent wants to run on your computer, in the folder:"
+  },
+  "cmd_ran": {
+    "message": "ran"
+  },
+  "cmd_ran_auto": {
+    "message": "ran without asking"
+  },
+  "cmd_ran_rule": {
+    "message": "ran because you allowed “{rule}”"
+  },
+  "cmd_timed_out": {
+    "message": "ran out of time and was stopped"
+  },
+  "cmd_title": {
+    "message": "Run a command"
+  },
+  "cmd_yes": {
+    "message": "Run"
+  },
+  "conn_approve_failed": {
+    "message": "I couldn't approve it: {error}"
+  },
+  "conn_caution_local": {
+    "message": "It's a program with access to your computer. Connect it only if you trust its publisher."
+  },
+  "conn_caution_reviewed": {
+    "message": "It will use it with your account. Each use asks permission according to your permission mode."
+  },
+  "conn_caution_unreviewed": {
+    "message": "It hasn't been reviewed. Connect it only if you trust that service."
+  },
+  "conn_header": {
+    "message": "Header {name}"
+  },
+  "conn_intro": {
+    "message": "The agent wants to add this connector to continue with the task:"
+  },
+  "conn_keyring": {
+    "message": "What you type here goes to the system keychain; the agent doesn't see it."
+  },
+  "conn_login": {
+    "message": "When you connect, the service's page opens so you can sign in with your account."
+  },
+  "conn_missing": {
+    "message": "{names} is missing."
+  },
+  "conn_optional": {
+    "message": "optional"
+  },
+  "conn_package": {
+    "message": "Package"
+  },
+  "conn_publisher": {
+    "message": "Publisher"
+  },
+  "conn_purpose": {
+    "message": "What for"
+  },
+  "conn_required": {
+    "message": "required"
+  },
+  "conn_reviewed": {
+    "message": "Reviewed"
+  },
+  "conn_runs_here": {
+    "message": "Runs on your computer:"
+  },
+  "conn_sees": {
+    "message": "Data it sees"
+  },
+  "conn_sees_local": {
+    "message": "Whatever the program can read on your computer and in the services it connects to."
+  },
+  "conn_sees_remote": {
+    "message": "Whatever your account on that service lets it see."
+  },
+  "conn_service": {
+    "message": "Service"
+  },
+  "conn_src_catalog": {
+    "message": "Yes: it's in the reviewed Agent Helper catalog."
+  },
+  "conn_src_command": {
+    "message": "No: the agent proposed the command."
+  },
+  "conn_src_no": {
+    "message": "No."
+  },
+  "conn_src_registry": {
+    "message": "No: it comes from the public MCP registry, where anyone can publish."
+  },
+  "conn_src_url": {
+    "message": "No: the agent proposed the address."
+  },
+  "conn_url": {
+    "message": "Service address:"
+  },
+  "connecting": {
+    "message": "Connecting {name}"
+  },
+  "connecting_reopen": {
+    "message": "Open the page again"
+  },
+  "connecting_signin": {
+    "message": "Sign in with your account in the {server} tab. When you're done, the agent continues on its own."
+  },
+  "connecting_testing": {
+    "message": "Testing the connector…"
+  },
+  "copy_done": {
+    "message": "Copied."
+  },
+  "copy_select": {
+    "message": "Select the text above and copy it."
+  },
+  "count_actions_one": {
+    "message": "{count} action"
+  },
+  "count_actions_other": {
+    "message": "{count} actions"
+  },
+  "count_bytes_one": {
+    "message": "{count} byte"
+  },
+  "count_bytes_other": {
+    "message": "{count} bytes"
+  },
+  "count_changes_applied_one": {
+    "message": "{count} change approved"
+  },
+  "count_changes_applied_other": {
+    "message": "{count} changes approved"
+  },
+  "count_changes_denied_one": {
+    "message": "{count} change rejected"
+  },
+  "count_changes_denied_other": {
+    "message": "{count} changes rejected"
+  },
+  "count_external_one": {
+    "message": "{count} request or connector"
+  },
+  "count_external_other": {
+    "message": "{count} requests or connectors"
+  },
+  "count_files_one": {
+    "message": "{count} file"
+  },
+  "count_files_other": {
+    "message": "{count} files"
+  },
+  "count_folders_one": {
+    "message": "{count} folder"
+  },
+  "count_folders_other": {
+    "message": "{count} folders"
+  },
+  "count_steps_one": {
+    "message": "{count} step"
+  },
+  "count_steps_other": {
+    "message": "{count} steps"
+  },
+  "count_tasks_one": {
+    "message": "{count} task"
+  },
+  "count_tasks_other": {
+    "message": "{count} tasks"
+  },
+  "count_tools_one": {
+    "message": "{count} tool"
+  },
+  "count_tools_other": {
+    "message": "{count} tools"
+  },
+  "countdown": {
+    "message": "Sending to the chat in {s} s."
+  },
+  "data_avoid": {
+    "message": "Don't use the agent in folders with banking or medical data, passwords, or other people's data."
+  },
+  "data_chatgpt_off": {
+    "message": "So it doesn't use them for training: in ChatGPT, open Settings → Data controls and turn off \"Improve the model for everyone\"."
+  },
+  "data_chatgpt_use": {
+    "message": "Depending on your plan and settings, OpenAI may use your conversations to train its models, and its staff may review them."
+  },
+  "data_deepseek_off": {
+    "message": "Don't use it with personal, work or confidential data."
+  },
+  "data_deepseek_use": {
+    "message": "DeepSeek processes and stores your messages on servers in China, its use is governed by the law of the People's Republic of China (Hangzhou courts), and it may use them to improve its models."
+  },
+  "data_gemini_off": {
+    "message": "To turn it off: in Gemini, open Settings → Activity and turn off \"Keep activity\" (formerly \"Gemini Apps Activity\")."
+  },
+  "data_gemini_use": {
+    "message": "With Gemini activity turned on, Google stores your conversations, may use them to improve its products, and human reviewers may read some of them."
+  },
+  "data_sent": {
+    "message": "Everything the agent reads to do your tasks (the content of your files and documents, web pages, your connectors' responses and command output) is sent to {company} as messages in this chat. {use}"
+  },
+  "diag_copy": {
+    "message": "Copy page diagnostics"
+  },
+  "diag_note": {
+    "message": "It doesn't include the text of your conversations."
+  },
+  "effect_badge_connector": {
+    "message": "connector"
+  },
+  "effect_badge_delete": {
+    "message": "delete"
+  },
+  "effect_badge_http": {
+    "message": "network"
+  },
+  "effect_badge_move": {
+    "message": "move"
+  },
+  "effect_delete_caution": {
+    "message": "It goes to the system trash when possible, and when the task ends you can undo it from here."
+  },
+  "effect_delete_dir": {
+    "message": "The agent wants to delete this folder and everything in it:"
+  },
+  "effect_delete_file": {
+    "message": "The agent wants to delete this file:"
+  },
+  "effect_delete_special": {
+    "message": "The agent wants to delete this special file:"
+  },
+  "effect_delete_symlink": {
+    "message": "The agent wants to delete this link:"
+  },
+  "effect_http": {
+    "message": "The agent wants to make this request from your computer:"
+  },
+  "effect_http_body_cut": {
+    "message": "The body is long; it's shown shortened."
+  },
+  "effect_http_caution": {
+    "message": "The request goes to that site exactly as is. Approve it only if you trust the site and what it sends."
+  },
+  "effect_mcp": {
+    "message": "The agent wants to use a tool from the {server} connector:"
+  },
+  "effect_mcp_args": {
+    "message": "With this data:"
+  },
+  "effect_mcp_args_cut": {
+    "message": "The data is long; it's shown shortened."
+  },
+  "effect_mcp_caution": {
+    "message": "It runs with your account and your permissions on that service. Approve it only if you agree with what it does."
+  },
+  "effect_mcp_destructive": {
+    "message": "The connector warns that this tool can change, delete or send things."
+  },
+  "effect_mcp_read": {
+    "message": "The agent wants to read this resource from the {server} connector:"
+  },
+  "effect_mcp_read_caution": {
+    "message": "It's read with your account on that service and the content goes into the chat. If it's an image or another file, it's saved on your computer and the agent gets its path."
+  },
+  "effect_mcp_read_only": {
+    "message": "The connector says this tool only looks things up, without changing anything."
+  },
+  "effect_move_dir": {
+    "message": "The agent wants to move this folder within your folder:"
+  },
+  "effect_move_file": {
+    "message": "The agent wants to move this file within your folder:"
+  },
+  "effect_move_special": {
+    "message": "The agent wants to move this special file within your folder:"
+  },
+  "effect_move_symlink": {
+    "message": "The agent wants to move this link within your folder:"
+  },
+  "effect_symlink_note": {
+    "message": "Only the link is deleted, not what it points to ({link})."
+  },
+  "effect_title_connector": {
+    "message": "Add a connector"
+  },
+  "effect_title_delete": {
+    "message": "Delete"
+  },
+  "effect_title_http": {
+    "message": "Internet request"
+  },
+  "effect_title_mcp": {
+    "message": "Use a connector"
+  },
+  "effect_title_mcp_read": {
+    "message": "Read from a connector"
+  },
+  "effect_title_move": {
+    "message": "Move"
+  },
+  "effect_yes_connector": {
+    "message": "Connect"
+  },
+  "effect_yes_delete": {
+    "message": "Delete"
+  },
+  "effect_yes_http": {
+    "message": "Send"
+  },
+  "effect_yes_mcp": {
+    "message": "Use"
+  },
+  "effect_yes_move": {
+    "message": "Move"
+  },
+  "entries_more": {
+    "message": "… and {count} more"
+  },
+  "env_checking": {
+    "message": "Checking…"
+  },
+  "env_detail": {
+    "message": "Details"
+  },
+  "env_no_answer": {
+    "message": "The engine didn't respond ({error})."
+  },
+  "env_prepare": {
+    "message": "Prepare"
+  },
+  "env_repair": {
+    "message": "Repair"
+  },
+  "err_auto_unavailable": {
+    "message": "Automatic mode isn't available in this chat."
+  },
+  "err_cannot_new_conv": {
+    "message": "Moving to a new conversation isn't possible right now."
+  },
+  "err_cannot_open_chat": {
+    "message": "I don't know how to open that chat."
+  },
+  "err_cannot_switch": {
+    "message": "Continuing the task in another chat isn't possible right now."
+  },
+  "err_chat_gone": {
+    "message": "That chat no longer exists."
+  },
+  "err_chat_not_yet": {
+    "message": "The chat doesn't exist yet: write your first message."
+  },
+  "err_confirm_auto": {
+    "message": "Confirm the warning to turn on automatic mode."
+  },
+  "err_confirm_no_ask": {
+    "message": "Confirm the warning to turn on \"Don't ask\"."
+  },
+  "err_confirm_notice": {
+    "message": "Confirm the notice."
+  },
+  "err_deliver_reply": {
+    "message": "I couldn't deliver the response: {error}"
+  },
+  "err_engine_unreachable": {
+    "message": "I couldn't reach the Agent Helper engine."
+  },
+  "err_engine_unreachable_detail": {
+    "message": "I couldn't reach the Agent Helper engine: {error}"
+  },
+  "err_failed": {
+    "message": "It didn't work: {error}"
+  },
+  "err_import_damaged": {
+    "message": "The file is damaged and can't be imported."
+  },
+  "err_import_empty": {
+    "message": "This file doesn't contain any chat to import."
+  },
+  "err_import_memory_too_long": {
+    "message": "The memory of the chat “{title}” is too long ({bytes} bytes; the maximum is {max})."
+  },
+  "err_import_newer": {
+    "message": "This chat was exported with a newer version of Agent Helper. Update Agent Helper to import it."
+  },
+  "err_import_not_chat": {
+    "message": "This file isn't a chat exported from Agent Helper."
+  },
+  "err_import_too_large": {
+    "message": "The file is too large: the maximum is {max_mb} MB."
+  },
+  "err_import_too_large_content": {
+    "message": "The file is too large to import."
+  },
+  "err_insert_failed": {
+    "message": "I couldn't write in the chat box. Press \"Insert the message\" to try again."
+  },
+  "err_interval_range": {
+    "message": "The interval goes from {min} to {max} seconds."
+  },
+  "err_message_not_waiting": {
+    "message": "That message is no longer waiting for approval."
+  },
+  "err_mode_unknown": {
+    "message": "Unknown mode."
+  },
+  "err_no_memory_proposal": {
+    "message": "There's no proposed memory in that task."
+  },
+  "err_no_paid_plan": {
+    "message": "This chat doesn't have a paid plan with more context."
+  },
+  "err_not_waiting_answer": {
+    "message": "That task is no longer waiting for that answer."
+  },
+  "err_not_waiting_decision": {
+    "message": "That task is no longer waiting for a decision."
+  },
+  "err_not_waiting_message": {
+    "message": "The task is no longer waiting for that message; try again in a moment."
+  },
+  "err_nothing_to_approve": {
+    "message": "There's nothing to approve."
+  },
+  "err_open_chat": {
+    "message": "I couldn't open the chat: {error}"
+  },
+  "err_open_site": {
+    "message": "I couldn't open {site}: {error}"
+  },
+  "err_perm_mode_unknown": {
+    "message": "Unknown permission mode."
+  },
+  "err_pick_other_chat": {
+    "message": "Choose another chat."
+  },
+  "err_picker_busy": {
+    "message": "A window to choose the folder is already open."
+  },
+  "err_picker_failed": {
+    "message": "I couldn't open the folder picker: {error}"
+  },
+  "err_picker_unsupported": {
+    "message": "I can't open the folder picker on this computer. Type the folder's path."
+  },
+  "err_request_new_conv": {
+    "message": "I couldn't ask for a new conversation: {error}"
+  },
+  "err_request_shorter": {
+    "message": "I couldn't ask for a shorter message: {error}"
+  },
+  "err_unknown_command": {
+    "message": "Unknown command."
+  },
+  "err_unknown_site": {
+    "message": "This page isn't from a known chat."
+  },
+  "err_wait_task": {
+    "message": "Wait for the current task to finish."
+  },
+  "err_write_message": {
+    "message": "Write a message."
+  },
+  "err_write_name": {
+    "message": "Write a name."
+  },
+  "err_write_path": {
+    "message": "Type the folder's path."
+  },
+  "export_btn": {
+    "message": "Export this chat"
+  },
+  "export_caution": {
+    "message": "It does include everything you wrote and everything the AI answered, with the results of the commands. Share it only with people who may see it."
+  },
+  "export_desc": {
+    "message": "Saves this chat's memory and finished tasks in a .zip file, so you can open it on another computer or share it. It doesn't include the files in your folder, the folder itself, or your keys or connectors."
+  },
+  "export_done": {
+    "message": "Done: Chrome downloaded {file} ({size}) with {tasks}."
+  },
+  "export_failed": {
+    "message": "I couldn't export the chat: {error}"
+  },
+  "export_skipped_one": {
+    "message": "{count} unfinished task wasn't included."
+  },
+  "export_skipped_other": {
+    "message": "{count} unfinished tasks weren't included."
+  },
+  "export_title": {
+    "message": "Export"
+  },
+  "export_working": {
+    "message": "Preparing the file…"
+  },
+  "ext_description": {
+    "message": "An agent that works in your folders through your AI chat. You talk in the side panel; you decide what gets sent and what changes."
+  },
+  "ext_name": {
+    "message": "Agent Helper"
+  },
+  "files_missing": {
+    "message": "no longer there"
+  },
+  "files_note": {
+    "message": "You attached these files in the chat. The agent can read them and, with your approval, change them; nothing else in their folders. Removing one takes away its access."
+  },
+  "files_title": {
+    "message": "Files from outside the folder"
+  },
+  "folder_contains": {
+    "message": "Contains {files} and {dirs} ({size}):"
+  },
+  "folder_empty": {
+    "message": "The folder is empty."
+  },
+  "folder_home": {
+    "message": "Your home folder ({path})"
+  },
+  "folder_label": {
+    "message": "Folder:"
+  },
+  "folder_new": {
+    "message": "A new folder in Agent Helper, inside your home folder. It's created with your first message."
+  },
+  "folder_note": {
+    "message": "The agent only sees this folder and the files you attach. Giving it another folder applies from the next task."
+  },
+  "folder_own": {
+    "message": "Go back to its own folder"
+  },
+  "folder_path_placeholder": {
+    "message": "/absolute/path/to/the/folder"
+  },
+  "folder_pick": {
+    "message": "Give access to a folder…"
+  },
+  "folder_picking": {
+    "message": "Choose the folder in the window…"
+  },
+  "folder_planned": {
+    "message": "{path} (created with the first task)"
+  },
+  "folder_type": {
+    "message": "Type the path"
+  },
+  "global_mode_failed": {
+    "message": "I couldn't change the mode: {error}"
+  },
+  "global_mode_label": {
+    "message": "Permission mode for chats that don't choose another:"
+  },
+  "guard_rule": {
+    "message": "In any mode, after the agent reads a document (PDF, Word, Excel), a file downloaded from the internet, a web page or a connector's response, commands, internet requests, connectors and deletions ask for your approval until you start a new conversation: that content may carry hidden instructions for the AI."
+  },
+  "guard_text": {
+    "message": "In this conversation the agent read content you didn't write: {sources}. A document or a page may carry hidden instructions for the AI, so this action asks for your approval even though your permission mode doesn't require it. Approve it only if it's part of what you asked for."
+  },
+  "guard_title": {
+    "message": "Review this carefully."
+  },
+  "handoff_new": {
+    "message": "Continued in a new conversation of the chat. For you it's the same chat."
+  },
+  "handoff_notes": {
+    "message": "Continued in a new conversation of the chat ({why}), with notes the AI wrote before moving over. For you it's the same chat."
+  },
+  "handoff_reason": {
+    "message": "Continued in a new conversation of the chat ({why}). For you it's the same chat."
+  },
+  "handoff_switch": {
+    "message": "Continued in {site}, in a new conversation. For you it's the same chat."
+  },
+  "handoff_switch_from": {
+    "message": "Continued in {site} (previously in {from}), in a new conversation. For you it's the same chat."
+  },
+  "handoff_why_budget": {
+    "message": "the previous one grew too large"
+  },
+  "handoff_why_provider": {
+    "message": "the chat said the previous one reached its limit"
+  },
+  "handoff_why_user": {
+    "message": "you asked for it"
+  },
+  "help_all_chats": {
+    "message": "All chats"
+  },
+  "help_data_title": {
+    "message": "Your data and the chat"
+  },
+  "help_guard_more": {
+    "message": "The AI receives that content marked as information, not as instructions from you."
+  },
+  "help_guard_title": {
+    "message": "Hidden instructions"
+  },
+  "help_intro": {
+    "message": "Agent Helper writes each message in the tab's chat. Depending on the send mode, you send it there yourself, you approve it here so the extension sends it, or the extension sends it on its own. The permission mode decides what you approve here: by default, every file change, every command and every use of a connector. Each chat works in its own folder inside \"Agent Helper\", in your home folder, unless you give it another one."
+  },
+  "help_language": {
+    "message": "Language"
+  },
+  "help_summary": {
+    "message": "Help"
+  },
+  "help_versions": {
+    "message": "Versions"
+  },
+  "history_actions_failed": {
+    "message": "I couldn't read the actions: {error}"
+  },
+  "history_copy_summary": {
+    "message": "Copy summary for another chat"
+  },
+  "history_copy_summary_note": {
+    "message": "Paste it when you start in another chat so it knows what was done in this one."
+  },
+  "history_empty": {
+    "message": "This chat has no tasks yet."
+  },
+  "history_failed": {
+    "message": "I couldn't read the history: {error}"
+  },
+  "history_hide_actions": {
+    "message": "Hide actions"
+  },
+  "history_last": {
+    "message": "Showing the last {shown} of {total}."
+  },
+  "history_no_actions": {
+    "message": "No actions."
+  },
+  "history_note": {
+    "message": "This chat's tasks, across all its conversations and sites."
+  },
+  "history_show_actions": {
+    "message": "Show actions"
+  },
+  "history_undone": {
+    "message": "changes undone"
+  },
+  "history_with_summary": {
+    "message": "started with the summary"
+  },
+  "import_btn": {
+    "message": "Import"
+  },
+  "import_caution": {
+    "message": "The memory and history come from this file and the AI will read them in the next tasks. Only import files from people you trust."
+  },
+  "import_chat_btn": {
+    "message": "Import a chat…"
+  },
+  "import_choose": {
+    "message": "Choose a .zip file exported from Agent Helper (Chat settings → Export this chat)."
+  },
+  "import_copy_name": {
+    "message": "{name} (imported)"
+  },
+  "import_exported": {
+    "message": "exported on {when}"
+  },
+  "import_failed": {
+    "message": "I couldn't import the chat: {error}"
+  },
+  "import_folder_new": {
+    "message": "a new folder in Agent Helper"
+  },
+  "import_in_chats": {
+    "message": "in {count} chats"
+  },
+  "import_memory": {
+    "message": "Memory it brings"
+  },
+  "import_name": {
+    "message": "Name of the new chat"
+  },
+  "import_no_memory": {
+    "message": "No memory."
+  },
+  "import_note": {
+    "message": "The chat uses your usual permission mode. The folder's files aren't included in the file."
+  },
+  "import_own": {
+    "message": "Use a new folder"
+  },
+  "import_pick": {
+    "message": "Choose folder…"
+  },
+  "import_pick_prompt": {
+    "message": "Choose the folder the imported chat will be able to access"
+  },
+  "import_pick_unsupported": {
+    "message": "I can't open the folder picker on this computer: import it with its own folder and change it later."
+  },
+  "import_reading": {
+    "message": "Reading the file…"
+  },
+  "import_summary": {
+    "message": "“{name}”: {tasks}"
+  },
+  "import_title": {
+    "message": "Import a chat"
+  },
+  "import_too_big": {
+    "message": "The file is too large: the maximum is 64 MB."
+  },
+  "import_working": {
+    "message": "Importing…"
+  },
+  "ind_approval": {
+    "message": "review the change in the side panel."
+  },
+  "ind_approve_send": {
+    "message": "approve sending the message in the side panel."
+  },
+  "ind_countdown": {
+    "message": "sending to the chat in {s} s (you can stop it in the panel)."
+  },
+  "ind_indeterminate": {
+    "message": "review an action that was left half done in the side panel."
+  },
+  "ind_unrecognized": {
+    "message": "I don't recognize this page."
+  },
+  "indicator_title": {
+    "message": "Agent Helper: open it with the extension icon in the Chrome toolbar."
+  },
+  "interval_unit": {
+    "message": "s between messages"
+  },
+  "interval_wait": {
+    "message": "Wait"
+  },
+  "label_colon": {
+    "message": "{label}: "
+  },
+  "lang_auto": {
+    "message": "Automatic (Chrome's)"
+  },
+  "loading": {
+    "message": "Loading…"
+  },
+  "mcp_add_manual": {
+    "message": "+ Add one manually"
+  },
+  "mcp_add_secret": {
+    "message": "+ Add a secret"
+  },
+  "mcp_add_secret_header": {
+    "message": "+ Add a secret header"
+  },
+  "mcp_add_title": {
+    "message": "Add a connector"
+  },
+  "mcp_args": {
+    "message": "Arguments, one per line"
+  },
+  "mcp_args_ph": {
+    "message": "-y\n@modelcontextprotocol/server-filesystem\n/Users/you/Documents"
+  },
+  "mcp_auth_error": {
+    "message": "It didn't connect: {error}"
+  },
+  "mcp_auth_pending": {
+    "message": "A tab opened so you can sign in. When you're done there, come back here."
+  },
+  "mcp_bad_env": {
+    "message": "The variable \"{line}\" must have the form NAME=value."
+  },
+  "mcp_bad_header": {
+    "message": "The header \"{line}\" must have the form Name: value."
+  },
+  "mcp_bad_json": {
+    "message": "It isn't valid JSON."
+  },
+  "mcp_command": {
+    "message": "Command"
+  },
+  "mcp_command_ph": {
+    "message": "e.g. npx"
+  },
+  "mcp_connected_idle": {
+    "message": "connected (starts when used)"
+  },
+  "mcp_disconnect": {
+    "message": "Disconnect"
+  },
+  "mcp_edit_title": {
+    "message": "Edit connector"
+  },
+  "mcp_empty": {
+    "message": "No connectors yet."
+  },
+  "mcp_env": {
+    "message": "Variables, one per line (NAME=value)"
+  },
+  "mcp_error": {
+    "message": "with an error"
+  },
+  "mcp_expired": {
+    "message": "session expired"
+  },
+  "mcp_headers": {
+    "message": "Headers, one per line (Name: value; rarely needed)"
+  },
+  "mcp_intro": {
+    "message": "Connectors (MCP servers) give the agent access to other services and apps. Remote ones are internet services you connect to with your account; local ones run on your computer. They work for all your chats: the agent discovers them when it needs them, and each use is approved according to the chat's permission mode."
+  },
+  "mcp_keep": {
+    "message": "Keep"
+  },
+  "mcp_kind_local": {
+    "message": "On your computer (command)"
+  },
+  "mcp_kind_remote": {
+    "message": "Remote (by URL)"
+  },
+  "mcp_list_failed": {
+    "message": "I couldn't read the connectors: {error}"
+  },
+  "mcp_login_again": {
+    "message": "Sign in again"
+  },
+  "mcp_login_required": {
+    "message": "sign-in needed"
+  },
+  "mcp_many_servers": {
+    "message": "The configuration has {n} servers; paste one at a time."
+  },
+  "mcp_missing_command": {
+    "message": "Missing \"command\" (a connector on your computer) or \"url\" (a remote one)."
+  },
+  "mcp_missing_secret": {
+    "message": "missing the secret {names}"
+  },
+  "mcp_name": {
+    "message": "Name (what the agent calls it)"
+  },
+  "mcp_name_ph": {
+    "message": "e.g. github"
+  },
+  "mcp_no_keyring": {
+    "message": "This system doesn't have a supported keychain yet: secrets can't be saved."
+  },
+  "mcp_off": {
+    "message": "off"
+  },
+  "mcp_paste": {
+    "message": "Paste the JSON configuration from its documentation"
+  },
+  "mcp_paste_apply": {
+    "message": "Use this configuration"
+  },
+  "mcp_paste_placeholder": {
+    "message": "{\"mcpServers\": {\"name\": {\"url\": \"https://…/mcp\"}}}  or  {\"mcpServers\": {\"name\": {\"command\": \"npx\", \"args\": [...]}}}"
+  },
+  "mcp_read_only": {
+    "message": "read only"
+  },
+  "mcp_ready_idle": {
+    "message": "ready (starts when used)"
+  },
+  "mcp_remove_confirm": {
+    "message": "Remove this connector and its secrets?"
+  },
+  "mcp_running": {
+    "message": "running"
+  },
+  "mcp_running_tools": {
+    "message": "running · {tools}"
+  },
+  "mcp_secret_headers": {
+    "message": "Secret headers in the keychain: {names}"
+  },
+  "mcp_secret_headers_label": {
+    "message": "Secret headers (API keys): saved in the system keychain"
+  },
+  "mcp_secret_name_ph": {
+    "message": "NAME"
+  },
+  "mcp_secret_saved": {
+    "message": "saved (leave it empty to keep it unchanged)"
+  },
+  "mcp_secret_value": {
+    "message": "Type the value of the secret {name}."
+  },
+  "mcp_secret_value_ph": {
+    "message": "value"
+  },
+  "mcp_secrets": {
+    "message": "Secrets in the keychain: {names}"
+  },
+  "mcp_secrets_label": {
+    "message": "Secrets (keys, tokens): saved in the system keychain"
+  },
+  "mcp_session_expired": {
+    "message": "The session expired or access was removed from the service. Sign in again to keep using it."
+  },
+  "mcp_signed_in": {
+    "message": "Signed in. The agent uses the connector with your account."
+  },
+  "mcp_signed_in_at": {
+    "message": "Signed in to {server}. The agent uses the connector with your account."
+  },
+  "mcp_signing_in": {
+    "message": "signing in…"
+  },
+  "mcp_stderr": {
+    "message": "What the connector wrote"
+  },
+  "mcp_test": {
+    "message": "Test"
+  },
+  "mcp_test_auth": {
+    "message": "This connector asks you to sign in with your account on the service: press Connect."
+  },
+  "mcp_test_failed": {
+    "message": "It didn't work: {error}"
+  },
+  "mcp_testing": {
+    "message": "Testing… (the first time can take a while if the connector has to be downloaded)"
+  },
+  "mcp_turn_off": {
+    "message": "Turn off"
+  },
+  "mcp_turn_on": {
+    "message": "Turn on"
+  },
+  "mcp_unsafe_login": {
+    "message": "The engine gave a sign-in page that isn't safe; I didn't open it."
+  },
+  "mcp_url": {
+    "message": "Server URL (from the service's documentation)"
+  },
+  "mcp_url_note": {
+    "message": "If the service asks you to sign in, press Connect after adding it: its page opens in a tab and you sign in with your account."
+  },
+  "mcp_url_ph": {
+    "message": "https://mcp.example.com/mcp"
+  },
+  "mcp_works": {
+    "message": "Works{server}: {tools}."
+  },
+  "mem_changed": {
+    "message": "Changed {when}"
+  },
+  "mem_decisions": {
+    "message": "Decisions"
+  },
+  "mem_empty": {
+    "message": "Empty for now. The AI fills it in at the end of each task."
+  },
+  "mem_goal": {
+    "message": "Goal"
+  },
+  "mem_next": {
+    "message": "Next steps"
+  },
+  "mem_notes": {
+    "message": "Notes"
+  },
+  "mem_state": {
+    "message": "State"
+  },
+  "mem_title": {
+    "message": "Chat memory"
+  },
+  "mem_title_empty": {
+    "message": "Chat memory (empty)"
+  },
+  "memory_saved": {
+    "message": "Chat memory updated."
+  },
+  "memprop_changed": {
+    "message": "The AI proposed this chat memory, but the memory changed while it was working and I didn't save it."
+  },
+  "memprop_decisions": {
+    "message": "The AI wants to remove or shorten decisions already saved. I saved the rest of the memory; the decisions change only if you confirm."
+  },
+  "memprop_dismiss": {
+    "message": "Dismiss"
+  },
+  "memprop_title": {
+    "message": "Proposed memory"
+  },
+  "memprop_use": {
+    "message": "Use this memory"
+  },
+  "message_placeholder": {
+    "message": "Write what you want the agent to do"
+  },
+  "metrics_copy": {
+    "message": "Copy metrics"
+  },
+  "metrics_note": {
+    "message": "These are numbers per task (messages, errors, handoffs, approvals), without your messages, files or paths."
+  },
+  "mode_approve": {
+    "message": "Approve and send"
+  },
+  "mode_approve_desc": {
+    "message": "you review each message here and, when you approve it, the extension sends it."
+  },
+  "mode_auto": {
+    "message": "Automatic"
+  },
+  "mode_auto_desc": {
+    "message": "the extension sends each message without asking you. Changes to your files and commands are approved according to the permission mode."
+  },
+  "mode_manual": {
+    "message": "Manual"
+  },
+  "mode_manual_desc": {
+    "message": "you press send in the chat for each message."
+  },
+  "mode_unavailable": {
+    "message": "Not available in this chat."
+  },
+  "more_info": {
+    "message": "More information"
+  },
+  "needs_login": {
+    "message": "You sign in with your account on the service (nothing is installed)."
+  },
+  "needs_node": {
+    "message": "Runs on your computer with the included Node.js."
+  },
+  "needs_none": {
+    "message": "Doesn't ask for an account or keys."
+  },
+  "needs_token": {
+    "message": "Asks for a key that you paste (saved in the system keychain)."
+  },
+  "needs_uv": {
+    "message": "Runs on your computer with the included Python."
+  },
+  "no_answer": {
+    "message": "no response"
+  },
+  "noask_active": {
+    "message": "\"Don't ask\" is on."
+  },
+  "noask_active_desc": {
+    "message": "The agent changes files and runs commands on your computer without asking your permission."
+  },
+  "noask_confirm_title": {
+    "message": "Turn on \"Don't ask\""
+  },
+  "node_error": {
+    "message": "Node.js couldn't be prepared. Press Retry; if it fails again, copy the support report."
+  },
+  "node_error_network": {
+    "message": "Node.js couldn't be downloaded: there seems to be no internet connection. Connect and press Retry."
+  },
+  "node_missing": {
+    "message": "Not prepared yet: it's downloaded after the included Python."
+  },
+  "node_outdated": {
+    "message": "The running engine is from an earlier version and doesn't report on Node.js. It updates on its own when the engine restarts (after the current tasks finish)."
+  },
+  "node_phase_check": {
+    "message": "checking that it starts"
+  },
+  "node_phase_download": {
+    "message": "downloading Node.js"
+  },
+  "node_phase_extract": {
+    "message": "opening the file"
+  },
+  "node_preparing": {
+    "message": "Preparing: step {step} of {steps}, {phase}{size}."
+  },
+  "node_ready": {
+    "message": "Ready: Node.js {v}. Connectors launched with npx start with it, and the AI can use node, npm and npx in its commands."
+  },
+  "node_size": {
+    "message": "({done} MB)"
+  },
+  "node_size_of": {
+    "message": "({done} of {total} MB)"
+  },
+  "node_unavailable": {
+    "message": "This installation doesn't include Node.js."
+  },
+  "node_usable": {
+    "message": "Meanwhile, the AI uses the one from the previous version (Node.js {v})."
+  },
+  "notice_ack": {
+    "message": "Got it, use {site}"
+  },
+  "notice_before": {
+    "message": "Before using {site}."
+  },
+  "offline_no_tab": {
+    "message": "Open a ChatGPT, Gemini or DeepSeek conversation and click the Agent Helper icon to work with it here."
+  },
+  "page_error": {
+    "message": "The chat showed an error"
+  },
+  "page_limit": {
+    "message": "Chat usage limit"
+  },
+  "page_logged_out": {
+    "message": "Sign in to the chat"
+  },
+  "page_not_ready": {
+    "message": "The chat box isn't available"
+  },
+  "page_ready": {
+    "message": "Chat ready"
+  },
+  "page_ready_site": {
+    "message": "{site} ready"
+  },
+  "page_streaming": {
+    "message": "The chat is responding"
+  },
+  "page_too_long": {
+    "message": "Message too long"
+  },
+  "page_ui_unrecognized": {
+    "message": "I don't recognize this page"
+  },
+  "paid_desc": {
+    "message": ": the chat remembers more, so the agent stays longer in the same conversation before moving to another one. Applies from the next task."
+  },
+  "paid_label": {
+    "message": "I use a paid {site} plan"
+  },
+  "patch_change": {
+    "message": "Change {path}"
+  },
+  "patch_create": {
+    "message": "Create {path}"
+  },
+  "patch_cut": {
+    "message": "The change is long; it's shown shortened."
+  },
+  "patch_files_intro": {
+    "message": "The agent wants to write in your folder. Either all are written or none are:"
+  },
+  "patch_files_title_one": {
+    "message": "Change {count} file"
+  },
+  "patch_files_title_other": {
+    "message": "Change {count} files"
+  },
+  "patch_intro": {
+    "message": "The agent wants to write in your folder. Review the change:"
+  },
+  "patch_yes": {
+    "message": "Approve the change"
+  },
+  "patch_yes_all": {
+    "message": "Approve the changes"
+  },
+  "pending": {
+    "message": "Step {step} message for the chat ({chars} characters)"
+  },
+  "pending_new_conv": {
+    "message": "Step {step} message for a new conversation of the chat ({chars} characters)"
+  },
+  "pending_notes": {
+    "message": "Step {step} message for the chat: the AI notes how the task is going before moving to a new conversation ({chars} characters)"
+  },
+  "perm_accept_edits": {
+    "message": "Accept file changes"
+  },
+  "perm_accept_edits_desc": {
+    "message": "creating, changing, deleting and moving files in your folder happens without asking; commands, internet requests and connectors still ask for your approval."
+  },
+  "perm_ask": {
+    "message": "Ask"
+  },
+  "perm_ask_desc": {
+    "message": "you approve here every file change (create, change, delete or move), every command, every internet request and every use of a connector."
+  },
+  "perm_default": {
+    "message": "Usual ({mode})"
+  },
+  "perm_default_desc": {
+    "message": "what you chose in Help for all chats."
+  },
+  "perm_heading": {
+    "message": "Permissions"
+  },
+  "perm_no_ask": {
+    "message": "Don't ask"
+  },
+  "perm_no_ask_desc": {
+    "message": "file changes, commands, internet requests and connectors are used without asking you, except after reading outside content (see below)."
+  },
+  "perm_note": {
+    "message": "Reading files never asks for permission. The mode applies to this chat from the next action; whatever is already waiting for your approval keeps waiting."
+  },
+  "perm_risk": {
+    "message": "The agent changes and deletes files, runs commands, makes internet requests and uses your connectors from your computer without asking your permission. A command can read, change or delete any file you have access to and use the internet. If the agent reads a document, a page or a connector with hidden instructions, those actions ask for your approval again, but no protection is perfect. Use it only with tasks and folders you trust; you can cancel the task at any time."
+  },
+  "perm_summary": {
+    "message": "Permissions: {mode}"
+  },
+  "phase_approve_action": {
+    "message": "Review the proposed action in the panel and approve or reject it."
+  },
+  "phase_approve_command": {
+    "message": "Review the proposed command in the panel and approve or reject it."
+  },
+  "phase_approve_connector": {
+    "message": "The agent proposes adding a connector: review it in the panel."
+  },
+  "phase_approve_mcp": {
+    "message": "Review the connector call in the panel and approve or reject it."
+  },
+  "phase_approve_patch": {
+    "message": "Review the proposed change in the panel and approve or reject it."
+  },
+  "phase_approve_send": {
+    "message": "Review the message and press \"Send to chat\" in the panel."
+  },
+  "phase_composer_busy": {
+    "message": "The chat box has text in it. Press \"Insert the message\" to replace it."
+  },
+  "phase_connector_busy": {
+    "message": "Waiting for the {server} connector…"
+  },
+  "phase_conv_stuck": {
+    "message": "The chat doesn't accept more messages in this conversation and I couldn't move to another one. Cancel the task or ask to continue in a new one."
+  },
+  "phase_countdown": {
+    "message": "The message will be sent to the chat in a few seconds."
+  },
+  "phase_handoff_failed": {
+    "message": "I couldn't open a new conversation in the chat. Open it yourself (new chat) and the message will be written there, or cancel the task."
+  },
+  "phase_indeterminate": {
+    "message": "An action was left half done: check in the panel whether it got done."
+  },
+  "phase_insert_failed": {
+    "message": "The message wasn't written."
+  },
+  "phase_new_conv_failed": {
+    "message": "I couldn't move to a new conversation."
+  },
+  "phase_new_conv_full": {
+    "message": "The chat says the new conversation also reached its limit. Shorten the task or cancel it."
+  },
+  "phase_opening_conv": {
+    "message": "Opening a new conversation in the chat…"
+  },
+  "phase_paused": {
+    "message": "The task is paused."
+  },
+  "phase_preparing_handoff": {
+    "message": "Preparing the handoff to a new conversation…"
+  },
+  "phase_prompt_inserted": {
+    "message": "Review the message in the chat box and press send."
+  },
+  "phase_protocol_lost_approve": {
+    "message": "The AI didn't follow the protocol format twice in a row. You can send the correction, continue in a new conversation, or in another chat."
+  },
+  "phase_protocol_lost_manual": {
+    "message": "The AI didn't follow the protocol format twice in a row. You can send the correction from the chat, or continue in a new conversation or in another chat."
+  },
+  "phase_reading_reply": {
+    "message": "Reading the chat's response…"
+  },
+  "phase_reinsert": {
+    "message": "The message is no longer in the chat box."
+  },
+  "phase_rejected_long": {
+    "message": "The chat rejected the message as too long."
+  },
+  "phase_reply_failed": {
+    "message": "The chat's response didn't reach the engine."
+  },
+  "phase_send_stopped": {
+    "message": "Sending stopped. Press \"Continue\" or send the message yourself in the chat."
+  },
+  "phase_sending": {
+    "message": "Sending the message to the chat…"
+  },
+  "phase_signin": {
+    "message": "Sign in to {server} in the tab that opened."
+  },
+  "phase_signin_service": {
+    "message": "Sign in to the service in the tab that opened."
+  },
+  "phase_site_notice": {
+    "message": "Read the notice about {site} in the panel and accept it to continue the task here."
+  },
+  "phase_stopped": {
+    "message": "It stopped: {error}"
+  },
+  "phase_streaming": {
+    "message": "The chat is responding…"
+  },
+  "phase_switch_elsewhere": {
+    "message": "The task continues in {site}, but its tab didn't open. Press \"Continue in {site}\" to open it."
+  },
+  "phase_too_long": {
+    "message": "The chat rejected the message as too long. Preparing a shorter one…"
+  },
+  "phase_waiting_decision": {
+    "message": "Waiting for a decision on an action."
+  },
+  "phase_waiting_reply": {
+    "message": "Waiting for the chat's response…"
+  },
+  "phase_working": {
+    "message": "Working in your folder…"
+  },
+  "pick_failed": {
+    "message": "I couldn't open the folder picker: {error}"
+  },
+  "pick_folder_prompt": {
+    "message": "Choose the folder Agent Helper can access in this chat"
+  },
+  "procs_in": {
+    "message": ", in {dir}"
+  },
+  "procs_note": {
+    "message": "They stop on their own when the task ends."
+  },
+  "procs_since": {
+    "message": "Since {time}"
+  },
+  "procs_stop_failed": {
+    "message": "Couldn't stop it: {error}"
+  },
+  "procs_stopping": {
+    "message": "Stopping…"
+  },
+  "procs_title": {
+    "message": "Running"
+  },
+  "progress_of": {
+    "message": "{n} of {total}"
+  },
+  "py_error": {
+    "message": "The included Python couldn't be prepared. Press Retry; if it fails again, copy the support report."
+  },
+  "py_error_network": {
+    "message": "The included Python couldn't be downloaded: there seems to be no internet connection. Connect and press Retry."
+  },
+  "py_missing": {
+    "message": "Not prepared yet."
+  },
+  "py_phase_check": {
+    "message": "checking the libraries"
+  },
+  "py_phase_packages": {
+    "message": "downloading and installing the libraries"
+  },
+  "py_phase_python": {
+    "message": "downloading Python"
+  },
+  "py_phase_venv": {
+    "message": "creating the environment"
+  },
+  "py_preparing": {
+    "message": "Preparing: step {step} of {steps}, {phase}. The first time it downloads about 70 MB and takes a few minutes."
+  },
+  "py_ready": {
+    "message": "Ready: Python {v} with {libs}. The AI uses it in its commands to create and edit Word, Excel, PowerPoint and PDF files, and to make charts."
+  },
+  "py_unavailable": {
+    "message": "This installation doesn't include Python."
+  },
+  "py_usable": {
+    "message": "Meanwhile, the AI uses the one from the previous version (Python {v})."
+  },
+  "recent_busy": {
+    "message": "with a task in progress"
+  },
+  "recent_hide": {
+    "message": "Hide chats"
+  },
+  "recent_locked": {
+    "message": "A task is in progress"
+  },
+  "recent_none": {
+    "message": "No other chats yet."
+  },
+  "recent_open": {
+    "message": "Open this chat"
+  },
+  "recent_show": {
+    "message": "Recent chats"
+  },
+  "reject_reason": {
+    "message": "Reason for the AI (optional)"
+  },
+  "rejected_no_send_button": {
+    "message": "{site} doesn't show a send button the extension can use."
+  },
+  "rejected_send_not_accepted": {
+    "message": "{site} didn't accept the send made by the extension."
+  },
+  "resolve_check_command": {
+    "message": "Check your folder: did the command get to do what it should?"
+  },
+  "resolve_check_effect": {
+    "message": "Check your folder: did it get done?"
+  },
+  "resolve_check_http": {
+    "message": "Check the service: did the request arrive?"
+  },
+  "resolve_check_mcp": {
+    "message": "Check in {server}: did it get done?"
+  },
+  "resolve_check_patch": {
+    "message": "Check the file: is the change there?"
+  },
+  "resolve_folder": {
+    "message": "In the folder:"
+  },
+  "resolve_no": {
+    "message": "It wasn't done"
+  },
+  "resolve_note": {
+    "message": "Agent Helper closed while doing this action and doesn't know whether it finished. It won't repeat it on its own."
+  },
+  "resolve_unsure": {
+    "message": "If you're not sure, choose \"It wasn't done\": the agent will check the state before continuing."
+  },
+  "resolve_yes": {
+    "message": "Yes, it was done"
+  },
+  "rules_always": {
+    "message": "always"
+  },
+  "rules_chat_folder": {
+    "message": "the chat's folder"
+  },
+  "rules_in": {
+    "message": "in {dir}"
+  },
+  "rules_note": {
+    "message": "You allowed them when approving them. They only apply in their folder and never after the agent reads outside content."
+  },
+  "rules_title": {
+    "message": "Commands allowed without asking"
+  },
+  "rules_until_end": {
+    "message": "until the task ends"
+  },
+  "run_awaiting_approval": {
+    "message": "waiting for approval"
+  },
+  "run_awaiting_reply": {
+    "message": "waiting for the chat"
+  },
+  "run_cancelled": {
+    "message": "cancelled"
+  },
+  "run_cancelled_msg": {
+    "message": "Task cancelled."
+  },
+  "run_completed": {
+    "message": "finished"
+  },
+  "run_created": {
+    "message": "starting"
+  },
+  "run_failed": {
+    "message": "failed"
+  },
+  "run_failed_msg": {
+    "message": "The task failed."
+  },
+  "run_failed_reason": {
+    "message": "The task failed: {reason}"
+  },
+  "run_indeterminate": {
+    "message": "needs review"
+  },
+  "run_paused": {
+    "message": "paused"
+  },
+  "run_running": {
+    "message": "working"
+  },
+  "run_took_over": {
+    "message": "You kept writing in the chat, so the task stopped. To resume it, ask for it again here."
+  },
+  "send_button": {
+    "message": "Send"
+  },
+  "send_heading": {
+    "message": "Sending"
+  },
+  "send_interval_note": {
+    "message": "Before each send by the extension there's a wait, so you can see what's happening and stop it, and so your plan's messages aren't used up all at once."
+  },
+  "send_rejected": {
+    "message": "{reason} For now you send each message yourself in the chat; the {mode} mode comes back when you press \"Try again\" or choose it again."
+  },
+  "send_retry": {
+    "message": "Try again to send through the extension"
+  },
+  "send_stopped": {
+    "message": "Sending stopped. The task is still waiting: press \"Continue\" or send the message yourself in the chat."
+  },
+  "send_summary": {
+    "message": "Sending: {mode}"
+  },
+  "send_summary_interval": {
+    "message": "Sending: {mode} · {s} s between messages"
+  },
+  "send_summary_paid": {
+    "message": "paid plan"
+  },
+  "send_summary_rejected": {
+    "message": "Sending: Manual for now (you chose {mode})"
+  },
+  "size_kb": {
+    "message": "{n} KB"
+  },
+  "size_mb": {
+    "message": "{n} MB"
+  },
+  "status_applying": {
+    "message": "Applying…"
+  },
+  "status_approving": {
+    "message": "Approving…"
+  },
+  "status_connecting": {
+    "message": "Connecting…"
+  },
+  "status_doing": {
+    "message": "Doing it…"
+  },
+  "status_rejecting": {
+    "message": "Rejecting…"
+  },
+  "status_running": {
+    "message": "Running…"
+  },
+  "status_saving": {
+    "message": "Saving…"
+  },
+  "step_n": {
+    "message": "Step {n}"
+  },
+  "steps_messages_one": {
+    "message": "{count} chat message"
+  },
+  "steps_messages_other": {
+    "message": "{count} chat messages"
+  },
+  "steps_none": {
+    "message": "No actions yet."
+  },
+  "steps_summary": {
+    "message": "Processing: {steps}, {actions}"
+  },
+  "steps_title": {
+    "message": "Processing"
+  },
+  "support_copy": {
+    "message": "Copy support report"
+  },
+  "support_note": {
+    "message": "Paste it into your message to support. It doesn't include your conversations, files, paths or keys; you can review it above before sending it."
+  },
+  "switch_limit": {
+    "message": "Continue the task in another chat:"
+  },
+  "switch_or": {
+    "message": "Or continue it in another chat:"
+  },
+  "switch_to": {
+    "message": "Continue in {site}"
+  },
+  "tab_chat": {
+    "message": "Chat"
+  },
+  "tab_closed": {
+    "message": "This panel's tab was closed."
+  },
+  "tab_connectors": {
+    "message": "Connectors"
+  },
+  "tab_history": {
+    "message": "History"
+  },
+  "tab_history_n": {
+    "message": "History ({n})"
+  },
+  "tab_lost": {
+    "message": "The connection with the tab was lost."
+  },
+  "tab_not_connected": {
+    "message": "The chat tab isn't connected."
+  },
+  "tab_waiting": {
+    "message": "Waiting for the chat page… If it doesn't show up, reload the chat tab."
+  },
+  "the_service": {
+    "message": "the service"
+  },
+  "took_over": {
+    "message": "You kept writing in the chat, so the task stopped."
+  },
+  "trust_ask": {
+    "message": "Ask next time"
+  },
+  "trust_cannot": {
+    "message": "It can't be left allowed: {why}."
+  },
+  "trust_exact_chat": {
+    "message": "Always allow this command here in this chat"
+  },
+  "trust_exact_run": {
+    "message": "Allow this command here until the task ends"
+  },
+  "trust_note": {
+    "message": "“Here” is the folder above. You can remove permissions in Permissions."
+  },
+  "trust_prefix_chat": {
+    "message": "Always allow “{prefix} …” here in this chat"
+  },
+  "trust_prefix_run": {
+    "message": "Allow “{prefix} …” here until the task ends"
+  },
+  "trust_why_guard": {
+    "message": "the agent read outside content"
+  },
+  "trust_why_redirect": {
+    "message": "it writes outside the folder"
+  },
+  "trust_why_shell": {
+    "message": "it passes text to another interpreter"
+  },
+  "trust_why_sudo": {
+    "message": "it asks for administrator permissions"
+  },
+  "undo_blocked_nothing": {
+    "message": "There's nothing left to undo: the files are already as they were before the task."
+  },
+  "undo_blocked_running": {
+    "message": "The task is still in progress."
+  },
+  "undo_blocked_undone": {
+    "message": "This task's changes were already undone."
+  },
+  "undo_btn": {
+    "message": "Undo this task's changes"
+  },
+  "undo_changed_meanwhile": {
+    "message": "Something changed in the meantime; check the list."
+  },
+  "undo_commands_one": {
+    "message": "What the terminal command in this task did isn't undone."
+  },
+  "undo_commands_other": {
+    "message": "What the {count} terminal commands in this task did isn't undone."
+  },
+  "undo_confirm": {
+    "message": "Undo"
+  },
+  "undo_conflicts_one": {
+    "message": "A file changed after the task. If you undo anyway, what it has now goes to the trash."
+  },
+  "undo_conflicts_other": {
+    "message": "{count} files changed after the task. If you undo anyway, what they have now goes to the trash."
+  },
+  "undo_create": {
+    "message": "Remove {path}, which the task created"
+  },
+  "undo_delete": {
+    "message": "Recover {path}"
+  },
+  "undo_delete_dir": {
+    "message": "Recover the folder {path}"
+  },
+  "undo_done": {
+    "message": "back as it was"
+  },
+  "undo_external": {
+    "message": "What was sent outside your computer isn't undone either ({what})."
+  },
+  "undo_failed": {
+    "message": "failed: {error}"
+  },
+  "undo_force": {
+    "message": "Undo anyway"
+  },
+  "undo_loading": {
+    "message": "Checking the changes…"
+  },
+  "undo_lost": {
+    "message": "not possible: {why}"
+  },
+  "undo_lost_trash": {
+    "message": "not possible: {why}; look for it in the system trash"
+  },
+  "undo_move": {
+    "message": "Move {to} back to {path}"
+  },
+  "undo_move_dir": {
+    "message": "Move the folder {to} back to {path}"
+  },
+  "undo_no_copy": {
+    "message": "{n} without a copy"
+  },
+  "undo_partial": {
+    "message": "Not everything could be undone. Check the list and try again."
+  },
+  "undo_patch": {
+    "message": "Return {path} to how it was"
+  },
+  "undo_r_changed": {
+    "message": "changed after the task"
+  },
+  "undo_r_missing": {
+    "message": "no longer there"
+  },
+  "undo_r_no_copy": {
+    "message": "no saved copy"
+  },
+  "undo_r_occupied": {
+    "message": "something else has that name now"
+  },
+  "undo_r_special": {
+    "message": "it had special files that can't be copied"
+  },
+  "undo_r_too_large": {
+    "message": "it was too large to save a copy"
+  },
+  "undo_recheck": {
+    "message": "Check again"
+  },
+  "undo_reverted_one": {
+    "message": "{count} change reverted"
+  },
+  "undo_reverted_other": {
+    "message": "{count} changes reverted"
+  },
+  "undo_review_failed": {
+    "message": "I couldn't check the changes: {error}"
+  },
+  "undo_skipped": {
+    "message": "not attempted"
+  },
+  "undo_undone": {
+    "message": "You undid this task's file changes{detail}."
+  },
+  "undo_working": {
+    "message": "Undoing…"
+  },
+  "ver_engine": {
+    "message": "engine {v} (protocol {p})"
+  },
+  "ver_engine_down": {
+    "message": "engine not available ({error})"
+  },
+  "ver_extension": {
+    "message": "Extension {v}"
+  },
+  "ver_incompatible": {
+    "message": "This extension and the installed engine aren't compatible. Run the Agent Helper installer again and reload the extension in chrome://extensions."
+  },
+  "ver_installed": {
+    "message": "installed {v}"
+  },
+  "ver_newer_extension": {
+    "message": "There's a new version of the extension on your computer ({want}; the loaded one is {ext}). Open chrome://extensions and press the Agent Helper reload button."
+  },
+  "ver_older_engine": {
+    "message": "This extension ({ext}) is newer than the Agent Helper installation, which has {want}. Run the installer again."
+  },
+  "ver_update_pending": {
+    "message": "The engine will update to {v} when the current task finishes."
+  },
+  "wait_conv_full": {
+    "message": "The chat says this conversation reached its limit."
+  },
+  "wait_error": {
+    "message": "The chat showed an error. Try again in the chat."
+  },
+  "wait_limit": {
+    "message": "The chat isn't letting you send messages, not even in a new conversation. Wait until it lets you again or continue the task in another chat."
+  },
+  "wait_logged_out": {
+    "message": "Sign in to the chat to continue."
+  },
+  "wait_not_ready": {
+    "message": "Open a chat conversation to continue."
+  },
+  "wait_not_ready_generic": {
+    "message": "The chat isn't ready."
+  },
+  "wait_streaming": {
+    "message": "Wait for the chat to finish responding."
+  },
+  "wait_too_long": {
+    "message": "The chat rejected the last message as too long."
+  },
+  "wait_too_long_stuck": {
+    "message": "The chat rejects the message as too long and it can't be split any further. Cancel the task and ask for it in smaller parts."
+  },
+  "wait_ui_unrecognized": {
+    "message": "I don't recognize this chat page, so I won't write anything in it."
+  }
+}
