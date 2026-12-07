@@ -1,0 +1,4 @@
+# Fallos conocidos de `go test ./...` en Windows (TASK-073, ADR-0049).
+# Un paquete (`internal/run`) o una prueba (`internal/run TestX`) por línea.
+# Un fallo que no esté aquí rompe el trabajo; una entrada que ya pasa avisa.
+# TASK-043 a TASK-045 van vaciando esta lista.
