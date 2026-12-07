@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"os"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -145,7 +146,10 @@ func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportRep
 	if err != nil {
 		return rep, err
 	}
-	red := support.Redactor{Home: support.HomeVariants(s.cfg.Home)}
+	// La carpeta personal del motor y la del usuario del sistema (difieren
+	// si el motor corre con --home): ninguna de las dos va en el informe.
+	realHome, _ := os.UserHomeDir()
+	red := support.Redactor{Home: support.HomeVariants(s.cfg.Home, realHome)}
 	if u, err := user.Current(); err == nil {
 		red.User = u.Username
 	}

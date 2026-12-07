@@ -207,15 +207,24 @@ func Errors(path string, r Redactor) ([]string, error) {
 	return out, nil
 }
 
-// HomeVariants devuelve la carpeta personal y su ruta resuelta (en macOS
-// /Users/x suele ser la misma, pero /var → /private/var y similares no).
-func HomeVariants(home string) []string {
-	if home == "" {
-		return nil
+// HomeVariants devuelve las carpetas personales dadas y sus rutas resueltas
+// (en macOS /Users/x suele ser la misma, pero /var → /private/var y
+// similares no), sin repetir.
+func HomeVariants(homes ...string) []string {
+	var out []string
+	add := func(p string) {
+		if p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
 	}
-	out := []string{filepath.Clean(home)}
-	if real, err := filepath.EvalSymlinks(home); err == nil && real != out[0] {
-		out = append(out, real)
+	for _, home := range homes {
+		if home == "" || home == "-" {
+			continue
+		}
+		add(filepath.Clean(home))
+		if real, err := filepath.EvalSymlinks(home); err == nil {
+			add(real)
+		}
 	}
 	// Las más largas primero: /private/Users/x antes que /Users/x.
 	slices.SortFunc(out, func(a, b string) int { return len(b) - len(a) })

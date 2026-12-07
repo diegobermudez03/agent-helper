@@ -115,14 +115,18 @@ func TestSupportReportPrivacy(t *testing.T) {
 		`agentd: run x stopped: invalid reply: "`+reply+`"`,
 		"agentd: run y failed: "+goal,
 	)
-	write(logs[1], "agentd-host: connect to engine: dial unix "+filepath.Join(h.home, "x.sock")+": connection refused")
+	// El motor corre con una carpeta personal falsa: la real del usuario del
+	// sistema tampoco puede salir en el informe.
+	realHome, _ := os.UserHomeDir()
+	write(logs[1], "agentd-host: connect to engine: dial unix "+filepath.Join(h.home, "x.sock")+": connection refused",
+		"agentd-host: launch failed: open "+filepath.Join(realHome, "Escritorio", "nomina.pdf")+": permission denied")
 
 	var rep api.SupportReport
 	h.must(api.MethodSupportReport, nil, &rep)
 	if rep.Engine != version.Engine || rep.Schema == 0 || rep.Chats != 1 || rep.Runs[api.RunAwaitingReply] != 1 || rep.MCPServers != 1 || rep.Keyring != "memory" || rep.OS == "" {
 		t.Fatalf("report = %+v", rep)
 	}
-	if len(rep.Logs) != 3 || len(rep.Logs[0].Lines) != 4 || len(rep.Logs[1].Lines) != 1 || rep.Logs[2].Error != "" || len(rep.Logs[2].Lines) != 0 {
+	if len(rep.Logs) != 3 || len(rep.Logs[0].Lines) != 4 || len(rep.Logs[1].Lines) != 2 || rep.Logs[2].Error != "" || len(rep.Logs[2].Lines) != 0 {
 		t.Fatalf("logs = %+v", rep.Logs)
 	}
 	var b strings.Builder
@@ -132,12 +136,12 @@ func TestSupportReportPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := b.String()
-	for _, leak := range []string{h.home, filepath.Base(h.base), "extracto", secret, envVal, name, "Rosa", "préstamo", "resuming"} {
+	for _, leak := range []string{h.home, filepath.Base(h.base), "extracto", secret, envVal, name, "Rosa", "préstamo", "resuming", realHome, "nomina"} {
 		if strings.Contains(all, leak) {
 			t.Errorf("report contains %q:\n%s", leak, all)
 		}
 	}
-	for _, want := range []string{"permission denied", "<ruta>", "<secreto>", "<conector>", "connection refused"} {
+	for _, want := range []string{"launch failed: open <ruta>: permission denied", "<ruta>", "<secreto>", "<conector>", "connection refused"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("report lacks %q:\n%s", want, all)
 		}
