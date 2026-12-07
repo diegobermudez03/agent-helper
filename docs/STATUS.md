@@ -106,6 +106,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Bloqueada (D9, D6, D11) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
+| TASK-068 | Motor: el chat como única unidad (ADR-0043) | Pendiente | — |
+| TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
+| TASK-070 | Extensión y panel sin proyectos | Pendiente | 068 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa

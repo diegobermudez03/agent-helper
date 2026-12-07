@@ -1,4 +1,4 @@
-# TASK-061: Carpeta elegida al crear el proyecto y primer uso guiado
+# TASK-061: Primer uso guiado
 
 - Estado: Pendiente
 - Fase: F3-X
@@ -10,6 +10,8 @@
 Que la primera tarea de una persona nueva salga bien sin leer nada, y que ningún proyecto trabaje sobre toda la carpeta personal sin que el usuario lo haya decidido. ADR-0039, decisión 3 (cambia ADR-0017).
 
 ## Alcance
+
+> **Cambio 2026-12-06 (ADR-0043):** ya no hay proyectos. La carpeta deja de pedirse antes de empezar: cada chat trabaja en su carpeta `~/Agent Helper/<nombre>` y el usuario da acceso a otras desde el panel (TASK-068, TASK-070). De esta ficha queda el primer uso guiado (sin el paso 2), el estado vacío y el aviso sin motor; lo de "Crear proyecto" y "Proyectos existentes" no aplica. Depende de TASK-070.
 
 - **Crear proyecto**: pide nombre y carpeta. Tres caminos visibles: "Elegir una carpeta…" (diálogo del sistema), "Usar la carpeta de práctica" y "Usar toda mi carpeta personal" con una línea que dice qué implica (la IA puede leer cualquier archivo de ahí, salvo las zonas protegidas, y lo que lea va al proveedor del chat). Sin carpeta no hay proyecto.
 - **Proyectos existentes** en la carpeta personal: siguen funcionando; el panel muestra una vez "Este proyecto trabaja en toda tu carpeta personal" con "Elegir una carpeta".

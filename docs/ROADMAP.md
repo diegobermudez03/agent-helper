@@ -77,12 +77,13 @@ Hito: en al menos un plan gratuito, seis de las ocho tareas del banco terminan s
 
 ## F3-X. Experiencia (en paralelo con F3-P desde el paso 3)
 
-- Carpeta elegida al crear el proyecto y primer uso guiado (TASK-061).
+- **Solo chats, sin proyectos (ADR-0043, primero de F3-X)**: el motor guarda chats con su memoria, carpeta y permisos (TASK-068), la IA les pone nombre (TASK-069) y el panel deja de mostrar proyectos (TASK-070). TASK-068 y TASK-070 van seguidas: cambian la versión del protocolo IPC.
+- Primer uso guiado (TASK-061, tras TASK-070).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
 - Texto de la interfaz (TASK-063).
 - Pasos y entregables legibles para quien no programa (TASK-064).
 
-Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda; después, la validación con 3 a 5 personas (TASK-017), que pasa a depender de TASK-061 a 064 y de TASK-066.
+Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda; después, la validación con 3 a 5 personas (TASK-017), que pasa a depender de TASK-061 a 064, TASK-068 a 070 y de TASK-066.
 
 ## F3-W. Windows (después del protocolo v3, desde un equipo Windows)
 
