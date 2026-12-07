@@ -319,6 +319,22 @@ func (s *Store) RenameChat(ctx context.Context, id, title string, source TitleSo
 	return s.updateChat(ctx, id, `title = ?, title_source = ?`, title, source)
 }
 
+// SetAITitle pone el nombre que propuso la IA (TASK-069) solo si el chat aún
+// lleva el de las primeras palabras del primer mensaje: ni el de la IA ni el
+// del usuario se pisan. Devuelve si lo cambió.
+func (s *Store) SetAITitle(ctx context.Context, id, title string) (bool, error) {
+	if title == "" {
+		return false, nil
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE chats SET title = ?, title_source = ? WHERE id = ? AND title_source = ?`,
+		title, TitleAI, id, TitleFirstMessage)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // SetChatOrigin cambia el origen de un chat (ADR-0044): un chat creado antes
 // de su primer mensaje (chats.create) es OriginSite si ese mensaje llega
 // tras otros escritos a mano.

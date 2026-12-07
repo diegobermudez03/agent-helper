@@ -2794,6 +2794,9 @@ try {
         `v3 ${label}: el panel muestra la respuesta con formato, sin las marcas del bloque (${J(md)})`)
       const pr = await swEval(`self.agentHelper.rpc('chats.get', { chat_id: ${J(chatId)} })`)
       check(pr.memory === '## Goal\nnotas v3\n\n## State\nnotes.md creado', `v3 ${label}: la memoria del bloque @memory se guarda (${J(pr.memory)})`)
+      check(pr.title === 'Notas de v3' && pr.title_source === 'ai' && /^\[agent-helper:3 [^]*@title as the first line/.test(sent[0]?.text ?? ''),
+        `v3 ${label}: el primer mensaje pide @title y la IA nombra el chat (${J(pr.title)}, ${pr.title_source})`)
+      check(await q.until(`${Q('[name=chat-title]')}?.textContent === 'Notas de v3'`, 5000), `v3 ${label}: el panel muestra el nombre que puso la IA`)
       if (name === 'c') await q.shot('33-v3')
       await q.close()
       await p.close()

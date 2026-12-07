@@ -37,6 +37,9 @@ import (
 // (TASK-068): 11837 (+2: chat_history en vez de project_history y la
 // memoria "del chat"); chats híbridos (TASK-071): 12150 (+313: las
 // reglas valen solo para los mensajes con marca; lo demás es contexto).
+// La petición del nombre del chat (@title, TASK-069) suma 224 bytes solo al
+// primer mensaje de un chat nuevo del panel: la prueba usa un chat ya
+// nombrado y no los cuenta.
 const firstMessageBytes = 12150
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con

@@ -67,6 +67,9 @@ type ModelTurn struct {
 	// Memory es la memoria nueva del proyecto, solo en "final". nil = sin
 	// cambios.
 	Memory *string `json:"memory,omitempty"`
+	// Title es el nombre del chat que propuso la IA con @title (TASK-069):
+	// ya limpio, en cualquier tipo de turno. "" = no propuso.
+	Title string `json:"-"`
 }
 
 // ResultStatus es el resultado de ejecutar una llamada.

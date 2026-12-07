@@ -999,6 +999,7 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	}
 
 	next.Retries = 0
+	d.nameChat(turn.Title)
 	d.r.emit(Event{Kind: EventModelTurn, Run: d.run, Text: raw})
 	if turn.Type == protocol.TurnFinal {
 		// "memory" vacío no borra la memoria: es "sin cambios" (ADR-0026).
@@ -1108,7 +1109,11 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	if d.r.cfg.HostEnv != nil {
 		hostEnv = d.r.cfg.HostEnv()
 	}
-	web, short := WebSystemPromptEnv(defs, hostEnv), false
+	askTitle, err := d.asksTitle()
+	if err != nil {
+		return model.Request{}, 0, err
+	}
+	web, short := webSystemPrompt(defs, hostEnv, askTitle), false
 	if d.run.Intro == store.IntroShort && !d.run.NewConversation() {
 		web, short = WebCycleIntro, true
 	}

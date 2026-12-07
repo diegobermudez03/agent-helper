@@ -1,6 +1,7 @@
 package protocol_test
 
 import (
+	"strings"
 	"testing"
 
 	. "github.com/diegobermudez03/agent-helper/engine/internal/protocol"
@@ -36,5 +37,32 @@ func TestBareFinal(t *testing.T) {
 	}
 	if mem, ok := MemoryOnly("@memory\n## State\nhecho"); !ok || mem != "## State\nhecho" {
 		t.Fatalf("MemoryOnly = %q %v", mem, ok)
+	}
+}
+
+// TASK-069: @title, en bloque o suelto, con llamadas o con la respuesta final;
+// el nombre sale limpio y no se mezcla con la respuesta ni la memoria.
+func TestTitle(t *testing.T) {
+	cat := testCatalog(t)
+	call := "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"a\"}}]}\n```"
+	for name, c := range map[string]struct{ text, title, final string }{
+		"block with calls":  {"~~~~\n@title\nResumen de gastos\n~~~~\n" + call, "Resumen de gastos", ""},
+		"bare with calls":   {"@title\n**Resumen de gastos**\n\n" + call, "Resumen de gastos", ""},
+		"block with final":  {"~~~~\n@final\nHecho.\n~~~~\n~~~~\n@title\n\"Gastos\"\n~~~~", "Gastos", "Hecho."},
+		"bare before final": {"@title\nGastos\n@final\nHecho.", "Gastos", "Hecho."},
+		"bare after final":  {"@final\nHecho.\n@title\nGastos", "Gastos", "Hecho."},
+		"no title":          {"@final\nHecho.", "", "Hecho."},
+		"empty title":       {"@title\n\n@final\nHecho.", "", "Hecho."},
+		"inside code block": {"@final\nHecho:\n```\nx = 1\n@title\nno\n```", "", "Hecho:\n```\nx = 1\n@title\nno\n```"},
+		"only first line":   {"~~~~\n@title\nUno\nDos\n~~~~\n@final\nx", "Uno", "x"},
+		"too long":          {"@title\n" + strings.Repeat("ab ", 40) + "\n@final\nx", strings.TrimSpace(strings.Repeat("ab ", 40)[:60]), "x"},
+	} {
+		turn, err := ParseText(c.text, cat)
+		if err != nil || turn.Title != c.title || turn.Text != c.final {
+			t.Fatalf("%s: turn = %+v, %v (want title %q, final %q)", name, turn, err, c.title, c.final)
+		}
+	}
+	if got := CleanTitle("# Mi chat\notra"); got != "Mi chat" {
+		t.Fatalf("CleanTitle = %q", got)
 	}
 }

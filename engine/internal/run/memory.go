@@ -90,3 +90,32 @@ func (d *driver) memoryAnswer(raw string) (protocol.ModelTurn, bool, error) {
 	prev.Memory = &mem
 	return prev, true, nil
 }
+
+// asksTitle dice si el primer mensaje pide el nombre del chat (@title,
+// TASK-069, ADR-0043): solo en un chat web que aún lleva el nombre de las
+// primeras palabras del primer mensaje y no nació en la conversación del
+// sitio (ADR-0044: ahí el nombre es solo para el registro).
+func (d *driver) asksTitle() (bool, error) {
+	if !d.webPrompt() || d.run.ChatID == "" {
+		return false, nil
+	}
+	c, err := d.st.GetChat(d.bg, d.run.ChatID)
+	if err != nil {
+		return false, err
+	}
+	return c.TitleSource == store.TitleFirstMessage && c.Origin != store.OriginSite, nil
+}
+
+// nameChat guarda el nombre que propuso la IA si el chat aún no tiene el de
+// la IA ni el del usuario y no es de origen site. Un fallo al guardar un
+// nombre no detiene la tarea.
+func (d *driver) nameChat(title string) {
+	if title == "" || d.run.ChatID == "" || !d.webPrompt() {
+		return
+	}
+	c, err := d.st.GetChat(d.bg, d.run.ChatID)
+	if err != nil || c.Origin == store.OriginSite {
+		return
+	}
+	_, _ = d.st.SetAITitle(d.bg, c.ID, title)
+}

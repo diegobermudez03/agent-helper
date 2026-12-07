@@ -26,6 +26,15 @@ import (
 // (los fragmentos nunca se ejecutan) y un bloque con nombre sin cerrar (sería
 // escribir un archivo a medias).
 func ParseText(text string, cat Catalog) (ModelTurn, error) {
+	turn, err := parseText(text, cat)
+	if err != nil {
+		return turn, err
+	}
+	turn.Title = titleOf(text)
+	return turn, nil
+}
+
+func parseText(text string, cat Catalog) (ModelTurn, error) {
 	if len(text) > MaxTurnBytes {
 		return ModelTurn{}, contractErr(CodeTooLarge, "reply is larger than %d bytes", MaxTurnBytes)
 	}
@@ -326,6 +335,11 @@ func bareSections(text string) (final, memory *string) {
 				sawMemory, cur = true, &mem
 				continue
 			}
+		case "@title":
+			// El nombre del chat (TASK-069) corta la sección anterior; su
+			// texto no es de la respuesta ni de la memoria.
+			cur = nil
+			continue
 		}
 		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
 			fence = t[:3]
@@ -342,4 +356,69 @@ func bareSections(text string) (final, memory *string) {
 		memory = &m
 	}
 	return final, memory
+}
+
+// MaxTitleChars es el tope del nombre de un chat que propone la IA.
+const MaxTitleChars = 60
+
+// titleOf devuelve el nombre del chat que la IA propuso con @title (TASK-069,
+// ADR-0043): un bloque con esa etiqueta, o la etiqueta suelta con el nombre en
+// la línea siguiente (como @final, TASK-058). "" si no hay o queda vacío tras
+// limpiarlo.
+func titleOf(text string) string {
+	blocks, rest := scanBlocks(text)
+	if set := collectBlocks(blocks); set.title != nil {
+		return CleanTitle(set.title.content)
+	}
+	lines := strings.Split(strings.ReplaceAll(rest, "\r\n", "\n"), "\n")
+	fence := ""
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fence = t[:3]
+			continue
+		}
+		if strings.ToLower(t) != "@title" {
+			continue
+		}
+		for _, next := range lines[i+1:] {
+			if strings.TrimSpace(next) == "" {
+				continue
+			}
+			if strings.HasPrefix(strings.TrimSpace(next), "@") {
+				return "" // otra etiqueta: @title vacío
+			}
+			return CleanTitle(next)
+		}
+		return ""
+	}
+	return ""
+}
+
+// CleanTitle deja un nombre de chat como una línea de texto plano de hasta
+// MaxTitleChars caracteres: la primera línea no vacía, sin marcas de Markdown
+// ni comillas alrededor ni etiquetas. "" si no queda nada.
+func CleanTitle(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") || strings.HasPrefix(t, "@") {
+			continue
+		}
+		t = strings.Trim(t, "#*_>`~\"'“”‘’ \t-")
+		t = strings.Join(strings.Fields(t), " ")
+		if t == "" {
+			continue
+		}
+		if r := []rune(t); len(r) > MaxTitleChars {
+			t = strings.TrimSpace(string(r[:MaxTitleChars]))
+		}
+		return t
+	}
+	return ""
 }

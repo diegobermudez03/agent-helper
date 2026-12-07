@@ -83,6 +83,12 @@ func WebSystemPrompt(defs []tools.Definition) string { return WebSystemPromptEnv
 // WebSystemPromptEnv es WebSystemPrompt con la descripción del equipo del
 // usuario (hostenv, TASK-042) antes de las herramientas.
 func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
+	return webSystemPrompt(defs, hostEnv, false)
+}
+
+// webSystemPrompt: askTitle añade la petición del nombre del chat (@title,
+// TASK-069), que solo lleva el primer mensaje de un chat nuevo.
+func webSystemPrompt(defs []tools.Definition, hostEnv string, askTitle bool) string {
 	var b strings.Builder
 	b.WriteString("You are an assistant working on the user's computer through a local engine (agent-helper protocol v3): documents, spreadsheets, files, programs, connected services and also code. You cannot see the computer: you act only by calling tools; the engine runs them and sends the results in the next message. Reply in the user's language.\n\n")
 	// Chats híbridos (ADR-0044): la persona también conversa a mano en la
@@ -96,6 +102,9 @@ func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
 	b.WriteString("~~~~\n@b1\n# Notes\nAny text: \"quotes\", \\n, ``` fences.\n~~~~\n\n")
 	b.WriteString("2. Final answer: your answer in Markdown between two lines of four tildes, with @final as the first line (escape nothing). Write it for someone who did not see the steps: what you did, the result, where it is, what is left. Then, when the work changed, a block with @memory as the first line:\n")
 	b.WriteString("~~~~\n@final\n<answer for the user>\n~~~~\n~~~~\n@memory\n<updated chat memory>\n~~~~\n\n")
+	if askTitle {
+		b.WriteString("This is the first message of a new chat: in your first reply, add a block with @title as the first line and a short name for the chat (up to 60 characters, plain text, in the user's language), once:\n~~~~\n@title\n<name>\n~~~~\n\n")
+	}
 	b.WriteString("Messages are scarce (the chat limits them), so:\n")
 	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob, find_files to locate a file by name).\n", protocol.MaxCallsPerTurn)
 	b.WriteString(`- The @memory block holds this chat's notes across conversations and assistants; it goes only with the final answer. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed). It has four sections, each under a "## " title: Goal, State, Decisions, Next steps. Send only the sections that changed, each complete; the engine keeps the others. Decisions only grows: add to it, and if you drop or shorten decisions the user must confirm. Limits: ` + memoryLimits() + `.

@@ -118,7 +118,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
-| TASK-069 | La IA le pone nombre al chat | Pendiente | 068 |
+| TASK-069 | La IA le pone nombre al chat | Hecha | 068 |
 | TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
 | TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Hecha (prueba real: Juan Diego) | 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
@@ -141,7 +141,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-069** (nombre del chat). Después, en este orden: TASK-073 (integración continua), TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+Ninguna en curso. La siguiente es **TASK-073** (integración continua). Después, en este orden: TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+
+TASK-069 quedó hecha (ADR-0043; solo motor, sin cambio de esquema, de `ipc.ProtocolVersion` ni de extensión): la IA nombra el chat con un bloque `@title` (en bloque o línea suelta, con llamadas o con la final) en su primera respuesta; el primer mensaje de un chat nuevo del panel lo pide (+224 bytes). El nombre solo se guarda si el chat aún lleva el de las primeras palabras: no pisa al usuario ni a un nombre anterior de la IA, y un chat `site` no lo pide. Falta ver en un chat real que ChatGPT lo escribe (Juan Diego, al actualizar con `scripts/register-host.sh`).
 
 TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
 
@@ -332,13 +334,13 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-069 (nombre del chat). Después TASK-073. Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
+Para Claude, en una sesión nueva: TASK-073 (integración continua). Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
 
 Para Juan Diego, ahora: en una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes" (prueba pendiente de TASK-071).
 
 Para Juan Diego:
 
-- Decisiones abiertas (opciones y recomendación en `ROADMAP.md`): D10 (modo de envío en el primer uso; antes de TASK-061), D11 (nombre; antes de la ficha de la tienda y del producto de Polar), D12 (licencia del código; TASK-083), D8 (a quién se dirige el lanzamiento; solo afecta al texto) y D13 (revisión legal; con TASK-086). D5, D6 y D7 quedaron decididas el 2026-12-07. Ninguna bloquea TASK-069.
+- Decisiones abiertas (opciones y recomendación en `ROADMAP.md`): D10 (modo de envío en el primer uso; antes de TASK-061), D11 (nombre; antes de la ficha de la tienda y del producto de Polar), D12 (licencia del código; TASK-083), D8 (a quién se dirige el lanzamiento; solo afecta al texto) y D13 (revisión legal; con TASK-086). D5, D6 y D7 quedaron decididas el 2026-12-07. Ninguna bloquea TASK-073.
 - Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.27.0.
 - Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.27.0) antes de las pruebas con v3: TASK-051 a TASK-054 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva). En la tarea 6, si arranca el servidor con `background: true` y lo para con `process_stop` en vez de `&` y `kill`.
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.

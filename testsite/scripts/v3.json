@@ -1,5 +1,5 @@
 [
-  "Primero leo el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"README.md\"}]}}]}\n```\n\nY miro la carpeta:\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {\"path\": \".\"},}]}\n```",
+  "~~~~\n@title\nNotas de v3\n~~~~\n\nPrimero leo el README.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"README.md\"}]}}]}\n```\n\nY miro la carpeta:\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {\"path\": \".\"},}]}\n```",
   "Creo notes.md; el texto va en su bloque.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"notes.md\", \"base_version\": \"new\", \"content_block\": \"b1\"}}]}\n```\n\n~~~~\n@b1\n# Notas \"v3\"\n\nRuta: C:\\Users\\ana\\notas\nEscape literal: \\n y \\t no son saltos.\n\n\nDos líneas vacías arriba.\n```python\nprint(\"hola\\n\")\n```\n~~~\ntildes cortas\n~~~\nFin.\n~~~~",
   "~~~~\n@final\nListo: creé **notes.md** con \"comillas\", rutas `C:\\Users\\ana` y cercas.\n\n| Archivo | Líneas |\n|---|---|\n| notes.md | 14 |\n\n```python\nprint({\"type\": \"tool_calls\", \"calls\": []})\n```\n\nFin.\n~~~~\n\n~~~~\n@memory\nGoal: notas v3\nState: notes.md creado\n~~~~"
 ]

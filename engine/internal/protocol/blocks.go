@@ -27,6 +27,7 @@ const (
 	labelFinal  = "final"
 	labelMemory = "memory"
 	labelNotes  = "notes"
+	labelTitle  = "title"
 )
 
 // fenceRE: cerca de apertura o cierre, de tres o más ` o ~, con hasta tres
@@ -45,7 +46,7 @@ type block struct {
 
 // named indica si la etiqueta es un nombre para un campo *_block.
 func (b block) named() bool {
-	return b.label != labelFinal && b.label != labelMemory && b.label != labelNotes
+	return !isReserved(b.label)
 }
 
 // line es una línea del texto con su salto de línea (si lo tiene).
@@ -92,7 +93,7 @@ func parseFence(s string) (fence, bool) {
 func infoLabel(info string) string {
 	word, _, _ := strings.Cut(info, " ")
 	switch w := strings.ToLower(word); w {
-	case labelFinal, labelMemory, labelNotes:
+	case labelFinal, labelMemory, labelNotes, labelTitle:
 		return w
 	}
 	return ""
@@ -185,7 +186,7 @@ func scanBlocks(text string) (blocks []block, rest string) {
 }
 
 func isReserved(label string) bool {
-	return label == labelFinal || label == labelMemory || label == labelNotes
+	return label == labelFinal || label == labelMemory || label == labelNotes || label == labelTitle
 }
 
 // trimBlock quita las líneas vacías del principio y los espacios del final:
@@ -196,8 +197,8 @@ func trimBlock(s string) string {
 
 // blockSet reúne los bloques de una respuesta por etiqueta.
 type blockSet struct {
-	final, memory, notes *block
-	named                map[string][]block
+	final, memory, notes, title *block
+	named                       map[string][]block
 }
 
 func collectBlocks(blocks []block) blockSet {
@@ -216,6 +217,10 @@ func collectBlocks(blocks []block) blockSet {
 		case labelNotes:
 			if s.notes == nil {
 				s.notes = b
+			}
+		case labelTitle:
+			if s.title == nil {
+				s.title = b
 			}
 		default:
 			s.named[b.label] = append(s.named[b.label], *b)
