@@ -106,10 +106,17 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Bloqueada (D9, D6, D11) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
+| TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 
 ## Tarea activa
 
 Ninguna en curso. La siguiente es TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda), en macOS. TASK-060, TASK-061 y TASK-062 pueden ir en paralelo. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+
+TASK-067 quedó hecha (ADR-0042, decisión de Juan Diego; extensión 0.32.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
+
+- El producto ya no supone cupos de mensajes por sitio: fuera `SITE_QUOTA`, el contador de mensajes, la línea "About N more messages are left" en los mensajes a la IA y el aviso antes de empezar.
+- Cuando la página no deja enviar (aviso de límite), la tarea pasa a una conversación nueva del mismo sitio; si ahí tampoco deja, el panel lo dice y ofrece seguir en otro chat. Si el sitio vuelve a dejar, la tarea sigue sola.
+- Queda abierta la decisión sobre los topes de tamaño por sitio y plan (próxima acción).
 
 TASK-058 quedó hecha en código (ADR-0026, sección "Memoria por secciones y traspaso con estado del motor"; esquema 17, extensión 0.31.0, sin cambio de `ipc.ProtocolVersion`):
 
@@ -292,6 +299,8 @@ Para Juan Diego:
 - TASK-058: primer intento de la tarea 8 en ChatGPT gratis (2026-12-06) sin resultado útil: el proyecto trabajaba en la carpeta personal (no en la del banco), así que la carpeta `8-largo` no existía y la IA buscó por la carpeta personal; luego el motor rechazó once respuestas finales correctas porque ChatGPT las mostró sin las cercas `~~~~` (arreglado: `@final` suelto se acepta). Repetirla con un proyecto cuya carpeta sea la generada por `bench.mjs generar`. Tras `scripts/register-host.sh` y recargar la extensión 0.31.0, en la tarea 8 del banco con ChatGPT gratis, mirar tras cada cambio de conversación si la IA vuelve a leer lo que ya había leído o usa `read_more` con el `action_id`, y si sus notas citan extractos (`@excerpt`). Mirar también en el panel que la memoria salga por secciones y que una decisión quitada pida confirmación.
 - TASK-057: con el motor y la extensión 0.30.0 al día, abrir Conectores → Catálogo de conectores y pulsar "Añadir y conectar" en Canva, Trello, Todoist y Miro con una cuenta gratuita. Luego pedir en un chat una tarea pequeña con cada uno (p. ej. "lista mis tableros de Trello"). Decirme cuáles fallan al iniciar sesión y con qué mensaje. Leer también la sección D8 de `docs/research/conectores-oficina.md` (Zapier para correo: ¿se evalúa o no?).
 
-Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.30.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
+- TASK-067: tras `scripts/register-host.sh` y recargar la extensión 0.32.0, si ChatGPT muestra el aviso de límite a mitad de una tarea, comprobar que se abre una conversación nueva y, si también está limitada, que el panel lo dice y ofrece Gemini o DeepSeek.
+
+Siguen pendientes de Juan Diego de antes, sin bloquear: actualizar el motor y la extensión (`scripts/register-host.sh`, recargar la extensión 0.32.0), conector remoto real (TASK-035), revisar el catálogo (TASK-036), exportar e importar (TASK-032), adjuntar con el diálogo real (TASK-037), deshacer (TASK-038) y TASK-030 (DeepSeek real) al final de todo.
 
 En Windows (después de F3-P): TASK-043 a TASK-046. Antes de la primera sesión ahí: Go 1.26, Node 22 y Google Chrome instalados, y la identidad y la llave SSH de git configuradas solo en el repo (CLAUDE.md, "Git").

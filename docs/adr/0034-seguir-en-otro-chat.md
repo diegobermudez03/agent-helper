@@ -33,6 +33,8 @@ El cupo del plan gratuito es el cuello de botella real: ChatGPT gratis admite un
 
 ### Contador de mensajes
 
+Retirado por ADR-0042 (extensión 0.32.0): no se cuentan mensajes ni se estiman cupos. Al ver el aviso de límite, la tarea prueba primero una conversación nueva del mismo sitio y solo si tampoco deja ofrece seguir en otro chat.
+
 - El service worker cuenta cada respuesta entregada al motor por sitio (`usage[site].at`, últimas 24 h) y cuándo se vio el aviso de límite (`usage[site].limitAt`), en `chrome.storage.local`. Solo cuenta los mensajes del agente; los que el usuario escribe a mano en el chat no.
 - Cupo estimado por sitio (`SITE_QUOTA`, provisional hasta TASK-025): ChatGPT, 10 mensajes en 5 h en el plan gratuito; Gemini y DeepSeek, sin cifra (ventana de 24 h). Con plan de pago no se estima.
 - El panel muestra debajo del cuadro los mensajes del agente al sitio en su ventana y avisa (sin bloquear) si está cerca del cupo (80 %) o si vio el límite en la ventana, nombrando los otros chats. Cada tarea muestra cuántos mensajes del chat usó (`step_count`).
