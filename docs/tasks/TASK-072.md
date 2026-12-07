@@ -1,6 +1,6 @@
 # TASK-072: Interfaz en cuatro idiomas: base
 
-- Estado: Hecha (2026-12-07; falta la revisión de Juan Diego del inglés, abajo)
+- Estado: Hecha (2026-12-07)
 - Fase: F3-X (primera de la fase)
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio
@@ -32,7 +32,7 @@ ADR-0048: que ningún texto visible esté escrito en el código y que la extensi
 - [x] Batería E2E completa en verde con el idioma fijo.
 - [x] Pruebas del motor: un error de importar devuelve código y parámetros; la página de OAuth sale en el idioma configurado y en inglés sin él.
 - [x] Capturas (`E2E_SHOTS`) del panel en los cuatro idiomas, revisadas una por una: ningún texto en otro idioma ni cortado.
-- [ ] Juan Diego revisa en inglés el aviso de datos y los avisos de los modos.
+- [x] Juan Diego revisa en inglés el aviso de datos y los avisos de los modos (2026-12-07: "funciona").
 
 ## Evidencia
 
