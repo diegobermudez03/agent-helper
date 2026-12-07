@@ -93,7 +93,7 @@ Se pueden adelantar sin romper el orden, porque no cambian código del producto 
 
 - **Solo chats, sin proyectos (ADR-0043)**: el motor guarda chats con su memoria, carpeta y permisos (TASK-068, hecha el 2026-12-06), la IA les pone nombre (TASK-069) y el panel deja de mostrar proyectos (TASK-070, hecha el 2026-12-06).
 - **Chats híbridos (ADR-0044)**: conversar a mano en el chat y pedir desde el panel en la misma conversación (TASK-071, hecha el 2026-12-07).
-- **Interfaz en cuatro idiomas, base (TASK-072, ADR-0048)**: primera de lo que queda de la fase, para que las tareas de interfaz siguientes escriban claves y no cadenas.
+- **Interfaz en cuatro idiomas, base (TASK-072, ADR-0048)** (hecha el 2026-12-07): primera de lo que queda de la fase, para que las tareas de interfaz siguientes escriban claves y no cadenas.
 - La IA le pone nombre al chat (TASK-069).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
 - Texto de la interfaz, en los cuatro idiomas (TASK-063).
@@ -212,4 +212,4 @@ Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir
 | B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Sin probar |
 | B6 | Privacidad, condiciones de uso, licencia y reembolsos publicados | TASK-082 | Todo el lanzamiento | Pendiente |
 | B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Pendiente |
-| B8 | Interfaz completa en los cuatro idiomas | TASK-072 y siguientes | Todo el lanzamiento | Pendiente |
+| B8 | Interfaz completa en los cuatro idiomas | TASK-072 y siguientes | Todo el lanzamiento | En curso (base hecha en TASK-072) |

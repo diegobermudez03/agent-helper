@@ -13,6 +13,8 @@ Actualizado: 2026-12-07
 
 **Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Entonces había seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11); el 2026-12-07 quedaron decididas D5 y D6 (arriba).
 
+TASK-072 quedó hecha (interfaz en cuatro idiomas, base; ADR-0048; extensión 0.35.0): todo texto visible de la extensión sale de los catálogos en, es, pt_BR y fr (687 claves; el español es el de antes) y se elige en Ayuda → Idioma ("Automático" sigue a Chrome); el panel y el indicador cambian sin recargar. Los errores del motor que lee una persona llevan `reason` y `params` y el panel los traduce; la página de vuelta de un conector y el catálogo de conectores van en el idioma elegido; el informe para soporte y las métricas, en inglés. `scripts/i18n-check.mjs` comprueba catálogos y texto suelto. Falta que Juan Diego revise el inglés del aviso de datos y de los modos.
+
 TASK-071 quedó hecha (chats híbridos, ADR-0044; extensión 0.34.0, esquema 19): se puede conversar a mano en ChatGPT o Gemini y pedir algo desde el panel en la misma conversación. Las instrucciones dicen que el protocolo vale solo para los mensajes con marca; al volver al panel tras charlar a mano, el motor las reenvía completas (`resends` en las métricas). Un chat que nace así es de origen `site` y no sale en "Chats recientes" ni recibe el recordatorio de memoria. Si la persona escribe a mano durante una tarea, la tarea se detiene (`user_took_over`) y el panel lo dice. Falta la prueba real de Juan Diego en ChatGPT gratis.
 
 TASK-048 quedó hecha (ADR-0040): el motor mide cada tarea y hay un banco de ocho tareas para comparar el protocolo antes y después. Falta la línea base del v2 con chats reales, que corre Juan Diego (desde TASK-049, con el commit `6dc3c0f`).
@@ -120,7 +122,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-070 | Extensión y panel sin proyectos | Hecha | 068 |
 | TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Hecha (prueba real: Juan Diego) | 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
-| TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Pendiente (siguiente) | — |
+| TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Hecha | — |
 | TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Pendiente | — |
 | TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Pendiente (se puede adelantar) | — |
 | TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
@@ -139,7 +141,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-072** (base de los cuatro idiomas: va antes de toda la interfaz que queda). Después, en este orden: TASK-069 (nombre del chat), TASK-073 (integración continua), TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+Ninguna en curso. La siguiente es **TASK-069** (nombre del chat). Después, en este orden: TASK-073 (integración continua), TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
 
 TASK-070 quedó hecha (ADR-0043; extensión 0.33.0, protocolo IPC 4):
 
@@ -330,13 +332,13 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-072 (interfaz en cuatro idiomas, base). Después TASK-069 y TASK-073.
+Para Claude, en una sesión nueva: TASK-069 (nombre del chat). Después TASK-073. Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
 
-Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.34.0. En una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes".
+Para Juan Diego, ahora: `scripts/register-host.sh` y recargar la extensión 0.35.0. En Ayuda → Idioma, pasar a English y revisar el aviso de datos y los textos de los modos de envío y de permisos (último criterio de TASK-072); luego volver a Español o Automático. En una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes".
 
 Para Juan Diego:
 
-- Decisiones abiertas (opciones y recomendación en `ROADMAP.md`): D10 (modo de envío en el primer uso; antes de TASK-061), D11 (nombre; antes de la ficha de la tienda y del producto de Polar), D12 (licencia del código; TASK-083), D8 (a quién se dirige el lanzamiento; solo afecta al texto) y D13 (revisión legal; con TASK-086). D5, D6 y D7 quedaron decididas el 2026-12-07. Ninguna bloquea TASK-072.
+- Decisiones abiertas (opciones y recomendación en `ROADMAP.md`): D10 (modo de envío en el primer uso; antes de TASK-061), D11 (nombre; antes de la ficha de la tienda y del producto de Polar), D12 (licencia del código; TASK-083), D8 (a quién se dirige el lanzamiento; solo afecta al texto) y D13 (revisión legal; con TASK-086). D5, D6 y D7 quedaron decididas el 2026-12-07. Ninguna bloquea TASK-069.
 - Correr el banco con el protocolo v2 en ChatGPT gratis y Gemini gratis (línea base), y si puedes en sus planes de pago, siguiendo `docs/validacion/banco-protocolo.md` ("Cómo correrlo"). Como el motor ya habla v3, la línea base se mide con el commit `6dc3c0f` y la extensión 0.22.0 (la guía dice cómo); luego volver a `main`, `scripts/register-host.sh` y recargar la extensión 0.27.0.
 - Actualizar el motor y la extensión (`scripts/register-host.sh` y recargar la extensión 0.27.0) antes de las pruebas con v3: TASK-051 a TASK-054 cambian herramientas, así que conviene empezar conversaciones nuevas. Con TASK-052 el primer mensaje trae el mapa de la carpeta: en las tareas 4 y 5 del banco, mirar si la IA explora menos (menos `list_dir` antes de leer). En la tarea 5 del banco, mirar si la IA usa `apply_patch` con `files` y cuántas pausas pide (columna nueva). En la tarea 6, si arranca el servidor con `background: true` y lo para con `process_stop` en vez de `&` y `kill`.
 - Comprobar el protocolo v3 en los tres chats reales con `docs/validacion/protocolo-v3-sitios.md` (~10 min por sitio: pegar un mensaje y leer en la consola lo que ve la extensión) y correr el banco con v3 para compararlo con la línea base. En ChatGPT gratis, mirar sobre todo la tarea 8 (criterio de TASK-050): si termina o, si no, que las métricas muestren que el límite fue el cupo y no el protocolo; y el costo de la tarjeta, (mensajes − conversaciones) × 576 sobre los KB enviados.
