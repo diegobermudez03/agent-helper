@@ -117,7 +117,7 @@ func (s *Service) undoWorkspace(r store.Run) (*workspace.Workspace, error) {
 	if err := workspace.CheckRoot(r.Workdir, s.cfg.Home); err != nil {
 		return nil, invalid("%v", err)
 	}
-	list, err := s.cfg.Store.ListAttachments(context.Background(), r.ProjectID)
+	list, err := s.cfg.Store.ListAttachments(context.Background(), r.ChatID)
 	if err != nil {
 		return nil, err
 	}

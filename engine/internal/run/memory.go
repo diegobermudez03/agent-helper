@@ -52,7 +52,7 @@ func (d *driver) memoryReminder(acts []store.Action) (string, error) {
 		more = fmt.Sprintf(" and %d more", len(files)-reminderFiles)
 		files = files[:reminderFiles]
 	}
-	return fmt.Sprintf("Before the task closes: it changed files (%s%s) and your final answer has no project memory. Reply with only a @memory block (between two lines of four tildes, @memory as the first line) with the project memory sections that changed (## Goal, ## State, ## Decisions, ## Next steps; the engine keeps the others); your final answer is kept. If nothing is worth keeping, send the @memory block empty.",
+	return fmt.Sprintf("Before the task closes: it changed files (%s%s) and your final answer has no memory. Reply with only a @memory block (between two lines of four tildes, @memory as the first line) with the memory sections that changed (## Goal, ## State, ## Decisions, ## Next steps; the engine keeps the others); your final answer is kept. If nothing is worth keeping, send the @memory block empty.",
 		strings.Join(files, ", "), more), nil
 }
 

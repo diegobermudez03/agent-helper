@@ -143,13 +143,13 @@ func (h *harness) must(method string, params, out any) {
 	}
 }
 
-func (h *harness) chat(provider string) (api.Project, api.Chat) {
+// chat crea un chat con la carpeta de prueba. Devuelve su detalle y su
+// resumen (el mismo chat), como antes devolvía proyecto y chat.
+func (h *harness) chat(provider string) (api.ChatDetail, api.Chat) {
 	h.t.Helper()
-	var p api.Project
-	h.must(api.MethodProjectsAdd, api.AddProjectParams{Root: h.project}, &p)
-	var c api.Chat
-	h.must(api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "chat " + provider, Provider: provider}, &c)
-	return p, c
+	var d api.ChatDetail
+	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: h.project, Title: "chat " + provider, Provider: provider}, &d)
+	return d, d.Chat
 }
 
 func (h *harness) startRun(chatID, goal string) api.Run {
@@ -227,8 +227,12 @@ func TestApproveAndSwitchChatsDoesNotRedirect(t *testing.T) {
 		t.Fatalf("second run in busy chat: %v", err)
 	}
 	var chats api.ChatsResult
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: chatA.ProjectID}, &chats)
-	if len(chats.Chats) != 2 || chats.Chats[0].ActiveRunID != runA.ID || chats.Chats[0].ActiveRunState != api.RunAwaitingApproval || chats.Chats[1].ActiveRunID != "" {
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
+	byID := map[string]api.Chat{}
+	for _, c := range chats.Chats {
+		byID[c.ID] = c
+	}
+	if a, b := byID[chatA.ID], byID[chatB.ID]; len(chats.Chats) != 2 || a.ActiveRunID != runA.ID || a.ActiveRunState != api.RunAwaitingApproval || b.ActiveRunID != "" {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
 
@@ -366,15 +370,19 @@ func TestValidationErrors(t *testing.T) {
 		params any
 		want   string
 	}{
-		{api.MethodProjectsAdd, api.AddProjectParams{Root: "relativo"}, api.CodeInvalid},
-		{api.MethodProjectsAdd, api.AddProjectParams{Root: filepath.Join(h.project, "main.go")}, api.CodeInvalid},
-		{api.MethodProjectsAdd, api.AddProjectParams{Root: "/"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "x", Provider: "gpt"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "x", Provider: "script:../final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "x", Provider: "script:noexiste"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: " ", Provider: "script:final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{ProjectID: "prj_x", Title: "x", Provider: "script:final"}, api.CodeNotFound},
-		{api.MethodChatsList, api.ChatsParams{ProjectID: "prj_x"}, api.CodeNotFound},
+		{api.MethodChatsCreate, api.CreateChatParams{Workdir: "relativo", Title: "x", Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Workdir: filepath.Join(h.project, "main.go"), Title: "x", Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Workdir: "/", Title: "x", Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "gpt"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:../final"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:noexiste"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Title: " ", Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:final", PermissionMode: "nunca"}, api.CodeInvalid},
+		{api.MethodChatsGet, api.ChatParams{ChatID: "chat_x"}, api.CodeNotFound},
+		{api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, Workdir: ptr("relativo")}, api.CodeInvalid},
+		{api.MethodChatsRename, api.RenameChatParams{ChatID: p.ID, Title: " "}, api.CodeInvalid},
+		{api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: ptr("")}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x"}, api.CodeInvalid},
 		{api.MethodRunsStart, api.StartRunParams{ChatID: "chat_x", Goal: "x"}, api.CodeNotFound},
 		{api.MethodRunsGet, api.RunParams{RunID: "run_x"}, api.CodeNotFound},
 		{api.MethodRunsGet, json.RawMessage(`{"run_id":1}`), api.CodeInvalid},
@@ -383,11 +391,6 @@ func TestValidationErrors(t *testing.T) {
 		if err := h.call(tc.method, tc.params, nil); code(err) != tc.want {
 			t.Errorf("%s %v: err %v, want code %s", tc.method, tc.params, err, tc.want)
 		}
-	}
-	var again api.Project
-	h.must(api.MethodProjectsAdd, api.AddProjectParams{Root: h.project + "/"}, &again)
-	if again.ID != p.ID {
-		t.Fatalf("adding the same folder made another project: %+v vs %+v", again, p)
 	}
 	var prov api.ProvidersResult
 	h.must(api.MethodProvidersList, nil, &prov)

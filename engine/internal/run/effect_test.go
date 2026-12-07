@@ -160,7 +160,7 @@ func TestEffectPermissionModes(t *testing.T) {
 func (h *harness) crashedStart(point string) store.Run {
 	h.t.Helper()
 	h.crashAt(point, 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ProjectID: h.project.ID, ChatID: h.chat.ID, Goal: "g"}); err == nil ||
+	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil ||
 		!strings.Contains(err.Error(), "simulated crash") {
 		h.t.Fatalf("err %v", err)
 	}

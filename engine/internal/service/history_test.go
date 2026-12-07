@@ -9,17 +9,17 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/api"
 )
 
-// El mismo proyecto usado desde dos chats con proveedores distintos: el
-// historial junta las ejecuciones de ambos y una tarea nueva en otro chat
-// puede empezar con el resumen de lo hecho (TASK-016).
-func TestProjectHistoryAcrossChats(t *testing.T) {
+// El historial de un chat junta sus tareas de todas las conversaciones, y una
+// tarea en una conversación nueva puede empezar con el resumen de lo hecho
+// (TASK-016, TASK-068).
+func TestChatHistory(t *testing.T) {
 	h := newHarness(t, 0)
-	p, c1 := h.chat("script:patch")
+	p, c := h.chat("assisted:chatgpt")
+	patch := `{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"notes.txt","base_version":"new","content":"hola\n"}}]}`
 
 	// Sin ejecuciones anteriores, with_summary no añade nada.
-	_, c0 := h.chat("assisted:chatgpt")
 	var r0 api.Run
-	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c0.ID, Goal: "primera", WithSummary: true}, &r0)
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "primera", WithSummary: true}, &r0)
 	d0 := h.waitState(r0.ID, api.RunAwaitingReply)
 	if d0.Run.WithSummary || strings.Contains(d0.Run.PendingPrompt, "Context from earlier work") {
 		t.Fatalf("summary without earlier runs:\n%s", d0.Run.PendingPrompt)
@@ -27,15 +27,14 @@ func TestProjectHistoryAcrossChats(t *testing.T) {
 	h.must(api.MethodRunsCancel, api.RunParams{RunID: r0.ID}, nil)
 	h.waitState(r0.ID, api.RunCancelled)
 
-	r1 := h.startRun(c1.ID, "crea notes.txt")
-	act := awaitingAction(t, h.waitState(r1.ID, api.RunAwaitingApproval))
-	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r1.ID, ActionID: act.ID, Approve: true}, nil)
-	h.waitState(r1.ID, api.RunCompleted)
+	r1 := h.startRun(c.ID, "crea notes.txt")
+	d := h.reply(h.waitState(r1.ID, api.RunAwaitingReply), patch, api.RunAwaitingApproval)
+	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r1.ID, ActionID: awaitingAction(t, d).ID, Approve: true}, nil)
+	h.reply(h.waitState(r1.ID, api.RunAwaitingReply), `{"type":"final","text":"Listo.","memory":"notes.txt creado"}`, api.RunCompleted)
 
-	// Otro chat, otro proveedor, mismo proyecto, con el resumen.
-	_, c2 := h.chat("assisted:gemini")
+	// Una conversación nueva del chat, con el resumen.
 	var r2 api.Run
-	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c2.ID, Goal: "sigue con notes.txt", WithSummary: true}, &r2)
+	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "sigue con notes.txt", WithSummary: true, FreshConversation: true}, &r2)
 	d2 := h.waitState(r2.ID, api.RunAwaitingReply)
 	prompt := d2.Run.PendingPrompt
 	task := strings.Index(prompt, "sigue con notes.txt")
@@ -48,18 +47,17 @@ func TestProjectHistoryAcrossChats(t *testing.T) {
 	}
 	h.reply(d2, `{"type":"final","text":"Nada más."}`, api.RunCompleted)
 
-	// Un cambio rechazado en un tercer chat.
+	// Un cambio rechazado.
 	if err := os.Remove(filepath.Join(h.project, "notes.txt")); err != nil {
 		t.Fatal(err)
 	}
-	_, c3 := h.chat("script:patch")
-	r3 := h.startRun(c3.ID, "crea notes.txt otra vez")
-	act = awaitingAction(t, h.waitState(r3.ID, api.RunAwaitingApproval))
-	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r3.ID, ActionID: act.ID, Approve: false}, nil)
-	h.waitState(r3.ID, api.RunCompleted)
+	r3 := h.startRun(c.ID, "crea notes.txt otra vez")
+	d = h.reply(h.waitState(r3.ID, api.RunAwaitingReply), patch, api.RunAwaitingApproval)
+	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r3.ID, ActionID: awaitingAction(t, d).ID, Approve: false}, nil)
+	h.reply(h.waitState(r3.ID, api.RunAwaitingReply), `{"type":"final","text":"Vale."}`, api.RunCompleted)
 
 	var hist api.HistoryResult
-	h.must(api.MethodProjectsHistory, api.HistoryParams{ProjectID: p.ID}, &hist)
+	h.must(api.MethodChatsHistory, api.HistoryParams{ChatID: p.ID}, &hist)
 	if hist.Total != 4 || len(hist.Runs) != 4 {
 		t.Fatalf("history = %+v", hist)
 	}
@@ -67,10 +65,10 @@ func TestProjectHistoryAcrossChats(t *testing.T) {
 	if got[0].ID != r3.ID || got[1].ID != r2.ID || got[2].ID != r1.ID || got[3].ID != r0.ID {
 		t.Fatalf("order: %s %s %s %s", got[0].ID, got[1].ID, got[2].ID, got[3].ID)
 	}
-	if got[2].Provider != "script:patch" || got[2].ChatID != c1.ID || got[2].ChangesApplied != 1 || got[2].ChangesDenied != 0 || got[2].Actions != 2 {
+	if got[2].Provider != "assisted:chatgpt" || got[2].ChatID != c.ID || got[2].ChangesApplied != 1 || got[2].ChangesDenied != 0 || got[2].Actions != 1 {
 		t.Fatalf("first task: %+v", got[2])
 	}
-	if got[1].Provider != "assisted:gemini" || got[1].ChatTitle != "chat assisted:gemini" || !got[1].WithSummary || got[1].State != api.RunCompleted {
+	if got[1].ChatTitle != "chat assisted:chatgpt" || !got[1].WithSummary || got[1].State != api.RunCompleted {
 		t.Fatalf("second task: %+v", got[1])
 	}
 	if got[0].ChangesApplied != 0 || got[0].ChangesDenied != 1 {
@@ -80,14 +78,14 @@ func TestProjectHistoryAcrossChats(t *testing.T) {
 		t.Fatalf("cancelled task: %+v", got[3])
 	}
 
-	h.must(api.MethodProjectsHistory, api.HistoryParams{ProjectID: p.ID, Limit: 1}, &hist)
+	h.must(api.MethodChatsHistory, api.HistoryParams{ChatID: p.ID, Limit: 1}, &hist)
 	if hist.Total != 4 || len(hist.Runs) != 1 || hist.Runs[0].ID != r3.ID {
 		t.Fatalf("limited history = %+v", hist)
 	}
-	if err := h.call(api.MethodProjectsHistory, api.HistoryParams{ProjectID: "prj_x"}, nil); code(err) != api.CodeNotFound {
-		t.Fatalf("unknown project: %v", err)
+	if err := h.call(api.MethodChatsHistory, api.HistoryParams{ChatID: "chat_x"}, nil); code(err) != api.CodeNotFound {
+		t.Fatalf("unknown chat: %v", err)
 	}
-	if err := h.call(api.MethodProjectsHistory, api.HistoryParams{ProjectID: p.ID, Limit: -1}, nil); code(err) != api.CodeInvalid {
+	if err := h.call(api.MethodChatsHistory, api.HistoryParams{ChatID: p.ID, Limit: -1}, nil); code(err) != api.CodeInvalid {
 		t.Fatalf("negative limit: %v", err)
 	}
 }

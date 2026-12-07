@@ -13,7 +13,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
 
-// Topes del resumen de proyecto: corto, porque se pega en un chat web.
+// Topes del resumen del chat: corto, porque se pega en un chat web.
 const (
 	summaryRuns       = 10
 	summaryGoalBytes  = 300
@@ -21,36 +21,30 @@ const (
 	summaryFiles      = 20
 )
 
-// summary arma el resumen del trabajo hecho en un proyecto (todas sus
-// ejecuciones, de cualquier chat y proveedor), para empezar en otro chat sin
-// perder el contexto (ADR-0011). Solo usa lo que el motor registró: tareas,
+// summary arma el resumen del trabajo hecho en un chat (todas sus
+// ejecuciones, de cualquier conversación y proveedor), para seguir en otra
+// conversación sin perder el contexto (ADR-0011). Solo usa lo que el motor registró: tareas,
 // estado, respuesta final y archivos cambiados con apply_patch.
-func (s *Service) summary(ctx context.Context, p api.ProjectParams) (api.SummaryResult, error) {
-	text, _, err := s.summaryText(ctx, p.ProjectID)
-	return api.SummaryResult{Text: text}, err
-}
-
-// summaryText arma el resumen y dice si trae algo útil: la memoria del
-// proyecto o ejecuciones anteriores.
-func (s *Service) summaryText(ctx context.Context, projectID string) (string, bool, error) {
-	pr, err := s.cfg.Store.GetProject(ctx, projectID)
+func (s *Service) summary(ctx context.Context, p api.ChatParams) (api.SummaryResult, error) {
+	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
 	if err != nil {
-		return "", false, err
+		return api.SummaryResult{}, err
 	}
-	return s.contextText(ctx, pr, true, true, "")
+	text, _, err := s.contextText(ctx, c, true, true, "")
+	return api.SummaryResult{Text: text}, err
 }
 
 // contextHeader abre el contexto de trabajo anterior (memoria y tareas).
 const contextHeader = "Context from earlier work"
 
 // contextText arma el contexto que acompaña al mensaje del usuario: la
-// memoria del proyecto (withMemory) y las tareas anteriores (withHistory).
+// memoria del chat (withMemory) y sus tareas anteriores (withHistory).
 // Dice si trae algo útil. exclude deja fuera una ejecución (la que pide el
 // contexto para un traspaso).
-func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory, withHistory bool, exclude string) (string, bool, error) {
+func (s *Service) contextText(ctx context.Context, c store.Chat, withMemory, withHistory bool, exclude string) (string, bool, error) {
 	var runs []store.Run
 	if withHistory {
-		all, err := s.cfg.Store.ProjectRuns(ctx, pr.ID)
+		all, err := s.cfg.Store.ListRuns(ctx, c.ID)
 		if err != nil {
 			return "", false, err
 		}
@@ -60,11 +54,11 @@ func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory,
 			}
 		}
 	}
-	withMemory = withMemory && pr.Memory != ""
+	withMemory = withMemory && c.Memory != ""
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s on project %q with the local engine (possibly with another assistant).\n", contextHeader, pr.Name)
+	fmt.Fprintf(&b, "%s in chat %q with the local engine (possibly with another assistant).\n", contextHeader, c.Title)
 	if withMemory {
-		fmt.Fprintf(&b, "Project memory:\n%s\n", pr.Memory)
+		fmt.Fprintf(&b, "Chat memory:\n%s\n", c.Memory)
 	}
 	if !withHistory {
 		return b.String(), withMemory, nil
@@ -74,7 +68,7 @@ func (s *Service) contextText(ctx context.Context, pr store.Project, withMemory,
 		return b.String(), withMemory, nil
 	}
 	if len(runs) > summaryRuns {
-		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first (project_history lists them all):\n", len(runs), summaryRuns)
+		fmt.Fprintf(&b, "%d earlier tasks; the last %d, oldest first (chat_history lists them all):\n", len(runs), summaryRuns)
 		runs = runs[len(runs)-summaryRuns:]
 	} else {
 		b.WriteString("Earlier tasks, oldest first:\n")

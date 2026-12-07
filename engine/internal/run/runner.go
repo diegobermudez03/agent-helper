@@ -39,7 +39,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -215,22 +214,21 @@ func New(cfg Config) *Runner {
 
 // StartRequest crea una ejecución.
 type StartRequest struct {
-	ProjectID string
-	ChatID    string
-	Goal      string
+	ChatID string
+	Goal   string
 	// Context acompaña al objetivo en el primer mensaje (p. ej. el resumen
-	// del trabajo anterior en el proyecto). Opcional.
+	// del trabajo anterior en el chat). Opcional.
 	Context string
 	Limits  Limits // los campos en cero toman DefaultLimits
-	// Workdir fija el directorio de trabajo. Vacío = el del proyecto, o la
-	// carpeta personal si el proyecto no tiene uno.
+	// Workdir fija el directorio de trabajo. Vacío = el del chat (ver
+	// Runner.ChatWorkdir).
 	Workdir string
 	// Intro: store.IntroFull (por defecto) o store.IntroShort, si el chat
 	// web ya recibió las instrucciones del protocolo en un ciclo anterior.
 	Intro string
 	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin tope).
 	MaxMessageBytes int
-	// MemoryBaseRev es la revisión de la memoria del proyecto entregada con
+	// MemoryBaseRev es la revisión de la memoria del chat entregada con
 	// el ciclo (en Context). nil = la revisión actual.
 	MemoryBaseRev *int64
 	// ConversationBudget es el tamaño de la conversación del proveedor con
@@ -282,11 +280,11 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 	raw, _ := json.Marshal(l)
 	workdir := req.Workdir
 	if workdir == "" {
-		p, err := r.cfg.Store.GetProject(ctx, req.ProjectID)
+		c, err := r.cfg.Store.GetChat(ctx, req.ChatID)
 		if err != nil {
 			return store.Run{}, err
 		}
-		if workdir, err = r.workdir(p); err != nil {
+		if workdir, err = r.ChatWorkdir(ctx, c); err != nil {
 			return store.Run{}, err
 		}
 	}
@@ -299,7 +297,7 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 	if req.MaxMessageBytes != 0 && req.MaxMessageBytes < MinMessageBytes {
 		return store.Run{}, fmt.Errorf("run: max message size %d is below %d", req.MaxMessageBytes, MinMessageBytes)
 	}
-	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ProjectID: req.ProjectID, ChatID: req.ChatID, Goal: req.Goal,
+	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ChatID: req.ChatID, Goal: req.Goal,
 		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
 		Intro: req.Intro, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
 		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider,
@@ -308,21 +306,6 @@ func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error
 		r.emit(Event{Kind: EventState, Run: run})
 	}
 	return run, err
-}
-
-// workdir es el directorio del proyecto, o la carpeta personal si no tiene.
-func (r *Runner) workdir(p store.Project) (string, error) {
-	if p.Workdir != "" {
-		return p.Workdir, nil
-	}
-	if r.cfg.Home != "" {
-		return r.cfg.Home, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("run: project %s has no folder and the home folder is unknown: %w", p.Name, err)
-	}
-	return home, nil
 }
 
 // Start crea la ejecución y la avanza (ver Resume).
@@ -375,9 +358,14 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 			return run, err
 		}
 	}
-	if !env.Tools.Has(ProjectHistoryTool) {
-		if err := env.Tools.Register(r.historyDef(run)); err != nil {
-			return run, err
+	for _, h := range []struct {
+		name   string
+		hidden bool
+	}{{HistoryTool, false}, {OldHistoryTool, true}} {
+		if !env.Tools.Has(h.name) {
+			if err := env.Tools.Register(r.historyDef(run, h.name, h.hidden)); err != nil {
+				return run, err
+			}
 		}
 	}
 	m := r.cfg.Model
@@ -1052,7 +1040,7 @@ func (d *driver) appendFinal(next *store.Run, st *store.Step, memory *string) er
 	expect := d.run.State
 	err := d.st.Update(d.bg, func(tx *store.Tx) error {
 		if memory != nil {
-			cur, rev, err := tx.ProjectMemory(d.bg, next.ProjectID)
+			cur, rev, err := tx.ChatMemory(d.bg, next.ChatID)
 			if err != nil {
 				return err
 			}
@@ -1064,7 +1052,7 @@ func (d *driver) appendFinal(next *store.Run, st *store.Step, memory *string) er
 					next.MemoryProposal = u.Text
 				}
 			case u.Text != cur:
-				saved, err := tx.SetMemory(d.bg, next.ProjectID, u.Text, rev)
+				saved, err := tx.SetMemory(d.bg, next.ChatID, u.Text, rev)
 				if err != nil {
 					return err
 				}
@@ -1348,7 +1336,11 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 // modo de permisos (ADR-0021) y las reglas de confianza de los comandos
 // (TASK-053). how dice qué la aprobó sola: el modo o "rule".
 func (d *driver) needsUser(a *store.Action, all []store.Action) (ask bool, how string, err error) {
-	project, err := d.st.GetProject(d.bg, d.run.ProjectID)
+	chat, err := d.st.GetChat(d.bg, d.run.ChatID)
+	if err != nil {
+		return false, "", err
+	}
+	mode, err := d.st.EffectivePermissionMode(d.bg, chat)
 	if err != nil {
 		return false, "", err
 	}
@@ -1358,8 +1350,8 @@ func (d *driver) needsUser(a *store.Action, all []store.Action) (ask bool, how s
 	if a.Guard != "" {
 		return true, "", nil
 	}
-	if !NeedsApproval(project.PermissionMode, d.classOf(a.Tool)) {
-		return false, string(project.PermissionMode), nil
+	if !NeedsApproval(mode, d.classOf(a.Tool)) {
+		return false, string(mode), nil
 	}
 	ok, err := d.applyRule(a)
 	if err != nil || !ok {

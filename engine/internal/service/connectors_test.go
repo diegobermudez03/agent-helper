@@ -202,7 +202,7 @@ func TestProposeConnectorGuardAndSecret(t *testing.T) {
 		{"type":"final","text":"Listo."}]`, bin, bin))
 	p, c := h.chat("script:p3")
 	mode := api.PermissionNoAsk
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: &mode}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
 	r := h.startRun(c.ID, "resume la factura")
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
 	a := d.Actions[1]

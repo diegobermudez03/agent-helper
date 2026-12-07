@@ -68,8 +68,8 @@ func (s *Store) Exchanges(ctx context.Context, runID string) ([]Exchange, error)
 // TaskMetrics son los números de una ejecución, sin textos: ni el pedido, ni
 // las respuestas, ni rutas.
 type TaskMetrics struct {
-	RunID     string
-	ProjectID string
+	RunID  string
+	ChatID string
 	// Transport es el proveedor actual del chat de la tarea: el sitio de la
 	// tarea cuando no hay mensajes registrados (modelos locales y tareas de
 	// antes de las métricas).
@@ -120,14 +120,14 @@ func (m TaskMetrics) Site() string {
 	return m.Transport
 }
 
-// Metrics devuelve las métricas de las ejecuciones (de un proyecto si
-// projectID no es vacío), de la más vieja a la más nueva.
-func (s *Store) Metrics(ctx context.Context, projectID string) ([]TaskMetrics, error) {
+// Metrics devuelve las métricas de las ejecuciones (de un chat si chatID no
+// es vacío), de la más vieja a la más nueva.
+func (s *Store) Metrics(ctx context.Context, chatID string) ([]TaskMetrics, error) {
 	where, args := "", []any{}
-	if projectID != "" {
-		where, args = ` WHERE r.project_id = ?`, []any{projectID}
+	if chatID != "" {
+		where, args = ` WHERE r.chat_id = ?`, []any{chatID}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.project_id, coalesce(c.transport, ''), r.paid_plan, r.state, r.reason, r.step_count, r.active_ms,
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.chat_id, coalesce(c.transport, ''), r.paid_plan, r.state, r.reason, r.step_count, r.active_ms,
 			r.created_at, r.finished_at
 		FROM runs r LEFT JOIN chats c ON c.id = r.chat_id`+where+` ORDER BY r.created_at, r.rowid`, args...)
 	if err != nil {
@@ -139,7 +139,7 @@ func (s *Store) Metrics(ctx context.Context, projectID string) ([]TaskMetrics, e
 		var m TaskMetrics
 		var created int64
 		var finished *int64
-		if err := rows.Scan(&m.RunID, &m.ProjectID, &m.Transport, &m.Paid, &m.State, &m.Reason, &m.Steps, &m.ActiveMs, &created, &finished); err != nil {
+		if err := rows.Scan(&m.RunID, &m.ChatID, &m.Transport, &m.Paid, &m.State, &m.Reason, &m.Steps, &m.ActiveMs, &created, &finished); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -159,8 +159,8 @@ func (s *Store) Metrics(ctx context.Context, projectID string) ([]TaskMetrics, e
 		return out, nil
 	}
 	scope := ""
-	if projectID != "" {
-		scope = ` WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)`
+	if chatID != "" {
+		scope = ` WHERE run_id IN (SELECT id FROM runs WHERE chat_id = ?)`
 	}
 	each := func(q string, scan func(m *TaskMetrics, rows interface{ Scan(...any) error }) error) error {
 		rows, err := s.db.QueryContext(ctx, q, args...)

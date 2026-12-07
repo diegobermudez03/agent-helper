@@ -51,31 +51,7 @@ func CanTransition(from, to RunState) bool {
 	return slices.Contains(runTransitions[from], to)
 }
 
-// Project es un proyecto: nombre, memoria e historial (sus chats y
-// ejecuciones). Workdir es el directorio de trabajo con el que empiezan sus
-// ejecuciones; vacío significa la carpeta personal del usuario. Cambiarlo no
-// cambia el proyecto (ADR-0016).
-type Project struct {
-	ID      string
-	Name    string
-	Workdir string
-	// Memory es texto libre que mantiene la IA y que el usuario puede
-	// editar. MemoryRev sube en cada cambio (0 = nunca se escribió).
-	Memory          string
-	MemoryRev       int64
-	MemoryUpdatedAt time.Time // cero si nunca se escribió
-	// MemorySectionTimes es cuándo cambió cada sección de la memoria
-	// (memsec.Names); falta la de una sección que no cambió desde
-	// TASK-058.
-	MemorySectionTimes map[string]time.Time
-	// PermissionMode decide qué acciones de sus ejecuciones se aprueban solas
-	// (ADR-0021). Se lee en cada propuesta: cambiarlo vale para las acciones
-	// que vengan, también en una ejecución en curso.
-	PermissionMode PermissionMode
-	CreatedAt      time.Time
-}
-
-// PermissionMode es el modo de permisos de un proyecto (ADR-0021).
+// PermissionMode es el modo de permisos de un chat o el global (ADR-0021).
 type PermissionMode string
 
 const (
@@ -92,33 +68,64 @@ func (m PermissionMode) Valid() bool {
 	return m == PermissionAsk || m == PermissionAcceptEdits || m == PermissionNoAsk
 }
 
-// Chat es una conversación dentro de un proyecto (el chat lógico que ve el
-// usuario). En un chat web puede ocupar varias conversaciones del proveedor
+// Chat es la única unidad del producto (ADR-0043): una conversación del
+// usuario con su memoria, su carpeta, sus adjuntos, sus reglas y su modo de
+// permisos. En un chat web puede ocupar varias conversaciones del proveedor
 // seguidas (ADR-0023): Conversation es el número de la actual y
 // ConversationBytes el texto enviado y recibido en ella.
 type Chat struct {
-	ID                string
-	ProjectID         string
-	Title             string
-	Transport         string
+	ID          string
+	Title       string
+	TitleSource TitleSource
+	Transport   string
+	// Workdir es la carpeta de trabajo: "" = aún no tiene (el motor crea
+	// la suya al empezar la primera tarea, ChatFolder), WorkdirHome = la
+	// carpeta personal, o una ruta absoluta.
+	Workdir string
+	// OwnWorkdir es la carpeta propia que el motor creó para el chat ("" si
+	// aún no la creó). Store.ResetChatWorkdir vuelve a ella.
+	OwnWorkdir string
+	// Memory es texto libre que mantiene la IA y que el usuario puede
+	// editar. MemoryRev sube en cada cambio (0 = nunca se escribió).
+	Memory          string
+	MemoryRev       int64
+	MemoryUpdatedAt time.Time // cero si nunca se escribió
+	// MemorySectionTimes es cuándo cambió cada sección de la memoria
+	// (memsec.Names); falta la de una sección que no cambió desde
+	// TASK-058.
+	MemorySectionTimes map[string]time.Time
+	// PermissionMode es el modo propio del chat (ADR-0021); vacío = el
+	// global (Store.GlobalPermissionMode). Se lee en cada propuesta.
+	PermissionMode    PermissionMode
 	Conversation      int
 	ConversationBytes int
 	CreatedAt         time.Time
 }
 
-// Run es una ejecución. ProjectID, ChatID, Goal, Limits, Context y Workdir no
-// cambian después de crearla (la base lo impone con un trigger).
+// WorkdirHome es el valor de Chat.Workdir para la carpeta personal.
+const WorkdirHome = "~"
+
+// TitleSource dice quién puso el nombre de un chat.
+type TitleSource string
+
+const (
+	TitleUser         TitleSource = "user"
+	TitleAI           TitleSource = "ai"
+	TitleFirstMessage TitleSource = "first_message"
+)
+
+// Run es una ejecución. ChatID, Goal, Limits, Context y Workdir no cambian
+// después de crearla (la base lo impone con un trigger).
 type Run struct {
-	ID        string
-	ProjectID string
-	ChatID    string
-	Goal      string
-	Limits    string // JSON, lo interpreta el paquete run
-	// Context es el resumen del trabajo anterior en el proyecto que acompaña
+	ID     string
+	ChatID string
+	Goal   string
+	Limits string // JSON, lo interpreta el paquete run
+	// Context es el resumen del trabajo anterior en el chat que acompaña
 	// al objetivo en el primer mensaje (vacío si no se pidió).
 	Context string
 	// Workdir es la ruta absoluta del directorio de trabajo, fijada al crear
-	// la ejecución a partir del proyecto.
+	// la ejecución a partir del chat.
 	Workdir   string
 	State     RunState
 	Reason    string
@@ -137,7 +144,7 @@ type Run struct {
 	Intro string
 	// MaxMessageBytes es el tope de cada mensaje al chat web (0 = sin tope).
 	MaxMessageBytes int
-	// MemoryBaseRev es la revisión de la memoria del proyecto que vio el
+	// MemoryBaseRev es la revisión de la memoria del chat que vio el
 	// ciclo; MemorySavedRev la que guardó (0 = ninguna); MemoryProposal la
 	// memoria que propuso la IA y no se guardó porque cambió entretanto.
 	MemoryBaseRev  int64
@@ -212,106 +219,142 @@ type RunEvent struct {
 	Reason string
 }
 
-// CreateProject crea un proyecto. workdir vacío = carpeta personal.
-func (s *Store) CreateProject(ctx context.Context, name, workdir string) (Project, error) {
-	if name == "" {
-		return Project{}, errors.New("store: project needs a name")
-	}
-	p := Project{ID: NewID("prj"), Name: name, Workdir: workdir, PermissionMode: PermissionAsk, CreatedAt: time.UnixMilli(s.ms())}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, created_at) VALUES (?, ?, ?, ?)`,
-		p.ID, p.Name, p.Workdir, p.CreatedAt.UnixMilli())
-	return p, err
+// NewChat son los datos con los que se crea un chat. Workdir: ver
+// Chat.Workdir; PermissionMode vacío = el global.
+type NewChat struct {
+	Title          string
+	TitleSource    TitleSource
+	Transport      string
+	Workdir        string
+	PermissionMode PermissionMode
 }
 
-// EnsureProject devuelve el proyecto más antiguo cuyo directorio es workdir,
-// creándolo con ese nombre si no hay ninguno. Lo usan los clientes que aún
-// identifican el proyecto por su carpeta (projects.add, agentd run).
-func (s *Store) EnsureProject(ctx context.Context, name, workdir string) (Project, error) {
-	if workdir == "" {
-		return Project{}, errors.New("store: EnsureProject needs a folder")
+// CreateChat crea un chat.
+func (s *Store) CreateChat(ctx context.Context, n NewChat) (Chat, error) {
+	if n.Title == "" {
+		return Chat{}, errors.New("store: chat needs a title")
 	}
-	p, err := s.projectWhere(ctx, `workdir = ? ORDER BY created_at, rowid LIMIT 1`, workdir)
-	if err == nil || !errors.Is(err, ErrNotFound) {
-		return p, err
+	if n.TitleSource == "" {
+		n.TitleSource = TitleUser
 	}
-	return s.CreateProject(ctx, name, workdir)
+	if n.PermissionMode != "" && !n.PermissionMode.Valid() {
+		return Chat{}, fmt.Errorf("store: unknown permission mode %q", n.PermissionMode)
+	}
+	c := Chat{ID: NewID("chat"), Title: n.Title, TitleSource: n.TitleSource, Transport: n.Transport, Workdir: n.Workdir,
+		PermissionMode: n.PermissionMode, Conversation: 1, CreatedAt: time.UnixMilli(s.ms())}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO chats (id, title, title_source, transport, workdir, permission_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Title, c.TitleSource, c.Transport, c.Workdir, c.PermissionMode, c.CreatedAt.UnixMilli())
+	return c, err
 }
 
-// GetProject busca un proyecto por id.
-func (s *Store) GetProject(ctx context.Context, id string) (Project, error) {
-	p, err := s.projectWhere(ctx, `id = ?`, id)
-	if errors.Is(err, ErrNotFound) {
-		return Project{}, fmt.Errorf("project %s: %w", id, ErrNotFound)
+// GetChat busca un chat por id.
+func (s *Store) GetChat(ctx context.Context, id string) (Chat, error) {
+	c, err := scanChat(s.db.QueryRowContext(ctx, `SELECT `+chatCols+` FROM chats WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Chat{}, fmt.Errorf("chat %s: %w", id, ErrNotFound)
 	}
-	return p, err
+	return c, err
 }
 
-const projectCols = `id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at, memory_section_times`
+const chatCols = `id, title, title_source, transport, workdir, own_workdir, memory, memory_rev, memory_updated_at, memory_section_times,
+	permission_mode, conversation, conversation_bytes, created_at`
 
-func scanProject(row interface{ Scan(...any) error }) (Project, error) {
-	var p Project
+func scanChat(row interface{ Scan(...any) error }, extra ...any) (Chat, error) {
+	var c Chat
 	var created int64
 	var memAt sql.NullInt64
 	var times string
-	if err := row.Scan(&p.ID, &p.Name, &p.Workdir, &p.Memory, &p.MemoryRev, &memAt, &p.PermissionMode, &created, &times); err != nil {
-		return Project{}, err
+	dest := append([]any{&c.ID, &c.Title, &c.TitleSource, &c.Transport, &c.Workdir, &c.OwnWorkdir, &c.Memory, &c.MemoryRev, &memAt, &times,
+		&c.PermissionMode, &c.Conversation, &c.ConversationBytes, &created}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return Chat{}, err
 	}
-	p.CreatedAt = time.UnixMilli(created)
-	p.MemorySectionTimes = decodeSectionTimes(times)
+	c.CreatedAt = time.UnixMilli(created)
+	c.MemorySectionTimes = decodeSectionTimes(times)
 	if memAt.Valid {
-		p.MemoryUpdatedAt = time.UnixMilli(memAt.Int64)
+		c.MemoryUpdatedAt = time.UnixMilli(memAt.Int64)
 	}
-	return p, nil
+	return c, nil
 }
 
-func (s *Store) projectWhere(ctx context.Context, where string, args ...any) (Project, error) {
-	p, err := scanProject(s.db.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects WHERE `+where, args...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Project{}, ErrNotFound
+// RenameChat cambia el nombre de un chat y quién lo puso.
+func (s *Store) RenameChat(ctx context.Context, id, title string, source TitleSource) error {
+	if title == "" {
+		return errors.New("store: chat needs a title")
 	}
-	return p, err
+	return s.updateChat(ctx, id, `title = ?, title_source = ?`, title, source)
 }
 
-// RenameProject cambia el nombre de un proyecto.
-func (s *Store) RenameProject(ctx context.Context, id, name string) error {
-	if name == "" {
-		return errors.New("store: project needs a name")
+// SetChatWorkdir cambia la carpeta de las tareas nuevas del chat (ver
+// Chat.Workdir). Las tareas ya creadas conservan la suya.
+func (s *Store) SetChatWorkdir(ctx context.Context, id, workdir string) error {
+	return s.updateChat(ctx, id, `workdir = ?`, workdir)
+}
+
+// ResetChatWorkdir devuelve el chat a su carpeta propia (OwnWorkdir), o a
+// ninguna si el motor aún no la creó: la crea la siguiente tarea.
+func (s *Store) ResetChatWorkdir(ctx context.Context, id string) error {
+	return s.updateChat(ctx, id, `workdir = own_workdir`)
+}
+
+// ClaimChatWorkdir fija la carpeta propia de un chat que aún no tiene
+// carpeta. Devuelve false (sin error) si otro la fijó antes.
+func (s *Store) ClaimChatWorkdir(ctx context.Context, id, workdir string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE chats SET workdir = ?, own_workdir = ? WHERE id = ? AND workdir = ''`, workdir, workdir, id)
+	if err != nil {
+		return false, err
 	}
-	return s.updateProject(ctx, id, `name = ?`, name)
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
-// SetProjectWorkdir cambia el directorio de las ejecuciones nuevas del
-// proyecto (vacío = carpeta personal). Las ejecuciones ya creadas conservan
-// el suyo.
-func (s *Store) SetProjectWorkdir(ctx context.Context, id, workdir string) error {
-	return s.updateProject(ctx, id, `workdir = ?`, workdir)
-}
-
-// SetPermissionMode cambia el modo de permisos del proyecto. Vale desde la
-// siguiente acción que proponga cualquiera de sus ejecuciones; las que ya
-// esperan aprobación siguen esperando.
-func (s *Store) SetPermissionMode(ctx context.Context, id string, mode PermissionMode) error {
-	if !mode.Valid() {
+// SetChatPermissionMode cambia el modo de permisos propio del chat (vacío =
+// el global). Vale desde la siguiente acción que proponga cualquiera de sus
+// ejecuciones; las que ya esperan aprobación siguen esperando.
+func (s *Store) SetChatPermissionMode(ctx context.Context, id string, mode PermissionMode) error {
+	if mode != "" && !mode.Valid() {
 		return fmt.Errorf("store: unknown permission mode %q", mode)
 	}
-	return s.updateProject(ctx, id, `permission_mode = ?`, string(mode))
+	return s.updateChat(ctx, id, `permission_mode = ?`, string(mode))
 }
 
-func (s *Store) updateProject(ctx context.Context, id, set string, val any) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE projects SET `+set+` WHERE id = ?`, val, id)
+func (s *Store) updateChat(ctx context.Context, id, set string, vals ...any) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE chats SET `+set+` WHERE id = ?`, append(vals, id)...)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("project %s: %w", id, ErrNotFound)
+		return fmt.Errorf("chat %s: %w", id, ErrNotFound)
 	}
 	return nil
 }
 
-// ErrMemoryChanged: la memoria cambió desde la revisión que leyó el llamador.
-var ErrMemoryChanged = errors.New("project memory changed since it was read")
+// DeleteChat borra un chat con todas sus tareas, adjuntos y reglas (no toca
+// su carpeta).
+func (s *Store) DeleteChat(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM chats WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("chat %s: %w", id, ErrNotFound)
+	}
+	return nil
+}
 
-// SetMemory reemplaza la memoria del proyecto si su revisión sigue siendo
+// EffectivePermissionMode es el modo con el que se deciden las acciones del
+// chat: el suyo o, si no tiene, el global.
+func (s *Store) EffectivePermissionMode(ctx context.Context, c Chat) (PermissionMode, error) {
+	if c.PermissionMode != "" {
+		return c.PermissionMode, nil
+	}
+	return s.GlobalPermissionMode(ctx)
+}
+
+// ErrMemoryChanged: la memoria cambió desde la revisión que leyó el llamador.
+var ErrMemoryChanged = errors.New("chat memory changed since it was read")
+
+// SetMemory reemplaza la memoria del chat si su revisión sigue siendo
 // baseRev (compare-and-swap), y devuelve la revisión nueva. Si no, falla con
 // ErrMemoryChanged y no escribe: quien edita a mano no pisa lo que la IA
 // guardó entretanto, ni al revés.
@@ -325,14 +368,14 @@ func (s *Store) SetMemory(ctx context.Context, id, memory string, baseRev int64)
 	return rev, err
 }
 
-// ProjectMemory lee la memoria del proyecto y su revisión dentro de la
+// ChatMemory lee la memoria del chat y su revisión dentro de la
 // transacción.
-func (tx *Tx) ProjectMemory(ctx context.Context, id string) (string, int64, error) {
+func (tx *Tx) ChatMemory(ctx context.Context, id string) (string, int64, error) {
 	var mem string
 	var rev int64
-	err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_rev FROM projects WHERE id = ?`, id).Scan(&mem, &rev)
+	err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_rev FROM chats WHERE id = ?`, id).Scan(&mem, &rev)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, fmt.Errorf("project %s: %w", id, ErrNotFound)
+		return "", 0, fmt.Errorf("chat %s: %w", id, ErrNotFound)
 	}
 	return mem, rev, err
 }
@@ -341,9 +384,9 @@ func (tx *Tx) ProjectMemory(ctx context.Context, id string) (string, int64, erro
 // ErrMemoryChanged no escribió nada.
 func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (int64, error) {
 	var rev int64
-	err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, id).Scan(&rev)
+	err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM chats WHERE id = ?`, id).Scan(&rev)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("project %s: %w", id, ErrNotFound)
+		return 0, fmt.Errorf("chat %s: %w", id, ErrNotFound)
 	}
 	if err != nil {
 		return 0, err
@@ -352,12 +395,12 @@ func (tx *Tx) SetMemory(ctx context.Context, id, memory string, baseRev int64) (
 		return 0, fmt.Errorf("%w (revision %d, expected %d)", ErrMemoryChanged, rev, baseRev)
 	}
 	var old, times string
-	if err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_section_times FROM projects WHERE id = ?`, id).Scan(&old, &times); err != nil {
+	if err := tx.q.QueryRowContext(ctx, `SELECT memory, memory_section_times FROM chats WHERE id = ?`, id).Scan(&old, &times); err != nil {
 		return 0, err
 	}
 	now := tx.s.ms()
 	rev++
-	_, err = tx.q.ExecContext(ctx, `UPDATE projects SET memory = ?, memory_rev = ?, memory_updated_at = ?, memory_section_times = ? WHERE id = ?`,
+	_, err = tx.q.ExecContext(ctx, `UPDATE chats SET memory = ?, memory_rev = ?, memory_updated_at = ?, memory_section_times = ? WHERE id = ?`,
 		memory, rev, now, touchSections(times, old, memory, now), id)
 	return rev, err
 }
@@ -395,44 +438,19 @@ func encodeSectionTimes(m map[string]time.Time) string {
 	return string(b)
 }
 
-// CreateChat crea una conversación en el proyecto.
-func (s *Store) CreateChat(ctx context.Context, projectID, title, transport string) (Chat, error) {
-	c := Chat{ID: NewID("chat"), ProjectID: projectID, Title: title, Transport: transport, Conversation: 1, CreatedAt: time.UnixMilli(s.ms())}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chats (id, project_id, title, transport, created_at) VALUES (?, ?, ?, ?, ?)`,
-		c.ID, c.ProjectID, c.Title, c.Transport, c.CreatedAt.UnixMilli())
-	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
-		return Chat{}, fmt.Errorf("project %s: %w", projectID, ErrNotFound)
-	}
-	return c, err
-}
-
-// GetChat busca una conversación por id.
-func (s *Store) GetChat(ctx context.Context, id string) (Chat, error) {
-	var c Chat
-	var created int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, project_id, title, transport, conversation, conversation_bytes, created_at FROM chats WHERE id = ?`, id).
-		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &c.Conversation, &c.ConversationBytes, &created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Chat{}, fmt.Errorf("chat %s: %w", id, ErrNotFound)
-	}
-	c.CreatedAt = time.UnixMilli(created)
-	return c, err
-}
-
 // NewRun son los datos con los que se crea una ejecución.
 type NewRun struct {
-	ProjectID string
-	ChatID    string
-	Goal      string
-	Limits    string
-	Context   string
+	ChatID  string
+	Goal    string
+	Limits  string
+	Context string
 	// Workdir es la ruta absoluta (ya resuelta) donde trabaja la ejecución.
 	Workdir string
 	// Intro: IntroFull (por defecto) o IntroShort.
 	Intro           string
 	MaxMessageBytes int
 	// MemoryBaseRev es la revisión de la memoria que se entregó con el
-	// ciclo. nil = la revisión actual del proyecto.
+	// ciclo. nil = la revisión actual del chat.
 	MemoryBaseRev *int64
 	// ConversationBudget: ver Run.ConversationBudget.
 	ConversationBudget int
@@ -453,11 +471,11 @@ const (
 
 // CreateRun crea una ejecución en estado created. Falla con ErrChatBusy si la
 // conversación ya tiene una sin terminar, y con ErrNotFound si el chat no
-// pertenece al proyecto.
+// existe.
 func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 	now := s.ms()
 	r := Run{
-		ID: NewID("run"), ProjectID: n.ProjectID, ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
+		ID: NewID("run"), ChatID: n.ChatID, Goal: n.Goal, Limits: n.Limits, Context: n.Context,
 		Workdir: n.Workdir, State: RunCreated, Intro: n.Intro, MaxMessageBytes: n.MaxMessageBytes,
 		ConversationBudget: n.ConversationBudget, HandoffStep: -1, HandoffReason: n.HandoffReason, HandoffProvider: n.HandoffProvider, NotesStep: -1,
 		PaidPlan: n.PaidPlan, CreatedAt: time.UnixMilli(now), UpdatedAt: time.UnixMilli(now),
@@ -475,22 +493,21 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (Run, error) {
 		return Run{}, errors.New("store: negative message or conversation limit")
 	}
 	err := s.Update(ctx, func(tx *Tx) error {
-		var ok int
-		err := tx.q.QueryRowContext(ctx, `SELECT 1 FROM chats WHERE id = ? AND project_id = ?`, n.ChatID, n.ProjectID).Scan(&ok)
+		var rev int64
+		err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM chats WHERE id = ?`, n.ChatID).Scan(&rev)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("chat %s in project %s: %w", n.ChatID, n.ProjectID, ErrNotFound)
+			return fmt.Errorf("chat %s: %w", n.ChatID, ErrNotFound)
 		}
 		if err != nil {
 			return err
 		}
+		r.MemoryBaseRev = rev
 		if n.MemoryBaseRev != nil {
 			r.MemoryBaseRev = *n.MemoryBaseRev
-		} else if err := tx.q.QueryRowContext(ctx, `SELECT memory_rev FROM projects WHERE id = ?`, n.ProjectID).Scan(&r.MemoryBaseRev); err != nil {
-			return err
 		}
-		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, intro,
+		_, err = tx.q.ExecContext(ctx, `INSERT INTO runs (id, chat_id, goal, limits, context, workdir, state, intro,
 			max_message_bytes, memory_base_rev, conversation_budget, handoff_step, handoff_reason, handoff_provider, paid_plan, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ProjectID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.ChatID, r.Goal, r.Limits, r.Context, r.Workdir, r.State,
 			r.Intro, r.MaxMessageBytes, r.MemoryBaseRev, r.ConversationBudget, r.HandoffStep, r.HandoffReason, r.HandoffProvider, r.PaidPlan, now, now)
 		if isUniqueViolation(err) {
 			active, _ := tx.activeRun(ctx, n.ChatID)
@@ -519,7 +536,7 @@ func (s *Store) ActiveRun(ctx context.Context, chatID string) (string, error) {
 	return id, err
 }
 
-const runCols = `id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
+const runCols = `id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries, active_ms, final_text, pending_prompt, reply,
 	intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step, handoff_reason,
 	handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at`
 
@@ -527,7 +544,7 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var created, updated int64
 	var finished, undone sql.NullInt64
-	err := row.Scan(&r.ID, &r.ProjectID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
+	err := row.Scan(&r.ID, &r.ChatID, &r.Goal, &r.Limits, &r.Context, &r.Workdir, &r.State, &r.Reason, &r.StepCount,
 		&r.Retries, &r.ActiveMs, &r.FinalText, &r.PendingPrompt, &r.Reply,
 		&r.Intro, &r.MaxMessageBytes, &r.MemoryBaseRev, &r.MemorySavedRev, &r.MemoryProposal,
 		&r.ConversationBudget, &r.HandoffStep, &r.HandoffReason, &r.HandoffProvider, &r.NotesStep, &r.HandoffNotes, &undone, &r.UndoResult, &r.PaidPlan, &created, &updated, &finished)
@@ -789,73 +806,53 @@ func (s *Store) Events(ctx context.Context, runID string) ([]RunEvent, error) {
 	return out, rows.Err()
 }
 
-// ListProjects devuelve los proyectos por fecha de creación.
-func (s *Store) ListProjects(ctx context.Context) ([]Project, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+projectCols+` FROM projects ORDER BY created_at, rowid`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Project
-	for rows.Next() {
-		p, err := scanProject(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// ChatSummary es un chat con su ejecución sin terminar, si la tiene.
+// ChatSummary es un chat con su ejecución sin terminar, si la tiene, y su
+// última actividad (la última tarea creada o actualizada, o su creación).
 type ChatSummary struct {
 	Chat
 	ActiveRunID    string
 	ActiveRunState RunState
+	LastActivity   time.Time
+	Runs           int
 }
 
-// ListChats devuelve los chats de un proyecto por fecha de creación, cada uno
-// con su ejecución sin terminar (si hay).
-func (s *Store) ListChats(ctx context.Context, projectID string) ([]ChatSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.project_id, c.title, c.transport, c.conversation, c.conversation_bytes, c.created_at,
-			coalesce(r.id, ''), coalesce(r.state, '')
-		FROM chats c
-		LEFT JOIN runs r ON r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')
-		WHERE c.project_id = ? ORDER BY c.created_at, c.rowid`, projectID)
+// ListChats devuelve los chats, del de actividad más reciente al más viejo,
+// cada uno con su ejecución sin terminar (si hay). limit <= 0 = todos.
+func (s *Store) ListChats(ctx context.Context, limit int) ([]ChatSummary, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+prefixCols("c.", chatCols)+`,
+			coalesce((SELECT r.id FROM runs r WHERE r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')), ''),
+			coalesce((SELECT r.state FROM runs r WHERE r.chat_id = c.id AND r.state NOT IN ('completed','cancelled','failed')), ''),
+			max(c.created_at, coalesce((SELECT max(r.updated_at) FROM runs r WHERE r.chat_id = c.id), 0)) AS last,
+			(SELECT count(*) FROM runs r WHERE r.chat_id = c.id)
+		FROM chats c ORDER BY last DESC, c.rowid DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []ChatSummary
+	out := []ChatSummary{}
 	for rows.Next() {
 		var c ChatSummary
-		var created int64
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Transport, &c.Conversation, &c.ConversationBytes, &created, &c.ActiveRunID, &c.ActiveRunState); err != nil {
+		var last int64
+		chat, err := scanChat(rows, &c.ActiveRunID, &c.ActiveRunState, &last, &c.Runs)
+		if err != nil {
 			return nil, err
 		}
-		c.CreatedAt = time.UnixMilli(created)
+		c.Chat, c.LastActivity = chat, time.UnixMilli(last)
 		out = append(out, c)
 	}
 	return out, rows.Err()
 }
 
-// ProjectRuns devuelve las ejecuciones de un proyecto (de todos sus chats),
-// de la más vieja a la más nueva.
-func (s *Store) ProjectRuns(ctx context.Context, projectID string) ([]Run, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+runCols+` FROM runs WHERE project_id = ? ORDER BY created_at, rowid`, projectID)
-	if err != nil {
-		return nil, err
+// prefixCols antepone p a cada columna de la lista cols.
+func prefixCols(p, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, c := range parts {
+		parts[i] = p + strings.TrimSpace(c)
 	}
-	defer rows.Close()
-	var out []Run
-	for rows.Next() {
-		r, err := scanRun(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return strings.Join(parts, ", ")
 }
 
 // RunsInState devuelve las ejecuciones en alguno de los estados dados, de la
@@ -885,15 +882,15 @@ func (s *Store) RunsInState(ctx context.Context, states ...RunState) ([]Run, err
 	return out, rows.Err()
 }
 
-// Counts resume la base para el informe para soporte: cuántos proyectos y
-// chats hay y cuántas ejecuciones en cada estado.
-func (s *Store) Counts(ctx context.Context) (projects, chats int, runs map[RunState]int, err error) {
-	if err = s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM chats)`).Scan(&projects, &chats); err != nil {
-		return 0, 0, nil, err
+// Counts resume la base para el informe para soporte: cuántos chats hay y
+// cuántas ejecuciones en cada estado.
+func (s *Store) Counts(ctx context.Context) (chats int, runs map[RunState]int, err error) {
+	if err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM chats`).Scan(&chats); err != nil {
+		return 0, nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT state, count(*) FROM runs GROUP BY state`)
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, nil, err
 	}
 	defer rows.Close()
 	runs = map[RunState]int{}
@@ -901,11 +898,11 @@ func (s *Store) Counts(ctx context.Context) (projects, chats int, runs map[RunSt
 		var st RunState
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
-			return 0, 0, nil, err
+			return 0, nil, err
 		}
 		runs[st] = n
 	}
-	return projects, chats, runs, rows.Err()
+	return chats, runs, rows.Err()
 }
 
 // RecentGoals devuelve los pedidos de las últimas n ejecuciones (para que el

@@ -21,8 +21,10 @@ var ErrInvalid = errors.New("invalid request")
 
 // Alcances de una regla de confianza.
 const (
-	ScopeRun     = "run"     // hasta que termine la tarea
-	ScopeProject = "project" // siempre en el proyecto
+	ScopeRun  = "run"  // hasta que termine la tarea
+	ScopeChat = "chat" // siempre en el chat
+	// ScopeProject es el nombre de ScopeChat hasta TASK-068; se acepta igual.
+	ScopeProject = "project"
 )
 
 // DecideAll aprueba de una vez las acciones ids, que esperan aprobación en la
@@ -77,10 +79,13 @@ func (r *Runner) DecideAll(ctx context.Context, runID string, ids []string) erro
 // Trust guarda una regla de confianza con el comando de la acción actionID
 // (que espera aprobación) y aprueba las demás acciones de la ejecución que
 // esperan y coinciden con ella. La acción misma se decide aparte (Decide).
-// match es trust.Exact o trust.Prefix; scope, ScopeRun o ScopeProject.
+// match es trust.Exact o trust.Prefix; scope, ScopeRun o ScopeChat.
 func (r *Runner) Trust(ctx context.Context, runID, actionID, scope, match string) (store.TrustRule, error) {
-	if scope != ScopeRun && scope != ScopeProject {
-		return store.TrustRule{}, fmt.Errorf("%w: scope must be %q or %q", ErrInvalid, ScopeRun, ScopeProject)
+	if scope == ScopeProject {
+		scope = ScopeChat
+	}
+	if scope != ScopeRun && scope != ScopeChat {
+		return store.TrustRule{}, fmt.Errorf("%w: scope must be %q or %q", ErrInvalid, ScopeRun, ScopeChat)
 	}
 	run, a, err := r.actionFor(ctx, runID, actionID, store.RunAwaitingApproval, store.ActionAwaitingApproval)
 	if err != nil {
@@ -109,7 +114,7 @@ func (r *Runner) Trust(ctx context.Context, runID, actionID, scope, match string
 	if pattern == "" {
 		return store.TrustRule{}, fmt.Errorf("%w: this command does not admit a %s rule (%s)", ErrInvalid, match, opts.Why)
 	}
-	rule := store.TrustRule{ProjectID: run.ProjectID, Match: match, Command: pattern, Dir: plan.Dir, ShownDir: plan.ShownDir}
+	rule := store.TrustRule{ChatID: run.ChatID, Match: match, Command: pattern, Dir: plan.Dir, ShownDir: plan.ShownDir}
 	if scope == ScopeRun {
 		rule.RunID = runID
 	}
@@ -159,14 +164,14 @@ func ruleMatches(rule store.TrustRule, runID, dir, cmd string) bool {
 
 // setRule anota en el plan la regla que lo aprobó.
 func setRule(p *command.Plan, rule store.TrustRule) {
-	p.Rule, p.RuleMatch, p.RuleScope = rule.Command, rule.Match, ScopeProject
+	p.Rule, p.RuleMatch, p.RuleScope = rule.Command, rule.Match, ScopeChat
 	if rule.RunID != "" {
 		p.RuleScope = ScopeRun
 	}
 }
 
 // applyRule aprueba un comando que coincide con una regla de confianza del
-// proyecto (o de esta tarea) y anota la regla en su plan.
+// chat (o de esta tarea) y anota la regla en su plan.
 func (d *driver) applyRule(a *store.Action) (bool, error) {
 	if a.Tool != CommandTool {
 		return false, nil
@@ -175,7 +180,7 @@ func (d *driver) applyRule(a *store.Action) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	rules, err := d.st.TrustRules(d.bg, d.run.ProjectID)
+	rules, err := d.st.TrustRules(d.bg, d.run.ChatID)
 	if err != nil {
 		return false, err
 	}

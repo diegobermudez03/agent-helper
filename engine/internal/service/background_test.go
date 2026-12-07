@@ -53,7 +53,7 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 	h := newHarness(t, 0)
 	p, c := h.chat("assisted:chatgpt")
 	mode := api.PermissionNoAsk
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: &mode}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
 	r := h.startRun(c.ID, "levanta algo")
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 

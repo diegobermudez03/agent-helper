@@ -223,7 +223,7 @@ type Plan struct {
 	WaitSeconds int  `json:"wait_seconds,omitempty"`
 	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
 	// el comando o prefijo permitido, su tipo y su alcance ("run" o
-	// "project"). Vacío si no la hubo.
+	// "chat"; "project" en los planes de antes de TASK-068). Vacío si no la hubo.
 	Rule      string `json:"rule,omitempty"`
 	RuleMatch string `json:"rule_match,omitempty"`
 	RuleScope string `json:"rule_scope,omitempty"`

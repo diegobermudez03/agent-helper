@@ -37,7 +37,7 @@ func TestUndoTaskOverSocket(t *testing.T) {
 	}
 	p, c := h.chat("script:undo")
 	mode := string(store.PermissionNoAsk)
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: &mode}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
 	r := h.startRun(c.ID, "ordena")
 	h.waitState(r.ID, api.RunCompleted)
 	read := func(name string) string {
@@ -96,7 +96,7 @@ func TestUndoTaskOverSocket(t *testing.T) {
 	}
 	// La IA se entera en el resumen del proyecto.
 	var sum api.SummaryResult
-	h.must(api.MethodProjectsSummary, api.ProjectParams{ProjectID: p.ID}, &sum)
+	h.must(api.MethodChatsSummary, api.ChatParams{ChatID: p.ID}, &sum)
 	if !strings.Contains(sum.Text, run.UndoneNote) {
 		t.Fatalf("summary:\n%s", sum.Text)
 	}

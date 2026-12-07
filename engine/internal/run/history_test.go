@@ -10,10 +10,10 @@ import (
 )
 
 // finishedRun registra una tarea terminada en el chat, con su respuesta.
-func finishedRun(t *testing.T, st *store.Store, projectID, chatID, goal, answer string) store.Run {
+func finishedRun(t *testing.T, st *store.Store, chatID, goal, answer string) store.Run {
 	t.Helper()
 	ctx := context.Background()
-	r, err := st.CreateRun(ctx, store.NewRun{ProjectID: projectID, ChatID: chatID, Goal: goal, Limits: "{}", Workdir: "/tmp"})
+	r, err := st.CreateRun(ctx, store.NewRun{ChatID: chatID, Goal: goal, Limits: "{}", Workdir: "/tmp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,12 +28,13 @@ func finishedRun(t *testing.T, st *store.Store, projectID, chatID, goal, answer 
 	return r
 }
 
-// TASK-034: project_history da a la IA todas las tareas anteriores del
-// proyecto (no solo las 10 del contexto), de la más nueva a la más vieja y en
-// páginas, filtra por palabras, muestra una tarea entera con sus llamadas, no
-// lista la tarea en curso y nunca muestra otros proyectos. La IA la llama
-// como cualquier herramienta de lectura.
-func TestProjectHistory(t *testing.T) {
+// TASK-034: chat_history (project_history hasta TASK-068) da a la IA todas
+// las tareas anteriores del chat (no solo las 10 del contexto), de la más
+// nueva a la más vieja y en páginas, filtra por palabras, muestra una tarea
+// entera con sus llamadas, no lista la tarea en curso y nunca muestra otros
+// chats. La IA la llama como cualquier herramienta de lectura; el nombre
+// viejo sigue valiendo sin anunciarse.
+func TestChatHistory(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	h.write("a.go", "package a\n// TODO\n")
@@ -51,15 +52,14 @@ func TestProjectHistory(t *testing.T) {
 	h.want(run, store.RunCompleted, "")
 	// Tareas 2 a 13, sin llamadas.
 	for i := 2; i <= 13; i++ {
-		finishedRun(t, h.st, h.project.ID, h.chat.ID, fmt.Sprintf("tarea número %d", i), fmt.Sprintf("respuesta %d", i))
+		finishedRun(t, h.st, h.chat.ID, fmt.Sprintf("tarea número %d", i), fmt.Sprintf("respuesta %d", i))
 	}
-	// Otro proyecto con una tarea que no debe verse.
-	other, err := h.st.CreateProject(ctx, "otro", h.root)
+	// Otro chat con una tarea que no debe verse.
+	otherChat, err := h.st.CreateChat(ctx, store.NewChat{Title: "otro", Transport: "assisted:gemini", Workdir: h.root})
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherChat, _ := h.st.CreateChat(ctx, other.ID, "x", "assisted:gemini")
-	finishedRun(t, h.st, other.ID, otherChat.ID, "tarea secreta del otro proyecto", "secreto")
+	finishedRun(t, h.st, otherChat.ID, "tarea secreta del otro chat", "secreto")
 
 	// Tarea 14, en curso: pide el historial.
 	c.prompts = nil
@@ -67,20 +67,20 @@ func TestProjectHistory(t *testing.T) {
 	run = c.drive(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			if !strings.Contains(prompt, "- project_history {") {
-				t.Fatalf("el prompt no lista project_history:\n%s", prompt)
+			if !strings.Contains(prompt, "- chat_history {") || strings.Contains(prompt, "project_history") {
+				t.Fatalf("el prompt no lista chat_history (o anuncia el nombre viejo):\n%s", prompt)
 			}
-			return turn(tc("project_history", obj{}), tc("project_history", obj{"offset": 10}),
-				tc("project_history", obj{"query": "LOGIN a.go"}), tc("project_history", obj{"task": 1}),
-				tc("project_history", obj{"task": 14}), tc("project_history", obj{"task": 99}))
+			return turn(tc("chat_history", obj{}), tc("chat_history", obj{"offset": 10}),
+				tc("chat_history", obj{"query": "LOGIN a.go"}), tc("project_history", obj{"task": 1}),
+				tc("chat_history", obj{"task": 14}), tc("chat_history", obj{"task": 99}))
 		case 2:
 			res := resultsIn(t, prompt)
 			if len(res) != 6 {
 				t.Fatalf("resultados = %+v", res)
 			}
 			first, second, query, detail := res[0].Output, res[1].Output, res[2].Output, res[3].Output
-			for _, want := range []string{`Project "demo": 13 earlier tasks`, "Newest first, 1-10:", "#13 ", "Task: tarea número 13", "Answer: respuesta 13",
-				"#4 ", `More: project_history {"offset":10}.`, `One task in full: project_history {"task":<n>}.`} {
+			for _, want := range []string{`Chat "chat": 13 earlier tasks`, "Newest first, 1-10:", "#13 ", "Task: tarea número 13", "Answer: respuesta 13",
+				"#4 ", `More: chat_history {"offset":10}.`, `One task in full: chat_history {"task":<n>}.`} {
 				if !strings.Contains(first, want) {
 					t.Errorf("primera página sin %q:\n%s", want, first)
 				}
@@ -102,11 +102,11 @@ func TestProjectHistory(t *testing.T) {
 					t.Errorf("detalle sin %q:\n%s", want, detail)
 				}
 			}
-			if !strings.Contains(res[4].Error, "task 14 is the current task") || !strings.Contains(res[5].Error, "no task 99 in this project") {
+			if !strings.Contains(res[4].Error, "task 14 is the current task") || !strings.Contains(res[5].Error, "no task 99 in this chat") {
 				t.Errorf("errores: %+v / %+v", res[4], res[5])
 			}
 			if strings.Contains(prompt, "secret") {
-				t.Errorf("se ve otro proyecto:\n%s", prompt)
+				t.Errorf("se ve otro chat:\n%s", prompt)
 			}
 			return final("Antes se arregló el login.")
 		}
@@ -117,19 +117,18 @@ func TestProjectHistory(t *testing.T) {
 	acts := h.actions(run.ID)
 	for _, a := range acts[:4] {
 		if a.Proposal != "" || a.AutoApproved {
-			t.Fatalf("project_history pasó por aprobación: %+v", a)
+			t.Fatalf("chat_history pasó por aprobación: %+v", a)
 		}
 	}
 
-	// Un proyecto sin tareas anteriores.
-	out, err := h.r.projectHistory(ctx, store.Run{ID: "run_x", ProjectID: other.ID}, historyArgs{})
-	if err != nil || !strings.Contains(out.Text, `Project "otro": 1 earlier tasks`) {
-		t.Fatalf("otro proyecto: %q, %v", out.Text, err)
+	// Otro chat y un chat sin tareas anteriores.
+	out, err := h.r.chatHistory(ctx, store.Run{ID: "run_x", ChatID: otherChat.ID}, historyArgs{})
+	if err != nil || !strings.Contains(out.Text, `Chat "otro": 1 earlier tasks`) {
+		t.Fatalf("otro chat: %q, %v", out.Text, err)
 	}
-	empty, _ := h.st.CreateProject(ctx, "vacío", "")
-	emptyChat, _ := h.st.CreateChat(ctx, empty.ID, "x", "assisted:chatgpt")
-	only := finishedRun(t, h.st, empty.ID, emptyChat.ID, "única", "")
-	if out, err = h.r.projectHistory(ctx, only, historyArgs{}); err != nil || !strings.Contains(out.Text, "has no earlier tasks") {
+	emptyChat, _ := h.st.CreateChat(ctx, store.NewChat{Title: "vacío", Transport: "assisted:chatgpt"})
+	only := finishedRun(t, h.st, emptyChat.ID, "única", "")
+	if out, err = h.r.chatHistory(ctx, only, historyArgs{}); err != nil || !strings.Contains(out.Text, "has no earlier tasks") {
 		t.Fatalf("sin tareas: %q, %v", out.Text, err)
 	}
 }

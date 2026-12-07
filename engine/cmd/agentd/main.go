@@ -43,12 +43,12 @@ const (
 const usage = `usage:
   agentd --version
   agentd serve   [--dir <dir>] [--db <file>]
-  agentd run     --project <dir> (--script <file> | --model ollama:<name> | --model manual) [flags] "<task>"
+  agentd run     (--folder <dir> | --chat <id>) (--script <file> | --model ollama:<name> | --model manual) [flags] "<task>"
   agentd resume  (--script <file> | --model ollama:<name> | --model manual) [flags] <run-id>
   agentd status  [--db <file>] <run-id>
   agentd cancel  [--db <file>] <run-id>
   agentd resolve [--db <file>] --action <id> --outcome applied|not_applied <run-id>
-  agentd stats   [--db <file>] [--project <id>] [--json]
+  agentd stats   [--db <file>] [--chat <id>] [--json]
 
 Run "agentd <command> -h" for the flags of each command.
 `
@@ -262,29 +262,35 @@ func (a *app) fail(err error) int {
 func (a *app) cmdRun(ctx context.Context, args []string) int {
 	var c common
 	fs := a.flags("run", &c, true)
-	project := fs.String("project", "", "project root folder (required)")
-	chat := fs.String("chat", "", "existing chat id (default: a new chat)")
+	var folder string
+	fs.StringVar(&folder, "folder", "", "working folder of a new chat (required without --chat)")
+	fs.StringVar(&folder, "project", "", "same as --folder (old name)")
+	chat := fs.String("chat", "", "existing chat id (default: a new chat in --folder)")
 	maxSteps := fs.Int("max-steps", 0, "model steps limit (default 40)")
 	maxTime := fs.Duration("max-time", 0, "active time limit (default 15m)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	if err := c.check(true); err != nil || *project == "" || fs.NArg() != 1 {
+	if err := c.check(true); err != nil || (folder == "" && *chat == "") || fs.NArg() != 1 {
 		if err == nil {
-			err = errors.New(`need --project and exactly one task argument`)
+			err = errors.New(`need --folder (or --chat) and exactly one task argument`)
 		}
 		fmt.Fprintf(a.stderr, "agentd run: %v\n", err)
 		return exitUsage
 	}
-	root, err := filepath.Abs(*project)
-	if err == nil {
-		root, err = filepath.EvalSymlinks(root)
-	}
-	if err != nil {
-		return a.fail(err)
-	}
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		return a.fail(fmt.Errorf("project %s is not a folder", *project))
+	root := ""
+	if folder != "" {
+		var err error
+		root, err = filepath.Abs(folder)
+		if err == nil {
+			root, err = filepath.EvalSymlinks(root)
+		}
+		if err != nil {
+			return a.fail(err)
+		}
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			return a.fail(fmt.Errorf("%s is not a folder", folder))
+		}
 	}
 
 	st, r, err := a.open(ctx, &c)
@@ -292,27 +298,21 @@ func (a *app) cmdRun(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 	defer st.Close()
-	p, err := st.EnsureProject(ctx, filepath.Base(root), root)
-	if err != nil {
-		return a.fail(err)
-	}
 	var ch store.Chat
 	if *chat != "" {
-		if ch, err = st.GetChat(ctx, *chat); err == nil && ch.ProjectID != p.ID {
-			err = fmt.Errorf("chat %s belongs to another project", *chat)
-		}
+		ch, err = st.GetChat(ctx, *chat)
 	} else {
-		ch, err = st.CreateChat(ctx, p.ID, "cli", "cli")
+		ch, err = st.CreateChat(ctx, store.NewChat{Title: filepath.Base(root), Transport: "cli", Workdir: root})
 	}
 	if err != nil {
 		return a.fail(err)
 	}
 	limits := run.Limits{MaxSteps: *maxSteps, MaxActiveMs: maxTime.Milliseconds()}
-	created, err := r.Create(ctx, run.StartRequest{ProjectID: p.ID, ChatID: ch.ID, Goal: fs.Arg(0), Limits: limits})
+	created, err := r.Create(ctx, run.StartRequest{ChatID: ch.ID, Workdir: root, Goal: fs.Arg(0), Limits: limits})
 	if err != nil {
 		return a.fail(err)
 	}
-	fmt.Fprintf(a.stdout, "run %s (project %s, chat %s, db %s)\n", created.ID, p.Name, ch.ID, c.db)
+	fmt.Fprintf(a.stdout, "run %s (chat %s %q, db %s)\n", created.ID, ch.ID, ch.Title, c.db)
 	return a.drive(ctx, r, created.ID, &c)
 }
 
@@ -477,7 +477,7 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
-	p, err := st.GetProject(ctx, rn.ProjectID)
+	ch, err := st.GetChat(ctx, rn.ChatID)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -486,8 +486,8 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 	if rn.Reason != "" {
 		fmt.Fprintf(w, "reason:  %s\n", rn.Reason)
 	}
-	fmt.Fprintf(w, "project: %s (%s)\nchat:    %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
-		p.Name, rn.Workdir, rn.ChatID, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
+	fmt.Fprintf(w, "chat:    %s (%s)\nfolder:  %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
+		ch.Title, rn.ChatID, rn.Workdir, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
 	acts, err := st.Actions(ctx, rn.ID)
 	if err != nil {
 		return a.fail(err)
@@ -527,7 +527,7 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 func (a *app) cmdStats(ctx context.Context, args []string) int {
 	var c common
 	fs := a.flags("stats", &c, false)
-	project := fs.String("project", "", "only the tasks of this project id")
+	chat := fs.String("chat", "", "only the tasks of this chat id")
 	asJSON := fs.Bool("json", false, "print JSON instead of Markdown tables")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -551,12 +551,12 @@ func (a *app) cmdStats(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 	defer st.Close()
-	if *project != "" {
-		if _, err := st.GetProject(ctx, *project); err != nil {
+	if *chat != "" {
+		if _, err := st.GetChat(ctx, *chat); err != nil {
 			return a.fail(err)
 		}
 	}
-	m, err := metrics.Collect(ctx, st, *project)
+	m, err := metrics.Collect(ctx, st, *chat)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -630,7 +630,7 @@ func (a *app) printEvent(e run.Event) {
 	case run.EventContractError:
 		fmt.Fprintf(w, "  ! invalid model reply: %s\n", oneLine(e.Text, 160))
 	case run.EventAutoApproved:
-		fmt.Fprintf(w, "  approved by the project's permission mode (%s)\n", e.Text)
+		fmt.Fprintf(w, "  approved by the permission mode (%s)\n", e.Text)
 	case run.EventActionStarted:
 		fmt.Fprintf(w, "  > %s %s\n", e.Action.Tool, oneLine(e.Action.Args, 120))
 	case run.EventActionDone:

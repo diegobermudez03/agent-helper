@@ -50,7 +50,7 @@ func (c *chatSim) drive(id string, reply func(n int, prompt string) string) stor
 
 func (c *chatSim) start(req StartRequest) store.Run {
 	c.h.t.Helper()
-	req.ProjectID, req.ChatID = c.h.project.ID, c.h.chat.ID
+	req.ChatID = c.h.chat.ID
 	if req.Goal == "" {
 		req.Goal = "fix it"
 	}
@@ -130,7 +130,7 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 			t.Errorf("falta %q en los resultados", want)
 		}
 	}
-	p, err := h.st.GetProject(context.Background(), h.project.ID)
+	p, err := h.st.GetChat(context.Background(), h.chat.ID)
 	if err != nil || p.Memory != "- objetivo: arreglar el TODO de a.go" || p.MemoryRev != 1 {
 		t.Fatalf("memoria del proyecto = %q rev %d (%v)", p.Memory, p.MemoryRev, err)
 	}
@@ -160,7 +160,7 @@ func TestCycleMemoryConflictKeepsUserEdit(t *testing.T) {
 	run := c.start(StartRequest{})
 	run = c.drive(run.ID, func(n int, _ string) string {
 		if n == 1 {
-			if _, err := h.st.SetMemory(context.Background(), h.project.ID, "nota del usuario", 0); err != nil {
+			if _, err := h.st.SetMemory(context.Background(), h.chat.ID, "nota del usuario", 0); err != nil {
 				t.Fatal(err)
 			}
 			return call("count_read", obj{})
@@ -168,7 +168,7 @@ func TestCycleMemoryConflictKeepsUserEdit(t *testing.T) {
 		return finalWithMemory("listo", "nota de la IA")
 	})
 	h.want(run, store.RunCompleted, "")
-	p, _ := h.st.GetProject(context.Background(), h.project.ID)
+	p, _ := h.st.GetChat(context.Background(), h.chat.ID)
 	if p.Memory != "nota del usuario" || p.MemoryRev != 1 {
 		t.Fatalf("memoria = %q rev %d", p.Memory, p.MemoryRev)
 	}

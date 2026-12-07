@@ -1,5 +1,5 @@
-// Package api define los métodos y mensajes del IPC del motor para proyectos,
-// chats y ejecuciones. Los usan el motor (agentd serve) y sus clientes; el
+// Package api define los métodos y mensajes del IPC del motor para chats y
+// ejecuciones. Los usan el motor (agentd serve) y sus clientes; el
 // transporte, el saludo y los errores del protocolo están en el paquete ipc.
 //
 // Los tiempos van en milisegundos Unix (0 = sin valor). Las ejecuciones
@@ -21,11 +21,15 @@
 // la conversación (Chat.ConversationBytes frente al tope del sitio) o lo pide
 // la extensión con runs.new_conversation.
 //
-// Protocolo v3 (ADR-0018 y TASK-049, ipc.ProtocolVersion 3): cada
+// Solo chats (ADR-0043, ipc.ProtocolVersion 4): el chat es la única unidad,
+// con su memoria, su carpeta, sus adjuntos, sus reglas y su modo de permisos
+// (vacío = el global, settings.get). runs.start sin chat_id crea uno.
+//
+// Protocolo v3 (ADR-0018 y TASK-049): cada
 // PendingPrompt empieza con la marca "[agent-helper:3 run=<id> step=<n>]" (las
 // conversaciones empezadas con v2 llevan ":2"); la respuesta final de la IA
 // (bloque @final, o el objeto "final" de v2) puede traer la memoria del
-// proyecto (bloque @memory), que el motor guarda al cerrar el
+// chat (bloque @memory), que el motor guarda al cerrar el
 // ciclo (Run.MemorySavedRev) o deja como propuesta si el usuario la editó
 // entretanto (Run.MemoryProposal). Si el sitio rechaza un mensaje por largo,
 // la extensión llama runs.message_too_long y vuelve a leer PendingPrompt.
@@ -34,50 +38,49 @@ package api
 // Métodos.
 const (
 	MethodProvidersList = "providers.list"
-	MethodProjectsList  = "projects.list"
-	// MethodProjectsAdd crea o reutiliza un proyecto a partir de una carpeta
-	// (compatibilidad con los clientes de ADR-0015, donde proyecto = carpeta).
-	MethodProjectsAdd = "projects.add"
-	// MethodProjectsCreate crea un proyecto con nombre; la carpeta es opcional
-	// (por defecto, la personal del usuario). ADR-0016.
-	MethodProjectsCreate = "projects.create"
-	// MethodProjectsGet devuelve un proyecto con su memoria.
-	MethodProjectsGet = "projects.get"
-	// MethodProjectsUpdate cambia el nombre, la carpeta o el modo de permisos
-	// de un proyecto. La carpeta nueva vale para las ejecuciones que empiecen
-	// después; el modo, desde la siguiente acción que se proponga.
-	MethodProjectsUpdate = "projects.update"
-	// MethodProjectsSetMemory reemplaza la memoria del proyecto si no cambió
-	// desde la revisión que leyó el cliente.
-	MethodProjectsSetMemory = "projects.set_memory"
-	// MethodProjectsSummary devuelve un resumen del trabajo hecho en el
-	// proyecto, para pegarlo al empezar en otro chat o con otro proveedor.
-	MethodProjectsSummary = "projects.summary"
-	// MethodProjectsHistory devuelve las ejecuciones del proyecto de todos
-	// sus chats y proveedores, de la más nueva a la más vieja.
-	MethodProjectsHistory = "projects.history"
-	// MethodProjectsCheckFiles comprueba archivos elegidos en el panel antes
-	// de adjuntarlos a un mensaje (ADR-0033). No autoriza nada.
-	MethodProjectsCheckFiles = "projects.check_files"
-	// MethodProjectsAttachments lista los archivos de fuera de la carpeta
-	// adjuntados al proyecto (ADR-0033).
-	MethodProjectsAttachments = "projects.attachments"
-	// MethodProjectsDetach quita un adjunto del proyecto y con él el permiso
-	// de la IA sobre ese archivo.
-	MethodProjectsDetach = "projects.detach"
-	// MethodProjectsExport arma el archivo de un proyecto (TASK-032,
-	// ADR-0038) y lo deja en el motor para leerlo a trozos con
-	// projects.export_chunk (el canal con Chrome no pasa mensajes de más de
-	// 1 MB).
-	MethodProjectsExport      = "projects.export"
-	MethodProjectsExportChunk = "projects.export_chunk"
-	// MethodProjectsUpload recibe a trozos un archivo de proyecto; con el
-	// último (Done) lo lee y devuelve qué trae o por qué no sirve.
-	MethodProjectsUpload = "projects.upload"
-	// MethodProjectsImport crea un proyecto nuevo con un archivo subido.
-	MethodProjectsImport = "projects.import"
-	MethodChatsList      = "chats.list"
-	MethodChatsCreate    = "chats.create"
+	// MethodChatsList devuelve los chats, del de actividad más reciente al
+	// más viejo.
+	MethodChatsList = "chats.list"
+	// MethodChatsGet devuelve un chat con su memoria.
+	MethodChatsGet = "chats.get"
+	// MethodChatsCreate crea un chat sin tareas (runs.start sin chat_id
+	// también crea uno).
+	MethodChatsCreate = "chats.create"
+	// MethodChatsUpdate cambia la carpeta o el modo de permisos de un chat.
+	MethodChatsUpdate = "chats.update"
+	// MethodChatsRename cambia el nombre de un chat.
+	MethodChatsRename = "chats.rename"
+	// MethodChatsSetMemory reemplaza la memoria del chat si no cambió desde
+	// que el cliente la leyó.
+	MethodChatsSetMemory = "chats.set_memory"
+	// MethodChatsSummary devuelve un resumen del trabajo hecho en el chat
+	// (el texto que puede acompañar al primer mensaje de un ciclo).
+	MethodChatsSummary = "chats.summary"
+	// MethodChatsHistory devuelve las ejecuciones del chat, de la más nueva
+	// a la más vieja, con el recuento de sus acciones.
+	MethodChatsHistory = "chats.history"
+	// MethodChatsCheckFiles comprueba archivos elegidos en el panel antes
+	// de adjuntarlos (ADR-0033).
+	MethodChatsCheckFiles = "chats.check_files"
+	// MethodChatsAttachments lista los archivos de fuera de la carpeta
+	// adjuntados al chat.
+	MethodChatsAttachments = "chats.attachments"
+	// MethodChatsDetach quita un adjunto del chat y con él el permiso.
+	MethodChatsDetach = "chats.detach"
+	// MethodChatsExport arma el archivo de un chat (TASK-032, ADR-0038); se
+	// descarga a trozos con chats.export_chunk (el canal con Chrome no pasa
+	// mensajes de más de 1 MB).
+	MethodChatsExport      = "chats.export"
+	MethodChatsExportChunk = "chats.export_chunk"
+	// MethodChatsUpload recibe a trozos un archivo exportado; con el último
+	// trozo lo lee y devuelve qué trae.
+	MethodChatsUpload = "chats.upload"
+	// MethodChatsImport crea los chats de un archivo subido.
+	MethodChatsImport = "chats.import"
+	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los ajustes
+	// globales del motor (el modo de permisos por defecto).
+	MethodSettingsGet    = "settings.get"
+	MethodSettingsUpdate = "settings.update"
 	MethodRunsList       = "runs.list"
 	MethodRunsStart      = "runs.start"
 	MethodRunsGet        = "runs.get"
@@ -138,8 +141,8 @@ const (
 
 	// Reglas de confianza para comandos (TASK-053, ADR-0021). Se crean al
 	// aprobar un comando (DecideParams.Trust).
-	// MethodPermissionsRules lista las reglas de un proyecto (las de siempre
-	// y las de tareas sin terminar).
+	// MethodPermissionsRules lista las reglas de un chat (las de siempre y
+	// las de tareas sin terminar).
 	MethodPermissionsRules = "permissions.rules"
 	// MethodPermissionsRemoveRule quita una regla.
 	MethodPermissionsRemoveRule = "permissions.remove_rule"
@@ -155,7 +158,7 @@ const (
 	MethodSupportReport = "support.report"
 	// MethodMetricsGet devuelve las métricas por tarea y los totales por
 	// sitio y plan (TASK-048, ADR-0040), sin textos de las tareas ni rutas.
-	// MetricsParams.ProjectID limita a un proyecto.
+	// MetricsParams.ChatID limita a un chat.
 	MethodMetricsGet = "metrics.get"
 
 	// Entorno de trabajo incluido (TASK-031, ADR-0031; Node en TASK-047,
@@ -175,7 +178,7 @@ const (
 	CodeChatBusy   = "chat_busy"   // el chat ya tiene una ejecución sin terminar
 	CodeWrongState = "wrong_state" // la operación no corresponde al estado actual
 	// CodeConflict: el dato cambió desde que el cliente lo leyó (p. ej. la
-	// memoria del proyecto). Hay que volver a leerlo.
+	// memoria del chat). Hay que volver a leerlo.
 	CodeConflict = "conflict"
 )
 
@@ -192,8 +195,8 @@ const (
 	RunFailed           = "failed"
 )
 
-// Modos de permisos de un proyecto (ADR-0021): qué acciones se ejecutan sin
-// la aprobación del usuario. La lectura nunca pide aprobación.
+// Modos de permisos (ADR-0021): qué acciones se ejecutan sin la aprobación
+// del usuario. Hay uno global (Settings) y cada chat puede tener el suyo. La lectura nunca pide aprobación.
 const (
 	// PermissionAsk (por defecto): cambios de archivos, comandos, red y MCP
 	// se aprueban uno a uno.
@@ -232,92 +235,34 @@ type ProvidersResult struct {
 	Notice string `json:"notice,omitempty"`
 }
 
-// Project es un proyecto: nombre, memoria, historial y la carpeta donde
-// trabajan sus ejecuciones nuevas (ADR-0016). El proyecto no es la carpeta:
-// cambiarla no cambia el proyecto ni su memoria.
-type Project struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// Workdir es la ruta absoluta de la carpeta de trabajo efectiva: la
-	// elegida o, si no se eligió ninguna, la personal del usuario.
-	Workdir string `json:"workdir"`
-	// WorkdirIsHome indica que no se eligió carpeta y se usa la personal.
-	WorkdirIsHome bool `json:"workdir_is_home"`
-	// Root es igual a Workdir. Se mantiene para los clientes de ADR-0015.
-	Root            string `json:"root"`
-	MemoryRev       int64  `json:"memory_rev"`
-	MemoryUpdatedAt int64  `json:"memory_updated_at,omitempty"`
-	// PermissionMode es ask, accept_edits o no_ask (ver Permission*).
-	PermissionMode string `json:"permission_mode"`
-	CreatedAt      int64  `json:"created_at"`
-}
-
-// ProjectsResult responde a projects.list.
-type ProjectsResult struct {
-	Projects []Project `json:"projects"`
-}
-
-// AddProjectParams son los parámetros de projects.add. Root debe ser una ruta
-// absoluta a una carpeta; si ya hay un proyecto con esa carpeta, se devuelve
-// ese (el más antiguo).
-type AddProjectParams struct {
-	Root string `json:"root"`
-}
-
-// CreateProjectParams son los parámetros de projects.create. Workdir vacío =
-// carpeta personal.
-type CreateProjectParams struct {
-	Name    string `json:"name"`
-	Workdir string `json:"workdir,omitempty"`
-}
-
-// ProjectDetail responde a projects.get, projects.create, projects.update y
-// projects.set_memory: el proyecto con el texto de su memoria.
-type ProjectDetail struct {
-	Project
-	Memory string `json:"memory"`
-	// MemorySections es la memoria por secciones (TASK-058): Other (texto
-	// sin sección), Goal, State, Decisions y Next steps, en ese orden y
-	// solo las que tienen texto.
-	MemorySections []MemorySection `json:"memory_sections,omitempty"`
-}
-
-// MemorySection es una sección de la memoria del proyecto. UpdatedAt es
-// cuándo cambió por última vez, en ms; 0 si no cambió desde TASK-058 (vale
-// memory_updated_at).
-type MemorySection struct {
-	Name      string `json:"name"`
-	Text      string `json:"text"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
-}
-
-// UpdateProjectParams son los parámetros de projects.update. Los campos
-// ausentes no cambian. Workdir "" vuelve a la carpeta personal.
-// PermissionMode es ask, accept_edits o no_ask; las acciones que ya esperan
-// aprobación siguen esperando.
-type UpdateProjectParams struct {
-	ProjectID      string  `json:"project_id"`
-	Name           *string `json:"name,omitempty"`
-	Workdir        *string `json:"workdir,omitempty"`
-	PermissionMode *string `json:"permission_mode,omitempty"`
-}
-
-// SetMemoryParams son los parámetros de projects.set_memory. BaseRev es la
-// MemoryRev que leyó el cliente; si la memoria cambió desde entonces, el
-// motor responde conflict y no escribe.
-type SetMemoryParams struct {
-	ProjectID string `json:"project_id"`
-	Memory    string `json:"memory"`
-	BaseRev   int64  `json:"base_rev"`
-}
-
-// Chat es una conversación de un proyecto con un proveedor fijo.
+// Chat es la única unidad del producto (ADR-0043): una conversación del
+// usuario con un proveedor, su memoria, su carpeta, sus adjuntos, sus reglas
+// y su modo de permisos.
 type Chat struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-	Title     string `json:"title"`
-	Provider  string `json:"provider"`
-	CreatedAt int64  `json:"created_at"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// TitleSource dice quién puso el nombre: user, ai o first_message (las
+	// primeras palabras del primer mensaje).
+	TitleSource string `json:"title_source"`
+	Provider    string `json:"provider"`
+	// Workdir es la ruta absoluta de la carpeta de trabajo, o vacía si el
+	// chat aún no tiene: el motor crea WorkdirPlanned (en "Agent Helper"
+	// de la carpeta personal) al empezar la primera tarea. WorkdirIsHome:
+	// es la carpeta personal.
+	Workdir        string `json:"workdir,omitempty"`
+	WorkdirIsHome  bool   `json:"workdir_is_home,omitempty"`
+	WorkdirPlanned string `json:"workdir_planned,omitempty"`
+	// PermissionMode es el modo propio del chat (vacío = el global);
+	// EffectivePermissionMode, el que vale ahora (ver Permission*).
+	PermissionMode          string `json:"permission_mode,omitempty"`
+	EffectivePermissionMode string `json:"effective_permission_mode"`
+	MemoryRev               int64  `json:"memory_rev"`
+	MemoryUpdatedAt         int64  `json:"memory_updated_at,omitempty"`
+	CreatedAt               int64  `json:"created_at"`
+	// LastActivity es la última vez que cambió una de sus tareas (o su
+	// creación); Runs, cuántas tiene.
+	LastActivity int64 `json:"last_activity"`
+	Runs         int   `json:"runs"`
 	// ActiveRunID es la ejecución sin terminar del chat, si hay.
 	ActiveRunID    string `json:"active_run_id,omitempty"`
 	ActiveRunState string `json:"active_run_state,omitempty"`
@@ -328,45 +273,126 @@ type Chat struct {
 	ConversationBytes int `json:"conversation_bytes"`
 }
 
-// ProjectParams identifica un proyecto (projects.summary).
-type ProjectParams struct {
-	ProjectID string `json:"project_id"`
+// ChatDetail responde a chats.get, chats.create, chats.update, chats.rename
+// y chats.set_memory: el chat con el texto de su memoria.
+type ChatDetail struct {
+	Chat
+	Memory string `json:"memory"`
+	// MemorySections es la memoria por secciones (TASK-058): Other (texto
+	// sin sección), Goal, State, Decisions y Next steps, en ese orden y
+	// solo las que tienen texto.
+	MemorySections []MemorySection `json:"memory_sections,omitempty"`
 }
 
-// SummaryResult responde a projects.summary. Text está en inglés, como los
+// ChatParams identifica un chat (chats.get, chats.summary, chats.export,
+// chats.attachments).
+type ChatParams struct {
+	ChatID string `json:"chat_id"`
+}
+
+// ChatsParams son los parámetros de chats.list. Limit acota cuántos se
+// devuelven (0 = todos).
+type ChatsParams struct {
+	Limit int `json:"limit,omitempty"`
+}
+
+// ChatsResult responde a chats.list.
+type ChatsResult struct {
+	Chats []Chat `json:"chats"`
+}
+
+// CreateChatParams son los parámetros de chats.create. Workdir vacío = la
+// carpeta propia del chat, que el motor crea al empezar la primera tarea.
+// PermissionMode vacío = el global.
+type CreateChatParams struct {
+	Title          string `json:"title"`
+	Provider       string `json:"provider"`
+	Workdir        string `json:"workdir,omitempty"`
+	PermissionMode string `json:"permission_mode,omitempty"`
+}
+
+// UpdateChatParams son los parámetros de chats.update. Los campos ausentes
+// no cambian. Workdir: una carpeta que elige el usuario ("Dar acceso a una
+// carpeta…"); "" vuelve a la carpeta propia del chat. PermissionMode: ask,
+// accept_edits, no_ask o "" (el global); las acciones que ya esperan
+// aprobación siguen esperando.
+type UpdateChatParams struct {
+	ChatID         string  `json:"chat_id"`
+	Workdir        *string `json:"workdir,omitempty"`
+	PermissionMode *string `json:"permission_mode,omitempty"`
+}
+
+// RenameChatParams son los parámetros de chats.rename.
+type RenameChatParams struct {
+	ChatID string `json:"chat_id"`
+	Title  string `json:"title"`
+}
+
+// Settings son los ajustes globales (settings.get, settings.update).
+// PermissionMode es el modo de los chats sin modo propio.
+type Settings struct {
+	PermissionMode string `json:"permission_mode"`
+}
+
+// UpdateSettingsParams son los parámetros de settings.update. Los campos
+// ausentes no cambian.
+type UpdateSettingsParams struct {
+	PermissionMode *string `json:"permission_mode,omitempty"`
+}
+
+// MemorySection es una sección de la memoria del chat. UpdatedAt es
+// cuándo cambió por última vez, en ms; 0 si no cambió desde TASK-058 (vale
+// memory_updated_at).
+type MemorySection struct {
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
+}
+
+// SetMemoryParams son los parámetros de chats.set_memory. BaseRev es la
+// MemoryRev que leyó el cliente; si la memoria cambió desde entonces, el
+// motor responde conflict y no escribe.
+type SetMemoryParams struct {
+	ChatID  string `json:"chat_id"`
+	Memory  string `json:"memory"`
+	BaseRev int64  `json:"base_rev"`
+}
+
+// SummaryResult responde a chats.summary. Text está en inglés, como los
 // prompts, y se puede anteponer a la tarea de una ejecución nueva.
 type SummaryResult struct {
 	Text string `json:"text"`
 }
 
-// CheckFilesParams son los parámetros de projects.check_files: rutas
-// absolutas que devolvió el diálogo de archivos.
+// CheckFilesParams son los parámetros de chats.check_files: rutas absolutas
+// que devolvió el diálogo de archivos. ChatID vacío: el chat aún no existe
+// (y no tiene carpeta: todo archivo queda fuera).
 type CheckFilesParams struct {
-	ProjectID string   `json:"project_id"`
-	Paths     []string `json:"paths"`
+	ChatID string   `json:"chat_id,omitempty"`
+	Paths  []string `json:"paths"`
 }
 
 // FileCheck es un archivo elegido para adjuntar; Path es la ruta tal como se
 // pidió (la que hay que mandar a runs.start). Error no vacío (en español,
 // para el usuario): no se puede adjuntar. Si no, Shown es la ruta con la que
-// lo verá la IA: relativa si está dentro de la carpeta del proyecto
-// (InProject) o "@attached/<nombre>" si está fuera.
+// lo verá la IA: relativa si está dentro de la carpeta del chat (InFolder)
+// o "@attached/<nombre>" si está fuera.
 type FileCheck struct {
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind,omitempty"`
-	Size      int64  `json:"size"`
-	InProject bool   `json:"in_project,omitempty"`
-	Shown     string `json:"shown,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind,omitempty"`
+	Size     int64  `json:"size"`
+	InFolder bool   `json:"in_folder,omitempty"`
+	Shown    string `json:"shown,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
-// CheckFilesResult responde a projects.check_files, en el orden pedido.
+// CheckFilesResult responde a chats.check_files, en el orden pedido.
 type CheckFilesResult struct {
 	Files []FileCheck `json:"files"`
 }
 
-// Attachment es un archivo de fuera de la carpeta adjuntado al proyecto.
+// Attachment es un archivo de fuera de la carpeta adjuntado al chat.
 // Missing: el archivo ya no está (la IA recibe not_found si lo pide).
 type Attachment struct {
 	ID        int64  `json:"id"`
@@ -378,19 +404,19 @@ type Attachment struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// AttachmentsResult responde a projects.attachments.
+// AttachmentsResult responde a chats.attachments.
 type AttachmentsResult struct {
 	Attachments []Attachment `json:"attachments"`
 }
 
-// DetachParams son los parámetros de projects.detach.
+// DetachParams son los parámetros de chats.detach.
 type DetachParams struct {
-	ProjectID    string `json:"project_id"`
+	ChatID       string `json:"chat_id"`
 	AttachmentID int64  `json:"attachment_id"`
 }
 
-// ExportResult responde a projects.export. El archivo (un .zip) queda en el
-// motor unos minutos con el id TransferID: se lee con projects.export_chunk
+// ExportResult responde a chats.export. El archivo (un .zip) queda en el
+// motor unos minutos con el id TransferID: se lee con chats.export_chunk
 // del 0 a Chunks-1 y se libera al leer el último. FileName es un nombre
 // sugerido. Skipped cuenta las tareas sin terminar, que no se exportan.
 type ExportResult struct {
@@ -403,18 +429,18 @@ type ExportResult struct {
 	Skipped    int    `json:"skipped,omitempty"`
 }
 
-// ChunkParams son los parámetros de projects.export_chunk.
+// ChunkParams son los parámetros de chats.export_chunk.
 type ChunkParams struct {
 	TransferID string `json:"transfer_id"`
 	Index      int    `json:"index"`
 }
 
-// ChunkResult responde a projects.export_chunk: Data va en base64.
+// ChunkResult responde a chats.export_chunk: Data va en base64.
 type ChunkResult struct {
 	Data string `json:"data"`
 }
 
-// UploadParams son los parámetros de projects.upload. Sin TransferID empieza
+// UploadParams son los parámetros de chats.upload. Sin TransferID empieza
 // una subida nueva; Data (base64, hasta 512 KiB por trozo) se añade a lo
 // recibido. Done: es el último trozo y el motor lee el archivo.
 type UploadParams struct {
@@ -423,7 +449,7 @@ type UploadParams struct {
 	Done       bool   `json:"done,omitempty"`
 }
 
-// UploadResult responde a projects.upload. Con Done, Preview dice qué trae el
+// UploadResult responde a chats.upload. Con Done, Preview dice qué trae el
 // archivo; si no sirve, el motor responde invalid con el motivo en español.
 type UploadResult struct {
 	TransferID string         `json:"transfer_id"`
@@ -431,8 +457,9 @@ type UploadResult struct {
 	Preview    *ImportPreview `json:"preview,omitempty"`
 }
 
-// ImportPreview resume un archivo de proyecto antes de importarlo. Memory es
-// la memoria que traerá el proyecto (la IA la leerá).
+// ImportPreview resume un archivo exportado antes de importarlo. Chats es
+// cuántos chats creará (más de uno solo con archivos de proyecto de antes de
+// TASK-068); Memory, la memoria del primero (la IA la leerá).
 type ImportPreview struct {
 	Name       string `json:"name"`
 	AppVersion string `json:"app_version,omitempty"`
@@ -442,30 +469,30 @@ type ImportPreview struct {
 	Memory     string `json:"memory"`
 }
 
-// ImportParams son los parámetros de projects.import. Name vacío = el del
-// archivo. Workdir vacío = carpeta personal.
+// ImportParams son los parámetros de chats.import. Name vacío = el del
+// archivo (solo vale si el archivo trae un chat). Workdir vacío = cada chat
+// tiene su carpeta propia en "Agent Helper", que el motor crea al importar.
 type ImportParams struct {
 	TransferID string `json:"transfer_id"`
 	Name       string `json:"name,omitempty"`
 	Workdir    string `json:"workdir,omitempty"`
 }
 
-// ImportResult responde a projects.import con el proyecto nuevo.
+// ImportResult responde a chats.import con los chats nuevos.
 type ImportResult struct {
-	Project ProjectDetail `json:"project"`
-	Chats   int           `json:"chats"`
-	Runs    int           `json:"runs"`
+	Chats []ChatDetail `json:"chats"`
+	Runs  int          `json:"runs"`
 }
 
-// HistoryParams son los parámetros de projects.history. Limit acota cuántas
+// HistoryParams son los parámetros de chats.history. Limit acota cuántas
 // ejecuciones se devuelven (0 = 50, máximo 200).
 type HistoryParams struct {
-	ProjectID string `json:"project_id"`
-	Limit     int    `json:"limit,omitempty"`
+	ChatID string `json:"chat_id"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
-// HistoryRun es una ejecución del historial del proyecto, con el chat del
-// que viene y el recuento de sus acciones.
+// HistoryRun es una ejecución del historial del chat, con el proveedor en
+// que empezó y el recuento de sus acciones.
 type HistoryRun struct {
 	Run
 	Provider  string `json:"provider"`
@@ -478,28 +505,11 @@ type HistoryRun struct {
 	ChangesDenied  int `json:"changes_denied"`
 }
 
-// HistoryResult responde a projects.history. Total es el número de
-// ejecuciones del proyecto (puede ser mayor que len(Runs)).
+// HistoryResult responde a chats.history. Total es el número de
+// ejecuciones del chat (puede ser mayor que len(Runs)).
 type HistoryResult struct {
 	Runs  []HistoryRun `json:"runs"`
 	Total int          `json:"total"`
-}
-
-// ChatsParams son los parámetros de chats.list.
-type ChatsParams struct {
-	ProjectID string `json:"project_id"`
-}
-
-// ChatsResult responde a chats.list.
-type ChatsResult struct {
-	Chats []Chat `json:"chats"`
-}
-
-// CreateChatParams son los parámetros de chats.create.
-type CreateChatParams struct {
-	ProjectID string `json:"project_id"`
-	Title     string `json:"title"`
-	Provider  string `json:"provider"`
 }
 
 // RunsParams son los parámetros de runs.list.
@@ -509,9 +519,8 @@ type RunsParams struct {
 
 // Run resume una ejecución.
 type Run struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-	ChatID    string `json:"chat_id"`
+	ID     string `json:"id"`
+	ChatID string `json:"chat_id"`
 	// Goal es el mensaje del usuario, sin la lista de adjuntos que el motor
 	// le añadió para la IA; esa lista va en Attachments (rutas como las ve
 	// la IA).
@@ -530,7 +539,7 @@ type Run struct {
 	// Driving dice si el motor la está avanzando ahora mismo.
 	Driving bool `json:"driving"`
 	// DriverError es el último error que detuvo al motor sin cambiar el
-	// estado (p. ej. la carpeta del proyecto ya no existe). runs.resume
+	// estado (p. ej. la carpeta del chat ya no existe). runs.resume
 	// reintenta.
 	DriverError string `json:"driver_error,omitempty"`
 	// PendingPrompt es el texto que hay que enviar al chat del proveedor
@@ -545,7 +554,7 @@ type Run struct {
 	// la IA las había perdido, TASK-050), el panel ofrece seguir en una
 	// conversación nueva o en otro chat.
 	FormatErrorsInRow int `json:"format_errors_in_row,omitempty"`
-	// WithSummary: el primer mensaje llevó contexto del proyecto (memoria o
+	// WithSummary: el primer mensaje llevó contexto del chat (memoria o
 	// resumen del trabajo anterior).
 	WithSummary bool `json:"with_summary,omitempty"`
 	// ShortIntro: el primer mensaje no repitió las instrucciones del
@@ -553,12 +562,12 @@ type Run struct {
 	ShortIntro bool `json:"short_intro,omitempty"`
 	// MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
 	MaxMessageBytes int `json:"max_message_bytes,omitempty"`
-	// MemorySavedRev es la revisión de la memoria del proyecto que guardó
+	// MemorySavedRev es la revisión de la memoria del chat que guardó
 	// el ciclo (0 = no la cambió).
 	MemorySavedRev int64 `json:"memory_saved_rev,omitempty"`
 	// MemoryProposal es la memoria que propuso la IA y no se guardó porque
 	// el usuario la editó durante el ciclo. Para aceptarla:
-	// projects.set_memory con la revisión actual.
+	// chats.set_memory con la revisión actual.
 	MemoryProposal string `json:"memory_proposal,omitempty"`
 	// MemoryProposalReason dice por qué la propuesta no se guardó sola:
 	// "decisions" (acorta o quita decisiones guardadas, TASK-058; el resto
@@ -650,21 +659,23 @@ type RunsResult struct {
 }
 
 // StartRunParams son los parámetros de runs.start: un mensaje del usuario,
-// que abre un ciclo. La ejecución queda fijada al chat y a su proyecto.
+// que abre un ciclo. La ejecución queda fijada al chat. Sin ChatID, el motor
+// crea un chat con el proveedor Provider (obligatorio entonces), con las
+// primeras palabras del mensaje como nombre y su carpeta propia (ADR-0043).
 //
 // El primer mensaje del ciclo lleva las instrucciones completas del
 // protocolo si es el primer ciclo del chat o si FreshConversation (la
 // conversación del proveedor es nueva); si no, solo un recordatorio. La
-// memoria del proyecto va en el primer ciclo de un chat, y en los siguientes
-// solo si cambió desde lo que el chat vio. Con WithSummary, el primer ciclo
-// lleva además el resumen de las tareas anteriores del proyecto.
+// memoria del chat va en el primer ciclo, y en los siguientes solo si cambió
+// desde lo que vio la IA. Con WithSummary, el primer ciclo lleva además el
+// resumen de las tareas anteriores del chat.
 type StartRunParams struct {
-	ChatID      string `json:"chat_id"`
+	ChatID      string `json:"chat_id,omitempty"`
 	Goal        string `json:"goal"`
 	WithSummary bool   `json:"with_summary,omitempty"`
 	// Attachments son rutas absolutas de archivos elegidos en el panel
-	// (ADR-0033, máximo 10). Los de fuera de la carpeta del proyecto quedan
-	// autorizados (solo ese archivo) para las tareas del proyecto; el mensaje
+	// (ADR-0033, máximo 10). Los de fuera de la carpeta del chat quedan
+	// autorizados (solo ese archivo) para las tareas del chat; el mensaje
 	// a la IA lleva la referencia de cada uno. Si uno no se puede adjuntar,
 	// runs.start falla sin empezar nada.
 	Attachments       []string `json:"attachments,omitempty"`
@@ -677,7 +688,8 @@ type StartRunParams struct {
 	// Se ignora en sitios sin plan de pago y en modelos que no son chats web.
 	PaidPlan bool `json:"paid_plan,omitempty"`
 	// Provider es el chat web desde el que el usuario escribe
-	// ("assisted:<sitio>"; vacío = el del chat). Si no es el del chat (la
+	// ("assisted:<sitio>"; vacío = el del chat; obligatorio sin ChatID). Si
+	// no es el del chat (la
 	// tarea anterior siguió en otro sitio, TASK-040), el ciclo empieza en
 	// una conversación nueva de ese sitio, con todo lo de un primer ciclo, y
 	// el chat pasa a ese proveedor cuando el sitio responde.
@@ -781,7 +793,7 @@ type Command struct {
 	DurationMS int64 `json:"duration_ms,omitempty"`
 	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
 	// el comando o prefijo, su tipo (exact o prefix) y su alcance (run o
-	// project).
+	// chat; project en los planes de antes de TASK-068).
 	Rule      string `json:"rule,omitempty"`
 	RuleMatch string `json:"rule_match,omitempty"`
 	RuleScope string `json:"rule_scope,omitempty"`
@@ -1033,7 +1045,7 @@ type DecideParams struct {
 
 // TrustParams pide, al aprobar un comando, permitir los iguales sin
 // preguntar en esa carpeta. Match: exact o prefix. Scope: run (hasta
-// terminar la tarea) o project (siempre en el proyecto).
+// terminar la tarea) o chat (siempre en el chat; "project" se acepta igual).
 type TrustParams struct {
 	Match string `json:"match"`
 	Scope string `json:"scope"`
@@ -1046,14 +1058,14 @@ type DecideAllParams struct {
 	ActionIDs []string `json:"action_ids"`
 }
 
-// TrustRule es una regla de confianza de un proyecto.
+// TrustRule es una regla de confianza de un chat.
 type TrustRule struct {
 	ID string `json:"id"`
 	// RunID no vacío: vale solo hasta que termine esa tarea.
 	RunID   string `json:"run_id,omitempty"`
 	Match   string `json:"match"`
 	Command string `json:"command"`
-	// Dir es la carpeta absoluta; ShownDir, relativa a la del proyecto.
+	// Dir es la carpeta absoluta; ShownDir, relativa a la del chat.
 	Dir       string `json:"dir"`
 	ShownDir  string `json:"shown_dir"`
 	CreatedAt int64  `json:"created_at"`
@@ -1061,7 +1073,7 @@ type TrustRule struct {
 
 // RulesParams son los parámetros de permissions.rules.
 type RulesParams struct {
-	ProjectID string `json:"project_id"`
+	ChatID string `json:"chat_id"`
 }
 
 // RulesResult responde a permissions.rules.
@@ -1071,8 +1083,8 @@ type RulesResult struct {
 
 // RemoveRuleParams son los parámetros de permissions.remove_rule.
 type RemoveRuleParams struct {
-	ProjectID string `json:"project_id"`
-	RuleID    string `json:"rule_id"`
+	ChatID string `json:"chat_id"`
+	RuleID string `json:"rule_id"`
 }
 
 // ResolveParams son los parámetros de runs.resolve: lo que el usuario
@@ -1212,10 +1224,10 @@ type EngineShutdownResult struct {
 	Pending  bool `json:"pending"`
 }
 
-// MetricsParams pide las métricas (de un proyecto, o de todos si ProjectID
-// es vacío).
+// MetricsParams pide las métricas (de un chat, o de todos si ChatID es
+// vacío).
 type MetricsParams struct {
-	ProjectID string `json:"project_id,omitempty"`
+	ChatID string `json:"chat_id,omitempty"`
 }
 
 // Metrics son las métricas por tarea (TASK-048, ADR-0040). Solo números,
@@ -1303,7 +1315,6 @@ type SupportReport struct {
 	Keyring        string `json:"keyring"`
 	Trash          bool   `json:"trash"`
 	Shell          string `json:"shell,omitempty"`
-	Projects       int    `json:"projects"`
 	Chats          int    `json:"chats"`
 	// Runs cuenta las ejecuciones por estado; Active, las que el motor está
 	// avanzando ahora.

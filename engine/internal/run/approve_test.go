@@ -200,16 +200,16 @@ func TestStepApprovalKeepsGuard(t *testing.T) {
 	}
 }
 
-// Reglas de confianza: por proyecto valen en las tareas siguientes; por
+// Reglas de confianza: por chat valen en las tareas siguientes; por
 // tarea, solo en ella. Un comando que no coincide pregunta; uno que coincide
 // pregunta igual tras leer contenido externo.
 func TestTrustRules(t *testing.T) {
 	ctx := context.Background()
-	t.Run("project", func(t *testing.T) {
+	t.Run("chat", func(t *testing.T) {
 		h := newHarness(t, call("run_command", cmdArgs("echo uno")), final("1"))
 		run := h.start(Limits{})
 		ids := h.awaitingIDs(run.ID)
-		rule, err := h.r.Trust(ctx, run.ID, ids[0], ScopeProject, trust.Prefix)
+		rule, err := h.r.Trust(ctx, run.ID, ids[0], ScopeChat, trust.Prefix)
 		if err != nil || rule.Command != "echo uno" || rule.RunID != "" || rule.Match != trust.Prefix {
 			t.Fatalf("rule %+v %v", rule, err)
 		}
@@ -221,7 +221,7 @@ func TestTrustRules(t *testing.T) {
 		h.want(run, store.RunAwaitingApproval, ReasonApproval)
 		acts := h.actions(run.ID)
 		p, _ := CommandPlanOf(acts[0])
-		if !acts[0].AutoApproved || acts[0].Approval != "" || p.Rule != "echo uno" || p.RuleScope != ScopeProject {
+		if !acts[0].AutoApproved || acts[0].Approval != "" || p.Rule != "echo uno" || p.RuleScope != ScopeChat {
 			t.Fatalf("rule did not approve: %+v plan %+v", acts[0], p)
 		}
 		if acts[1].State != store.ActionAwaitingApproval {
@@ -242,7 +242,7 @@ func TestTrustRules(t *testing.T) {
 		h.script(call("run_command", cmdArgs("make build")), final("2"))
 		run = h.start(Limits{})
 		h.want(run, store.RunAwaitingApproval, ReasonApproval)
-		if rules, _ := h.st.TrustRules(ctx, h.project.ID); len(rules) != 0 {
+		if rules, _ := h.st.TrustRules(ctx, h.chat.ID); len(rules) != 0 {
 			t.Fatalf("the task rule outlived its task: %+v", rules)
 		}
 	})

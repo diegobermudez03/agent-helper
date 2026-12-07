@@ -80,13 +80,13 @@ func TestApproveStepOverSocket(t *testing.T) {
 
 	// Tres aprobaciones, una sola pausa (métrica del banco, tarea 5).
 	var m api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{ProjectID: p.ID}, &m)
+	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: p.ID}, &m)
 	if len(m.Tasks) != 1 || m.Tasks[0].ApprovalsAsked != 3 || m.Tasks[0].ApprovalStops != 1 {
 		t.Fatalf("metrics = %+v", m.Tasks)
 	}
 
 	var rules api.RulesResult
-	h.must(api.MethodPermissionsRules, api.RulesParams{ProjectID: p.ID}, &rules)
+	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
 	if len(rules.Rules) != 1 || rules.Rules[0].Command != "ls -1" || rules.Rules[0].Match != "exact" || rules.Rules[0].ShownDir != "." || rules.Rules[0].RunID != "" {
 		t.Fatalf("rules = %+v", rules)
 	}
@@ -109,21 +109,21 @@ func TestApproveStepOverSocket(t *testing.T) {
 		t.Fatal("notes.txt still there")
 	}
 
-	// La regla exacta no cubre otro comando: "ls -1 -a" no es "ls -1".
+	// Las reglas son del chat: en otro chat el mismo comando pregunta.
 	var c2 api.Chat
-	h.must(api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "again", Provider: "script:again"}, &c2)
+	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: h.project, Title: "again", Provider: "script:again"}, &c2)
 	r2 := h.startRun(c2.ID, "otra")
 	d = h.waitState(r2.ID, api.RunAwaitingApproval)
 	if d.Actions[0].AutoApproved {
-		t.Fatal("a different command was approved by the rule")
+		t.Fatal("a rule of another chat approved the command")
 	}
-	h.must(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ProjectID: p.ID, RuleID: rules.Rules[0].ID}, nil)
+	h.must(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ChatID: p.ID, RuleID: rules.Rules[0].ID}, nil)
 	rules = api.RulesResult{}
-	h.must(api.MethodPermissionsRules, api.RulesParams{ProjectID: p.ID}, &rules)
+	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
 	if len(rules.Rules) != 0 {
 		t.Fatalf("rule not removed: %+v", rules)
 	}
-	if err := h.call(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ProjectID: p.ID, RuleID: "rule_x"}, nil); code(err) != api.CodeNotFound {
+	if err := h.call(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ChatID: p.ID, RuleID: "rule_x"}, nil); code(err) != api.CodeNotFound {
 		t.Fatalf("remove unknown: %v", err)
 	}
 }

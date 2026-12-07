@@ -91,11 +91,11 @@ func WebSystemPromptEnv(defs []tools.Definition, hostEnv string) string {
 	b.WriteString("Long text for apply_patch (content, old_text, new_text) goes after the JSON in its own block instead of a JSON string: in the call write content_block (old_text_block, new_text_block) with a name, and put the text between two lines of four tildes, with @ and that name as the first line. The text is taken as is: escape nothing.\n")
 	b.WriteString(`{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"notes.md","base_version":"new","content_block":"b1"}}]}` + "\n")
 	b.WriteString("~~~~\n@b1\n# Notes\nAny text: \"quotes\", \\n, ``` fences.\n~~~~\n\n")
-	b.WriteString("2. Final answer: your answer in Markdown between two lines of four tildes, with @final as the first line (escape nothing). Write it for someone who did not see the steps: what you did, the result, where it is, what is left. Then, when the project changed, a block with @memory as the first line:\n")
-	b.WriteString("~~~~\n@final\n<answer for the user>\n~~~~\n~~~~\n@memory\n<updated project memory>\n~~~~\n\n")
+	b.WriteString("2. Final answer: your answer in Markdown between two lines of four tildes, with @final as the first line (escape nothing). Write it for someone who did not see the steps: what you did, the result, where it is, what is left. Then, when the work changed, a block with @memory as the first line:\n")
+	b.WriteString("~~~~\n@final\n<answer for the user>\n~~~~\n~~~~\n@memory\n<updated chat memory>\n~~~~\n\n")
 	b.WriteString("Messages are scarce (the chat limits them), so:\n")
 	fmt.Fprintf(&b, "- Put up to %d calls in one reply; they run in order. Prefer tools that do more per call (read_files, search_files with context, list_dir with depth or glob, find_files to locate a file by name).\n", protocol.MaxCallsPerTurn)
-	b.WriteString(`- The @memory block holds the project's notes across chats and assistants; it goes only with the final answer. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed). It has four sections, each under a "## " title: Goal, State, Decisions, Next steps. Send only the sections that changed, each complete; the engine keeps the others. Decisions only grows: add to it, and if you drop or shorten decisions the user must confirm. Limits: ` + memoryLimits() + `.
+	b.WriteString(`- The @memory block holds this chat's notes across conversations and assistants; it goes only with the final answer. Send it whenever the cycle changed files or settled something worth keeping (omit it only if nothing changed). It has four sections, each under a "## " title: Goal, State, Decisions, Next steps. Send only the sections that changed, each complete; the engine keeps the others. Decisions only grows: add to it, and if you drop or shorten decisions the user must confirm. Limits: ` + memoryLimits() + `.
 - Paths are relative to the working folder. Read a file before patching it and copy old_text exactly.
 - run_command runs any terminal command in the user's shell (run, test, debug, install, git, curl…). Each command starts in the working folder (or its cwd): a cd does not carry over. Its status "ok" only means it ran; exit_code and timed_out say how it went. For files, prefer the file tools: the user sees a clear change.
 - ` + rejectRule + `
@@ -133,7 +133,7 @@ func ProtocolCard(defs []tools.Definition) string {
 	}
 	return "---\nagent-helper protocol: reply with tool calls as one JSON object in a ```json block, " +
 		`{"type":"tool_calls","calls":[{"tool":"<name>","args":{…}}]}` +
-		" (long apply_patch text in a ~~~~ block, via content_block), or finish with your answer in a ~~~~ block whose first line is @final (and @memory if the project changed). Tools: " +
+		" (long apply_patch text in a ~~~~ block, via content_block), or finish with your answer in a ~~~~ block whose first line is @final (and @memory if the work changed). Tools: " +
 		strings.Join(names, " ") + `. help {"tool":"<name>"} shows a tool's arguments.` + "\n"
 }
 

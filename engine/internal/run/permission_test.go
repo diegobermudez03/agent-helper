@@ -65,7 +65,7 @@ func TestToolClasses(t *testing.T) {
 
 func (h *harness) setMode(m store.PermissionMode) {
 	h.t.Helper()
-	if err := h.st.SetPermissionMode(context.Background(), h.project.ID, m); err != nil {
+	if err := h.st.SetChatPermissionMode(context.Background(), h.chat.ID, m); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -186,7 +186,7 @@ func TestAutoApprovedCommandCrash(t *testing.T) {
 	h := newHarness(t, call("run_command", cmdArgs("echo x >> count.txt")), final("x"))
 	h.setMode(store.PermissionNoAsk)
 	h.crashAt("command_started", 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ProjectID: h.project.ID, ChatID: h.chat.ID, Goal: "g"}); err == nil ||
+	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil ||
 		!strings.Contains(err.Error(), "simulated crash") {
 		t.Fatalf("err %v", err)
 	}
@@ -211,7 +211,7 @@ func TestAutoApprovedPatchCrash(t *testing.T) {
 	h.model.inner = &model.Scripted{Replies: []string{call("apply_patch", patchArgs(h, "a.txt", "uno", "dos")), final("x")}}
 	h.setMode(store.PermissionAcceptEdits)
 	h.crashAt("patch_started", 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ProjectID: h.project.ID, ChatID: h.chat.ID, Goal: "g"}); err == nil {
+	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil {
 		t.Fatal("no crash")
 	}
 	h.restart()

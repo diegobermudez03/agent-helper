@@ -80,10 +80,10 @@ func (s *Service) afterDecision(ctx context.Context, runID string) (api.Run, err
 }
 
 func (s *Service) rules(ctx context.Context, p api.RulesParams) (api.RulesResult, error) {
-	if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
+	if _, err := s.cfg.Store.GetChat(ctx, p.ChatID); err != nil {
 		return api.RulesResult{}, err
 	}
-	list, err := s.cfg.Store.TrustRules(ctx, p.ProjectID)
+	list, err := s.cfg.Store.TrustRules(ctx, p.ChatID)
 	if err != nil {
 		return api.RulesResult{}, err
 	}
@@ -99,7 +99,7 @@ func (s *Service) removeRule(ctx context.Context, p api.RemoveRuleParams) (struc
 	if strings.TrimSpace(p.RuleID) == "" {
 		return struct{}{}, invalid("rule_id is required")
 	}
-	return struct{}{}, s.cfg.Store.RemoveTrustRule(ctx, p.ProjectID, p.RuleID)
+	return struct{}{}, s.cfg.Store.RemoveTrustRule(ctx, p.ChatID, p.RuleID)
 }
 
 // trustView añade a la vista de un comando que espera aprobación las reglas

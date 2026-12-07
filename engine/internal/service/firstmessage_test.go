@@ -33,8 +33,10 @@ import (
 // instrucciones ~140); MCP completo (TASK-056): 11651 (+327: mcp_read ~310
 // y la frase de http_request sobre los binarios guardados); memoria por
 // secciones (TASK-058): 11835 (+184: las secciones, que solo se mandan las
-// que cambian, Decisions solo crece y el tope de cada una).
-const firstMessageBytes = 11835
+// que cambian, Decisions solo crece y el tope de cada una); solo chats
+// (TASK-068): 11837 (+2: chat_history en vez de project_history y la
+// memoria "del chat").
+const firstMessageBytes = 11837
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

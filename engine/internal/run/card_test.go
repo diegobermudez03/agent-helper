@@ -199,7 +199,7 @@ func TestRecoveryCountsEarlierCyclesOfTheConversation(t *testing.T) {
 // Los modelos que no son chats web no reciben el reenvío.
 func TestNoRecoveryForLocalModels(t *testing.T) {
 	h := newHarness(t, "Hola.", `{"type":"final","text":"ok"}`)
-	run, err := h.r.Create(context.Background(), StartRequest{ProjectID: h.project.ID, ChatID: h.chat.ID, Goal: "x"})
+	run, err := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

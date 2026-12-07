@@ -119,7 +119,7 @@ func TestSupportReportPrivacy(t *testing.T) {
 
 	var rep api.SupportReport
 	h.must(api.MethodSupportReport, nil, &rep)
-	if rep.Engine != version.Engine || rep.Schema == 0 || rep.Projects != 1 || rep.Chats != 1 || rep.Runs[api.RunAwaitingReply] != 1 || rep.MCPServers != 1 || rep.Keyring != "memory" || rep.OS == "" {
+	if rep.Engine != version.Engine || rep.Schema == 0 || rep.Chats != 1 || rep.Runs[api.RunAwaitingReply] != 1 || rep.MCPServers != 1 || rep.Keyring != "memory" || rep.OS == "" {
 		t.Fatalf("report = %+v", rep)
 	}
 	if len(rep.Logs) != 3 || len(rep.Logs[0].Lines) != 4 || len(rep.Logs[1].Lines) != 1 || rep.Logs[2].Error != "" || len(rep.Logs[2].Lines) != 0 {

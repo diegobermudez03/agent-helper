@@ -181,7 +181,7 @@ func TestGuardFollowsTheConversation(t *testing.T) {
 	start := func(intro string, replies ...string) store.Run {
 		t.Helper()
 		h.model.inner = &model.Scripted{Replies: replies}
-		run, err := h.r.Start(ctx, StartRequest{ProjectID: h.project.ID, ChatID: h.chat.ID, Goal: "next", Intro: intro})
+		run, err := h.r.Start(ctx, StartRequest{ChatID: h.chat.ID, Goal: "next", Intro: intro})
 		if err != nil {
 			t.Fatal(err)
 		}

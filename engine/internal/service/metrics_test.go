@@ -52,8 +52,9 @@ func TestMetricsTwoSites(t *testing.T) {
 	sent += int64(len(d.Run.PendingPrompt))
 	h.reply(d, `{"type":"final","text":"hecho"}`, api.RunCompleted)
 
+	// Sin chat: las tareas de todos.
 	var m api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{ProjectID: p.ID}, &m)
+	h.must(api.MethodMetricsGet, api.MetricsParams{}, &m)
 	if len(m.Tasks) != 3 {
 		t.Fatalf("tasks = %+v", m.Tasks)
 	}
@@ -93,18 +94,18 @@ func TestMetricsTwoSites(t *testing.T) {
 		}
 	}
 
-	// Sin proyecto: todos; con uno desconocido: no encontrado.
-	var all api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{}, &all)
-	if len(all.Tasks) != 3 {
-		t.Fatalf("all = %d tasks", len(all.Tasks))
+	// Con un chat: solo sus tareas; con uno desconocido: no encontrado.
+	var one api.Metrics
+	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: p.ID}, &one)
+	if len(one.Tasks) != 2 || one.Tasks[0].Run != a.ID || one.Tasks[1].Run != c.ID {
+		t.Fatalf("chat = %+v", one.Tasks)
 	}
-	if err := h.call(api.MethodMetricsGet, api.MetricsParams{ProjectID: "prj_x"}, nil); code(err) != api.CodeNotFound {
-		t.Fatalf("unknown project: %v", err)
+	if err := h.call(api.MethodMetricsGet, api.MetricsParams{ChatID: "chat_x"}, nil); code(err) != api.CodeNotFound {
+		t.Fatalf("unknown chat: %v", err)
 	}
 }
 
-// Las métricas de una tarea viajan en el archivo del proyecto (ADR-0038):
+// Las métricas de una tarea viajan en el archivo del chat (ADR-0038):
 // mensajes, códigos de error, aprobaciones y plan.
 func TestMetricsSurviveExportImport(t *testing.T) {
 	h := newHarness(t, 0)
@@ -124,10 +125,10 @@ func TestMetricsSurviveExportImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var im api.ImportResult
-	h.must(api.MethodProjectsImport, api.ImportParams{TransferID: up.TransferID, Name: "copia"}, &im)
+	h.must(api.MethodChatsImport, api.ImportParams{TransferID: up.TransferID, Name: "copia"}, &im)
 	var orig, copied api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{ProjectID: p.ID}, &orig)
-	h.must(api.MethodMetricsGet, api.MetricsParams{ProjectID: im.Project.ID}, &copied)
+	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: p.ID}, &orig)
+	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: im.Chats[0].ID}, &copied)
 	if len(orig.Tasks) != 1 || len(copied.Tasks) != 1 {
 		t.Fatalf("tasks: %d, %d", len(orig.Tasks), len(copied.Tasks))
 	}

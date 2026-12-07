@@ -104,7 +104,7 @@ func TestBundledPythonOverAPI(t *testing.T) {
 	]`)
 	p, c := h.chat("script:py")
 	mode := api.PermissionNoAsk
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: &mode}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
 	h.waitState(h.startRun(c.ID, "sin red").ID, api.RunCompleted)
 	out := readText(t, filepath.Join(h.project, "py.txt"))
 	if !strings.Contains(out, "agent-helper: the bundled Python is not available: no internet connection") {

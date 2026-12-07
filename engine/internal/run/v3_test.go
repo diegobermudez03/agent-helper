@@ -102,7 +102,7 @@ func TestV3Cycle(t *testing.T) {
 	if run.FinalText != answer {
 		t.Fatalf("respuesta final = %q", run.FinalText)
 	}
-	if p, _ := h.st.GetProject(ctx, h.project.ID); p.Memory != "## Goal\nbig.py\n\n## State\ncreado" {
+	if p, _ := h.st.GetChat(ctx, h.chat.ID); p.Memory != "## Goal\nbig.py\n\n## State\ncreado" {
 		t.Fatalf("memoria = %q", p.Memory)
 	}
 

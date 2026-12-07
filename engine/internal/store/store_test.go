@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func openTest(t *testing.T) (*Store, string) {
@@ -20,18 +21,13 @@ func openTest(t *testing.T) (*Store, string) {
 	return s, file
 }
 
-func seed(t *testing.T, s *Store) (Project, Chat) {
+func seed(t *testing.T, s *Store) Chat {
 	t.Helper()
-	ctx := context.Background()
-	p, err := s.EnsureProject(ctx, "demo", "/tmp/demo")
+	c, err := s.CreateChat(context.Background(), NewChat{Title: "chat", Transport: "cli", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.CreateChat(ctx, p.ID, "chat", "cli")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p, c
+	return c
 }
 
 func TestMigrations(t *testing.T) {
@@ -45,7 +41,7 @@ func TestMigrations(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("perm = %v, %v", info.Mode().Perm(), err)
 	}
-	p, _ := seed(t, s)
+	c := seed(t, s)
 	s.Close()
 
 	// Reabrir no repite migraciones ni pierde datos.
@@ -53,7 +49,7 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s2.GetProject(ctx, p.ID); err != nil || got.Workdir != "/tmp/demo" {
+	if got, err := s2.GetChat(ctx, c.ID); err != nil || got.Workdir != "/tmp/demo" {
 		t.Fatalf("reopen: %+v %v", got, err)
 	}
 	// Una base de una versión futura se rechaza.
@@ -66,37 +62,89 @@ func TestMigrations(t *testing.T) {
 	}
 }
 
-func TestEnsureProjectIsIdempotent(t *testing.T) {
+// TASK-068: un chat guarda su carpeta, su modo de permisos y quién le puso
+// nombre; el modo global vale para los que no tienen uno propio.
+func TestChatSettingsAndGlobalMode(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	a, _ := s.EnsureProject(ctx, "x", "/r")
-	b, _ := s.EnsureProject(ctx, "y", "/r")
-	if a.ID != b.ID {
-		t.Fatalf("%s != %s", a.ID, b.ID)
+	c, err := s.CreateChat(ctx, NewChat{Title: "x", Transport: "cli"})
+	if err != nil || c.TitleSource != TitleUser || c.Workdir != "" || c.PermissionMode != "" {
+		t.Fatalf("chat = %+v, %v", c, err)
 	}
-	if _, err := s.CreateChat(ctx, "prj_missing", "t", "cli"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("chat in missing project: %v", err)
+	if _, err := s.CreateChat(ctx, NewChat{Title: "", Transport: "cli"}); err == nil {
+		t.Fatal("aceptó un chat sin nombre")
+	}
+	if _, err := s.CreateChat(ctx, NewChat{Title: "y", Transport: "cli", PermissionMode: "yolo"}); err == nil {
+		t.Fatal("aceptó un modo desconocido")
+	}
+	if m, err := s.GlobalPermissionMode(ctx); err != nil || m != PermissionAsk {
+		t.Fatalf("global = %q, %v", m, err)
+	}
+	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionAsk {
+		t.Fatalf("efectivo = %q", m)
+	}
+	if err := s.SetGlobalPermissionMode(ctx, PermissionAcceptEdits); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGlobalPermissionMode(ctx, "yolo"); err == nil {
+		t.Fatal("aceptó un modo global desconocido")
+	}
+	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionAcceptEdits {
+		t.Fatalf("efectivo tras el global = %q", m)
+	}
+	if err := s.SetChatPermissionMode(ctx, c.ID, PermissionNoAsk); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.GetChat(ctx, c.ID)
+	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionNoAsk || c.PermissionMode != PermissionNoAsk {
+		t.Fatalf("propio = %q (%q)", m, c.PermissionMode)
+	}
+	if err := s.SetChatPermissionMode(ctx, c.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetChatPermissionMode(ctx, "chat_missing", PermissionNoAsk); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("chat que no existe: %v", err)
+	}
+	// La carpeta se fija una sola vez al primer uso.
+	if ok, err := s.ClaimChatWorkdir(ctx, c.ID, "/w/a"); err != nil || !ok {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	if ok, _ := s.ClaimChatWorkdir(ctx, c.ID, "/w/b"); ok {
+		t.Fatal("fijó la carpeta dos veces")
+	}
+	if err := s.RenameChat(ctx, c.ID, "nuevo", TitleAI); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.GetChat(ctx, c.ID)
+	if c.Workdir != "/w/a" || c.Title != "nuevo" || c.TitleSource != TitleAI || c.PermissionMode != "" {
+		t.Fatalf("chat = %+v", c)
+	}
+	if err := s.DeleteChat(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetChat(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("borrado: %v", err)
 	}
 }
 
 func TestOneActiveRunPerChat(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	p, c := seed(t, s)
-	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
+	c := seed(t, s)
+	r1, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "b", Limits: "{}", Workdir: "/tmp/demo"})
+	_, err = s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "b", Limits: "{}", Workdir: "/tmp/demo"})
 	if !errors.Is(err, ErrChatBusy) || !strings.Contains(err.Error(), r1.ID) {
 		t.Fatalf("second run: %v", err)
 	}
 	if id, err := s.ActiveRun(ctx, c.ID); err != nil || id != r1.ID {
 		t.Fatalf("active = %s, %v", id, err)
 	}
-	// Otro chat del mismo proyecto sí puede tener la suya.
-	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "c", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
+	// Otro chat sí puede tener la suya.
+	c2, _ := s.CreateChat(ctx, NewChat{Title: "otro", Transport: "cli"})
+	if _, err := s.CreateRun(ctx, NewRun{ChatID: c2.ID, Goal: "c", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
 		t.Fatal(err)
 	}
 	// Al terminar la primera, el chat queda libre.
@@ -104,7 +152,7 @@ func TestOneActiveRunPerChat(t *testing.T) {
 	if err := s.SaveRun(ctx, &r1, RunCreated); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "d", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
+	if _, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "d", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
 		t.Fatalf("after finishing: %v", err)
 	}
 	runs, _ := s.ListRuns(ctx, c.ID)
@@ -116,9 +164,9 @@ func TestOneActiveRunPerChat(t *testing.T) {
 func TestRunIsPinned(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	p, c := seed(t, s)
-	c2, _ := s.CreateChat(ctx, p.ID, "otro", "cli")
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo", Context: "antes"})
+	c := seed(t, s)
+	c2, _ := s.CreateChat(ctx, NewChat{Title: "otro", Transport: "cli"})
+	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo", Context: "antes"})
 	if got, err := s.GetRun(ctx, r.ID); err != nil || got.Context != "antes" {
 		t.Fatalf("context = %q, %v", got.Context, err)
 	}
@@ -132,18 +180,17 @@ func TestRunIsPinned(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	// El chat debe pertenecer al proyecto.
-	other, _ := s.EnsureProject(ctx, "otro", "/tmp/otro")
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: other.ID, ChatID: c2.ID, Goal: "x", Limits: "{}", Workdir: "/tmp/demo"}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cross-project chat: %v", err)
+	// El chat debe existir.
+	if _, err := s.CreateRun(ctx, NewRun{ChatID: "chat_missing", Goal: "x", Limits: "{}", Workdir: "/tmp/demo"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing chat: %v", err)
 	}
 }
 
 func TestSaveRunTransitions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	p, c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
+	c := seed(t, s)
+	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 
 	// Transición no permitida.
 	r.State = RunCompleted
@@ -188,8 +235,8 @@ func TestSaveRunTransitions(t *testing.T) {
 func TestStepsAndActions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	p, c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
+	c := seed(t, s)
+	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
 	r.State = RunRunning
 	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
 		t.Fatal(err)
@@ -259,27 +306,24 @@ func TestStepsAndActions(t *testing.T) {
 	}
 }
 
-func TestListProjectsChatsAndRunsInState(t *testing.T) {
+func TestListChatsAndRunsInState(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTest(t)
-	p, c1 := seed(t, s)
-	p2, err := s.EnsureProject(ctx, "otro", "/tmp/otro")
+	now := int64(1000)
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "x.db"), Options{Now: func() time.Time { now++; return time.UnixMilli(now) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2, err := s.CreateChat(ctx, p.ID, "segundo", "ollama:x")
+	defer s.Close()
+	c1 := seed(t, s)
+	c2, err := s.CreateChat(ctx, NewChat{Title: "segundo", Transport: "ollama:x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ps, err := s.ListProjects(ctx)
-	if err != nil || len(ps) != 2 || ps[0].ID != p.ID || ps[1].ID != p2.ID {
-		t.Fatalf("projects = %+v, %v", ps, err)
-	}
-	r1, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c1.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
+	c3, err := s.CreateChat(ctx, NewChat{Title: "tercero", Transport: "cli"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: c2.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
+	done, err := s.CreateRun(ctx, NewRun{ChatID: c2.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,18 +331,27 @@ func TestListProjectsChatsAndRunsInState(t *testing.T) {
 	if err := s.SaveRun(ctx, &done, RunCreated); err != nil {
 		t.Fatal(err)
 	}
-	chats, err := s.ListChats(ctx, p.ID)
-	if err != nil || len(chats) != 2 {
+	r1, err := s.CreateRun(ctx, NewRun{ChatID: c1.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Del de actividad más reciente al más viejo: c1 (tarea nueva), c2
+	// (tarea terminada), c3 (sin tareas, pero creado después de c1).
+	chats, err := s.ListChats(ctx, 0)
+	if err != nil || len(chats) != 3 {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
-	if chats[0].ID != c1.ID || chats[0].ActiveRunID != r1.ID || chats[0].ActiveRunState != RunCreated {
+	if chats[0].ID != c1.ID || chats[0].ActiveRunID != r1.ID || chats[0].ActiveRunState != RunCreated || chats[0].Runs != 1 {
 		t.Fatalf("chat 1 = %+v", chats[0])
 	}
-	if chats[1].ID != c2.ID || chats[1].ActiveRunID != "" || chats[1].Transport != "ollama:x" {
+	if chats[1].ID != c2.ID || chats[1].ActiveRunID != "" || chats[1].Transport != "ollama:x" || chats[1].Runs != 1 {
 		t.Fatalf("chat 2 = %+v", chats[1])
 	}
-	if other, err := s.ListChats(ctx, p2.ID); err != nil || len(other) != 0 {
-		t.Fatalf("other project chats = %+v, %v", other, err)
+	if chats[2].ID != c3.ID || chats[2].Runs != 0 || !chats[2].LastActivity.Equal(c3.CreatedAt) {
+		t.Fatalf("chat 3 = %+v", chats[2])
+	}
+	if two, _ := s.ListChats(ctx, 2); len(two) != 2 {
+		t.Fatalf("límite: %d", len(two))
 	}
 	got, err := s.RunsInState(ctx, RunCreated, RunRunning)
 	if err != nil || len(got) != 1 || got[0].ID != r1.ID {
@@ -307,43 +360,43 @@ func TestListProjectsChatsAndRunsInState(t *testing.T) {
 }
 
 // TASK-018: la memoria se reemplaza solo desde la revisión leída.
-func TestProjectMemoryCompareAndSwap(t *testing.T) {
+func TestChatMemoryCompareAndSwap(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	p, err := s.CreateProject(ctx, "notas", "")
-	if err != nil || p.Workdir != "" || p.MemoryRev != 0 {
-		t.Fatalf("create = %+v, %v", p, err)
+	c, err := s.CreateChat(ctx, NewChat{Title: "notas", Transport: "cli"})
+	if err != nil || c.MemoryRev != 0 {
+		t.Fatalf("create = %+v, %v", c, err)
 	}
-	rev, err := s.SetMemory(ctx, p.ID, "uses pnpm", 0)
+	rev, err := s.SetMemory(ctx, c.ID, "uses pnpm", 0)
 	if err != nil || rev != 1 {
 		t.Fatalf("first write = %d, %v", rev, err)
 	}
 	// Un segundo escritor que leyó la revisión 0 no pisa la 1.
-	if _, err := s.SetMemory(ctx, p.ID, "stale", 0); !errors.Is(err, ErrMemoryChanged) {
+	if _, err := s.SetMemory(ctx, c.ID, "stale", 0); !errors.Is(err, ErrMemoryChanged) {
 		t.Fatalf("stale write = %v", err)
 	}
-	if rev, err = s.SetMemory(ctx, p.ID, "uses pnpm; tests in go", 1); err != nil || rev != 2 {
+	if rev, err = s.SetMemory(ctx, c.ID, "uses pnpm; tests in go", 1); err != nil || rev != 2 {
 		t.Fatalf("second write = %d, %v", rev, err)
 	}
-	if _, err := s.SetMemory(ctx, "prj_missing", "x", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing project = %v", err)
+	if _, err := s.SetMemory(ctx, "chat_missing", "x", 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing chat = %v", err)
 	}
 	// Cambiar nombre o carpeta no toca la memoria.
-	if err := s.RenameProject(ctx, p.ID, "notas 2"); err != nil {
+	if err := s.RenameChat(ctx, c.ID, "notas 2", TitleUser); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetProjectWorkdir(ctx, p.ID, "/w/notes"); err != nil {
+	if err := s.SetChatWorkdir(ctx, c.ID, "/w/notes"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetProject(ctx, p.ID)
-	if err != nil || got.Name != "notas 2" || got.Workdir != "/w/notes" || got.Memory != "uses pnpm; tests in go" ||
+	got, err := s.GetChat(ctx, c.ID)
+	if err != nil || got.Title != "notas 2" || got.Workdir != "/w/notes" || got.Memory != "uses pnpm; tests in go" ||
 		got.MemoryRev != 2 || got.MemoryUpdatedAt.IsZero() {
-		t.Fatalf("project = %+v, %v", got, err)
+		t.Fatalf("chat = %+v, %v", got, err)
 	}
-	if err := s.RenameProject(ctx, "prj_missing", "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.RenameChat(ctx, "chat_missing", "x", TitleUser); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("rename missing = %v", err)
 	}
-	if _, err := s.CreateRun(ctx, NewRun{ProjectID: p.ID, ChatID: "c", Goal: "g", Limits: "{}"}); err == nil {
+	if _, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "g", Limits: "{}"}); err == nil {
 		t.Fatal("run without workdir accepted")
 	}
 }

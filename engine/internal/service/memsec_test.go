@@ -13,8 +13,8 @@ import (
 func TestMemorySectionsOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	p, c := h.chat("assisted:chatgpt")
-	var det api.ProjectDetail
-	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.\n\n## Goal\ntienda\n\n## Decisions\n- Go\n- SQLite", BaseRev: 0}, &det)
+	var det api.ChatDetail
+	h.must(api.MethodChatsSetMemory, api.SetMemoryParams{ChatID: p.ID, Memory: "Usa pnpm.\n\n## Goal\ntienda\n\n## Decisions\n- Go\n- SQLite", BaseRev: 0}, &det)
 	if len(det.MemorySections) != 3 || det.MemorySections[0].Name != "Other" || det.MemorySections[1].Name != "Goal" ||
 		det.MemorySections[2].Text != "- Go\n- SQLite" || det.MemorySections[2].UpdatedAt == 0 {
 		t.Fatalf("secciones = %+v", det.MemorySections)
@@ -27,7 +27,7 @@ func TestMemorySectionsOverSocket(t *testing.T) {
 	if d.Run.MemorySavedRev == 0 || d.Run.MemoryProposalReason != "decisions" || !strings.Contains(d.Run.MemoryProposal, "## Decisions\n- Go") {
 		t.Fatalf("run = saved %d reason %q proposal %q", d.Run.MemorySavedRev, d.Run.MemoryProposalReason, d.Run.MemoryProposal)
 	}
-	h.must(api.MethodProjectsGet, api.ProjectParams{ProjectID: p.ID}, &det)
+	h.must(api.MethodChatsGet, api.ChatParams{ChatID: p.ID}, &det)
 	names := []string{}
 	for _, s := range det.MemorySections {
 		names = append(names, s.Name)

@@ -129,7 +129,7 @@ func TestRemoteMCPSignIn(t *testing.T) {
 
 	// El token de acceso vence: se refresca solo.
 	auth.ExpireAccess()
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: c1.ProjectID, PermissionMode: ptr(api.PermissionNoAsk)}, nil)
+	h.must(api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: ptr(api.PermissionNoAsk)}, nil)
 	writeFile(t, filepath.Join(h.base, "scripts", "r2.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"notas","tool":"echo","arguments":{"text":"otra"}}}]},
 		{"type":"final","text":"Hecho."}]`)

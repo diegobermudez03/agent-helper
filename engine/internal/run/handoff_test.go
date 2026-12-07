@@ -22,7 +22,7 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 	h.write("a.go", "package a\n// TODO: uno\n")
 	c := newChatSim(h)
 	c.r.cfg.HandoffContext = func(context.Context, store.Run) (string, error) {
-		return "Context from earlier work on project \"demo\".\nProject memory:\n- usa tabs\n", nil
+		return "Context from earlier work in chat \"demo\".\nChat memory:\n- usa tabs\n", nil
 	}
 	run := c.start(StartRequest{ConversationBudget: 3000, MaxMessageBytes: 24000})
 	h.setMode(store.PermissionAcceptEdits)
@@ -70,10 +70,10 @@ func TestHandoffWhenConversationGrows(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_more {", "- project_history {",
+		protocol.Marker(run.ID, 3) + "\n", "agent-helper protocol v3", "- read_more {", "- chat_history {",
 		"continues a task that started in another conversation with you (the previous conversation grew too long)",
 		"The user's message, which opened the task:\nfix it\n",
-		"Your notes, written at the end of the previous conversation:\n" + notes + "\n", "Project memory:\n- usa tabs",
+		"Your notes, written at the end of the previous conversation:\n" + notes + "\n", "Chat memory:\n- usa tabs",
 		"The results of your last calls (step 1) follow.", "// TODO: uno", "Continue the task from where it stands",
 	} {
 		if !strings.Contains(handoff, want) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,12 +14,13 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/projfile"
+	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
-// Exportar e importar proyectos (TASK-032, ADR-0038). El archivo viaja a
+// Exportar e importar chats (TASK-032, ADR-0038; un chat desde TASK-068). El archivo viaja a
 // trozos entre el motor y el panel: el canal de Native Messaging no pasa
 // mensajes de más de 1 MB, y así el motor no escribe ni lee archivos fuera de
 // su carpeta (Chrome los descarga y el panel los lee con el selector de
@@ -36,7 +38,7 @@ const (
 
 // Textos neutros con los que se reemplazan las rutas del equipo al exportar.
 const (
-	folderPlaceholder = "<project folder>"
+	folderPlaceholder = "<chat folder>"
 	homePlaceholder   = "~"
 )
 
@@ -102,16 +104,16 @@ func (t *transfers) expireLocked() {
 	}
 }
 
-func (s *Service) exportProject(ctx context.Context, p api.ProjectParams) (api.ExportResult, error) {
-	pr, err := s.cfg.Store.GetProject(ctx, p.ProjectID)
+func (s *Service) exportChat(ctx context.Context, p api.ChatParams) (api.ExportResult, error) {
+	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
 	if err != nil {
 		return api.ExportResult{}, err
 	}
-	a, err := s.cfg.Store.ExportProject(ctx, pr.ID)
+	a, err := s.cfg.Store.ExportChat(ctx, c.ID)
 	if err != nil {
 		return api.ExportResult{}, err
 	}
-	rep, err := s.pathReplacer(ctx, pr)
+	rep, err := s.pathReplacer(ctx, c)
 	if err != nil {
 		return api.ExportResult{}, err
 	}
@@ -123,18 +125,18 @@ func (s *Service) exportProject(ctx context.Context, p api.ProjectParams) (api.E
 		return api.ExportResult{}, err
 	}
 	if buf.Len() > projfile.MaxFileBytes {
-		return api.ExportResult{}, invalid("the project file would take %d MB; the limit is %d MB", buf.Len()>>20, projfile.MaxFileBytes>>20)
+		return api.ExportResult{}, invalid("the chat file would take %d MB; the limit is %d MB", buf.Len()>>20, projfile.MaxFileBytes>>20)
 	}
 	id := s.xfers.put(&transfer{data: buf.Bytes()})
-	s.cfg.Logf("project %s: exported %d chats and %d tasks (%d bytes, %d unfinished skipped)", pr.ID, len(a.Chats), len(a.Runs), buf.Len(), a.Manifest.Skipped)
-	return api.ExportResult{TransferID: id, FileName: exportFileName(pr.Name), Size: buf.Len(), Chunks: (buf.Len() + transferChunk - 1) / transferChunk,
+	s.cfg.Logf("chat %s: exported %d tasks (%d bytes, %d unfinished skipped)", c.ID, len(a.Runs), buf.Len(), a.Manifest.Skipped)
+	return api.ExportResult{TransferID: id, FileName: exportFileName(c.Title), Size: buf.Len(), Chunks: (buf.Len() + transferChunk - 1) / transferChunk,
 		Chats: len(a.Chats), Runs: len(a.Runs), Skipped: a.Manifest.Skipped}, nil
 }
 
 // pathReplacer reemplaza las rutas del equipo que pueden aparecer en los
-// textos del proyecto: la carpeta de cada tarea, los adjuntos (por la ruta
-// con que los ve la IA) y la carpeta personal.
-func (s *Service) pathReplacer(ctx context.Context, pr store.Project) (*projfile.Replacer, error) {
+// textos del chat: la carpeta de cada tarea, los adjuntos (por la ruta con
+// que los ve la IA) y la carpeta personal.
+func (s *Service) pathReplacer(ctx context.Context, c store.Chat) (*projfile.Replacer, error) {
 	rep := &projfile.Replacer{}
 	add := func(path, with string) {
 		rep.Add(path, with)
@@ -143,18 +145,18 @@ func (s *Service) pathReplacer(ctx context.Context, pr store.Project) (*projfile
 			rep.Add("/"+rest, with)
 		}
 	}
-	atts, err := s.cfg.Store.ListAttachments(ctx, pr.ID)
+	atts, err := s.cfg.Store.ListAttachments(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range atts {
 		add(a.Path, workspace.AttachPrefix+"/"+a.Name)
 	}
-	runs, err := s.cfg.Store.ProjectRuns(ctx, pr.ID)
+	runs, err := s.cfg.Store.ListRuns(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
-	dirs := map[string]bool{pr.Workdir: true}
+	dirs := map[string]bool{run.ResolveWorkdir(c, s.cfg.Home): true}
 	for _, r := range runs {
 		dirs[r.Workdir] = true
 	}
@@ -169,8 +171,8 @@ func (s *Service) pathReplacer(ctx context.Context, pr store.Project) (*projfile
 	return rep, nil
 }
 
-// exportFileName sugiere un nombre de archivo a partir del nombre del
-// proyecto, sin caracteres que algún sistema rechace.
+// exportFileName sugiere un nombre de archivo a partir del nombre del chat,
+// sin caracteres que algún sistema rechace.
 func exportFileName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -183,7 +185,7 @@ func exportFileName(name string) string {
 	}
 	base := strings.Trim(clip(strings.TrimSpace(b.String()), 80, ""), " -")
 	if base == "" {
-		base = "proyecto"
+		base = "chat"
 	}
 	return base + ".agent-helper.zip"
 }
@@ -206,7 +208,7 @@ func (s *Service) exportChunk(_ context.Context, p api.ChunkParams) (api.ChunkRe
 	return api.ChunkResult{Data: base64.StdEncoding.EncodeToString(x.data[start:end])}, nil
 }
 
-func (s *Service) uploadProject(_ context.Context, p api.UploadParams) (api.UploadResult, error) {
+func (s *Service) uploadChat(_ context.Context, p api.UploadParams) (api.UploadResult, error) {
 	chunk, err := base64.StdEncoding.DecodeString(p.Data)
 	if err != nil {
 		return api.UploadResult{}, invalid("data is not base64: %v", err)
@@ -239,12 +241,16 @@ func (s *Service) uploadProject(_ context.Context, p api.UploadParams) (api.Uplo
 	a, err := projfile.Decode(x.data)
 	if err != nil {
 		s.xfers.drop(id)
-		s.cfg.Logf("project import: %q", err.Error())
+		s.cfg.Logf("chat import: %q", err.Error())
 		return api.UploadResult{}, importError(err)
 	}
 	x.archive, x.data = a, nil
-	out.Preview = &api.ImportPreview{Name: a.Project.Name, AppVersion: a.Manifest.AppVersion, ExportedAt: a.Manifest.ExportedAt,
-		Chats: len(a.Chats), Runs: len(a.Runs), Memory: a.Project.Memory}
+	if len(a.Chats) == 0 {
+		s.xfers.drop(id)
+		return api.UploadResult{}, invalid("Este archivo no trae ningún chat que importar.")
+	}
+	out.Preview = &api.ImportPreview{Name: a.Manifest.Name, AppVersion: a.Manifest.AppVersion, ExportedAt: a.Manifest.ExportedAt,
+		Chats: len(a.Chats), Runs: len(a.Runs), Memory: a.Chats[0].Memory}
 	return out, nil
 }
 
@@ -252,17 +258,17 @@ func (s *Service) uploadProject(_ context.Context, p api.UploadParams) (api.Uplo
 func importError(err error) error {
 	switch {
 	case errors.Is(err, projfile.ErrNewer):
-		return invalid("Este proyecto se exportó con una versión más nueva de Agent Helper. Actualiza Agent Helper para importarlo.")
+		return invalid("Este chat se exportó con una versión más nueva de Agent Helper. Actualiza Agent Helper para importarlo.")
 	case errors.Is(err, projfile.ErrTooLarge):
 		return invalid("El archivo es demasiado grande para importarlo.")
 	case errors.Is(err, projfile.ErrDamaged):
-		return invalid("El archivo del proyecto está dañado y no se puede importar.")
+		return invalid("El archivo está dañado y no se puede importar.")
 	default:
-		return invalid("Este archivo no es un proyecto exportado de Agent Helper.")
+		return invalid("Este archivo no es un chat exportado de Agent Helper.")
 	}
 }
 
-func (s *Service) importProject(ctx context.Context, p api.ImportParams) (api.ImportResult, error) {
+func (s *Service) importChats(ctx context.Context, p api.ImportParams) (api.ImportResult, error) {
 	x, err := s.xfers.get(p.TransferID, true)
 	if err != nil {
 		return api.ImportResult{}, err
@@ -273,15 +279,8 @@ func (s *Service) importProject(ctx context.Context, p api.ImportParams) (api.Im
 		return api.ImportResult{}, invalid("the upload is not complete")
 	}
 	a := x.archive
-	name := p.Name
-	if strings.TrimSpace(name) == "" {
-		name = a.Project.Name
-	}
-	if name, err = cleanName(name); err != nil {
-		return api.ImportResult{}, err
-	}
-	if len(a.Project.Memory) > maxMemoryBytes {
-		return api.ImportResult{}, invalid("La memoria del proyecto es demasiado larga (%d bytes; el máximo es %d).", len(a.Project.Memory), maxMemoryBytes)
+	if strings.TrimSpace(p.Name) != "" && len(a.Chats) != 1 {
+		return api.ImportResult{}, invalid("a name only applies to a file with one chat (this one has %d)", len(a.Chats))
 	}
 	dir := ""
 	if p.Workdir != "" {
@@ -289,19 +288,55 @@ func (s *Service) importProject(ctx context.Context, p api.ImportParams) (api.Im
 			return api.ImportResult{}, err
 		}
 	}
-	runDir := dir
-	if runDir == "" {
-		runDir = s.cfg.Home
+	targets := make([]store.ImportTarget, 0, len(a.Chats))
+	var made []string // carpetas creadas aquí, por si no se importa
+	defer func() {
+		for _, d := range made {
+			os.Remove(d)
+		}
+	}()
+	for _, c := range a.Chats {
+		if len(c.Memory) > maxMemoryBytes {
+			return api.ImportResult{}, invalid("La memoria del chat %q es demasiado larga (%d bytes; el máximo es %d).", c.Title, len(c.Memory), maxMemoryBytes)
+		}
+		title := c.Title
+		if strings.TrimSpace(p.Name) != "" {
+			title = p.Name
+		}
+		if title, err = cleanTitle(title); err != nil {
+			return api.ImportResult{}, err
+		}
+		t := store.ImportTarget{Title: title, Workdir: dir, RunWorkdir: dir}
+		switch dir {
+		case "":
+			// Cada chat importado tiene su carpeta propia, como uno nuevo.
+			if t.Workdir, err = run.ChatFolder(s.cfg.Home, title); err != nil {
+				return api.ImportResult{}, err
+			}
+			made = append(made, t.Workdir)
+			t.RunWorkdir, t.Own = t.Workdir, true
+		case store.WorkdirHome:
+			t.RunWorkdir = s.cfg.Home
+		}
+		t.RunWorkdir = filepath.Clean(t.RunWorkdir)
+		targets = append(targets, t)
 	}
-	if runDir == "" {
-		return api.ImportResult{}, errors.New("no home folder to use as the project folder")
-	}
-	pr, err := s.cfg.Store.ImportProject(ctx, a, name, dir, filepath.Clean(runDir))
+	chats, err := s.cfg.Store.ImportChats(ctx, a, targets)
 	if err != nil {
 		return api.ImportResult{}, err
 	}
-	x.archive = nil // una subida crea un solo proyecto
+	made = nil
+	x.archive = nil // una subida se importa una sola vez
 	s.xfers.drop(p.TransferID)
-	s.cfg.Logf("project %s: imported %d chats and %d tasks", pr.ID, len(a.Chats), len(a.Runs))
-	return api.ImportResult{Project: s.projectDetail(pr), Chats: len(a.Chats), Runs: len(a.Runs)}, nil
+	out := api.ImportResult{Chats: make([]api.ChatDetail, 0, len(chats)), Runs: len(a.Runs)}
+	for _, c := range chats {
+		d, err := s.chatDetail(ctx, c)
+		if err != nil {
+			return api.ImportResult{}, err
+		}
+		out.Chats = append(out.Chats, d)
+		s.cfg.Logf("chat %s: imported", c.ID)
+	}
+	s.cfg.Logf("import: %d chats and %d tasks", len(chats), len(a.Runs))
+	return out, nil
 }

@@ -45,7 +45,7 @@ func TestMCPResourceBinaryProgress(t *testing.T) {
 
 	// El resto, sin preguntar: tras leer el recurso (contenido externo,
 	// ADR-0029) cada llamada al conector pide aprobación igualmente.
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: ptr(api.PermissionNoAsk)}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: ptr(api.PermissionNoAsk)}, nil)
 
 	// Mientras corre progress, la vista trae su progreso.
 	var seen *api.Progress

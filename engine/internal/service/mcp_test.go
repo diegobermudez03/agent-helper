@@ -128,7 +128,7 @@ func TestMCPOverAPI(t *testing.T) {
 	}
 
 	// Sin preguntar: la llamada se hace sola y queda marcada.
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: c.ProjectID, PermissionMode: ptr(api.PermissionNoAsk)}, nil)
+	h.must(api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: ptr(api.PermissionNoAsk)}, nil)
 	writeFile(t, filepath.Join(h.base, "scripts", "mcp2.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"NOTES","tool":"echo","arguments":{"text":"solo"}}}]},
 		{"type":"final","text":"Hecho."}]`)

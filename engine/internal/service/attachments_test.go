@@ -40,15 +40,15 @@ func TestAttachmentsOverAPI(t *testing.T) {
 
 	// Comprobación previa: nada queda autorizado.
 	var chk api.CheckFilesResult
-	h.must(api.MethodProjectsCheckFiles, api.CheckFilesParams{ProjectID: p.ID, Paths: []string{
+	h.must(api.MethodChatsCheckFiles, api.CheckFilesParams{ChatID: p.ID, Paths: []string{
 		filepath.Join(docs, "notas.txt"), filepath.Join(h.project, "main.go"), filepath.Join(h.home, ".ssh", "id_ed25519"), filepath.Join(docs, "enlace.txt"),
 	}}, &chk)
 	if len(chk.Files) != 4 || chk.Files[0].Shown != "@attached/notas.txt" || chk.Files[0].Size != 11 || chk.Files[0].Kind != "text file" ||
-		!chk.Files[1].InProject || chk.Files[1].Shown != "main.go" || chk.Files[2].Error == "" || !strings.Contains(chk.Files[3].Error, "enlace") {
+		!chk.Files[1].InFolder || chk.Files[1].Shown != "main.go" || chk.Files[2].Error == "" || !strings.Contains(chk.Files[3].Error, "enlace") {
 		t.Fatalf("check = %+v", chk.Files)
 	}
 	var list api.AttachmentsResult
-	h.must(api.MethodProjectsAttachments, api.ProjectParams{ProjectID: p.ID}, &list)
+	h.must(api.MethodChatsAttachments, api.ChatParams{ChatID: p.ID}, &list)
 	if len(list.Attachments) != 0 {
 		t.Fatalf("check_files attached %+v", list.Attachments)
 	}
@@ -60,7 +60,7 @@ func TestAttachmentsOverAPI(t *testing.T) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
-	h.must(api.MethodProjectsAttachments, api.ProjectParams{ProjectID: p.ID}, &list)
+	h.must(api.MethodChatsAttachments, api.ChatParams{ChatID: p.ID}, &list)
 	if len(list.Attachments) != 0 {
 		t.Fatalf("a failed start left %+v", list.Attachments)
 	}
@@ -75,7 +75,7 @@ func TestAttachmentsOverAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(raw.Goal, `- "@attached/notas.txt" (text file, 11 bytes, outside the project folder`) || !strings.Contains(raw.Goal, `"$ATTACHED_1"`) ||
+	if !strings.Contains(raw.Goal, `- "@attached/notas.txt" (text file, 11 bytes, outside the working folder`) || !strings.Contains(raw.Goal, `"$ATTACHED_1"`) ||
 		!strings.Contains(raw.Goal, `- "main.go" (file, 13 bytes)`) || strings.Contains(raw.Goal, h.home) {
 		t.Fatalf("goal sent to the AI:\n%s", raw.Goal)
 	}
@@ -112,17 +112,17 @@ func TestAttachmentsOverAPI(t *testing.T) {
 		t.Fatal("neighbour changed")
 	}
 
-	// La lista del proyecto y quitar el adjunto.
-	h.must(api.MethodProjectsAttachments, api.ProjectParams{ProjectID: p.ID}, &list)
+	// La lista del chat y quitar el adjunto.
+	h.must(api.MethodChatsAttachments, api.ChatParams{ChatID: p.ID}, &list)
 	if len(list.Attachments) != 1 || list.Attachments[0].Shown != "@attached/notas.txt" || list.Attachments[0].Size != 11 {
 		t.Fatalf("attachments %+v", list.Attachments)
 	}
-	h.must(api.MethodProjectsDetach, api.DetachParams{ProjectID: p.ID, AttachmentID: list.Attachments[0].ID}, &list)
+	h.must(api.MethodChatsDetach, api.DetachParams{ChatID: p.ID, AttachmentID: list.Attachments[0].ID}, &list)
 	if len(list.Attachments) != 0 {
 		t.Fatalf("after detach %+v", list.Attachments)
 	}
 	var c2 api.Chat
-	h.must(api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "otro", Provider: "script:reread"}, &c2)
+	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: h.project, Title: "otro", Provider: "script:reread"}, &c2)
 	r2 := h.startRun(c2.ID, "vuelve a leer")
 	d = h.waitState(r2.ID, api.RunCompleted)
 	if d.Actions[0].Status == "ok" || !strings.Contains(d.Actions[0].Error, "not an attached file") {

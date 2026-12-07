@@ -19,7 +19,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 	h := newHarness(t)
 	h.write("a.go", "package a\n// TODO\n")
 	h.setMode(store.PermissionAcceptEdits)
-	if _, err := h.st.SetMemory(ctx, h.project.ID, "Goal: vieja", 0); err != nil {
+	if _, err := h.st.SetMemory(ctx, h.chat.ID, "Goal: vieja", 0); err != nil {
 		t.Fatal(err)
 	}
 	c := newChatSim(h)
@@ -72,7 +72,7 @@ func TestMemoryReminderAfterFileChanges(t *testing.T) {
 		return ""
 	})
 	h.want(run, store.RunCompleted, "")
-	if p, _ := h.st.GetProject(ctx, h.project.ID); p.Memory != "## Goal\narreglar a.go\n\n## State\nhecho" || run.MemorySavedRev != 0 {
+	if p, _ := h.st.GetChat(ctx, h.chat.ID); p.Memory != "## Goal\narreglar a.go\n\n## State\nhecho" || run.MemorySavedRev != 0 {
 		t.Fatalf("memoria = %q (rev guardada %d)", p.Memory, run.MemorySavedRev)
 	}
 
@@ -113,14 +113,14 @@ func TestMemorySectionsMerge(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	stored := "## Goal\ntienda\n\n## State\ncarrito\n\n## Decisions\n- Go en el motor\n- SQLite\n- sin cgo\n\n## Next steps\npagos"
-	rev, err := h.st.SetMemory(ctx, h.project.ID, stored, 0)
+	rev, err := h.st.SetMemory(ctx, h.chat.ID, stored, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := newChatSim(h)
 	cycle := func(memory string) store.Run {
 		t.Helper()
-		p, _ := h.st.GetProject(ctx, h.project.ID)
+		p, _ := h.st.GetChat(ctx, h.chat.ID)
 		base := p.MemoryRev
 		run := c.start(StartRequest{MaxMessageBytes: 24000, MemoryBaseRev: &base})
 		return c.drive(run.ID, func(n int, prompt string) string { return finalWithMemory("Listo.", memory) })
@@ -129,7 +129,7 @@ func TestMemorySectionsMerge(t *testing.T) {
 	// Solo State y Next steps: Goal y Decisions siguen.
 	run := cycle("## State\ncarrito y pagos\n\n## Next steps\nenvíos")
 	h.want(run, store.RunCompleted, "")
-	p, _ := h.st.GetProject(ctx, h.project.ID)
+	p, _ := h.st.GetChat(ctx, h.chat.ID)
 	want := "## Goal\ntienda\n\n## State\ncarrito y pagos\n\n## Decisions\n- Go en el motor\n- SQLite\n- sin cgo\n\n## Next steps\nenvíos"
 	if p.Memory != want || run.MemorySavedRev != rev+1 || run.MemoryProposal != "" {
 		t.Fatalf("memoria = %q, run = saved %d proposal %q", p.Memory, run.MemorySavedRev, run.MemoryProposal)
@@ -143,7 +143,7 @@ func TestMemorySectionsMerge(t *testing.T) {
 	// Decisions queda como propuesta.
 	run = cycle("## State\npagos hechos\n\n## Decisions\n- Go en el motor")
 	h.want(run, store.RunCompleted, "")
-	p, _ = h.st.GetProject(ctx, h.project.ID)
+	p, _ = h.st.GetChat(ctx, h.chat.ID)
 	if !strings.Contains(p.Memory, "## State\npagos hechos") || !strings.Contains(p.Memory, "- SQLite\n- sin cgo") {
 		t.Fatalf("memoria guardada = %q", p.Memory)
 	}
@@ -156,7 +156,7 @@ func TestMemorySectionsMerge(t *testing.T) {
 	before := p.MemoryRev
 	run = cycle("## Decisions\n")
 	h.want(run, store.RunCompleted, "")
-	p, _ = h.st.GetProject(ctx, h.project.ID)
+	p, _ = h.st.GetChat(ctx, h.chat.ID)
 	if p.MemoryRev != before || run.MemorySavedRev != 0 || run.MemoryProposal == "" || strings.Contains(run.MemoryProposal, "## Decisions") {
 		t.Fatalf("rev %d→%d, run = saved %d proposal %q", before, p.MemoryRev, run.MemorySavedRev, run.MemoryProposal)
 	}
@@ -174,7 +174,7 @@ func TestMemorySectionsMerge(t *testing.T) {
 		return finalWithMemory("Listo.", "## Goal\ntienda online")
 	})
 	h.want(run, store.RunCompleted, "")
-	if p, _ := h.st.GetProject(ctx, h.project.ID); !strings.Contains(p.Memory, "## Goal\ntienda online") {
+	if p, _ := h.st.GetChat(ctx, h.chat.ID); !strings.Contains(p.Memory, "## Goal\ntienda online") {
 		t.Fatalf("memoria = %q", p.Memory)
 	}
 }

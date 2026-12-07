@@ -10,46 +10,46 @@ import (
 	"time"
 )
 
-// Attachment es un archivo de fuera de la carpeta del proyecto que el usuario
+// Attachment es un archivo de fuera de la carpeta del chat que el usuario
 // adjuntó desde el panel (TASK-037, ADR-0033). Name es como lo ve la IA
 // ("@attached/<Name>") y Path, la ruta absoluta real.
 type Attachment struct {
 	ID        int64
-	ProjectID string
+	ChatID    string
 	Name      string
 	Path      string
 	CreatedAt time.Time
 }
 
-// MaxAttachments es el tope de adjuntos de fuera de la carpeta por proyecto.
+// MaxAttachments es el tope de adjuntos de fuera de la carpeta por chat.
 const MaxAttachments = 200
 
-// ErrTooManyAttachments: el proyecto ya tiene MaxAttachments adjuntos.
-var ErrTooManyAttachments = errors.New("too many attached files in the project")
+// ErrTooManyAttachments: el chat ya tiene MaxAttachments adjuntos.
+var ErrTooManyAttachments = errors.New("too many attached files in the chat")
 
-const attachmentCols = `id, project_id, name, path, created_at`
+const attachmentCols = `id, chat_id, name, path, created_at`
 
 func scanAttachment(row interface{ Scan(...any) error }) (Attachment, error) {
 	var a Attachment
 	var created int64
-	if err := row.Scan(&a.ID, &a.ProjectID, &a.Name, &a.Path, &created); err != nil {
+	if err := row.Scan(&a.ID, &a.ChatID, &a.Name, &a.Path, &created); err != nil {
 		return Attachment{}, err
 	}
 	a.CreatedAt = time.UnixMilli(created)
 	return a, nil
 }
 
-// AddAttachment autoriza el archivo path (absoluto y real) en el proyecto. Si
+// AddAttachment autoriza el archivo path (absoluto y real) en el chat. Si
 // ya estaba, devuelve el adjunto existente. El nombre es el del archivo; si
-// otro adjunto del proyecto ya lo usa, se le añade "-2", "-3"… antes de la
+// otro adjunto del chat ya lo usa, se le añade "-2", "-3"… antes de la
 // extensión.
-func (s *Store) AddAttachment(ctx context.Context, projectID, path string) (Attachment, error) {
+func (s *Store) AddAttachment(ctx context.Context, chatID, path string) (Attachment, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Attachment{}, err
 	}
 	defer tx.Rollback()
-	a, err := scanAttachment(tx.QueryRowContext(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE project_id = ? AND path = ?`, projectID, path))
+	a, err := scanAttachment(tx.QueryRowContext(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE chat_id = ? AND path = ?`, chatID, path))
 	if err == nil {
 		return a, nil
 	}
@@ -57,7 +57,7 @@ func (s *Store) AddAttachment(ctx context.Context, projectID, path string) (Atta
 		return Attachment{}, err
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM attachments WHERE project_id = ?`, projectID).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM attachments WHERE chat_id = ?`, chatID).Scan(&n); err != nil {
 		return Attachment{}, err
 	}
 	if n >= MaxAttachments {
@@ -69,7 +69,7 @@ func (s *Store) AddAttachment(ctx context.Context, projectID, path string) (Atta
 	name := base
 	for i := 2; ; i++ {
 		var taken int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM attachments WHERE project_id = ? AND name = ?`, projectID, name).Scan(&taken); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM attachments WHERE chat_id = ? AND name = ?`, chatID, name).Scan(&taken); err != nil {
 			return Attachment{}, err
 		}
 		if taken == 0 {
@@ -78,7 +78,7 @@ func (s *Store) AddAttachment(ctx context.Context, projectID, path string) (Atta
 		name = fmt.Sprintf("%s-%d%s", stem, i, ext)
 	}
 	now := s.ms()
-	res, err := tx.ExecContext(ctx, `INSERT INTO attachments (project_id, name, path, created_at) VALUES (?, ?, ?, ?)`, projectID, name, path, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO attachments (chat_id, name, path, created_at) VALUES (?, ?, ?, ?)`, chatID, name, path, now)
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -89,13 +89,13 @@ func (s *Store) AddAttachment(ctx context.Context, projectID, path string) (Atta
 	if err := tx.Commit(); err != nil {
 		return Attachment{}, err
 	}
-	return Attachment{ID: id, ProjectID: projectID, Name: name, Path: path, CreatedAt: time.UnixMilli(now)}, nil
+	return Attachment{ID: id, ChatID: chatID, Name: name, Path: path, CreatedAt: time.UnixMilli(now)}, nil
 }
 
-// ListAttachments devuelve los adjuntos del proyecto, del más viejo al más
+// ListAttachments devuelve los adjuntos del chat, del más viejo al más
 // nuevo.
-func (s *Store) ListAttachments(ctx context.Context, projectID string) ([]Attachment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE project_id = ? ORDER BY id`, projectID)
+func (s *Store) ListAttachments(ctx context.Context, chatID string) ([]Attachment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+attachmentCols+` FROM attachments WHERE chat_id = ? ORDER BY id`, chatID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +111,9 @@ func (s *Store) ListAttachments(ctx context.Context, projectID string) ([]Attach
 	return out, rows.Err()
 }
 
-// RemoveAttachment quita el adjunto id del proyecto (y con él, el permiso).
-func (s *Store) RemoveAttachment(ctx context.Context, projectID string, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE project_id = ? AND id = ?`, projectID, id)
+// RemoveAttachment quita el adjunto id del chat (y con él, el permiso).
+func (s *Store) RemoveAttachment(ctx context.Context, chatID string, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE chat_id = ? AND id = ?`, chatID, id)
 	if err != nil {
 		return err
 	}

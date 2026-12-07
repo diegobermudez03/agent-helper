@@ -83,10 +83,8 @@ func TestFolderMapEmptyFolder(t *testing.T) {
 	if err := os.MkdirAll(empty, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var p api.Project
-	h.must(api.MethodProjectsAdd, api.AddProjectParams{Root: empty}, &p)
 	var c api.Chat
-	h.must(api.MethodChatsCreate, api.CreateChatParams{ProjectID: p.ID, Title: "vacía", Provider: "assisted:chatgpt"}, &c)
+	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: empty, Title: "vacía", Provider: "assisted:chatgpt"}, &c)
 	r := h.startRun(c.ID, "hola")
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 	if strings.Contains(d.Run.PendingPrompt, mapMark) {

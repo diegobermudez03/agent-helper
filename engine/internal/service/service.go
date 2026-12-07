@@ -48,7 +48,10 @@ const (
 	maxViewDiff   = 256 << 10
 	maxGoalBytes  = 64 << 10
 	maxTitleBytes = 200
-	// maxMemoryBytes es el tope de la memoria de un proyecto: viaja en el
+	// firstMessageTitleBytes es el largo del nombre de un chat que nace con
+	// su primer mensaje (sus primeras palabras, ADR-0043).
+	firstMessageTitleBytes = 60
+	// maxMemoryBytes es el tope de la memoria de un chat: viaja en el
 	// primer mensaje de cada chat nuevo (~4k tokens).
 	maxMemoryBytes = protocol.MaxMemoryBytes
 	// firstMessageOverhead estima lo que el primer mensaje de un ciclo suma
@@ -72,9 +75,9 @@ type Config struct {
 	// instrucciones (TASK-042). nil = la detectada. Solo pruebas: fija el
 	// tamaño del primer mensaje (TASK-048).
 	HostEnv func() string
-	// Home es la carpeta personal: el directorio de los proyectos sin carpeta
-	// elegida y la base de las protecciones de rutas sensibles. Vacío =
-	// os.UserHomeDir().
+	// Home es la carpeta personal: la base de las carpetas propias de los
+	// chats ("Agent Helper/<nombre>") y de las protecciones de rutas
+	// sensibles. Vacío = os.UserHomeDir().
 	Home string
 	// Keyring guarda los secretos de los servidores MCP. nil = en memoria
 	// (se pierden al cerrar el motor): el motor real pasa el del sistema.
@@ -211,16 +214,16 @@ func New(cfg Config) *Service {
 		Home:     cfg.Home,
 		HostEnv:  hostEnv,
 		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
-			pr, err := cfg.Store.GetProject(ctx, r.ProjectID)
+			c, err := cfg.Store.GetChat(ctx, r.ChatID)
 			if err != nil {
 				return "", err
 			}
-			text, useful, err := s.contextText(ctx, pr, true, true, r.ID)
+			text, useful, err := s.contextText(ctx, c, true, true, r.ID)
 			if !useful {
 				text = ""
 			}
 			// La conversación nueva tampoco ha visto la carpeta.
-			return withFolderMap(s.folderMap(ctx, pr), text), err
+			return withFolderMap(s.folderMap(ctx, c.ID, r.Workdir), text), err
 		},
 	})
 	return s
@@ -363,23 +366,23 @@ func (s *Service) driver(runID string) (bool, string) {
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
 		api.MethodProvidersList:         handle(s.providers),
-		api.MethodProjectsList:          handle(s.projects),
-		api.MethodProjectsAdd:           handle(s.addProject),
-		api.MethodProjectsCreate:        handle(s.createProject),
-		api.MethodProjectsGet:           handle(s.getProject),
-		api.MethodProjectsUpdate:        handle(s.updateProject),
-		api.MethodProjectsSetMemory:     handle(s.setMemory),
-		api.MethodProjectsSummary:       handle(s.summary),
-		api.MethodProjectsHistory:       handle(s.history),
-		api.MethodProjectsCheckFiles:    handle(s.checkFiles),
-		api.MethodProjectsAttachments:   handle(s.attachments),
-		api.MethodProjectsDetach:        handle(s.detach),
-		api.MethodProjectsExport:        handle(s.exportProject),
-		api.MethodProjectsExportChunk:   handle(s.exportChunk),
-		api.MethodProjectsUpload:        handle(s.uploadProject),
-		api.MethodProjectsImport:        handle(s.importProject),
 		api.MethodChatsList:             handle(s.chats),
+		api.MethodChatsGet:              handle(s.getChat),
 		api.MethodChatsCreate:           handle(s.createChat),
+		api.MethodChatsUpdate:           handle(s.updateChat),
+		api.MethodChatsRename:           handle(s.renameChat),
+		api.MethodChatsSetMemory:        handle(s.setMemory),
+		api.MethodChatsSummary:          handle(s.summary),
+		api.MethodChatsHistory:          handle(s.history),
+		api.MethodChatsCheckFiles:       handle(s.checkFiles),
+		api.MethodChatsAttachments:      handle(s.attachments),
+		api.MethodChatsDetach:           handle(s.detach),
+		api.MethodChatsExport:           handle(s.exportChat),
+		api.MethodChatsExportChunk:      handle(s.exportChunk),
+		api.MethodChatsUpload:           handle(s.uploadChat),
+		api.MethodChatsImport:           handle(s.importChats),
+		api.MethodSettingsGet:           handle(s.settings),
+		api.MethodSettingsUpdate:        handle(s.updateSettings),
 		api.MethodRunsList:              handle(s.runs),
 		api.MethodRunsStart:             handle(s.startRun),
 		api.MethodRunsGet:               handle(s.getRun),
@@ -472,44 +475,78 @@ func (s *Service) providers(ctx context.Context, _ struct{}) (api.ProvidersResul
 	return s.cfg.Providers.List(ctx), nil
 }
 
-func (s *Service) projects(ctx context.Context, _ struct{}) (api.ProjectsResult, error) {
-	ps, err := s.cfg.Store.ListProjects(ctx)
-	if err != nil {
-		return api.ProjectsResult{}, err
+// --- chats -------------------------------------------------------------------
+
+func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult, error) {
+	if p.Limit < 0 {
+		return api.ChatsResult{}, invalid("limit must not be negative")
 	}
-	out := api.ProjectsResult{Projects: make([]api.Project, 0, len(ps))}
-	for _, p := range ps {
-		out.Projects = append(out.Projects, s.projectOut(p))
+	cs, err := s.cfg.Store.ListChats(ctx, p.Limit)
+	if err != nil {
+		return api.ChatsResult{}, err
+	}
+	global, err := s.cfg.Store.GlobalPermissionMode(ctx)
+	if err != nil {
+		return api.ChatsResult{}, err
+	}
+	out := api.ChatsResult{Chats: make([]api.Chat, 0, len(cs))}
+	for _, c := range cs {
+		ch := s.chatOut(c.Chat, global)
+		ch.ActiveRunID, ch.ActiveRunState = c.ActiveRunID, string(c.ActiveRunState)
+		ch.LastActivity, ch.Runs = c.LastActivity.UnixMilli(), c.Runs
+		out.Chats = append(out.Chats, ch)
 	}
 	return out, nil
 }
 
-func (s *Service) projectOut(p store.Project) api.Project {
-	out := api.Project{ID: p.ID, Name: p.Name, Workdir: p.Workdir, MemoryRev: p.MemoryRev, PermissionMode: string(p.PermissionMode),
-		CreatedAt: p.CreatedAt.UnixMilli()}
-	if p.Workdir == "" {
-		out.Workdir, out.WorkdirIsHome = s.cfg.Home, true
+// chatOut es el chat para la API; global es el modo de permisos global.
+func (s *Service) chatOut(c store.Chat, global store.PermissionMode) api.Chat {
+	out := api.Chat{ID: c.ID, Title: c.Title, TitleSource: string(c.TitleSource), Provider: c.Transport,
+		Workdir: run.ResolveWorkdir(c, s.cfg.Home), WorkdirIsHome: c.Workdir == store.WorkdirHome,
+		PermissionMode: string(c.PermissionMode), EffectivePermissionMode: string(global), MemoryRev: c.MemoryRev,
+		CreatedAt: c.CreatedAt.UnixMilli(), LastActivity: c.CreatedAt.UnixMilli(),
+		Conversation: c.Conversation, ConversationBytes: c.ConversationBytes}
+	if c.PermissionMode != "" {
+		out.EffectivePermissionMode = string(c.PermissionMode)
 	}
-	out.Root = out.Workdir
-	if !p.MemoryUpdatedAt.IsZero() {
-		out.MemoryUpdatedAt = p.MemoryUpdatedAt.UnixMilli()
+	if out.Workdir == "" && s.cfg.Home != "" {
+		out.WorkdirPlanned = filepath.Join(s.cfg.Home, run.ChatsFolder, run.FolderName(c.Title))
+	}
+	if !c.MemoryUpdatedAt.IsZero() {
+		out.MemoryUpdatedAt = c.MemoryUpdatedAt.UnixMilli()
 	}
 	return out
 }
 
-func (s *Service) projectDetail(p store.Project) api.ProjectDetail {
-	out := api.ProjectDetail{Project: s.projectOut(p), Memory: p.Memory}
-	secs, _ := memsec.Parse(p.Memory)
+// chatDetail es el chat con su memoria, su actividad y su tarea sin terminar.
+func (s *Service) chatDetail(ctx context.Context, c store.Chat) (api.ChatDetail, error) {
+	global, err := s.cfg.Store.GlobalPermissionMode(ctx)
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	out := api.ChatDetail{Chat: s.chatOut(c, global), Memory: c.Memory}
+	runs, err := s.cfg.Store.ListRuns(ctx, c.ID)
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	out.Runs = len(runs)
+	for _, r := range runs {
+		out.LastActivity = max(out.LastActivity, r.UpdatedAt.UnixMilli())
+		if !r.State.Terminal() {
+			out.ActiveRunID, out.ActiveRunState = r.ID, string(r.State)
+		}
+	}
+	secs, _ := memsec.Parse(c.Memory)
 	for _, name := range memsec.Names {
 		if text := secs[name]; text != "" {
 			sec := api.MemorySection{Name: name, Text: text}
-			if at := p.MemorySectionTimes[name]; !at.IsZero() {
+			if at := c.MemorySectionTimes[name]; !at.IsZero() {
 				sec.UpdatedAt = at.UnixMilli()
 			}
 			out.MemorySections = append(out.MemorySections, sec)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // memoryProposalReason dice por qué la memoria que propuso la IA no se
@@ -519,11 +556,11 @@ func (s *Service) memoryProposalReason(r store.Run) string {
 	if r.MemoryProposal == "" {
 		return ""
 	}
-	p, err := s.cfg.Store.GetProject(context.Background(), r.ProjectID)
+	c, err := s.cfg.Store.GetChat(context.Background(), r.ChatID)
 	if err != nil {
 		return ""
 	}
-	cur, _ := memsec.Parse(p.Memory)
+	cur, _ := memsec.Parse(c.Memory)
 	prop, _ := memsec.Parse(r.MemoryProposal)
 	if memsec.Shrinks(cur[memsec.Decisions], prop[memsec.Decisions]) {
 		return "decisions"
@@ -531,9 +568,9 @@ func (s *Service) memoryProposalReason(r store.Run) string {
 	return "conflict"
 }
 
-// checkWorkdir valida una carpeta elegida por el usuario y la devuelve
-// resuelta (sin symlinks). Si es la carpeta personal, devuelve "" (el
-// proyecto sigue a la personal).
+// checkWorkdir valida una carpeta elegida por el usuario y la devuelve como
+// se guarda en el chat: resuelta (sin symlinks), o store.WorkdirHome si es la
+// carpeta personal.
 func (s *Service) checkWorkdir(dir string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", invalid("the folder must be an absolute path (got %q)", dir)
@@ -550,159 +587,168 @@ func (s *Service) checkWorkdir(dir string) (string, error) {
 		return "", invalid("%v", err)
 	}
 	if real == s.cfg.Home {
-		return "", nil
+		return store.WorkdirHome, nil
 	}
 	return real, nil
 }
 
-func cleanName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", invalid("the project name is empty")
-	}
-	if len(name) > maxTitleBytes {
-		name = clip(name, maxTitleBytes, "…")
-	}
-	return name, nil
-}
-
-func (s *Service) addProject(ctx context.Context, p api.AddProjectParams) (api.Project, error) {
-	dir, err := s.checkWorkdir(p.Root)
-	if err != nil {
-		return api.Project{}, err
-	}
-	name := filepath.Base(dir)
-	if dir == "" {
-		dir = s.cfg.Home // la personal como carpeta explícita, como antes
-		name = filepath.Base(dir)
-	}
-	pr, err := s.cfg.Store.EnsureProject(ctx, name, dir)
-	if err != nil {
-		return api.Project{}, err
-	}
-	return s.projectOut(pr), nil
-}
-
-func (s *Service) createProject(ctx context.Context, p api.CreateProjectParams) (api.ProjectDetail, error) {
-	name, err := cleanName(p.Name)
-	if err != nil {
-		return api.ProjectDetail{}, err
-	}
-	dir := ""
-	if p.Workdir != "" {
-		if dir, err = s.checkWorkdir(p.Workdir); err != nil {
-			return api.ProjectDetail{}, err
-		}
-	}
-	pr, err := s.cfg.Store.CreateProject(ctx, name, dir)
-	if err != nil {
-		return api.ProjectDetail{}, err
-	}
-	return s.projectDetail(pr), nil
-}
-
-func (s *Service) getProject(ctx context.Context, p api.ProjectParams) (api.ProjectDetail, error) {
-	pr, err := s.cfg.Store.GetProject(ctx, p.ProjectID)
-	if err != nil {
-		return api.ProjectDetail{}, err
-	}
-	return s.projectDetail(pr), nil
-}
-
-func (s *Service) updateProject(ctx context.Context, p api.UpdateProjectParams) (api.ProjectDetail, error) {
-	if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
-		return api.ProjectDetail{}, err
-	}
-	var name, dir string
-	var err error
-	if p.Name != nil {
-		if name, err = cleanName(*p.Name); err != nil {
-			return api.ProjectDetail{}, err
-		}
-	}
-	if p.Workdir != nil && *p.Workdir != "" {
-		if dir, err = s.checkWorkdir(*p.Workdir); err != nil {
-			return api.ProjectDetail{}, err
-		}
-	}
-	mode := store.PermissionMode("")
-	if p.PermissionMode != nil {
-		if mode = store.PermissionMode(*p.PermissionMode); !mode.Valid() {
-			return api.ProjectDetail{}, invalid("permission_mode must be %s, %s or %s (got %q)",
-				api.PermissionAsk, api.PermissionAcceptEdits, api.PermissionNoAsk, *p.PermissionMode)
-		}
-	}
-	if p.Name != nil {
-		if err := s.cfg.Store.RenameProject(ctx, p.ProjectID, name); err != nil {
-			return api.ProjectDetail{}, err
-		}
-	}
-	if p.Workdir != nil {
-		if err := s.cfg.Store.SetProjectWorkdir(ctx, p.ProjectID, dir); err != nil {
-			return api.ProjectDetail{}, err
-		}
-	}
-	if mode != "" {
-		if err := s.cfg.Store.SetPermissionMode(ctx, p.ProjectID, mode); err != nil {
-			return api.ProjectDetail{}, err
-		}
-		s.cfg.Logf("project %s: permission mode %s", p.ProjectID, mode)
-	}
-	return s.getProject(ctx, api.ProjectParams{ProjectID: p.ProjectID})
-}
-
-func (s *Service) setMemory(ctx context.Context, p api.SetMemoryParams) (api.ProjectDetail, error) {
-	mem := strings.TrimSpace(p.Memory)
-	if len(mem) > maxMemoryBytes {
-		return api.ProjectDetail{}, invalid("the memory is %d bytes; the limit is %d", len(mem), maxMemoryBytes)
-	}
-	if !utf8.ValidString(mem) {
-		return api.ProjectDetail{}, invalid("the memory is not valid UTF-8")
-	}
-	if _, err := s.cfg.Store.SetMemory(ctx, p.ProjectID, mem, p.BaseRev); err != nil {
-		return api.ProjectDetail{}, err
-	}
-	return s.getProject(ctx, api.ProjectParams{ProjectID: p.ProjectID})
-}
-
-func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult, error) {
-	if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
-		return api.ChatsResult{}, err
-	}
-	cs, err := s.cfg.Store.ListChats(ctx, p.ProjectID)
-	if err != nil {
-		return api.ChatsResult{}, err
-	}
-	out := api.ChatsResult{Chats: make([]api.Chat, 0, len(cs))}
-	for _, c := range cs {
-		ch := chatOut(c.Chat)
-		ch.ActiveRunID, ch.ActiveRunState = c.ActiveRunID, string(c.ActiveRunState)
-		out.Chats = append(out.Chats, ch)
-	}
-	return out, nil
-}
-
-func chatOut(c store.Chat) api.Chat {
-	return api.Chat{ID: c.ID, ProjectID: c.ProjectID, Title: c.Title, Provider: c.Transport, CreatedAt: c.CreatedAt.UnixMilli(),
-		Conversation: c.Conversation, ConversationBytes: c.ConversationBytes}
-}
-
-func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.Chat, error) {
-	title := strings.TrimSpace(p.Title)
+func cleanTitle(title string) (string, error) {
+	title = strings.Join(strings.Fields(title), " ")
 	if title == "" {
-		return api.Chat{}, invalid("chat title is empty")
+		return "", invalid("the chat title is empty")
 	}
 	if len(title) > maxTitleBytes {
 		title = clip(title, maxTitleBytes, "…")
 	}
-	if err := s.cfg.Providers.Check(p.Provider); err != nil {
-		return api.Chat{}, invalid("%v", err)
+	return title, nil
+}
+
+// titleFromMessage es el nombre de un chat nuevo: las primeras palabras del
+// primer mensaje (ADR-0043), sin la lista de adjuntos.
+func titleFromMessage(goal string) string {
+	words := strings.Fields(goal)
+	var b strings.Builder
+	for _, w := range words {
+		if b.Len() > 0 && b.Len()+1+len(w) > firstMessageTitleBytes {
+			b.WriteString("…")
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(w)
+		if b.Len() >= firstMessageTitleBytes {
+			break
+		}
 	}
-	c, err := s.cfg.Store.CreateChat(ctx, p.ProjectID, title, p.Provider)
+	title := clip(b.String(), maxTitleBytes, "…")
+	if strings.TrimSpace(title) == "" {
+		return "Chat"
+	}
+	return title
+}
+
+// parseMode valida un modo de permisos; empty dice si vale "" (el global).
+func parseMode(mode string, empty bool) (store.PermissionMode, error) {
+	m := store.PermissionMode(mode)
+	if m.Valid() || (empty && m == "") {
+		return m, nil
+	}
+	return "", invalid("permission_mode must be %s, %s or %s (got %q)", api.PermissionAsk, api.PermissionAcceptEdits, api.PermissionNoAsk, mode)
+}
+
+func (s *Service) getChat(ctx context.Context, p api.ChatParams) (api.ChatDetail, error) {
+	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
 	if err != nil {
-		return api.Chat{}, err
+		return api.ChatDetail{}, err
 	}
-	return chatOut(c), nil
+	return s.chatDetail(ctx, c)
+}
+
+func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.ChatDetail, error) {
+	title, err := cleanTitle(p.Title)
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	if err := s.cfg.Providers.Check(p.Provider); err != nil {
+		return api.ChatDetail{}, invalid("%v", err)
+	}
+	mode, err := parseMode(p.PermissionMode, true)
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	dir := ""
+	if p.Workdir != "" {
+		if dir, err = s.checkWorkdir(p.Workdir); err != nil {
+			return api.ChatDetail{}, err
+		}
+	}
+	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: title, TitleSource: store.TitleUser, Transport: p.Provider,
+		Workdir: dir, PermissionMode: mode})
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	return s.chatDetail(ctx, c)
+}
+
+func (s *Service) updateChat(ctx context.Context, p api.UpdateChatParams) (api.ChatDetail, error) {
+	if _, err := s.cfg.Store.GetChat(ctx, p.ChatID); err != nil {
+		return api.ChatDetail{}, err
+	}
+	var dir string
+	var err error
+	if p.Workdir != nil && *p.Workdir != "" {
+		if dir, err = s.checkWorkdir(*p.Workdir); err != nil {
+			return api.ChatDetail{}, err
+		}
+	}
+	var mode store.PermissionMode
+	if p.PermissionMode != nil {
+		if mode, err = parseMode(*p.PermissionMode, true); err != nil {
+			return api.ChatDetail{}, err
+		}
+	}
+	if p.Workdir != nil {
+		if dir == "" {
+			err = s.cfg.Store.ResetChatWorkdir(ctx, p.ChatID)
+		} else {
+			err = s.cfg.Store.SetChatWorkdir(ctx, p.ChatID, dir)
+		}
+		if err != nil {
+			return api.ChatDetail{}, err
+		}
+	}
+	if p.PermissionMode != nil {
+		if err := s.cfg.Store.SetChatPermissionMode(ctx, p.ChatID, mode); err != nil {
+			return api.ChatDetail{}, err
+		}
+		s.cfg.Logf("chat %s: permission mode %q", p.ChatID, string(mode))
+	}
+	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
+}
+
+func (s *Service) renameChat(ctx context.Context, p api.RenameChatParams) (api.ChatDetail, error) {
+	title, err := cleanTitle(p.Title)
+	if err != nil {
+		return api.ChatDetail{}, err
+	}
+	if err := s.cfg.Store.RenameChat(ctx, p.ChatID, title, store.TitleUser); err != nil {
+		return api.ChatDetail{}, err
+	}
+	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
+}
+
+func (s *Service) setMemory(ctx context.Context, p api.SetMemoryParams) (api.ChatDetail, error) {
+	mem := strings.TrimSpace(p.Memory)
+	if len(mem) > maxMemoryBytes {
+		return api.ChatDetail{}, invalid("the memory is %d bytes; the limit is %d", len(mem), maxMemoryBytes)
+	}
+	if !utf8.ValidString(mem) {
+		return api.ChatDetail{}, invalid("the memory is not valid UTF-8")
+	}
+	if _, err := s.cfg.Store.SetMemory(ctx, p.ChatID, mem, p.BaseRev); err != nil {
+		return api.ChatDetail{}, err
+	}
+	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
+}
+
+func (s *Service) settings(ctx context.Context, _ struct{}) (api.Settings, error) {
+	mode, err := s.cfg.Store.GlobalPermissionMode(ctx)
+	return api.Settings{PermissionMode: string(mode)}, err
+}
+
+func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams) (api.Settings, error) {
+	if p.PermissionMode != nil {
+		mode, err := parseMode(*p.PermissionMode, false)
+		if err != nil {
+			return api.Settings{}, err
+		}
+		if err := s.cfg.Store.SetGlobalPermissionMode(ctx, mode); err != nil {
+			return api.Settings{}, err
+		}
+		s.cfg.Logf("global permission mode %s", mode)
+	}
+	return s.settings(ctx, struct{}{})
 }
 
 // --- ejecuciones -------------------------------------------------------------
@@ -710,7 +756,7 @@ func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.C
 func (s *Service) runOut(r store.Run) api.Run {
 	driving, derr := s.driver(r.ID)
 	out := api.Run{
-		ID: r.ID, ProjectID: r.ProjectID, ChatID: r.ChatID, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
+		ID: r.ID, ChatID: r.ChatID, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		Driving: driving, DriverError: derr, WithSummary: strings.Contains(r.Context, contextHeader), // el mapa de la carpeta no es resumen
@@ -753,7 +799,7 @@ func (s *Service) runs(ctx context.Context, p api.RunsParams) (api.RunsResult, e
 	return out, nil
 }
 
-func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, error) {
+func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run, err error) {
 	goal := strings.TrimSpace(p.Goal)
 	if goal == "" {
 		return api.Run{}, invalid("the message is empty")
@@ -761,16 +807,18 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if len(goal) > maxGoalBytes {
 		return api.Run{}, invalid("the message is %d bytes; the limit is %d", len(goal), maxGoalBytes)
 	}
-	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
+	c, created, err := s.chatForRun(ctx, p, goal)
 	if err != nil {
 		return api.Run{}, err
 	}
+	// Un chat que nace con este mensaje y no llega a empezar no se queda.
+	defer func() {
+		if created && err != nil {
+			s.cfg.Store.DeleteChat(context.WithoutCancel(ctx), c.ID)
+		}
+	}()
 	if err := s.cfg.Providers.Check(c.Transport); err != nil {
 		return api.Run{}, invalid("%v", err)
-	}
-	pr, err := s.cfg.Store.GetProject(ctx, c.ProjectID)
-	if err != nil {
-		return api.Run{}, err
 	}
 	prev, err := s.cfg.Store.ListRuns(ctx, c.ID)
 	if err != nil {
@@ -817,7 +865,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 		}
 	}
 	withHistory := (p.WithSummary && intro == store.IntroFull) || handoff != ""
-	context, useful, err := s.contextText(ctx, pr, pr.MemoryRev != seen, withHistory, "")
+	context, useful, err := s.contextText(ctx, c, c.MemoryRev != seen, withHistory, "")
 	if err != nil {
 		return api.Run{}, err
 	}
@@ -833,7 +881,7 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {
 		// El resumen de las tareas anteriores no cabe con el mensaje: el
 		// traspaso lleva solo la memoria.
-		if context, useful, err = s.contextText(ctx, pr, true, false, ""); err != nil {
+		if context, useful, err = s.contextText(ctx, c, true, false, ""); err != nil {
 			return api.Run{}, err
 		}
 		if !useful {
@@ -843,15 +891,15 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	if intro == store.IntroFull || handoff != "" {
 		// Primer mensaje de una conversación: lleva el mapa de la carpeta si
 		// cabe (TASK-052).
-		withMap := withFolderMap(s.folderMap(ctx, pr), context)
+		withMap := withFolderMap(s.folderMap(ctx, c.ID, run.ResolveWorkdir(c, s.cfg.Home)), context)
 		if maxMsg <= 0 || len(goal)+len(withMap)+firstMessageOverhead <= maxMsg {
 			context = withMap
 		}
 	}
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
-		return api.Run{}, invalid("the message and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or the project memory", size, maxMsg)
+		return api.Run{}, invalid("the message and the chat context take about %d bytes; this chat accepts about %d per message. Shorten the message or the chat memory", size, maxMsg)
 	}
-	attachBlock, unattach, err := s.attachFiles(ctx, pr, p.Attachments)
+	attachBlock, unattach, err := s.attachFiles(ctx, c, p.Attachments)
 	if err != nil {
 		return api.Run{}, err
 	}
@@ -859,12 +907,12 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 		goal += "\n\n" + attachBlock
 		if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
 			unattach()
-			return api.Run{}, invalid("the message, the attached files list and the project context take about %d bytes; this chat accepts about %d per message. Shorten the message or attach fewer files", size, maxMsg)
+			return api.Run{}, invalid("the message, the attached files list and the chat context take about %d bytes; this chat accepts about %d per message. Shorten the message or attach fewer files", size, maxMsg)
 		}
 	}
 	s.pruneUndo()
-	base := pr.MemoryRev
-	r, err := s.runner.Create(ctx, run.StartRequest{ProjectID: c.ProjectID, ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
+	base := c.MemoryRev
+	r, err := s.runner.Create(ctx, run.StartRequest{ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
 		Intro: intro, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo,
 		PaidPlan: p.PaidPlan && budget > 0})
 	if err != nil {
@@ -876,6 +924,28 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, 
 	}
 	s.kick(r.ID)
 	return s.runOut(r), nil
+}
+
+// chatForRun es el chat de runs.start: el pedido o, sin chat_id, uno nuevo
+// con el proveedor del mensaje y sus primeras palabras como nombre
+// (ADR-0043). created dice si lo creó.
+func (s *Service) chatForRun(ctx context.Context, p api.StartRunParams, goal string) (store.Chat, bool, error) {
+	if p.ChatID != "" {
+		c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
+		return c, false, err
+	}
+	if p.Provider == "" {
+		return store.Chat{}, false, invalid("a message without chat_id needs the provider")
+	}
+	if err := s.cfg.Providers.Check(p.Provider); err != nil {
+		return store.Chat{}, false, invalid("%v", err)
+	}
+	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: titleFromMessage(goal), TitleSource: store.TitleFirstMessage, Transport: p.Provider})
+	if err != nil {
+		return store.Chat{}, false, err
+	}
+	s.cfg.Logf("chat %s: created with its first message", c.ID)
+	return c, true, nil
 }
 
 func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, error) {
@@ -1136,7 +1206,7 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // http_request, y las protecciones de la carpeta personal de
 // os.UserHomeDir(). extract lee PDF, Word y Excel (nil = en el propio
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
-// <dataDir>/outputs/<proyecto>, fuera del directorio.
+// <dataDir>/outputs/<chat>, fuera del directorio.
 func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
 	return openEnv(dataDir, "", nil, nil, nil, extract, nil, bundledEnv{}, nil, nil)
 }
@@ -1149,7 +1219,7 @@ func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, st
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
 // papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
 // y el Node incluidos (nil = ninguno; ADR-0031, ADR-0035). attached da los archivos de fuera de
-// la carpeta adjuntados al proyecto (nil = ninguno; ADR-0033): la IA los ve
+// la carpeta adjuntados al chat (nil = ninguno; ADR-0033): la IA los ve
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
 // procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
 // sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
@@ -1169,7 +1239,7 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 		var files []workspace.Attached
 		var vars []string
 		if attached != nil {
-			list, err := attached(ctx, r.ProjectID)
+			list, err := attached(ctx, r.ChatID)
 			if err != nil {
 				return nil, err
 			}
@@ -1188,7 +1258,7 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 			ws.Close()
 			return nil, err
 		}
-		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ProjectID), Login: true,
+		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ChatID), Login: true,
 			Procs: procs, RunID: r.ID}
 		if dirs := bundled.pathDirs(); len(dirs) > 0 {
 			cc.PathFirst = dirs

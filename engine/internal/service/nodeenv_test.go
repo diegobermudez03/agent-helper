@@ -117,7 +117,7 @@ func TestBundledNodeOverAPI(t *testing.T) {
 	]`)
 	p, c := h.chat("script:node")
 	mode := api.PermissionNoAsk
-	h.must(api.MethodProjectsUpdate, api.UpdateProjectParams{ProjectID: p.ID, PermissionMode: &mode}, nil)
+	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
 	h.waitState(h.startRun(c.ID, "sin node").ID, api.RunCompleted)
 	out := readText(t, filepath.Join(h.project, "node.txt"))
 	if !strings.Contains(out, "agent-helper: the bundled Node.js is not available: failed while downloading Node.js (HTTP 503)") {

@@ -1,7 +1,9 @@
-// Package projfile define el archivo de un proyecto exportado (TASK-032,
-// ADR-0038): un .zip con manifest.json (formato, versión, recuentos) y
-// project.json (proyecto, chats y tareas terminadas con sus pasos, acciones,
-// transiciones y traspasos).
+// Package projfile define el archivo de un chat exportado (TASK-032,
+// ADR-0038; desde TASK-068 y ADR-0043, un chat en vez de un proyecto): un .zip
+// con manifest.json (formato, versión, recuentos) y project.json (los chats,
+// cada uno con su memoria, y sus tareas terminadas con sus pasos, acciones,
+// transiciones y traspasos). La versión 1 guardaba un proyecto con su memoria
+// y sus chats: Decode la lee y copia la memoria del proyecto a cada chat.
 //
 // El archivo no lleva identificadores del motor (los chats y las tareas se
 // enlazan con referencias propias del archivo y se importan con ids nuevos),
@@ -16,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -25,8 +28,9 @@ import (
 const Format = "agent-helper-project"
 
 // Version es la versión del formato que escribe y lee este motor. Un archivo
-// de una versión mayor se rechaza (ErrNewer); las menores se leen.
-const Version = 1
+// de una versión mayor se rechaza (ErrNewer); las menores se leen. La 2
+// (TASK-068) lleva la memoria en cada chat y no trae proyecto.
+const Version = 2
 
 // Nombres de las entradas del zip.
 const (
@@ -44,13 +48,13 @@ const (
 // Errores de Decode.
 var (
 	// ErrNotProject: no es un zip, le faltan entradas o no es de Agent Helper.
-	ErrNotProject = errors.New("this file is not an exported Agent Helper project")
-	// ErrDamaged: es un archivo de proyecto pero su contenido no cuadra.
-	ErrDamaged = errors.New("the project file is damaged")
+	ErrNotProject = errors.New("this file is not an exported Agent Helper chat")
+	// ErrDamaged: es un archivo exportado pero su contenido no cuadra.
+	ErrDamaged = errors.New("the exported chat file is damaged")
 	// ErrNewer: lo escribió una versión más nueva de Agent Helper.
-	ErrNewer = errors.New("the project file was made by a newer version of Agent Helper")
+	ErrNewer = errors.New("the exported chat file was made by a newer version of Agent Helper")
 	// ErrTooLarge: supera MaxFileBytes o MaxProjectBytes.
-	ErrTooLarge = errors.New("the project file is too large")
+	ErrTooLarge = errors.New("the exported chat file is too large")
 )
 
 // Manifest describe el archivo sin tener que leer el proyecto.
@@ -66,15 +70,17 @@ type Manifest struct {
 	Skipped int `json:"skipped,omitempty"`
 }
 
-// Archive es el contenido de un archivo de proyecto.
+// Archive es el contenido de un archivo. Project solo viene en los de la
+// versión 1; Decode ya copió su memoria a cada chat.
 type Archive struct {
 	Manifest Manifest `json:"-"`
-	Project  Project  `json:"project"`
+	Project  *Project `json:"project,omitempty"`
 	Chats    []Chat   `json:"chats"`
 	Runs     []Run    `json:"runs"`
 }
 
-// Project es el proyecto, sin carpeta de trabajo.
+// Project es el proyecto de un archivo de la versión 1, sin carpeta de
+// trabajo.
 type Project struct {
 	Name            string `json:"name"`
 	Memory          string `json:"memory"`
@@ -88,15 +94,22 @@ type Project struct {
 	CreatedAt          int64            `json:"created_at"`
 }
 
-// Chat es un chat del proyecto. Ref lo enlaza con sus tareas dentro del
-// archivo.
+// Chat es un chat con su memoria, sin carpeta de trabajo. Ref lo enlaza con
+// sus tareas dentro del archivo. TitleSource y los campos de la memoria no
+// vienen en la versión 1 (los de la memoria los copia Decode del proyecto).
 type Chat struct {
-	Ref               string `json:"ref"`
-	Title             string `json:"title"`
-	Provider          string `json:"provider"`
-	Conversation      int    `json:"conversation"`
-	ConversationBytes int    `json:"conversation_bytes"`
-	CreatedAt         int64  `json:"created_at"`
+	Ref                string           `json:"ref"`
+	Title              string           `json:"title"`
+	TitleSource        string           `json:"title_source,omitempty"`
+	Provider           string           `json:"provider"`
+	Memory             string           `json:"memory,omitempty"`
+	MemoryRev          int64            `json:"memory_rev,omitempty"`
+	MemoryUpdatedAt    int64            `json:"memory_updated_at,omitempty"`
+	MemorySectionTimes map[string]int64 `json:"memory_section_times,omitempty"`
+	PermissionMode     string           `json:"permission_mode,omitempty"`
+	Conversation       int              `json:"conversation"`
+	ConversationBytes  int              `json:"conversation_bytes"`
+	CreatedAt          int64            `json:"created_at"`
 }
 
 // Run es una tarea terminada con todo lo que guardó el motor.
@@ -198,7 +211,10 @@ type Handoff struct {
 // del manifiesto.
 func Encode(w io.Writer, a *Archive) error {
 	a.Manifest.Format, a.Manifest.Version = Format, Version
-	a.Manifest.Name = a.Project.Name
+	a.Project = nil
+	if a.Manifest.Name == "" && len(a.Chats) > 0 {
+		a.Manifest.Name = a.Chats[0].Title
+	}
 	a.Manifest.Chats, a.Manifest.Runs = len(a.Chats), len(a.Runs)
 	if a.Chats == nil {
 		a.Chats = []Chat{}
@@ -276,7 +292,32 @@ func Decode(data []byte) (*Archive, error) {
 	if err := a.check(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDamaged, err)
 	}
+	if m.Version == 1 {
+		a.upgradeV1()
+	}
 	return a, nil
+}
+
+// upgradeV1 pasa un archivo de proyecto (versión 1) a la forma de la 2: cada
+// chat recibe una copia de la memoria y del modo de permisos del proyecto,
+// como hace la migración de la base (ADR-0043). Un proyecto sin chats no
+// tiene nada que importar.
+func (a *Archive) upgradeV1() {
+	p := a.Project
+	if a.Manifest.Name == "" {
+		a.Manifest.Name = p.Name
+	}
+	for i := range a.Chats {
+		c := &a.Chats[i]
+		c.Memory, c.MemoryRev, c.MemoryUpdatedAt = p.Memory, p.MemoryRev, p.MemoryUpdatedAt
+		if len(p.MemorySectionTimes) > 0 {
+			c.MemorySectionTimes = maps.Clone(p.MemorySectionTimes)
+		}
+		if p.PermissionMode != "ask" {
+			c.PermissionMode = p.PermissionMode
+		}
+		c.TitleSource = "user"
+	}
 }
 
 func readJSON(f *zip.File, limit int64, v any) error {
@@ -311,14 +352,19 @@ var (
 	intros       = []string{"full", "short"}
 	approvals    = []string{"", "asked", "approved", "rejected"}
 	outcomes     = []string{"reply", "too_long"}
+	titleSources = []string{"user", "ai", "first_message"}
 )
 
 func (a *Archive) check() error {
-	if strings.TrimSpace(a.Project.Name) == "" {
-		return errors.New("the project has no name")
-	}
-	if a.Project.PermissionMode != "" && !slices.Contains(permModes, a.Project.PermissionMode) {
-		return fmt.Errorf("unknown permission mode %q", a.Project.PermissionMode)
+	if a.Manifest.Version == 1 {
+		if a.Project == nil || strings.TrimSpace(a.Project.Name) == "" {
+			return errors.New("the project has no name")
+		}
+		if a.Project.PermissionMode != "" && !slices.Contains(permModes, a.Project.PermissionMode) {
+			return fmt.Errorf("unknown permission mode %q", a.Project.PermissionMode)
+		}
+	} else if len(a.Chats) == 0 {
+		return errors.New("the file has no chat")
 	}
 	chats := map[string]bool{}
 	for _, c := range a.Chats {
@@ -327,6 +373,15 @@ func (a *Archive) check() error {
 		}
 		if c.Provider == "" {
 			return fmt.Errorf("chat %q has no provider", c.Ref)
+		}
+		if a.Manifest.Version > 1 && strings.TrimSpace(c.Title) == "" {
+			return fmt.Errorf("chat %q has no title", c.Ref)
+		}
+		if c.PermissionMode != "" && !slices.Contains(permModes, c.PermissionMode) {
+			return fmt.Errorf("chat %q has an unknown permission mode %q", c.Ref, c.PermissionMode)
+		}
+		if c.TitleSource != "" && !slices.Contains(titleSources, c.TitleSource) {
+			return fmt.Errorf("chat %q has an unknown title source %q", c.Ref, c.TitleSource)
 		}
 		chats[c.Ref] = true
 	}
@@ -376,10 +431,13 @@ func (a *Archive) check() error {
 // del equipo: memoria, nombres, mensajes, respuestas, argumentos, propuestas
 // y resultados. No toca referencias, estados ni proveedores.
 func (a *Archive) Rewrite(fn func(string) string) {
-	p := &a.Project
-	p.Name, p.Memory = fn(p.Name), fn(p.Memory)
+	if p := a.Project; p != nil {
+		p.Name, p.Memory = fn(p.Name), fn(p.Memory)
+	}
+	a.Manifest.Name = fn(a.Manifest.Name)
 	for i := range a.Chats {
-		a.Chats[i].Title = fn(a.Chats[i].Title)
+		c := &a.Chats[i]
+		c.Title, c.Memory = fn(c.Title), fn(c.Memory)
 	}
 	for i := range a.Runs {
 		r := &a.Runs[i]

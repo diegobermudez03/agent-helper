@@ -9,20 +9,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
 // folderMapTTL es cuánto vale un mapa guardado si la carpeta no cambió.
 const folderMapTTL = 24 * time.Hour
 
-// folderMaps guarda el mapa de la carpeta de cada proyecto (TASK-052). Se
+// folderMaps guarda el mapa de la carpeta de cada chat (TASK-052). Se
 // rehace cuando cambia la huella de la carpeta (fechas de cambio de la raíz y
 // de sus carpetas de primer nivel: añadir, quitar o renombrar algo en los dos
 // primeros niveles las cambia) o pasa folderMapTTL.
 type folderMaps struct {
 	mu sync.Mutex
-	m  map[string]folderMapEntry // por proyecto
+	m  map[string]folderMapEntry // por chat
 }
 
 type folderMapEntry struct {
@@ -32,33 +31,30 @@ type folderMapEntry struct {
 	text  string
 }
 
-// folderMap es el mapa de la carpeta del proyecto, o "" si la carpeta está
-// vacía o no se pudo leer (el mapa ayuda, pero no es imprescindible).
-func (s *Service) folderMap(ctx context.Context, pr store.Project) string {
-	dir := pr.Workdir
-	if dir == "" {
-		dir = s.cfg.Home
-	}
+// folderMap es el mapa de la carpeta dir del chat chatID, o "" si el chat aún
+// no tiene carpeta, está vacía o no se pudo leer (el mapa ayuda, pero no es
+// imprescindible).
+func (s *Service) folderMap(ctx context.Context, chatID, dir string) string {
 	if dir == "" {
 		return ""
 	}
 	stamp := folderStamp(dir)
 	s.maps.mu.Lock()
-	e, ok := s.maps.m[pr.ID]
+	e, ok := s.maps.m[chatID]
 	s.maps.mu.Unlock()
 	if ok && e.dir == dir && e.stamp == stamp && time.Since(e.at) < folderMapTTL {
 		return e.text
 	}
 	text, err := s.buildFolderMap(ctx, dir)
 	if err != nil {
-		s.cfg.Logf("folder map of project %s: %q", pr.ID, err.Error())
+		s.cfg.Logf("folder map of chat %s: %q", chatID, err.Error())
 		return ""
 	}
 	s.maps.mu.Lock()
 	if s.maps.m == nil {
 		s.maps.m = map[string]folderMapEntry{}
 	}
-	s.maps.m[pr.ID] = folderMapEntry{dir: dir, stamp: stamp, at: time.Now(), text: text}
+	s.maps.m[chatID] = folderMapEntry{dir: dir, stamp: stamp, at: time.Now(), text: text}
 	s.maps.mu.Unlock()
 	return text
 }
@@ -114,7 +110,7 @@ func folderStamp(dir string) string {
 	return b.String()
 }
 
-// withFolderMap pone el mapa de la carpeta delante del contexto del proyecto.
+// withFolderMap pone el mapa de la carpeta delante del contexto del chat.
 func withFolderMap(folderMap, context string) string {
 	switch {
 	case folderMap == "":

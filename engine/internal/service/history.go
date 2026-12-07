@@ -11,18 +11,19 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
 
-// Tope de projects.history.
+// Tope de chats.history.
 const (
 	historyDefault = 50
 	historyMax     = 200
 )
 
-// history devuelve las ejecuciones del proyecto de todos sus chats, de la más
-// nueva a la más vieja, con el proveedor del chat y el recuento de acciones.
+// history devuelve las ejecuciones del chat, de la más nueva a la más
+// vieja, con el proveedor del chat y el recuento de acciones.
 // Es lo que el panel de la extensión muestra para no llenar el chat de
 // mensajes intermedios (ADR-0011).
 func (s *Service) history(ctx context.Context, p api.HistoryParams) (api.HistoryResult, error) {
-	if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
+	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
+	if err != nil {
 		return api.HistoryResult{}, err
 	}
 	limit := p.Limit
@@ -34,21 +35,13 @@ func (s *Service) history(ctx context.Context, p api.HistoryParams) (api.History
 	case limit > historyMax:
 		limit = historyMax
 	}
-	runs, err := s.cfg.Store.ProjectRuns(ctx, p.ProjectID)
+	runs, err := s.cfg.Store.ListRuns(ctx, p.ChatID)
 	if err != nil {
 		return api.HistoryResult{}, err
 	}
 	out := api.HistoryResult{Runs: make([]api.HistoryRun, 0, min(limit, len(runs))), Total: len(runs)}
 	slices.Reverse(runs)
-	chats := map[string]store.Chat{}
 	for _, r := range runs[:min(limit, len(runs))] {
-		c, ok := chats[r.ChatID]
-		if !ok {
-			if c, err = s.cfg.Store.GetChat(ctx, r.ChatID); err != nil {
-				return api.HistoryResult{}, err
-			}
-			chats[r.ChatID] = c
-		}
 		h := api.HistoryRun{Run: s.runOut(r), Provider: c.Transport, ChatTitle: c.Title}
 		acts, err := s.cfg.Store.Actions(ctx, r.ID)
 		if err != nil {

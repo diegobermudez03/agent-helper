@@ -133,11 +133,11 @@ func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportRep
 	if rep.Schema, err = s.cfg.Store.SchemaVersion(ctx); err != nil {
 		return rep, err
 	}
-	projects, chats, runs, err := s.cfg.Store.Counts(ctx)
+	chats, runs, err := s.cfg.Store.Counts(ctx)
 	if err != nil {
 		return rep, err
 	}
-	rep.Projects, rep.Chats = projects, chats
+	rep.Chats = chats
 	for st, n := range runs {
 		rep.Runs[string(st)] = n
 	}
@@ -195,10 +195,10 @@ func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportRep
 // metrics atiende metrics.get (TASK-048, ADR-0040): números por tarea y por
 // sitio y plan, sin textos de las tareas.
 func (s *Service) metrics(ctx context.Context, p api.MetricsParams) (api.Metrics, error) {
-	if p.ProjectID != "" {
-		if _, err := s.cfg.Store.GetProject(ctx, p.ProjectID); err != nil {
+	if p.ChatID != "" {
+		if _, err := s.cfg.Store.GetChat(ctx, p.ChatID); err != nil {
 			return api.Metrics{}, err
 		}
 	}
-	return metrics.Collect(ctx, s.cfg.Store, p.ProjectID)
+	return metrics.Collect(ctx, s.cfg.Store, p.ChatID)
 }

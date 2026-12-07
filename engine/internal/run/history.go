@@ -10,13 +10,17 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// ProjectHistoryTool da a la IA las tareas anteriores del proyecto bajo
-// demanda (TASK-034, ADR-0026): el contexto inicial trae solo las últimas;
-// con esta herramienta lee todas, de cualquier chat o asistente, con su
-// respuesta y sus llamadas. Solo lee el proyecto de la ejecución.
-const ProjectHistoryTool = "project_history"
+// HistoryTool da a la IA las tareas anteriores del chat bajo demanda
+// (TASK-034, ADR-0026): el contexto inicial trae solo las últimas; con esta
+// herramienta lee todas, de cualquier conversación o asistente, con su
+// respuesta y sus llamadas. Solo lee el chat de la ejecución (ADR-0043).
+// OldHistoryTool es su nombre hasta TASK-068: se acepta sin anunciarlo.
+const (
+	HistoryTool    = "chat_history"
+	OldHistoryTool = "project_history"
+)
 
-// Topes de project_history.
+// Topes de chat_history.
 const (
 	historyPageDefault  = 10
 	historyPageMax      = 20
@@ -37,12 +41,13 @@ type historyArgs struct {
 	Query  string `json:"query"`
 }
 
-// historyDef es project_history para una ejecución: lista las tareas de su
-// proyecto (sin ella misma) o muestra una entera.
-func (r *Runner) historyDef(run store.Run) tools.Definition {
+// historyDef es chat_history para una ejecución: lista las tareas de su chat
+// (sin ella misma) o muestra una entera. Con hidden, el nombre viejo.
+func (r *Runner) historyDef(run store.Run, name string, hidden bool) tools.Definition {
 	return tools.Definition{
-		Name:        ProjectHistoryTool,
-		Description: "Earlier tasks of this project, from any chat or assistant (your context shows only the last few). Without task: a page of tasks, newest first, with their number, outcome and answer; query keeps the tasks whose message or answer contain all its words. With task: that task in full, with its tool calls.",
+		Name:        name,
+		Hidden:      hidden,
+		Description: "Earlier tasks of this chat, from any conversation or assistant (your context shows only the last few). Without task: a page of tasks, newest first, with their number, outcome and answer; query keeps the tasks whose message or answer contain all its words. With task: that task in full, with its tool calls.",
 		Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 			"task":   {Type: "integer", Description: "Task number from the list: shows that task in full.", Minimum: tools.Ptr(1.0)},
 			"offset": {Type: "integer", Description: "Tasks to skip, newest first. Default 0.", Minimum: tools.Ptr(0.0)},
@@ -50,24 +55,24 @@ func (r *Runner) historyDef(run store.Run) tools.Definition {
 			"query":  {Type: "string", Description: "Words to look for in the task's message or answer.", MaxLength: tools.Ptr(historyQueryMaxSize)},
 		}},
 		Run: tools.Typed(func(ctx context.Context, a historyArgs) (tools.Output, error) {
-			return r.projectHistory(ctx, run, a)
+			return r.chatHistory(ctx, run, a)
 		}),
 	}
 }
 
-// historyTask es una tarea del proyecto con su número (1 = la más vieja).
+// historyTask es una tarea del chat con su número (1 = la más vieja).
 type historyTask struct {
 	n   int
 	run store.Run
 }
 
-func (r *Runner) projectHistory(ctx context.Context, cur store.Run, a historyArgs) (tools.Output, error) {
+func (r *Runner) chatHistory(ctx context.Context, cur store.Run, a historyArgs) (tools.Output, error) {
 	st := r.cfg.Store
-	p, err := st.GetProject(ctx, cur.ProjectID)
+	p, err := st.GetChat(ctx, cur.ChatID)
 	if err != nil {
 		return tools.Output{}, err
 	}
-	runs, err := st.ProjectRuns(ctx, cur.ProjectID)
+	runs, err := st.ListRuns(ctx, cur.ChatID)
 	if err != nil {
 		return tools.Output{}, err
 	}
@@ -96,7 +101,7 @@ func (r *Runner) projectHistory(ctx context.Context, cur store.Run, a historyArg
 			if a.Task <= len(runs) && runs[a.Task-1].ID == cur.ID {
 				return tools.Output{}, fmt.Errorf("task %d is the current task", a.Task)
 			}
-			return tools.Output{}, fmt.Errorf("no task %d in this project (it has %d tasks)", a.Task, len(runs))
+			return tools.Output{}, fmt.Errorf("no task %d in this chat (it has %d tasks)", a.Task, len(runs))
 		}
 		return r.historyDetail(ctx, tasks[i], chatOf(tasks[i].run.ChatID))
 	}
@@ -122,12 +127,12 @@ func (r *Runner) projectHistory(ctx context.Context, cur store.Run, a historyArg
 	var b strings.Builder
 	switch {
 	case total <= 0:
-		fmt.Fprintf(&b, "Project %q has no earlier tasks.\n", p.Name)
+		fmt.Fprintf(&b, "Chat %q has no earlier tasks.\n", p.Title)
 		return tools.Output{Text: b.String()}, nil
 	case len(words) > 0:
-		fmt.Fprintf(&b, "Project %q: %d of its %d earlier tasks match %q.", p.Name, len(tasks), total, a.Query)
+		fmt.Fprintf(&b, "Chat %q: %d of its %d earlier tasks match %q.", p.Title, len(tasks), total, a.Query)
 	default:
-		fmt.Fprintf(&b, "Project %q: %d earlier tasks (the current one is not listed).", p.Name, total)
+		fmt.Fprintf(&b, "Chat %q: %d earlier tasks (the current one is not listed).", p.Title, total)
 	}
 	if a.Offset >= len(tasks) {
 		if len(tasks) > 0 {
@@ -167,9 +172,9 @@ func (r *Runner) projectHistory(ctx context.Context, cur store.Run, a historyArg
 		if a.Query != "" {
 			next += fmt.Sprintf(`,"query":%q`, a.Query)
 		}
-		fmt.Fprintf(&b, "More: project_history %s}. ", next)
+		fmt.Fprintf(&b, "More: chat_history %s}. ", next)
 	}
-	b.WriteString(`One task in full: project_history {"task":<n>}.` + "\n")
+	b.WriteString(`One task in full: chat_history {"task":<n>}.` + "\n")
 	return tools.Output{Text: b.String()}, nil
 }
 

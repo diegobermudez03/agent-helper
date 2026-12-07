@@ -39,7 +39,7 @@ func TestAssistedRunOverSocket(t *testing.T) {
 		t.Fatalf("run = %+v", d.Run)
 	}
 	var chats api.ChatsResult
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: c.ProjectID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if chats.Chats[0].ActiveRunState != api.RunAwaitingReply {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
@@ -180,11 +180,11 @@ func TestAssistedCancelWhileAwaitingReply(t *testing.T) {
 	h.startRun(c.ID, "otra")
 }
 
-func TestProjectSummary(t *testing.T) {
+func TestChatSummary(t *testing.T) {
 	h := newHarness(t, 0)
 	p, c := h.chat("script:patch")
 	var sum api.SummaryResult
-	h.must(api.MethodProjectsSummary, api.ProjectParams{ProjectID: p.ID}, &sum)
+	h.must(api.MethodChatsSummary, api.ChatParams{ChatID: p.ID}, &sum)
 	if !strings.Contains(sum.Text, "No earlier tasks") {
 		t.Fatalf("empty summary:\n%s", sum.Text)
 	}
@@ -193,13 +193,13 @@ func TestProjectSummary(t *testing.T) {
 	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: act.ID, Approve: true}, nil)
 	h.waitState(r.ID, api.RunCompleted)
 
-	h.must(api.MethodProjectsSummary, api.ProjectParams{ProjectID: p.ID}, &sum)
-	for _, want := range []string{`project "proj"`, "1. Task: crea notes.txt", "Outcome: completed. Listo.", "Files changed: notes.txt"} {
+	h.must(api.MethodChatsSummary, api.ChatParams{ChatID: p.ID}, &sum)
+	for _, want := range []string{`chat "chat script:patch"`, "1. Task: crea notes.txt", "Outcome: completed. Listo.", "Files changed: notes.txt"} {
 		if !strings.Contains(sum.Text, want) {
 			t.Fatalf("summary lacks %q:\n%s", want, sum.Text)
 		}
 	}
-	if err := h.call(api.MethodProjectsSummary, api.ProjectParams{ProjectID: "prj_x"}, nil); code(err) != api.CodeNotFound {
-		t.Fatalf("unknown project: %v", err)
+	if err := h.call(api.MethodChatsSummary, api.ChatParams{ChatID: "chat_x"}, nil); code(err) != api.CodeNotFound {
+		t.Fatalf("unknown chat: %v", err)
 	}
 }

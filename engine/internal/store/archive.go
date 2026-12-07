@@ -13,41 +13,33 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/projfile"
 )
 
-// Exportar e importar proyectos (TASK-032, ADR-0038).
+// Exportar e importar chats (TASK-032, ADR-0038; un chat desde TASK-068).
 
-// ExportProject lee el proyecto con sus chats y sus tareas terminadas (pasos,
-// acciones, transiciones y traspasos) en la forma del archivo de proyecto.
-// Las tareas sin terminar no van (Manifest.Skipped las cuenta). No incluye la
+// ExportChat lee el chat con su memoria y sus tareas terminadas (pasos,
+// acciones, transiciones y traspasos) en la forma del archivo exportado. Las
+// tareas sin terminar no van (Manifest.Skipped las cuenta). No incluye la
 // carpeta de trabajo ni los adjuntos; las rutas que haya en los textos las
 // reemplaza quien llama (projfile.Archive.Rewrite).
-func (s *Store) ExportProject(ctx context.Context, id string) (*projfile.Archive, error) {
-	p, err := s.GetProject(ctx, id)
+func (s *Store) ExportChat(ctx context.Context, id string) (*projfile.Archive, error) {
+	c, err := s.GetChat(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	a := &projfile.Archive{Project: projfile.Project{Name: p.Name, Memory: p.Memory, MemoryRev: p.MemoryRev,
-		PermissionMode: string(p.PermissionMode), CreatedAt: p.CreatedAt.UnixMilli()}}
-	if !p.MemoryUpdatedAt.IsZero() {
-		a.Project.MemoryUpdatedAt = p.MemoryUpdatedAt.UnixMilli()
+	const ref = "c1"
+	pc := projfile.Chat{Ref: ref, Title: c.Title, TitleSource: string(c.TitleSource), Provider: c.Transport, Memory: c.Memory,
+		MemoryRev: c.MemoryRev, PermissionMode: string(c.PermissionMode), Conversation: c.Conversation,
+		ConversationBytes: c.ConversationBytes, CreatedAt: c.CreatedAt.UnixMilli()}
+	if !c.MemoryUpdatedAt.IsZero() {
+		pc.MemoryUpdatedAt = c.MemoryUpdatedAt.UnixMilli()
 	}
-	for k, v := range p.MemorySectionTimes {
-		if a.Project.MemorySectionTimes == nil {
-			a.Project.MemorySectionTimes = map[string]int64{}
+	for k, v := range c.MemorySectionTimes {
+		if pc.MemorySectionTimes == nil {
+			pc.MemorySectionTimes = map[string]int64{}
 		}
-		a.Project.MemorySectionTimes[k] = v.UnixMilli()
+		pc.MemorySectionTimes[k] = v.UnixMilli()
 	}
-	chats, err := s.ListChats(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	refs := map[string]string{}
-	for i, c := range chats {
-		ref := "c" + strconv.Itoa(i+1)
-		refs[c.ID] = ref
-		a.Chats = append(a.Chats, projfile.Chat{Ref: ref, Title: c.Title, Provider: c.Transport, Conversation: c.Conversation,
-			ConversationBytes: c.ConversationBytes, CreatedAt: c.CreatedAt.UnixMilli()})
-	}
-	runs, err := s.ProjectRuns(ctx, id)
+	a := &projfile.Archive{Manifest: projfile.Manifest{Name: c.Title}, Chats: []projfile.Chat{pc}}
+	runs, err := s.ListRuns(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +48,7 @@ func (s *Store) ExportProject(ctx context.Context, id string) (*projfile.Archive
 			a.Manifest.Skipped++
 			continue
 		}
-		out, err := s.exportRun(ctx, r, refs[r.ChatID], "r"+strconv.Itoa(len(a.Runs)+1))
+		out, err := s.exportRun(ctx, r, ref, "r"+strconv.Itoa(len(a.Runs)+1))
 		if err != nil {
 			return nil, err
 		}
@@ -120,73 +112,93 @@ func (s *Store) exportRun(ctx context.Context, r Run, chatRef, ref string) (proj
 	return out, nil
 }
 
-// ImportProject crea un proyecto nuevo con el contenido de un archivo
-// (projfile.Decode ya lo comprobó), todo en una transacción y con ids nuevos.
-// name es el nombre del proyecto nuevo; workdir, su carpeta (” = la
-// personal); runWorkdir, la ruta absoluta que quedan fijada en las tareas
-// importadas (la carpeta efectiva del proyecto nuevo). El modo de permisos
-// queda en "ask" sea cual sea el del archivo: quien importa lo elige.
-func (s *Store) ImportProject(ctx context.Context, a *projfile.Archive, name, workdir, runWorkdir string) (Project, error) {
-	if name == "" {
-		return Project{}, errors.New("store: project needs a name")
+// ImportTarget dice cómo queda un chat importado: su nombre, su carpeta
+// (Chat.Workdir) y la ruta absoluta que quedan fijada en sus tareas (la
+// carpeta efectiva del chat). Own: Workdir es la carpeta propia que el motor
+// creó para el chat (Chat.OwnWorkdir).
+type ImportTarget struct {
+	Title      string
+	Workdir    string
+	RunWorkdir string
+	Own        bool
+}
+
+// ImportChats crea un chat nuevo por cada chat del archivo (projfile.Decode
+// ya lo comprobó), con su memoria y sus tareas, todo en una transacción y con
+// ids nuevos. targets va en el orden de a.Chats. El modo de permisos queda en
+// el global sea cual sea el del archivo: quien importa lo elige.
+func (s *Store) ImportChats(ctx context.Context, a *projfile.Archive, targets []ImportTarget) ([]Chat, error) {
+	if len(targets) != len(a.Chats) {
+		return nil, errors.New("store: one import target per chat")
 	}
-	if runWorkdir == "" {
-		return Project{}, errors.New("store: imported runs need a workdir")
-	}
-	p := Project{ID: NewID("prj"), Name: name, Workdir: workdir, Memory: a.Project.Memory, MemoryRev: a.Project.MemoryRev,
-		PermissionMode: PermissionAsk, CreatedAt: time.UnixMilli(s.ms())}
-	var memAt sql.NullInt64
-	if a.Project.MemoryUpdatedAt > 0 {
-		memAt = sql.NullInt64{Int64: a.Project.MemoryUpdatedAt, Valid: true}
-		p.MemoryUpdatedAt = time.UnixMilli(a.Project.MemoryUpdatedAt)
-	}
-	for k, v := range a.Project.MemorySectionTimes {
-		if slices.Contains(memsec.Names, k) && v > 0 {
-			if p.MemorySectionTimes == nil {
-				p.MemorySectionTimes = map[string]time.Time{}
-			}
-			p.MemorySectionTimes[k] = time.UnixMilli(v)
-		}
-	}
+	out := make([]Chat, 0, len(a.Chats))
 	err := s.Update(ctx, func(tx *Tx) error {
-		if _, err := tx.q.ExecContext(ctx, `INSERT INTO projects (id, name, workdir, memory, memory_rev, memory_updated_at, permission_mode, created_at, memory_section_times)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Name, p.Workdir, p.Memory, p.MemoryRev, memAt, p.PermissionMode, p.CreatedAt.UnixMilli(), encodeSectionTimes(p.MemorySectionTimes)); err != nil {
-			return err
-		}
-		chats := map[string]string{}
-		for _, c := range a.Chats {
-			id := NewID("chat")
-			chats[c.Ref] = id
-			conv := max(c.Conversation, 1)
-			if _, err := tx.q.ExecContext(ctx, `INSERT INTO chats (id, project_id, title, transport, conversation, conversation_bytes, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`, id, p.ID, c.Title, c.Provider, conv, c.ConversationBytes, c.CreatedAt); err != nil {
+		refs := map[string]int{}
+		for i, pc := range a.Chats {
+			t := targets[i]
+			if t.Title == "" {
+				return errors.New("store: chat needs a title")
+			}
+			if t.RunWorkdir == "" {
+				return errors.New("store: imported runs need a workdir")
+			}
+			src := TitleSource(pc.TitleSource)
+			if src == "" || t.Title != pc.Title {
+				src = TitleUser
+			}
+			c := Chat{ID: NewID("chat"), Title: t.Title, TitleSource: src, Transport: pc.Provider, Workdir: t.Workdir,
+				Memory: pc.Memory, MemoryRev: pc.MemoryRev, Conversation: max(pc.Conversation, 1),
+				ConversationBytes: pc.ConversationBytes, CreatedAt: time.UnixMilli(s.ms())}
+			var memAt sql.NullInt64
+			if pc.MemoryUpdatedAt > 0 {
+				memAt = sql.NullInt64{Int64: pc.MemoryUpdatedAt, Valid: true}
+				c.MemoryUpdatedAt = time.UnixMilli(pc.MemoryUpdatedAt)
+			}
+			for k, v := range pc.MemorySectionTimes {
+				if slices.Contains(memsec.Names, k) && v > 0 {
+					if c.MemorySectionTimes == nil {
+						c.MemorySectionTimes = map[string]time.Time{}
+					}
+					c.MemorySectionTimes[k] = time.UnixMilli(v)
+				}
+			}
+			if t.Own {
+				c.OwnWorkdir = t.Workdir
+			}
+			if _, err := tx.q.ExecContext(ctx, `INSERT INTO chats (id, title, title_source, transport, workdir, own_workdir, memory, memory_rev, memory_updated_at,
+					memory_section_times, conversation, conversation_bytes, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.ID, c.Title, c.TitleSource, c.Transport, c.Workdir, c.OwnWorkdir, c.Memory, c.MemoryRev, memAt,
+				encodeSectionTimes(c.MemorySectionTimes), c.Conversation, c.ConversationBytes, c.CreatedAt.UnixMilli()); err != nil {
 				return err
 			}
+			refs[pc.Ref] = i
+			out = append(out, c)
 		}
 		for _, r := range a.Runs {
-			if err := tx.importRun(ctx, p.ID, chats[r.Chat], runWorkdir, r); err != nil {
+			i := refs[r.Chat]
+			if err := tx.importRun(ctx, out[i].ID, targets[i].RunWorkdir, r); err != nil {
 				return fmt.Errorf("task %s: %w", r.Ref, err)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return Project{}, err
+		return nil, err
 	}
-	return p, nil
+	return out, nil
 }
 
-func (tx *Tx) importRun(ctx context.Context, projectID, chatID, workdir string, r projfile.Run) error {
+func (tx *Tx) importRun(ctx context.Context, chatID, workdir string, r projfile.Run) error {
 	id := NewID("run")
 	intro := r.Intro
 	if intro == "" {
 		intro = IntroFull
 	}
-	if _, err := tx.q.ExecContext(ctx, `INSERT INTO runs (id, project_id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries,
+	if _, err := tx.q.ExecContext(ctx, `INSERT INTO runs (id, chat_id, goal, limits, context, workdir, state, reason, step_count, retries,
 			active_ms, final_text, intro, max_message_bytes, memory_base_rev, memory_saved_rev, memory_proposal, conversation_budget, handoff_step,
 			handoff_reason, handoff_provider, notes_step, handoff_notes, undone_at, undo_result, paid_plan, created_at, updated_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, projectID, chatID, r.Goal, r.Limits, r.Context, workdir, r.State, r.Reason, r.StepCount, r.Retries,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, chatID, r.Goal, r.Limits, r.Context, workdir, r.State, r.Reason, r.StepCount, r.Retries,
 		r.ActiveMs, r.FinalText, intro, r.MaxMessageBytes, r.MemoryBaseRev, r.MemorySavedRev, r.MemoryProposal, r.ConversationBudget, r.HandoffStep,
 		r.HandoffReason, r.HandoffProvider, r.NotesStep, r.HandoffNotes, nullMs(r.UndoneAt), r.UndoResult, r.PaidPlan, r.CreatedAt, r.UpdatedAt, nullMs(r.FinishedAt)); err != nil {
 		return err

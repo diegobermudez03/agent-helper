@@ -31,7 +31,7 @@ func cli(t *testing.T, stdin string, args ...string) result {
 
 func TestVersionFlag(t *testing.T) {
 	r := cli(t, "", "--version")
-	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 3)") {
+	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 4)") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -43,9 +43,9 @@ func TestNoArgsShowsUsage(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"bogus"},
-		{"run", "--script", "x.json", "task"}, // falta --project
-		{"run", "--project", ".", "task"},     // falta --script
-		{"run", "--project", ".", "--script", "x", "--approve", "maybe", "t"},
+		{"run", "--script", "x.json", "task"}, // falta --folder
+		{"run", "--folder", ".", "task"},      // falta --script
+		{"run", "--folder", ".", "--script", "x", "--approve", "maybe", "t"},
 		{"resume", "--script", "x.json"}, // falta el id
 		{"resolve", "--action", "a", "--outcome", "maybe", "run_x"},
 		{"status"},
@@ -69,7 +69,7 @@ func writeScript(t *testing.T, dir string, items ...any) string {
 	return p
 }
 
-var runIDRe = regexp.MustCompile(`run (run_[0-9a-f]{16}) \(project \S+, chat (chat_[0-9a-f]{16})`)
+var runIDRe = regexp.MustCompile(`run (run_[0-9a-f]{16}) \(chat (chat_[0-9a-f]{16})`)
 
 func TestRunApproveResumeStatus(t *testing.T) {
 	project, tmp := t.TempDir(), t.TempDir()
@@ -86,7 +86,7 @@ func TestRunApproveResumeStatus(t *testing.T) {
 	)
 
 	// Sin respuesta en stdin: queda esperando aprobación.
-	r := cli(t, "", "run", "--db", db, "--project", project, "--script", script, "fix add")
+	r := cli(t, "", "run", "--db", db, "--folder", project, "--script", script, "fix add")
 	if r.code != exitNeedsUser || !strings.Contains(r.out, "+func add(a, b int) int { return a + b }") ||
 		!strings.Contains(r.out, "invalid model reply") || !strings.Contains(r.out, "still waiting") {
 		t.Fatalf("run: %+v", r)
@@ -98,7 +98,7 @@ func TestRunApproveResumeStatus(t *testing.T) {
 	runID, chatID := m[1], m[2]
 
 	// El chat ya tiene una ejecución activa.
-	r = cli(t, "", "run", "--db", db, "--project", project, "--chat", chatID, "--script", script, "other")
+	r = cli(t, "", "run", "--db", db, "--chat", chatID, "--script", script, "other")
 	if r.code != exitFailed || !strings.Contains(r.errOut, "active run") {
 		t.Fatalf("busy chat: %+v", r)
 	}
@@ -304,7 +304,7 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
 		"Your last reply did not follow the agent-helper protocol (reply contains no tool calls",
 		"Results of your tool calls", "Fixed add.",
-		"it changed files (main.go) and your final answer has no project memory",
+		"it changed files (main.go) and your final answer has no memory",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.out)
@@ -368,8 +368,8 @@ func TestStats(t *testing.T) {
 	if len(m.Tasks) != 1 || m.Tasks[0].Site != "cli" || m.Tasks[0].Messages != 3 || m.Tasks[0].FormatErrors["no_json"] != 1 || m.Tasks[0].Actions != 1 || m.Totals[0].Tasks != 1 {
 		t.Fatalf("json = %+v", m)
 	}
-	if r := cli(t, "", "stats", "--db", db, "--project", "prj_x"); r.code != exitFailed {
-		t.Fatalf("unknown project: %+v", r)
+	if r := cli(t, "", "stats", "--db", db, "--chat", "chat_x"); r.code != exitFailed {
+		t.Fatalf("unknown chat: %+v", r)
 	}
 	if r := cli(t, "", "stats", "--db", db, "extra"); r.code != exitUsage {
 		t.Fatalf("extra arg: %+v", r)

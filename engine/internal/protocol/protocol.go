@@ -39,7 +39,7 @@ const (
 	MaxTurnBytes    = 256 << 10 // tamaño máximo de un turno crudo
 	MaxCallsPerTurn = 16        // llamadas a herramientas por turno
 	MaxFinalChars   = 32 << 10  // longitud máxima de la respuesta final
-	// MaxMemoryBytes es el tope de la memoria de un proyecto: viaja en el
+	// MaxMemoryBytes es el tope de la memoria de un chat: viaja en el
 	// primer mensaje de cada chat nuevo (~4k tokens).
 	MaxMemoryBytes = 16 << 10
 )

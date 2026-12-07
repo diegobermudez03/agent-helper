@@ -16,14 +16,14 @@ import (
 func TestCyclesInOneChatOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	p, c := h.chat("assisted:chatgpt")
-	var det api.ProjectDetail
-	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
+	var det api.ChatDetail
+	h.must(api.MethodChatsSetMemory, api.SetMemoryParams{ChatID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
 
 	r := h.startRun(c.ID, "revisa main.go")
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 	first := d.Run.PendingPrompt
 	if !strings.HasPrefix(first, protocol.Marker(r.ID, 1)) || !strings.Contains(first, "Tools (args") ||
-		!strings.Contains(first, "Project memory:\nUsa pnpm.\n") || d.Run.ShortIntro || d.Run.MaxMessageBytes != 24000 {
+		!strings.Contains(first, "Chat memory:\nUsa pnpm.\n") || d.Run.ShortIntro || d.Run.MaxMessageBytes != 24000 {
 		t.Fatalf("primer ciclo (short %v, max %d):\n%s", d.Run.ShortIntro, d.Run.MaxMessageBytes, first)
 	}
 	if !strings.Contains(first, "The user's computer: ") || strings.Contains(first, h.home) {
@@ -37,26 +37,26 @@ func TestCyclesInOneChatOverSocket(t *testing.T) {
 	if d.Run.MemorySavedRev != 2 || d.Run.MemoryProposal != "" {
 		t.Fatalf("run: %+v", d.Run)
 	}
-	h.must(api.MethodProjectsGet, api.ProjectParams{ProjectID: p.ID}, &det)
-	if det.Memory != "Usa pnpm.\nmain.go revisado." || det.Project.MemoryRev != 2 {
-		t.Fatalf("memoria: %q rev %d", det.Memory, det.Project.MemoryRev)
+	h.must(api.MethodChatsGet, api.ChatParams{ChatID: p.ID}, &det)
+	if det.Memory != "Usa pnpm.\nmain.go revisado." || det.MemoryRev != 2 {
+		t.Fatalf("memoria: %q rev %d", det.Memory, det.MemoryRev)
 	}
 
 	// Segundo ciclo: el chat ya tiene las instrucciones y la memoria que él
 	// mismo guardó.
 	r2 := h.startRun(c.ID, "ahora el README")
 	d2 := h.waitState(r2.ID, api.RunAwaitingReply)
-	if !d2.Run.ShortIntro || strings.Contains(d2.Run.PendingPrompt, "Tools (args") || strings.Contains(d2.Run.PendingPrompt, "Project memory") ||
+	if !d2.Run.ShortIntro || strings.Contains(d2.Run.PendingPrompt, "Tools (args") || strings.Contains(d2.Run.PendingPrompt, "Chat memory") ||
 		!strings.Contains(d2.Run.PendingPrompt, "New cycle in this conversation") {
 		t.Fatalf("segundo ciclo:\n%s", d2.Run.PendingPrompt)
 	}
 	h.reply(d2, `{"type":"final","text":"ok"}`, api.RunCompleted)
 
 	// El usuario edita la memoria: el ciclo siguiente la lleva.
-	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa yarn.", BaseRev: 2}, &det)
+	h.must(api.MethodChatsSetMemory, api.SetMemoryParams{ChatID: p.ID, Memory: "Usa yarn.", BaseRev: 2}, &det)
 	r3 := h.startRun(c.ID, "otra cosa")
 	d3 := h.waitState(r3.ID, api.RunAwaitingReply)
-	if !d3.Run.ShortIntro || !strings.Contains(d3.Run.PendingPrompt, "Project memory:\nUsa yarn.\n") {
+	if !d3.Run.ShortIntro || !strings.Contains(d3.Run.PendingPrompt, "Chat memory:\nUsa yarn.\n") {
 		t.Fatalf("tercer ciclo:\n%s", d3.Run.PendingPrompt)
 	}
 	h.must(api.MethodRunsCancel, api.RunParams{RunID: r3.ID}, nil)
@@ -129,8 +129,8 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 320)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var det api.ProjectDetail
-	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
+	var det api.ChatDetail
+	h.must(api.MethodChatsSetMemory, api.SetMemoryParams{ChatID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
 
 	r := h.startRun(c.ID, "revisa main.go")
 	d := h.waitState(r.ID, api.RunAwaitingReply)
@@ -143,7 +143,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	}
 	h.reply(d, `{"type":"final","text":"main.go está bien."}`, api.RunCompleted)
 	var chats api.ChatsResult
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if len(chats.Chats) != 1 || chats.Chats[0].Conversation != 1 || chats.Chats[0].ConversationBytes < 11800 {
 		t.Fatalf("chats = %+v", chats.Chats)
 	}
@@ -159,7 +159,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 	if len(d2.Handoffs) != 1 || d2.Handoffs[0].Step != 0 || d2.Handoffs[0].Conversation != 2 || d2.Handoffs[0].Reason != "budget" || d2.Run.NewConversation {
 		t.Fatalf("traspasos = %+v, run = %+v", d2.Handoffs, d2.Run)
 	}
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if chats.Chats[0].Conversation != 2 || chats.Chats[0].ConversationBytes >= 11800 {
 		t.Fatalf("chat tras el traspaso = %+v", chats.Chats[0])
 	}
@@ -198,7 +198,7 @@ func TestConversationHandoffOverSocket(t *testing.T) {
 		t.Fatalf("dos veces: %v", err)
 	}
 	d4 = h.reply(d4, `{"type":"final","text":"ok"}`, api.RunCompleted)
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if chats.Chats[0].Conversation != 3 {
 		t.Fatalf("chat = %+v", chats.Chats[0])
 	}
@@ -246,8 +246,8 @@ func TestPaidPlanConversationBudget(t *testing.T) {
 func TestSwitchProviderOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	p, c := h.chat("assisted:chatgpt")
-	var det api.ProjectDetail
-	h.must(api.MethodProjectsSetMemory, api.SetMemoryParams{ProjectID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
+	var det api.ChatDetail
+	h.must(api.MethodChatsSetMemory, api.SetMemoryParams{ChatID: p.ID, Memory: "Usa pnpm.", BaseRev: 0}, &det)
 	if err := os.WriteFile(filepath.Join(h.project, "big.txt"), []byte(strings.Repeat("0123456789abcde\n", 1200)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 		t.Fatalf("traspaso a Gemini:\n%s", pp)
 	}
 	var chats api.ChatsResult
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if chats.Chats[0].Provider != "assisted:chatgpt" {
 		t.Fatalf("el chat cambia de proveedor antes de que Gemini responda: %+v", chats.Chats[0])
 	}
@@ -317,7 +317,7 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 		d3.Handoffs[0].FromProvider != "assisted:chatgpt" || d3.Handoffs[0].Step != 1 || d3.Handoffs[0].Conversation != 2 {
 		t.Fatalf("traspasos = %+v", d3.Handoffs)
 	}
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if len(chats.Chats) != 1 || chats.Chats[0].Provider != "assisted:gemini" || chats.Chats[0].Conversation != 2 {
 		t.Fatalf("chat tras el cambio = %+v", chats.Chats)
 	}
@@ -348,7 +348,7 @@ func TestSwitchProviderOverSocket(t *testing.T) {
 		d5 = h.waitState(r3.ID, api.RunAwaitingReply)
 	}
 	d5 = h.reply(d5, `{"type":"final","text":"ok"}`, api.RunCompleted)
-	h.must(api.MethodChatsList, api.ChatsParams{ProjectID: p.ID}, &chats)
+	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
 	if chats.Chats[0].Provider != "assisted:gemini" || chats.Chats[0].Conversation != 3 || len(d5.Handoffs) != 1 || d5.Handoffs[0].Provider != "" {
 		t.Fatalf("chat = %+v, traspasos = %+v", chats.Chats[0], d5.Handoffs)
 	}
