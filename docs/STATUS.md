@@ -100,7 +100,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
-| TASK-061 | Carpeta elegida al crear el proyecto y primer uso guiado (F3-X) | Pendiente | — |
+| TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Pendiente | — |
 | TASK-063 | Texto de la interfaz | Pendiente | 062 |
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062 |
@@ -113,7 +113,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda), en macOS. TASK-060, TASK-061 y TASK-062 pueden ir en paralelo. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
+Ninguna en curso. La siguiente es TASK-068 (motor: el chat como única unidad, ADR-0043), y justo después TASK-070 (extensión y panel sin proyectos) y TASK-069 (nombre del chat por la IA): Juan Diego decidió el 2026-12-06 quitar los proyectos del producto para que una persona común solo abra un chat y hable, como en Claude Code. TASK-059 y TASK-060 siguen después; TASK-061 depende de TASK-070. Windows (TASK-043 a 046) pasa a después de F3-P (ADR-0039).
 
 TASK-067 quedó hecha (ADR-0042, decisión de Juan Diego; extensión 0.32.0, sin cambio de esquema ni de `ipc.ProtocolVersion`):
 
@@ -289,7 +289,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda). TASK-060, TASK-061 y TASK-062 no dependen de ella y pueden ir en paralelo.
+Para Claude, en una sesión nueva: TASK-068 y, seguida, TASK-070 (sin proyectos, ADR-0043); luego TASK-069. Después TASK-059.
 
 Para Juan Diego:
 
