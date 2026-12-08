@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-07
+Actualizado: 2026-12-08
 
 ## Hito actual
 
@@ -112,7 +112,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
-| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Pendiente | 072 |
+| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | En curso (revisión de DESIGN.md: Juan Diego) | 072 |
 | TASK-063 | Texto de la interfaz (cuatro idiomas) | Pendiente | 062, 072 |
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062, 072 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
@@ -336,7 +336,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-062 (panel: estructura y sistema visual). Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
+Para Juan Diego, primero: revisar `docs/DESIGN.md` (TASK-062), sobre todo los tres puntos **[Revisar]** (nombre fuera de la cabecera, fuente del sistema, acento verde petróleo). Con la revisión, Claude implementa TASK-062 en una sesión nueva. Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
 
 Para Juan Diego, ahora: en una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes" (prueba pendiente de TASK-071).
 
