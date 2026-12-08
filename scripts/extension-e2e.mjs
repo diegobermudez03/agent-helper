@@ -253,10 +253,32 @@ async function attach(targetId, { width } = {}) {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed')
       return r.result.value
     },
-    // Clic de una persona (isTrusted = true) en el centro del elemento.
+    // Clic de una persona (isTrusted = true) en el centro del elemento. En
+    // el panel (TASK-062), si el elemento está en otra vista o dentro de un
+    // desplegable cerrado, primero pulsa la pestaña o el desplegable, como
+    // haría una persona.
     click: async (expr) => {
+      for (let i = 0; i < 4; i++) {
+        const prep = await page.ev(`(() => { const e = ${expr}; if (!e) return null
+          const mark = (x) => { for (const y of document.querySelectorAll('[data-e2e-open]')) y.removeAttribute('data-e2e-open'); x.setAttribute('data-e2e-open', '') }
+          // El detalle del chat (o la lista de chats recientes) tapa las vistas: se cierra antes.
+          if (!e.closest('#chat-head')) {
+            if (document.querySelector('#chat-settings[open]')) { mark(document.querySelector('#chat-settings > summary')); return 'close' }
+            if (document.querySelector('[name=recent-pop]')) { mark(document.querySelector('[name=recent-toggle]')); return 'close' }
+          }
+          const view = e.closest('main[data-view]') ?? (e.closest('#turn, #composer, #chat-import') && document.querySelector('#view-chat'))
+          if (view?.classList.contains('hidden')) { mark(document.querySelector('[name=tab-' + view.dataset.view + ']')); return 'view' }
+          let closed = null
+          const own = e.matches('summary') ? e.parentElement : null
+          for (let d = e.closest('details'); d; d = d.parentElement?.closest('details')) if (!d.open && d !== own) closed = d
+          if (closed) { mark(closed.querySelector(':scope > summary')); return 'details' }
+          return null })()`)
+        if (!prep) break
+        await page.click(`document.querySelector('[data-e2e-open]')`)
+        await sleep(250)
+      }
       const p = await page.ev(`(() => { const e = ${expr}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null })()`)
-      if (!p) throw new Error('nothing to click: ' + expr)
+      if (!p) throw new Error('nothing to click: ' + expr + ' ' + JSON.stringify(await page.ev(`(() => { const e = ${expr}; return e && { view: document.body.dataset.view, hidden: !!e.closest('.hidden'), where: e.closest('.hidden')?.id || e.closest('.hidden')?.className, w: e.offsetWidth } })()`).catch((x) => x.message)))
       for (const type of ['mousePressed', 'mouseReleased'])
         await cdp('Input.dispatchMouseEvent', { type, x: p[0], y: p[1], button: 'left', clickCount: 1 }, sessionId)
     },
@@ -270,11 +292,30 @@ async function attach(targetId, { width } = {}) {
     },
     close: () => cdp('Target.closeTarget', { targetId }),
     // Captura si se pidió E2E_SHOTS (revisión visual del panel).
-    shot: async (name) => {
+    // En el panel, la captura es de la vista Chat salvo que se pida otra
+    // (TASK-062); con E2E_DARK=1 guarda también la del tema oscuro.
+    shot: async (name, view = 'chat') => {
       if (!process.env.E2E_SHOTS) return
       mkdirSync(process.env.E2E_SHOTS, { recursive: true })
-      const { data } = await cdp('Page.captureScreenshot', { format: 'png' }, sessionId)
-      writeFileSync(join(process.env.E2E_SHOTS, name + '.png'), Buffer.from(data, 'base64'))
+      if (await page.ev(`!!document.querySelector('[name=tab-${view}]') && document.body.dataset.view !== ${J(view)}`)) {
+        await page.click(`document.querySelector('[name=tab-${view}]')`)
+        await sleep(150)
+      }
+      const take = async (file) => {
+        const { data } = await cdp('Page.captureScreenshot', { format: 'png' }, sessionId)
+        writeFileSync(join(process.env.E2E_SHOTS, file + '.png'), Buffer.from(data, 'base64'))
+      }
+      const scheme = async (value) => {
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }, sessionId)
+        await sleep(100)
+      }
+      await scheme('light')
+      await take(name)
+      if (process.env.E2E_DARK) {
+        await scheme('dark')
+        await take(name + '-oscuro')
+      }
+      await cdp('Emulation.setEmulatedMedia', { features: [] }, sessionId)
     },
   }
   return page
@@ -326,6 +367,7 @@ async function userSends(p, v, label, sentBefore) {
 
 // Abre o cierra "Ajustes del chat" en el panel.
 async function chatSettings(q, open) {
+  if (open && (await q.ev(ds('view'))) !== 'chat') await q.click(Q('[name=tab-chat]'))
   if ((await q.ev(`!!${Q('#chat-settings')}?.open`)) !== open) await q.click(Q('#chat-settings summary'))
   await q.until(`${Q('#chat-settings')}?.open === ${open}`)
 }
@@ -452,10 +494,9 @@ try {
       // Modos de envío (TASK-021): por defecto "aprobar y enviar". Estas
       // secciones prueban el modo manual (a), elegido desde el panel; vale
       // para todo el sitio (las variantes y las secciones siguientes).
-      check(await q.until(`${Q('#send-settings summary')}?.textContent === 'Envío: Aprobar y enviar · 5 s entre mensajes'`), 'a: el modo de envío por defecto es aprobar y enviar, con 5 s entre mensajes')
-      await q.click(Q('#send-settings summary'))
+      check(await q.until(`${Q('[name=send-summary]')}?.textContent === 'Envío: Aprobar y enviar · 5 s entre mensajes'`), 'a: el modo de envío por defecto es aprobar y enviar, con 5 s entre mensajes')
       await q.click(Q('[data-mode=manual] input'))
-      check(await q.until(`${Q('#send-settings summary')}.textContent === 'Envío: Manual'`), 'a: modo manual elegido en el panel')
+      check(await q.until(`${Q('[name=send-summary]')}.textContent === 'Envío: Manual'`), 'a: modo manual elegido en el panel')
     }
     await chatFolder(q, dir, name)
     if (name === 'a') {
@@ -490,7 +531,15 @@ try {
     check(await p.until(`${attr('phase')} === 'approval'`), `${name}: el indicador de la página avisa que hay que aprobar en el panel`)
     check((await q.ev(`${Q('[name=approval] [name=diff]')}.textContent`)).includes('+hola'), `${name}: la tarjeta muestra el diff`)
     check(await q.ev(`${Q('details[name=steps]')}.open && ${Q('details[name=steps]')}.textContent.includes('read_files README.md: hecho')`), `${name}: los pasos del ciclo en curso se ven abiertos`)
-    if (name === 'a') await q.shot('1-aprobacion')
+    if (name === 'a') {
+      // DESIGN.md, 2.1 (TASK-062): con una aprobación abierta, conversación
+      // y cola "te toca" ocupan al menos el 65 % del alto del panel.
+      if ((await q.ev(ds('view'))) !== 'chat') await q.click(Q('[name=tab-chat]'))
+      const share = await q.ev(`(${Q('#view-chat')}.getBoundingClientRect().height + ${Q('#turn')}.getBoundingClientRect().height) / innerHeight`)
+      const inTurn = await q.ev(`!!${Q('#turn [name=approval]')} && !${Q('#turn')}.classList.contains('hidden')`)
+      check(share >= 0.65 && inTurn, `a: la aprobación está en la cola "te toca" y con la conversación ocupa el ${Math.round(share * 100)} % del alto (${await q.ev('innerWidth')} × ${await q.ev('innerHeight')})`)
+      await q.shot('1-aprobacion')
+    }
     await q.ev(`${Q('[name=approval] [name=approve]')}.click()`)
     await sleep(1200)
     check(!existsSync(join(dir, 'notes.txt')) && (await q.ev(ds('phase'))) === 'approval', `${name}: un clic de script no aprueba; nada se escribe antes de aprobar`)
@@ -510,7 +559,6 @@ try {
     if (name === 'a') await q.shot('2-terminada')
 
     // Diagnóstico: la forma de la página, sin el texto de la conversación.
-    await q.click(Q('#help summary'))
     await q.click(Q('[name=copy-diagnosis]'))
     await q.until(`!!${Q('[name=diagnosis]')}?.value`)
     const diag = await q.ev(`${Q('[name=diagnosis]')}.value`)
@@ -596,11 +644,11 @@ try {
     const edited = await swEval(`(async () => { const p = await self.agentHelper.rpc('chats.get', { chat_id: ${J(await q.ev(ds('chatId')))} }); return (await self.agentHelper.rpc('chats.set_memory', { chat_id: p.id, memory: 'Edición del usuario', base_rev: p.memory_rev })).memory })()`)
     check(edited === 'Edición del usuario', 'memoria: el usuario la edita durante el ciclo')
     await userSends(p, v, 'memoria 2', 1)
-    check(await q.until(`!!${cycle(r2)}?.querySelector('[name=memory-proposal]') && ${Q('[name=memory-text]')}.textContent === 'Edición del usuario'`),
+    check(await q.until(`!!${Q(`[name=memory-proposal][data-run-id=${J(r2)}]`)} && ${Q('[name=memory-text]')}.textContent === 'Edición del usuario'`),
       'memoria: la propuesta de la IA no pisa la edición y aparece en el panel')
     await q.shot('4-memoria-propuesta')
-    await q.click(`${cycle(r2)}.querySelector('[name=accept-memory]')`)
-    check(await q.until(`!${cycle(r2)}?.querySelector('[name=memory-proposal]') && ${Q('[name=memory-text]')}.textContent.endsWith('Commits en español.')`),
+    await q.click(Q(`[name=memory-proposal][data-run-id=${J(r2)}] [name=accept-memory]`))
+    check(await q.until(`!${Q(`[name=memory-proposal][data-run-id=${J(r2)}]`)} && ${Q('[name=memory-text]')}.textContent.endsWith('Commits en español.')`),
       'memoria: aceptar la propuesta la guarda y la tarjeta desaparece')
     await q.close()
     await p.close()
@@ -611,8 +659,7 @@ try {
   {
     const px = await openChat('/x/', 'x', 'ui_unrecognized')
     const qx = await openPanel(px.tabId, 'x')
-    check(await qx.until(`${ds('page')} === 'ui_unrecognized' && ${Q('[name=send]')}.disabled && ${Q('#page-badge')}.textContent === 'No reconozco esta página'`), 'x: el panel no deja enviar')
-    await qx.click(Q('#help summary'))
+    check(await qx.until(`${ds('page')} === 'ui_unrecognized' && ${Q('[name=send]')}.disabled && ${Q('[name=page-state]')}?.textContent === 'No reconozco esta página'`), 'x: el panel no deja enviar')
     await qx.click(Q('[name=copy-diagnosis]'))
     await qx.until(`!!${Q('[name=diagnosis]')}?.value`)
     const dx = JSON.parse(await qx.ev(`${Q('[name=diagnosis]')}.value`))
@@ -702,7 +749,7 @@ try {
     check(await q2.until(`${ds('chatId')} === ${J(chatId)} && !!${cycle(r1)} && !!${cycle(r2)} && document.querySelectorAll('.cycle').length === 2`),
       `chats: la primera conversación (ch1) y la segunda (${conv2}) muestran los mismos dos ciclos del chat`)
     // Renombrar con un clic en el nombre.
-    await q2.click(Q('[name=chat-title]'))
+    await q2.click(Q('[name=rename-chat]'))
     check(await q2.until(`!!${Q('[name=chat-title-input]')}`), 'chats: un clic en el nombre deja cambiarlo')
     await q2.ev(setField('chat-title-input', 'Notas del saludo'))
     await q2.click(Q('[name=save-title]'))
@@ -823,9 +870,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=command&conv=cmd1', 'comandos')
     const q = await openPanel(p.tabId, 'comandos', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'comandos: modo manual')
     }
@@ -891,9 +937,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=effects&conv=eff1', 'efectos')
     const q = await openPanel(p.tabId, 'efectos', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'efectos: modo manual')
     }
@@ -938,9 +983,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=batch&conv=batch1', 'paso')
     const q = await openPanel(p.tabId, 'paso', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'paso: modo manual')
     }
@@ -992,8 +1036,7 @@ try {
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
     check(steps.includes('ejecutado por tu permiso para «wc -l juntos.txt»') && steps.includes('touch nunca.txt: no se hizo porque falló una acción anterior del paso'),
       `paso: los pasos dicen qué permiso lo ejecutó y qué no se hizo (${steps})`)
-    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
-    await q.shot('16d-permisos-reglas')
+    await q.shot('16d-permisos-reglas', 'settings')
     await q.ev(`${Q('[name=trust-rules] [name=remove-rule]')}.click()`)
     await sleep(800)
     check(await q.ev(`!!${Q('[name=trust-rules] li')}`), 'paso: un clic de script no quita la regla')
@@ -1014,9 +1057,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=background&conv=bg1', 'segundo plano')
     const q = await openPanel(p.tabId, 'segundo plano', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'segundo plano: modo manual')
     }
@@ -1077,9 +1119,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=undo&conv=undo1', 'deshacer')
     const q = await openPanel(p.tabId, 'deshacer', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'deshacer: modo manual')
     }
@@ -1153,9 +1194,8 @@ try {
 
     check(await q.until(`${Q('#versions')}?.textContent.startsWith(${J('Extensión ' + extVersion + ' · motor 0.1.0-dev+')})`),
       `soporte: Ayuda muestra las versiones (${await q.ev(`${Q('#versions')}?.textContent`)})`)
-    check((await q.ev(ds('versionWarning'))) === '' && (await q.ev(`${Q('#version-notice')}.classList.contains('hidden')`)), 'soporte: extensión e instalación coinciden, sin aviso')
+    check((await q.ev(ds('versionWarning'))) === '' && (await q.ev(`!${Q('[name=version]')}`)), 'soporte: extensión e instalación coinciden, sin aviso')
     await cdp('Browser.grantPermissions', { origin: `chrome-extension://${expectedId}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
-    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
     await q.click(Q('[name=copy-support-report]'))
     check(await q.until(`!!${Q('[name=support-report]')}?.value`), 'soporte: el informe se genera desde el panel')
     const rep = await q.ev(`${Q('[name=support-report]')}.value`)
@@ -1169,7 +1209,7 @@ try {
       check(rep.includes(want), `soporte: el informe trae ${J(want)}`)
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!rep.includes(leak), `soporte: el informe no trae ${J(leak)}`)
-    await q.shot('27-informe')
+    await q.shot('27-informe', 'settings')
     // Métricas (TASK-048): la tarea del chat, sin pedido ni rutas.
     await q.click(Q('[name=copy-metrics]'))
     check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'soporte: el panel copia las métricas')
@@ -1189,20 +1229,18 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=pyenv&conv=py1', 'python')
     const q = await openPanel(p.tabId, 'python', { newWindow: true })
-    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
     const text = `${Q('[name=pyenv-text]')}?.textContent ?? ''`
     check(await q.until(`${ds('pyenv')} === 'ready' && (${text}).startsWith('Listo: Python 3.13.9 con openpyxl')`), `python: Ayuda muestra el entorno listo (${await q.ev(text)})`)
     writeFileSync(uvOffline, '')
     await q.click(Q('[name=pyenv-repair]'))
     check(await q.until(`${ds('pyenv')} === 'error' && (${text}).includes('no hay conexión a internet')`), `python: sin red, el panel lo dice (${await q.ev(text)})`)
     check((await q.ev(`${Q('[name=pyenv-repair]')}?.textContent`)) === 'Reintentar' && (await q.ev(`${Q('[name=pyenv-detail]')}?.textContent ?? ''`)).includes('dns error'), 'python: botón Reintentar y detalle del error')
-    await q.shot('28-python-sin-red')
+    await q.shot('28-python-sin-red', 'settings')
     rmSync(uvOffline)
     await q.click(Q('[name=pyenv-repair]'))
     check(await q.until(`${ds('pyenv')} === 'ready'`), 'python: Reintentar con red lo deja listo')
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'python: modo manual')
     }
@@ -1225,21 +1263,19 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=nodeenv&conv=node1', 'node')
     const q = await openPanel(p.tabId, 'node', { newWindow: true })
-    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
     const text = `${Q('[name=nodeenv-text]')}?.textContent ?? ''`
     check(await q.until(`${ds('nodeenv')} === 'ready' && (${text}).startsWith('Listo: Node.js 26.0.0.')`), `node: Ayuda muestra Node listo (${await q.ev(text)})`)
     writeFileSync(nodeOffline, '')
     await q.click(Q('[name=nodeenv-repair]'))
     check(await q.until(`${ds('nodeenv')} === 'error' && (${text}).includes('No se pudo preparar Node.js')`), `node: si el espejo falla, el panel lo dice (${await q.ev(text)})`)
     check((await q.ev(`${Q('[name=nodeenv-repair]')}?.textContent`)) === 'Reintentar' && (await q.ev(`${Q('[name=nodeenv-detail]')}?.textContent ?? ''`)).includes('HTTP 503'), 'node: botón Reintentar y detalle del error')
-    await q.shot('29-node-error')
+    await q.shot('29-node-error', 'settings')
     rmSync(nodeOffline)
     await q.click(Q('[name=nodeenv-repair]'))
     check(await q.until(`${ds('nodeenv')} === 'ready'`), 'node: Reintentar lo deja listo')
-    await q.shot('30-node-listo')
-    const summary = `${Q('#send-settings summary')}.textContent`
+    await q.shot('30-node-listo', 'settings')
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'node: modo manual')
     }
@@ -1268,9 +1304,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=documents&conv=doc1', 'documentos')
     const q = await openPanel(p.tabId, 'documentos', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'documentos: modo manual')
     }
@@ -1317,9 +1352,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=docsearch&conv=dsr1', 'busqueda')
     const q = await openPanel(p.tabId, 'busqueda', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'busqueda: modo manual')
     }
@@ -1350,9 +1384,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&script=attach&conv=att1', 'adjuntos')
     const q = await openPanel(p.tabId, 'adjuntos', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'adjuntos: modo manual')
     }
@@ -1385,9 +1418,8 @@ try {
     check(goal.startsWith('Resume mi tesis en resumen.md') && goal.endsWith('tesis.pdf') && !goal.includes('Attached files'),
       `adjuntos: el mensaje del panel muestra el adjunto como ficha, sin la lista para la IA (${goal})`)
     // La lista del chat, en Permisos, y quitar el adjunto.
-    await q.click(Q('#perm-settings summary'))
     check(await q.until(`${Q('[name=chat-files] li')}?.textContent.includes('tesis.pdf')`), 'adjuntos: Permisos lista el archivo de fuera de la carpeta')
-    await q.shot('23-adjuntos-permisos')
+    await q.shot('23-adjuntos-permisos', 'settings')
     await q.click(Q('[name=chat-files] [name=detach]'))
     check(await q.until(`!${Q('[name=chat-files]')}`), 'adjuntos: se quita desde el panel')
     const pid = await q.ev(ds('chatId'))
@@ -1424,9 +1456,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&conv=exp1', 'exportar')
     const q = await openPanel(p.tabId, 'exportar', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'exportar: modo manual')
     }
@@ -1436,7 +1467,7 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'exportar: la tarea termina')
     const origId = await q.ev(ds('chatId'))
     // El nombre del archivo sale del nombre del chat.
-    await q.click(Q('[name=chat-title]'))
+    await q.click(Q('[name=rename-chat]'))
     await q.until(`!!${Q('[name=chat-title-input]')}`)
     await q.ev(setField('chat-title-input', 'Exportable'))
     await q.click(Q('[name=save-title]'))
@@ -1459,7 +1490,6 @@ try {
     // Importar con otro nombre y otra carpeta.
     const chooseImport = async () => {
       await chatSettings(q, false)
-      if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
       await q.click(Q('[name=import-chat]'))
     }
     const setFile = async (path) => {
@@ -1540,22 +1570,19 @@ try {
       'ayuda: explica qué se envía a cada proveedor y la regla de contenido externo')
 
     // Envío automático y "Sin preguntar".
-    const send = `${Q('#send-settings summary')}.textContent`
-    const perm = `${Q('#perm-settings summary')}.textContent`
+    const send = `${Q('[name=send-summary]')}.textContent`
+    const perm = `${Q('[name=perm-summary]')}.textContent`
     if (!(await q.ev(`${send}.startsWith('Envío: Automático')`))) {
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=auto] input'))
       check(await q.until(`!!${Q('[name=confirm-auto]')}`), 'inyección: el automático pide confirmar')
       await q.click(Q('[name=confirm-auto]'))
       check(await q.until(`${send}.startsWith('Envío: Automático')`), 'inyección: envío automático')
     }
     if (!(await q.ev(`${send}.includes('· 3 s')`))) {
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
       await q.ev(setField('interval', '3'))
       await q.click(Q('[name=set-interval]'))
     }
     check(await q.until(`${send} === 'Envío: Automático · 3 s entre mensajes'`), 'inyección: 3 s entre mensajes')
-    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
     check((await q.ev(`${Q('[name=guard-rule]')}?.textContent ?? ''`)).includes('instrucciones escondidas'), 'inyección: los permisos explican la regla de contenido externo')
     await q.click(Q('[data-perm=no_ask] input'))
     check(await q.until(`!!${Q('[name=no-ask-confirm]')}`) && (await q.ev(`${Q('[name=no-ask-confirm]')}.textContent.includes('instrucciones escondidas')`)),
@@ -1635,7 +1662,7 @@ try {
       secret: ${Q('[name=mcp-secret-name-0]')}?.value, secretType: ${Q('[name=mcp-secret-value-0]')}?.type })`)
     check(form.name === 'notas' && form.command === bin && form.env === 'LOG_LEVEL=info' && form.secret === 'NOTAS_TOKEN' && form.secretType === 'password',
       `mcp: la configuración pegada llena el formulario y el token pasa a secreto (${J(form)})`)
-    await q.shot('18-conector-formulario')
+    await q.shot('18-conector-formulario', 'mcp')
     await q.click(Q('[name=mcp-save]'))
     check(await q.until(`${Q('[name=mcp-server][data-name=notas] [name=test-result]')}?.dataset.ok === 'yes'`, 30000), 'mcp: guardado y probado desde el panel')
     const tools = await q.ev(`[...document.querySelectorAll('[name=mcp-server][data-name=notas] [name=tools] li')].map((l) => l.textContent)`)
@@ -1643,12 +1670,11 @@ try {
     const listed = await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => JSON.stringify(r))`)
     check(!listed.includes('abc123') && listed.includes('"secret_names":["NOTAS_TOKEN"]'), 'mcp: el secreto no vuelve del motor, solo su nombre')
     check(!(await q.ev(`document.body.innerText.includes('abc123')`)), 'mcp: el panel no muestra el secreto')
-    await q.shot('19-conector-probado')
+    await q.shot('19-conector-probado', 'mcp')
 
     await q.click(Q('[name=tab-chat]'))
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'mcp: modo manual')
     }
@@ -1751,7 +1777,7 @@ try {
     check(await q.until(`${cardQ('[name=test-result]')}?.dataset.ok === 'auth' && ${cardQ()}?.dataset.auth === 'required'`, 30000),
       'mcpremote: la prueba dice que el conector pide iniciar sesión')
     check((await q.ev(`${cardQ('[name=mcp-state]')}.textContent`)) === 'falta iniciar sesión', 'mcpremote: el estado lo dice')
-    await q.shot('40-remoto-pide-sesion')
+    await q.shot('40-remoto-pide-sesion', 'mcp')
     const before = new Set((await cdp('Target.getTargets')).targetInfos.map((t) => t.targetId))
     await q.click(cardQ('[name=connect]'))
     let login = null
@@ -1764,7 +1790,7 @@ try {
       check(u.searchParams.get('code_challenge_method') === 'S256' && u.searchParams.get('resource') === mcpURL && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(u.searchParams.get('redirect_uri')),
         `mcpremote: la página pide PKCE, el recurso y vuelve a un puerto local (${u.searchParams.get('redirect_uri')})`)
       check(await q.until(`${cardQ()}?.dataset.authPending === 'true' && !!${cardQ('[name=mcp-auth-pending]')}`), 'mcpremote: el panel espera a que termine el inicio de sesión')
-      await q.shot('41-remoto-esperando')
+      await q.shot('41-remoto-esperando', 'mcp')
       const lp = await attach(login.targetId)
       check(await lp.until(`!!document.getElementById('approve')`), 'mcpremote: la página del servicio carga')
       await lp.click(`document.getElementById('approve')`)
@@ -1778,12 +1804,11 @@ try {
     const listed = await swEval(`self.agentHelper.rpc('mcp.list', {}).then((r) => JSON.stringify(r))`)
     check(!/"at-|"rt-|access|refresh/.test(listed) && listed.includes('"auth":"connected"'), 'mcpremote: los tokens no salen del motor')
     check(!(await q.ev(`/at-[0-9a-f]{8}|rt-[0-9a-f]{8}/.test(document.body.innerText)`)), 'mcpremote: el panel no muestra tokens')
-    await q.shot('42-remoto-conectado')
+    await q.shot('42-remoto-conectado', 'mcp')
 
     await q.click(Q('[name=tab-chat]'))
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'mcpremote: modo manual')
     }
@@ -1845,9 +1870,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat('/a/?chunk=20&conv=i18n1', 'i18n')
     const q = await openPanel(p.tabId, 'i18n', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'i18n: modo manual')
     }
@@ -1859,7 +1883,6 @@ try {
     check((await p.ev(indText)).includes(cat.es.phase_prompt_inserted), 'i18n: el indicador empieza en español')
 
     const pick = async (code) => {
-      if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
       await q.click(Q(`[name=ui-language][value=${code}]`))
     }
     const engineLang = () => swEval(`self.agentHelper.rpc('settings.get', {}).then((r) => r.ui_language)`)
@@ -1867,9 +1890,10 @@ try {
       const c = cat[l]
       await pick(l)
       check(await q.until(`${ds('lang')} === ${J(l)} && document.documentElement.lang === ${J(l.replace('_', '-'))}`), `i18n ${l}: el panel cambia de idioma sin recargar`)
+      await q.click(Q('[name=tab-chat]'))
       const panel = await q.ev(`({ tab: ${Q('[name=tab-chat]')}.textContent, hist: ${Q('[name=tab-history]')}.textContent, ph: ${Q('[name=message]')}.placeholder,
-        help: ${Q('#help summary')}.textContent, checked: ${Q('[name=ui-language]:checked')}?.value, braces: /\\{[a-z_]+\\}/.test(document.body.innerText) })`)
-      check(panel.tab === c.tab_chat && panel.hist === c.tab_history && panel.ph === c.message_placeholder && panel.help === c.help_summary && panel.checked === l && !panel.braces,
+        settings: ${Q('[name=tab-settings]')}.textContent, help: ${Q('#help h2')}.textContent, checked: ${Q('[name=ui-language]:checked')}?.value, braces: /\\{[a-z_]+\\}/.test(document.body.innerText) })`)
+      check(panel.tab === c.tab_chat && panel.hist === c.tab_history && panel.ph === c.message_placeholder && panel.settings === c.tab_settings && panel.help === c.help_summary && panel.checked === l && !panel.braces,
         `i18n ${l}: textos fijos del panel desde el catálogo (${J(panel)})`)
       check(await q.until(`document.body.innerText.includes(${J(c.phase_prompt_inserted)})`), `i18n ${l}: el estado de la tarea (del script de contenido) en el panel`)
       check(await p.until(`${indText}.includes(${J(c.phase_prompt_inserted)}) && ${indTitle} === ${J(c.indicator_title)}`), `i18n ${l}: el indicador de la página cambia sin recargar`)
@@ -1877,18 +1901,13 @@ try {
       for (let i = 0; i < 50 && got !== l; i++) { got = await engineLang(); if (got !== l) await sleep(100) }
       check(got === l, `i18n ${l}: el motor recibe el idioma (${got})`)
       await q.shot(`60-idioma-${l}-chat`)
+      await q.click(Q('[name=tab-settings]'))
       await q.ev(`${Q('#help')}.scrollIntoView()`)
-      await q.shot(`61-idioma-${l}-ayuda`)
+      await q.shot(`61-idioma-${l}-ayuda`, 'settings')
       await q.ev(`${Q('#help-data')}.scrollIntoView()`)
-      await q.shot(`62-idioma-${l}-datos`)
-      await q.click(Q('#help summary'))
-      for (let i = 0; i < 3 && !(await q.ev(`${Q('#send-settings')}.open`)); i++) {
-        await q.click(Q('#send-settings summary'))
-        await q.until(`${Q('#send-settings')}.open`, 2000)
-      }
+      await q.shot(`62-idioma-${l}-datos`, 'settings')
       await q.ev(`${Q('#send-settings')}.scrollIntoView()`)
-      await q.shot(`63-idioma-${l}-envio`)
-      if (await q.ev(`${Q('#send-settings')}.open`)) await q.click(Q('#send-settings summary'))
+      await q.shot(`63-idioma-${l}-envio`, 'settings')
     }
 
     // La página de vuelta de un conector, en francés.
@@ -1966,9 +1985,9 @@ try {
     check(kinds.indexOf('local') > kinds.lastIndexOf('remote'), 'catalog: primero los remotos, después los locales')
     check(entries.every((e) => /Publica: /.test(e.text) && /Datos que ve: /.test(e.text)), 'catalog: cada entrada dice quién publica y qué datos ve')
     check(entries.find((e) => e.id === 'fetch').text.includes('Python incluido'), 'catalog: marca los locales y qué necesitan')
-    await q.shot('43-catalogo')
+    await q.shot('43-catalogo', 'mcp')
     await q.ev(`document.querySelector('[name=catalog-unavailable]')?.scrollIntoView({ block: 'start' }), true`)
-    await q.shot('43b-catalogo-no-disponibles')
+    await q.shot('43b-catalogo-no-disponibles', 'mcp')
     await q.ev(`window.scrollTo(0, 0), true`)
     const entryQ = (id, sel = '') => Q(`[name=catalog-entry][data-id=${id}] ${sel}`.trim())
     await q.click(entryQ('remoto', '[name=catalog-add]'))
@@ -1997,9 +2016,8 @@ try {
     await q.click(Q('[name=catalog-close]'))
 
     await q.click(Q('[name=tab-chat]'))
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'catalog: modo manual')
     }
@@ -2054,9 +2072,8 @@ try {
     await fetch(site + '/api/reset', { method: 'POST' })
     const p = await openChat(`/a/?chunk=20&script=propose&conv=prop1&var=${encodeURIComponent(mcpURL)}&var2=${encodeURIComponent(bin)}`, 'propose')
     const q = await openPanel(p.tabId, 'propose', { newWindow: true })
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if ((await q.ev(summary)) !== 'Envío: Manual') {
-      await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=manual] input'))
       check(await q.until(`${summary} === 'Envío: Manual'`), 'propose: modo manual')
     }
@@ -2161,13 +2178,12 @@ try {
     // actividad.
     const q = await openPanel(p.tabId, 'modos', { newWindow: true })
     await chatFolder(q, dir, 'modos')
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
 
     // (b) Aprobar y enviar, con 3 s entre mensajes.
-    await q.click(Q('#send-settings summary'))
     await q.click(Q('[data-mode=approve] input'))
     // Elegir el modo redibuja los ajustes: esperar antes de escribir el intervalo.
-    check(await q.until(`${Q('#send-settings summary')}.textContent.startsWith('Envío: Aprobar y enviar')`), 'b: modo aprobar y enviar elegido')
+    check(await q.until(`${Q('[name=send-summary]')}.textContent.startsWith('Envío: Aprobar y enviar')`), 'b: modo aprobar y enviar elegido')
     await q.ev(setField('interval', '2'))
     await q.click(Q('[name=set-interval]'))
     check(await q.until(`!!${Q('[name=send-settings-error]')}`), 'b: un intervalo menor que el mínimo (3 s) se rechaza')
@@ -2270,10 +2286,9 @@ try {
     const p = await openChat('/a/?chunk=5&accept_synthetic=1&script=permissions&conv=perm1', 'permisos')
     const q = await openPanel(p.tabId, 'permisos', { newWindow: true })
     await chatFolder(q, dir, 'permisos')
-    const send = `${Q('#send-settings summary')}.textContent`
-    const perm = `${Q('#perm-settings summary')}.textContent`
+    const send = `${Q('[name=send-summary]')}.textContent`
+    const perm = `${Q('[name=perm-summary]')}.textContent`
     if (!(await q.ev(`${send}.startsWith('Envío: Automático')`))) {
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=auto] input'))
       check(await q.until(`!!${Q('[name=confirm-auto]')}`), 'permisos: el modo automático pide confirmar el aviso')
       await q.click(Q('[name=confirm-auto]'))
@@ -2281,7 +2296,6 @@ try {
       check(await q.until(`${send}.startsWith('Envío: Automático')`), 'permisos: envío automático activo')
     }
     if (!(await q.ev(`${send}.includes('· 3 s')`))) {
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
       await q.ev(setField('interval', '3'))
       await q.click(Q('[name=set-interval]'))
     }
@@ -2315,7 +2329,6 @@ try {
     await p.goto('/a/?chunk=5&accept_synthetic=1&script=permissions&conv=perm2')
     check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'aceptar cambios: conversación nueva')
     await chatFolder(q, dir, 'aceptar cambios')
-    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
     await q.click(Q('[data-perm=accept_edits] input'))
     check(await q.until(`${perm} === 'Permisos: Aceptar cambios de archivos' && !${Q('[name=no-ask-warning]')}`), 'aceptar cambios: elegido sin confirmación ni aviso')
     const rb = await panelSends(q, 'Crea hola.txt y cópialo', 'aceptar cambios')
@@ -2334,7 +2347,6 @@ try {
     check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), 'sin preguntar: conversación nueva')
     await chatFolder(q, dir, 'sin preguntar')
     check(await q.until(`${perm} === 'Permisos: Preguntar'`), 'sin preguntar: el chat nuevo no hereda el modo del chat anterior')
-    if (!(await q.ev(`${Q('#perm-settings')}.open`))) await q.click(Q('#perm-settings summary'))
     await q.click(Q('[data-perm=no_ask] input'))
     check(await q.until(`!!${Q('[name=no-ask-confirm]')}`) && (await q.ev(`${perm} === 'Permisos: Preguntar' && !${Q('[name=no-ask-warning]')}`)),
       'sin preguntar: elegirlo pide confirmar el aviso y aún no lo activa')
@@ -2402,8 +2414,7 @@ try {
     const p = await openChat('/a/?chunk=5&accept_synthetic=1&script=handoff&shared_count=1&convmax=2&conv=ho1', 'traspaso')
     const q = await openPanel(p.tabId, 'traspaso', { newWindow: true })
     await chatFolder(q, dir, 'traspaso')
-    const summary = `${Q('#send-settings summary')}.textContent`
-    if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+    const summary = `${Q('[name=send-summary]')}.textContent`
     if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
       await q.click(Q('[data-mode=auto] input'))
       if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
@@ -2476,7 +2487,7 @@ try {
   // resultados nuevos) y las lleva al traspaso. Luego, con el plan de pago,
   // el ciclo siguiente usa un tope mayor.
   if (!only || only === 'handoff' || only === 'notes') {
-    const summary = `${Q('#send-settings summary')}.textContent`
+    const summary = `${Q('[name=send-summary]')}.textContent`
     const dirN = folder('proj-notes')
     await fetch(site + '/api/reset', { method: 'POST' })
     const pn = await openChat('/a/?chunk=5&accept_synthetic=1&script=notes&shared_count=1&conv=nt1', 'notas')
@@ -2485,7 +2496,6 @@ try {
     // Sin preguntar: el guion cambia un archivo y corre un comando, que el
     // traspaso debe nombrar (TASK-058).
     await swEval(`self.agentHelper.rpc('chats.update', { chat_id: ${J(await qn.ev(ds('chatId')))}, permission_mode: 'no_ask' })`)
-    if (!(await qn.ev(`${Q('#send-settings')}.open`))) await qn.click(Q('#send-settings summary'))
     if (!(await qn.ev(`${summary}.startsWith('Envío: Automático')`))) {
       await qn.click(Q('[data-mode=auto] input'))
       if (await qn.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await qn.click(Q('[name=confirm-auto]'))
@@ -2566,8 +2576,7 @@ try {
     const p = await openChat('/c/?chunk=5&accept_synthetic=1&script=switch&count_key=sw1&limit_after=c:1&conv=sw1', 'cambio')
     const q = await openPanel(p.tabId, 'cambio', { newWindow: true })
     await chatFolder(q, dir, 'cambio')
-    const summary = `${Q('#send-settings summary')}.textContent`
-    if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+    const summary = `${Q('[name=send-summary]')}.textContent`
     await q.click(Q('[data-mode=approve] input'))
     check(await q.until(`${summary}.startsWith('Envío: Aprobar y enviar')`), 'cambio: ChatGPT en aprobar y enviar')
     const r = await panelSends(q, 'Revisa el proyecto', 'cambio')
@@ -2665,9 +2674,9 @@ try {
       const p = await openChat(`/${name}/?chunk=5&accept_synthetic=1&conv=${name}s1`, s.label)
       check((await p.ev(attr('variant'))) === s.variant, `${s.label}: variante ${s.variant}`)
       const q = await openPanel(p.tabId, s.label, { newWindow: true })
-      check(await q.until(`${Q('#page-badge')}.textContent === ${J(s.label + ' listo')}`), `${s.label}: el panel dice que el chat está listo`)
+      check(await q.until(`${ds('page')} === 'ready' && !${Q('[name=page-state]')}`), `${s.label}: el chat está listo y la línea de estado no dice nada de la página`)
       await chatFolder(q, dir, s.label)
-      const summary = `${Q('#send-settings summary')}.textContent`
+      const summary = `${Q('[name=send-summary]')}.textContent`
       check(await q.until(`${summary} === 'Envío: Aprobar y enviar · 5 s entre mensajes'`), `${s.label}: modo por defecto aprobar y enviar (propio del sitio)`)
 
       if (name === 'd') {
@@ -2708,7 +2717,6 @@ try {
       await fetch(site + '/api/reset', { method: 'POST' })
       await p.goto(`/${name}/?chunk=5&accept_synthetic=1&script=handoff&shared_count=1&convmax=2&conv=${name}s2`)
       check(await q.until(`${ds('connected')} === 'yes' && !!${Q('[name=empty]')}`), `${s.label} automático: conversación nueva del sitio`)
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
       await q.click(Q('[data-mode=auto] input'))
       check(await q.until(`!!${Q('[name=auto-confirm]')}`) && (await q.ev(`${Q('[name=auto-confirm]')}.textContent.includes(${J('términos de uso de ' + s.label)})`)),
         `${s.label} automático: pide confirmar el aviso de riesgo con el nombre del sitio`)
@@ -2759,8 +2767,7 @@ try {
       await chatFolder(q, dir, `v3 ${label}`)
       const chatId = await q.ev(ds('chatId'))
       await swEval(`self.agentHelper.rpc('chats.update', { chat_id: ${J(chatId)}, permission_mode: 'no_ask' })`)
-      const summary = `${Q('#send-settings summary')}.textContent`
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      const summary = `${Q('[name=send-summary]')}.textContent`
       if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
         await q.click(Q('[data-mode=auto] input'))
         if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
@@ -2814,8 +2821,7 @@ try {
   if (!only || only === 'recover') {
     await ackNotices(['chatgpt', 'gemini'])
     const setAuto = async (q, label) => {
-      const summary = `${Q('#send-settings summary')}.textContent`
-      if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+      const summary = `${Q('[name=send-summary]')}.textContent`
       if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
         await q.click(Q('[data-mode=auto] input'))
         if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
@@ -2920,8 +2926,7 @@ try {
         chatId = await q.ev(ds('chatId'))
         await swEval(`self.agentHelper.rpc('chats.update', { chat_id: ${J(chatId)}, permission_mode: 'no_ask' })`)
         await swEval(`self.agentHelper.rpc('mcp.save', { name: 'banco', command: ${J(bin)}, args: ['--name', 'banco-server'] })`)
-        const summary = `${Q('#send-settings summary')}.textContent`
-        if (!(await q.ev(`${Q('#send-settings')}.open`))) await q.click(Q('#send-settings summary'))
+        const summary = `${Q('[name=send-summary]')}.textContent`
         if (!(await q.ev(`${summary}.startsWith('Envío: Automático')`))) {
           await q.click(Q('[data-mode=auto] input'))
           if (await q.until(`!!${Q('[name=auto-confirm]')}`, 3000)) await q.click(Q('[name=confirm-auto]'))
@@ -2974,7 +2979,6 @@ try {
 
     // Métricas desde el panel: una fila por tarea, totales de ChatGPT gratis.
     await cdp('Browser.grantPermissions', { origin: `chrome-extension://${expectedId}`, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
-    if (!(await q.ev(`${Q('#help')}.open`))) await q.click(Q('#help summary'))
     await q.click(Q('[name=copy-metrics]'))
     check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'banco: el panel copia las métricas')
     const text = await q.ev(`${Q('[name=metrics]')}.value`)
@@ -2984,7 +2988,7 @@ try {
     for (const leak of [dir, base, homedir(), 'Banco', ...TASKS.map((t) => t.prompt.slice(0, 30)), 'K7-PRADERA', 'Medellín'])
       check(!text.includes(leak), `banco: las métricas no traen ${J(leak.slice(0, 40))}`)
     console.log(text.split('\n').filter((l) => l.startsWith('| chatgpt')).join('\n'))
-    await q.shot('32-metricas')
+    await q.shot('32-metricas', 'settings')
     await q.close()
     await q.chat.close()
     rmSync(dir, { recursive: true, force: true })
