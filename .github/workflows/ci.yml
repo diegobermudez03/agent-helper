@@ -5,7 +5,7 @@ name: ci
 # prueba debe imprimir datos del equipo.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 
 permissions:
