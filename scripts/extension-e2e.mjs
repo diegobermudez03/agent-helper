@@ -550,7 +550,7 @@ try {
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`), `${name}: la tarea termina y el panel queda listo para otro mensaje`)
     check((await q.ev(`${cycle(runId)}.querySelector('[name=final]')?.textContent`)) === 'Listo: creé notes.txt con el saludo.', `${name}: el panel muestra la respuesta final como mensaje`)
     const steps = await q.ev(`(() => { const d = ${cycle(runId)}.querySelector('details[name=steps]'); return { open: d.open, summary: d.querySelector('summary').textContent, text: d.textContent } })()`)
-    check(!steps.open && steps.summary === 'Procesamiento: 2 pasos, 2 acciones · 3 mensajes del chat' && steps.text.includes('apply_patch notes.txt (+1 −0): aprobado y aplicado'),
+    check(!steps.open && steps.summary === '2 pasos, 2 acciones · 3 mensajes a la IA' && steps.text.includes('apply_patch notes.txt (+1 −0): aprobado y aplicado'),
       `${name}: los pasos quedan plegados bajo la respuesta (${steps.summary})`)
     check(!/undefined|null|NaN/.test(await q.ev(`document.body.innerText`)), `${name}: el panel no muestra "undefined", "null" ni "NaN"`)
     check(existsSync(join(dir, 'notes.txt')) && readFileSync(join(dir, 'notes.txt'), 'utf8') === 'hola\n', `${name}: notes.txt escrito tras aprobar`)
@@ -659,7 +659,7 @@ try {
   {
     const px = await openChat('/x/', 'x', 'ui_unrecognized')
     const qx = await openPanel(px.tabId, 'x')
-    check(await qx.until(`${ds('page')} === 'ui_unrecognized' && ${Q('[name=send]')}.disabled && ${Q('[name=page-state]')}?.textContent === 'No reconozco esta página'`), 'x: el panel no deja enviar')
+    check(await qx.until(`${ds('page')} === 'ui_unrecognized' && ${Q('[name=send]')}.disabled && ${Q('[name=page-state]')}?.textContent === 'Esta página no se reconoce'`), 'x: el panel no deja enviar')
     await qx.click(Q('[name=copy-diagnosis]'))
     await qx.until(`!!${Q('[name=diagnosis]')}?.value`)
     const dx = JSON.parse(await qx.ev(`${Q('[name=diagnosis]')}.value`))
@@ -794,7 +794,7 @@ try {
       check(await p.until(`${prose} === ${n} && !document.querySelector('[data-streaming=true]') && !document.querySelector(${J(v.send)}).hidden`), `híbrido: ${label}: respuesta en prosa`)
     }
     const rpc = (method, params) => swEval(`self.agentHelper.rpc(${J(method)}, ${J(params)})`)
-    check(await q.until(`${Q('[name=empty]')}?.textContent.startsWith('Escribe abajo')`), 'híbrido: una conversación vacía muestra el estado vacío de siempre')
+    check(await q.until(`${Q('[name=empty]')}?.textContent.startsWith('Pide abajo')`), 'híbrido: una conversación vacía muestra el estado vacío de siempre')
     await byHand('Hola, ¿me ayudas a planear un viaje?', 1, 'primer mensaje a mano')
     await byHand('Prefiero ir en tren.', 2, 'segundo mensaje a mano')
     check(await q.until(`${Q('[name=empty]')}?.textContent.includes('ya tiene el contexto de esta conversación') && !${ds('chatId')}`),
@@ -850,7 +850,7 @@ try {
     check(await q.until(`${cycle(r3)}?.dataset.state === 'cancelled' && ${cycle(r3)}?.querySelector('[name=end]')?.dataset.reason === 'user_took_over'`),
       'híbrido: la tarea se detiene al escribir a mano')
     const end = await q.ev(`${cycle(r3)}.querySelector('[name=end]').textContent`)
-    check(end.startsWith('Seguiste escribiendo en el chat, así que la tarea se detuvo.'), `híbrido: el panel lo dice (${end})`)
+    check(end.startsWith('Escribiste en el sitio durante la tarea, así que se detuvo.'), `híbrido: el panel lo dice (${end})`)
     const d3 = await rpc('runs.get', { run_id: r3 })
     check(d3.run.state === 'cancelled' && d3.run.reason === 'user_took_over' && !(await q.ev(ds('runId'))) && (await p.ev(attr('phase'))) === 'idle',
       'híbrido: la tarea queda cancelada con user_took_over y la pestaña libre')
@@ -880,7 +880,7 @@ try {
     await userSends(p, V.a, 'comandos paso 1', 0)
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'comandos: el panel muestra el comando por aprobar')
     const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent, caution: !!c.querySelector('[name=caution]'), approve: c.querySelector('[name=approve]').textContent } })()`)
-    check(card.cmd.startsWith('mkdir -p sub && cd sub') && card.folder.endsWith(dir) && card.caution && card.approve === 'Ejecutar',
+    check(card.cmd.startsWith('mkdir -p sub && cd sub') && card.folder.endsWith(dir) && card.caution && card.approve === 'Ejecutar el comando',
       `comandos: la tarjeta muestra el texto exacto, la carpeta y el aviso (${card.folder})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'comandos: el indicador de la página avisa que hay que aprobar en el panel')
     await q.shot('11-comando')
@@ -947,7 +947,7 @@ try {
     await userSends(p, V.a, 'efectos paso 1', 0)
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'delete'`), 'efectos: el panel muestra el borrado por aprobar')
     const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { h: c.querySelector('h2').textContent, target: c.querySelector('[name=target]').textContent, caution: c.querySelector('[name=caution]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
-    check(card.h.startsWith('Borrar viejo.txt') && card.target === 'viejo.txt' && card.caution?.includes('papelera') && card.caution?.includes('deshacerlo') && card.approve === 'Borrar',
+    check(card.h.startsWith('Borrar viejo.txt') && card.target === 'viejo.txt' && card.caution?.includes('papelera') && card.caution?.includes('deshacerlo') && card.approve === 'Borrar viejo.txt',
       `efectos: la tarjeta dice qué se borra y que se puede deshacer (${J(card)})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'efectos: el indicador de la página avisa que hay que aprobar en el panel')
     await q.shot('16-borrar')
@@ -997,8 +997,8 @@ try {
       first: c.querySelector('[name=batch-items] > li summary').textContent,
       files: [...c.querySelectorAll('details[name=file]')].map((d) => d.dataset.path), single: document.querySelectorAll('[name=approval]').length,
       all: c.querySelector('[name=approve-all]').textContent } })()`)
-    check(card.h === 'El agente quiere hacer 4 cosas' && J(card.kinds) === J(['patch', 'command', 'delete', 'command']) && card.first.startsWith('Cambiar 2 archivos') &&
-      J(card.files) === J(['uno.txt', 'dos.txt']) && card.single === 0 && card.all === 'Aprobar todo (4)',
+    check(card.h === 'La IA quiere hacer 4 acciones' && J(card.kinds) === J(['patch', 'command', 'delete', 'command']) && card.first.startsWith('Cambiar 2 archivos') &&
+      J(card.files) === J(['uno.txt', 'dos.txt']) && card.single === 0 && card.all === 'Aprobar las 4 acciones',
       `paso: una tarjeta con las cuatro acciones en orden y los dos archivos del parche (${J(card)})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'paso: el indicador de la página avisa que hay que aprobar en el panel')
     await q.ev(`${Q('[name=batch] details')}.open = true`)
@@ -1583,7 +1583,8 @@ try {
       await q.click(Q('[name=set-interval]'))
     }
     check(await q.until(`${send} === 'Envío: Automático · 3 s entre mensajes'`), 'inyección: 3 s entre mensajes')
-    check((await q.ev(`${Q('[name=guard-rule]')}?.textContent ?? ''`)).includes('instrucciones escondidas'), 'inyección: los permisos explican la regla de contenido externo')
+    check((await q.ev(`${Q('[name=guard-rule]')}?.textContent ?? ''`)).includes('acciones con riesgo') && (await q.ev(`${Q('[name=guard-rule]')}?.nextElementSibling?.textContent ?? ''`)).includes('instrucciones escondidas'),
+      'inyección: los permisos explican la regla de contenido externo (y el detalle, las instrucciones escondidas)')
     await q.click(Q('[data-perm=no_ask] input'))
     check(await q.until(`!!${Q('[name=no-ask-confirm]')}`) && (await q.ev(`${Q('[name=no-ask-confirm]')}.textContent.includes('instrucciones escondidas')`)),
       'inyección: la confirmación de "Sin preguntar" menciona las instrucciones escondidas')
@@ -1687,7 +1688,7 @@ try {
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'mcp'`), 'mcp: la llamada espera aprobación en el panel')
     const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { h: c.querySelector('h2').textContent, tool: c.querySelector('[name=tool]').textContent,
       args: c.querySelector('[name=arguments]').textContent, hint: c.querySelector('[name=hint]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
-    check(card.h.startsWith('Usar un conector: notas') && card.tool === 'echo' && card.args.includes('"text": "hola desde el chat"') && card.hint?.includes('solo consulta') && card.approve === 'Usar',
+    check(card.h.startsWith('Usar un conector: notas') && card.tool === 'echo' && card.args.includes('"text": "hola desde el chat"') && card.hint?.includes('solo consulta') && card.approve === 'Usar el conector',
       `mcp: la tarjeta muestra conector, herramienta y datos (${J(card)})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'mcp: el indicador de la página avisa que hay que aprobar en el panel')
     await q.shot('20-conector-aprobar')
@@ -2086,7 +2087,7 @@ try {
     check(await q.until(`${ds('phase')} === 'approval' && !!${card}`), 'propose: la propuesta espera en su tarjeta del panel')
     const text = await q.ev(`${card}.innerText`)
     check(text.includes('Añadir un conector: ' + new URL(mcpURL).host) && text.includes('Para qué: Usar el servidor de notas de prueba') &&
-      text.includes(mcpURL) && text.includes('la dirección la propuso el agente') && text.includes('No está revisado'),
+      text.includes(mcpURL) && text.includes('la dirección la propuso la IA') && text.includes('No está revisado'),
       `propose: la tarjeta dice qué servicio es, para qué, la dirección y que no está revisado (${J(text.slice(0, 400))})`)
     check((await q.ev(`${Q(cardSel + ' [name=reviewed]')}?.dataset.reviewed`)) === 'false', 'propose: marcada como no revisada')
     check(!(await q.ev(`!!${Q('[name=batch]')}`)), 'propose: no entra en "Aprobar todo"')
@@ -2880,7 +2881,7 @@ try {
       await chatFolder(q, dir, 'perdido')
       await setAuto(q, 'perdido')
       const runId = await panelSends(q, 'Lista la carpeta', 'perdido')
-      const offered = await q.until(`${ds('phase')} === 'approve_send' && ${Q('[name=live]')}?.textContent.includes('no siguió el formato del protocolo dos veces seguidas') &&
+      const offered = await q.until(`${ds('phase')} === 'approve_send' && ${Q('[name=live]')}?.textContent.includes('dos veces sin seguir las instrucciones de Agent Helper') &&
         !!${Q('[name=new-conversation]')} && !!${Q('[name=switch-site][data-site=gemini]')} && !!${Q('[name=approve-send]')}`, 30000)
       if (!check(offered, 'perdido: tras dos respuestas sin protocolo, el panel dice por qué y ofrece enviar la corrección, una conversación nueva u otro chat'))
         console.log('  estado:', J(await q.ev(`({ phase: ${ds('phase')}, live: ${Q('[name=live]')}?.textContent, status: ${Q('#status')}?.innerText })`)))

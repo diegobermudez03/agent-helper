@@ -1,10 +1,11 @@
 AGENT HELPER - VERSIÓN DE PRUEBA
 ================================
 
-Agent Helper deja que tu chat gratuito (ChatGPT, Gemini o DeepSeek) lea y edite archivos de
-una carpeta que tú eliges. La extensión escribe cada mensaje en el chat y lo
-envía cuando tú lo apruebas en el panel. Antes de cambiar un archivo te
-muestra el cambio y espera a que lo apruebes.
+Agent Helper deja que la IA de tu cuenta gratuita (ChatGPT, Gemini o
+DeepSeek) lea y edite archivos de una carpeta que tú eliges. Agent Helper
+escribe cada mensaje en el sitio y lo envía cuando tú lo apruebas en el
+panel. Antes de cambiar un archivo te muestra el cambio y espera a que lo
+apruebes.
 
 Necesitas: un Mac (Apple silicon o Intel), Google Chrome y una cuenta de
 ChatGPT, Gemini o DeepSeek (sirve la gratuita).
@@ -43,44 +44,44 @@ con el primer mensaje de cada chat).
 
 USAR
 ----
-1. Abre tu chat (chatgpt.com, gemini.google.com o chat.deepseek.com) en
+1. Abre el sitio (chatgpt.com, gemini.google.com o chat.deepseek.com) en
    Chrome y pulsa el ícono de Agent Helper en la barra
    de Chrome (si no lo ves, está en el ícono de piezas de rompecabezas).
    Se abre el panel lateral de Agent Helper.
 2. Escribe en el panel lo que quieres que haga y pulsa "Enviar". No hay
    que crear nada antes: el primer mensaje empieza un chat, con su propia
    carpeta en ~/Agent Helper. Para que trabaje con tus archivos, antes de
-   escribir abre "Ajustes del chat" y pulsa "Dar acceso a una carpeta…"
+   escribir pulsa el nombre del chat, arriba, y "Dar acceso a una carpeta…"
    (por ejemplo ~/AgentHelper/practica), o adjunta archivos.
 3. Arriba en el panel ves el nombre del chat (un clic lo cambia) y "Chats
    recientes", para volver a un chat anterior.
 4. Cuando Agent Helper prepare el siguiente mensaje, el panel lo muestra con
-   el botón "Enviar al chat": revísalo y pulsa ese botón. Repite hasta que
+   el botón "Enviar a ChatGPT" (o al sitio que uses): revísalo y púlsalo. Repite hasta que
    la tarea termine. Los pasos quedan en el panel; la respuesta final
    aparece como mensaje.
-5. Si el chat propone cambiar un archivo, el panel muestra el cambio:
+5. Si la IA propone cambiar un archivo, el panel muestra el cambio:
    apruébalo o recházalo. Si propone ejecutar un comando de terminal, el
    panel muestra el comando y la carpeta: un comando puede leer o cambiar
    cualquier archivo al que tengas acceso, así que apruébalo solo si
    entiendes lo que hace.
 
-Modo de envío (en "Envío", abajo en el panel):
-  Manual            tú pulsas enviar en el chat en cada mensaje.
-  Aprobar y enviar  (por defecto) apruebas en el panel y la extensión envía.
-  Automático        la extensión envía sola, esperando unos segundos entre
+Modo de envío (en Ajustes → Envío):
+  Manual            Agent Helper escribe el mensaje y tú lo envías en el sitio.
+  Aprobar y enviar  (por defecto) apruebas en el panel y Agent Helper envía.
+  Automático        Agent Helper envía solo, esperando unos segundos entre
                     mensajes (con "Detener" la paras). Los cambios a archivos
                     y los comandos se aprueban según el modo de permisos. Puede
-                    ir contra los términos de tu chat y poner en riesgo tu
+                    ir contra los términos del sitio y poner en riesgo tu
                     cuenta: úsalo sabiendo eso.
-Si el chat no acepta el envío hecho por la extensión, el panel te avisa y
+Si el sitio no acepta el envío hecho por Agent Helper, el panel te avisa y
 pasa a modo manual. El modo de envío se elige por sitio.
 
 DeepSeek procesa tus mensajes en servidores de China, bajo ley china: lo
-que el agente lea de tus archivos sale de tu equipo hacia allá. El panel te
+que la IA lea de tus archivos sale de tu equipo hacia allá. El panel te
 lo recuerda la primera vez y pide que lo aceptes.
 
-Permisos (en "Permisos", abajo en el panel; valen para ese chat. El modo
-de siempre, para todos los chats, se elige en "Ayuda"):
+Permisos (en Ajustes → Permisos; valen para ese chat. El modo de siempre,
+para todos los chats, se elige ahí mismo, en "Todos los chats"):
   Preguntar         (por defecto) apruebas cada cambio de archivo y cada
                     comando.
   Aceptar cambios   los cambios de archivos se aplican solos; los comandos

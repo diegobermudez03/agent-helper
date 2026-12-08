@@ -108,31 +108,31 @@
     "message": "hors du dossier"
   },
   "attach_outside_title": {
-    "message": "Hors du dossier du chat : l'agent pourra utiliser ce fichier seulement, pas son dossier."
+    "message": "En dehors du dossier du chat : l’IA pourra utiliser ce fichier, mais pas son dossier."
   },
   "attach_picking": {
     "message": "Choisissez les fichiers dans la fenêtre…"
   },
   "attach_prompt": {
-    "message": "Choisissez les fichiers à donner à l'agent"
+    "message": "Choisissez les fichiers à donner à l’IA"
   },
   "attach_title": {
     "message": "L'IA pourra lire ces fichiers ; pour les modifier, elle vous demandera l'autorisation comme toujours."
   },
   "attach_unsupported": {
-    "message": "Cet ordinateur n'a pas de boîte de dialogue de fichiers que l'extension puisse ouvrir."
+    "message": "Agent Helper ne peut pas ouvrir le sélecteur de fichiers sur cet ordinateur."
   },
   "auto_active": {
-    "message": "Mode automatique activé."
+    "message": "Envoi automatique activé"
   },
   "auto_confirm_title": {
     "message": "Activer le mode automatique"
   },
   "auto_risk": {
-    "message": "En mode automatique, l'extension envoie des messages à {site} sans que vous les approuviez un par un. Cela peut aller à l'encontre des conditions d'utilisation de {site} et mettre votre compte en danger. Vous pouvez l'arrêter à tout moment."
+    "message": "Agent Helper envoie chaque message à {site} sans votre accord. Cela peut enfreindre les conditions d’utilisation de {site} et mettre votre compte en danger. Vous pouvez l’arrêter à tout moment."
   },
   "batch_approve_all": {
-    "message": "Tout approuver ({n})"
+    "message": "Approuver les {n} actions"
   },
   "batch_note": {
     "message": "Elles sont faites dans l'ordre. Si l'une échoue, les suivantes ne sont pas faites. Ouvrez chacune pour la vérifier."
@@ -141,10 +141,10 @@
     "message": "Vérifier une par une"
   },
   "batch_title_one": {
-    "message": "L'agent veut faire {count} chose"
+    "message": "L’IA veut effectuer {count} action"
   },
   "batch_title_other": {
-    "message": "L'agent veut faire {count} choses"
+    "message": "L’IA veut effectuer {count} actions"
   },
   "blocked_moved": {
     "message": "La tâche continue sur {site}, dans un autre onglet. Quand elle sera terminée, vous pourrez écrire ici."
@@ -154,9 +154,6 @@
   },
   "blocked_task_running": {
     "message": "Une tâche est en cours dans ce chat."
-  },
-  "btn_accept_risk": {
-    "message": "Je comprends le risque, l'activer"
   },
   "btn_back": {
     "message": "Retour"
@@ -174,10 +171,16 @@
     "message": "Connecter"
   },
   "btn_continue": {
-    "message": "Continuer"
+    "message": "Reprendre l’envoi"
   },
   "btn_edit": {
     "message": "Modifier"
+  },
+  "btn_enable_auto": {
+    "message": "Activer l’envoi automatique"
+  },
+  "btn_enable_no_ask": {
+    "message": "Activer Sans demander"
   },
   "btn_hide": {
     "message": "Masquer"
@@ -204,13 +207,13 @@
     "message": "Enregistrer"
   },
   "btn_send_chat": {
-    "message": "Envoyer au chat"
+    "message": "Envoyer à {site}"
   },
   "btn_stop": {
     "message": "Arrêter"
   },
   "btn_use": {
-    "message": "Utiliser"
+    "message": "Utiliser ce dossier"
   },
   "catalog_add": {
     "message": "Ajouter"
@@ -219,19 +222,19 @@
     "message": "Ajouter et connecter"
   },
   "catalog_add_failed": {
-    "message": "Impossible d'ajouter {title} : {error}"
+    "message": "Impossible d’ajouter {title} : {error}"
   },
   "catalog_adding": {
     "message": "Ajout…"
   },
   "catalog_failed": {
-    "message": "Impossible de lire le catalogue du moteur : {error}"
+    "message": "Impossible de lire le catalogue de connecteurs : {error}"
   },
   "catalog_have": {
     "message": "Il est déjà dans vos connecteurs."
   },
   "catalog_intro": {
-    "message": "Aucun n'est activé : c'est vous qui choisissez. Chaque utilisation du connecteur s'approuve selon le mode d'autorisation du chat, et l'agent ne voit que ce que le service le laisse voir avec votre compte."
+    "message": "Aucun n’est activé par défaut. Chaque utilisation est approuvée selon votre mode d’autorisations, et l’IA ne voit que ce que votre compte lui permet."
   },
   "catalog_local": {
     "message": "sur votre ordinateur"
@@ -264,13 +267,13 @@
     "message": "Des services qu'on nous a demandés et qu'on ne peut pas encore connecter d'ici."
   },
   "chat_empty": {
-    "message": "Écrivez ci-dessous ce que vous voulez que l'agent fasse : il travaillera dans son propre dossier, ou dans celui que vous lui donnerez en cliquant sur le nom du chat, en haut. Les étapes et les modifications apparaîtront ici."
+    "message": "Demandez ci-dessous ce que l’IA doit faire sur votre ordinateur. Elle travaille dans le dossier du chat ; pour en choisir un autre, cliquez sur le nom du chat, en haut."
   },
   "chat_empty_conversation": {
-    "message": "Le chat a déjà le contexte de cette conversation. Demandez ci-dessous ce que vous voulez qu'il fasse sur votre ordinateur."
+    "message": "L’IA a déjà le contexte de cette conversation. Demandez ci-dessous ce qu’elle doit faire sur votre ordinateur."
   },
   "chat_empty_new": {
-    "message": "Écrivez ci-dessous ce que vous voulez que l'agent fasse. Les étapes et les modifications apparaîtront ici."
+    "message": "Demandez ci-dessous ce que l’IA doit faire sur votre ordinateur. Les étapes et les modifications apparaîtront ici."
   },
   "chat_new": {
     "message": "Nouveau chat"
@@ -282,7 +285,7 @@
     "message": "Réglages du chat"
   },
   "cmd_background": {
-    "message": "Reste actif en arrière-plan jusqu'à ce que l'agent ou vous l'arrêtiez, ou que la tâche se termine."
+    "message": "Il continue en arrière-plan jusqu’à ce que vous ou l’IA l’arrêtiez, ou que la tâche se termine."
   },
   "cmd_badge": {
     "message": "terminal"
@@ -294,13 +297,13 @@
     "message": "{ran} en arrière-plan, terminé avec le code {code}"
   },
   "cmd_caution": {
-    "message": "Une commande peut lire ou modifier n'importe quel fichier auquel vous avez accès, et ce qu'elle fait ne peut pas être annulé d'ici. Approuvez-la seulement si vous comprenez ce qu'elle fait."
+    "message": "Une commande peut lire ou modifier tout fichier auquel vous avez accès, sans annulation possible ici. Exécutez-la seulement si vous comprenez ce qu’elle fait."
   },
   "cmd_exited": {
     "message": "{ran}, terminé avec le code {code}"
   },
   "cmd_intro": {
-    "message": "L'agent veut exécuter sur votre ordinateur, dans le dossier :"
+    "message": "L’IA veut exécuter cette commande sur votre ordinateur, dans le dossier :"
   },
   "cmd_ran": {
     "message": "exécuté"
@@ -318,16 +321,16 @@
     "message": "Exécuter une commande"
   },
   "cmd_yes": {
-    "message": "Exécuter"
+    "message": "Exécuter la commande"
   },
   "conn_approve_failed": {
-    "message": "Impossible de l'approuver : {error}"
+    "message": "Impossible de connecter : {error}"
   },
   "conn_caution_local": {
     "message": "C'est un programme qui a accès à votre ordinateur. Connectez-le seulement si vous faites confiance à son éditeur."
   },
   "conn_caution_reviewed": {
-    "message": "Il l'utilisera avec votre compte. Chaque utilisation demande l'autorisation selon votre mode d'autorisation."
+    "message": "L’IA l’utilisera avec votre compte. Chaque utilisation demande une autorisation selon votre mode d’autorisations."
   },
   "conn_caution_unreviewed": {
     "message": "Il n'a pas été vérifié. Connectez-le seulement si vous faites confiance à ce service."
@@ -336,10 +339,10 @@
     "message": "En-tête {name}"
   },
   "conn_intro": {
-    "message": "L'agent veut ajouter ce connecteur pour poursuivre la tâche :"
+    "message": "L’IA veut ajouter ce connecteur pour poursuivre la tâche :"
   },
   "conn_keyring": {
-    "message": "Ce que vous écrivez ici va dans le trousseau du système ; l'agent ne le voit pas."
+    "message": "Ce que vous saisissez ici va dans le trousseau du système ; l’IA ne le voit pas."
   },
   "conn_login": {
     "message": "En vous connectant, la page du service s'ouvre pour que vous vous identifiiez avec votre compte."
@@ -384,16 +387,16 @@
     "message": "Oui : il est dans le catalogue vérifié d'Agent Helper."
   },
   "conn_src_command": {
-    "message": "Non : la commande a été proposée par l'agent."
+    "message": "Non : la commande a été proposée par l’IA."
   },
   "conn_src_no": {
     "message": "Non."
   },
   "conn_src_registry": {
-    "message": "Non : il vient du registre public de MCP, où n'importe qui peut publier."
+    "message": "Non : il vient d’un registre public de connecteurs, où tout le monde peut publier."
   },
   "conn_src_url": {
-    "message": "Non : l'adresse a été proposée par l'agent."
+    "message": "Non : l’adresse a été proposée par l’IA."
   },
   "conn_url": {
     "message": "Adresse du service :"
@@ -405,7 +408,7 @@
     "message": "Rouvrir la page"
   },
   "connecting_signin": {
-    "message": "Connectez-vous avec votre compte dans l'onglet de {server}. Une fois terminé, l'agent continue tout seul."
+    "message": "Connectez-vous avec votre compte dans l’onglet de {server}. Ensuite, la tâche reprend toute seule."
   },
   "connecting_testing": {
     "message": "Test du connecteur…"
@@ -471,16 +474,13 @@
     "message": "{count} tâches"
   },
   "count_tools_one": {
-    "message": "{count} outil"
+    "message": "{count} fonction"
   },
   "count_tools_other": {
-    "message": "{count} outils"
+    "message": "{count} fonctions"
   },
   "countdown": {
-    "message": "Envoi au chat dans {s} s."
-  },
-  "data_avoid": {
-    "message": "N'utilisez pas l'agent dans des dossiers contenant des données bancaires, médicales, des mots de passe ou des données d'autres personnes."
+    "message": "Envoi à l’IA dans {s} s."
   },
   "data_chatgpt_off": {
     "message": "Pour qu'il ne les utilise pas pour l'entraînement : dans ChatGPT, ouvrez Paramètres → Gestion des données et désactivez « Améliorer le modèle pour tous »."
@@ -500,8 +500,11 @@
   "data_gemini_use": {
     "message": "Lorsque l'activité Gemini est activée, Google conserve vos conversations, peut les utiliser pour améliorer ses produits, et des évaluateurs humains peuvent en lire certaines."
   },
-  "data_sent": {
-    "message": "Tout ce que l'agent lit pour faire vos tâches (le contenu de vos fichiers et documents, les pages web, les réponses de vos connecteurs et la sortie des commandes) est envoyé à {company} sous forme de messages de ce chat. {use}"
+  "data_sent_detail": {
+    "message": "Cela comprend le contenu de vos fichiers et documents, les pages web, les réponses de vos connecteurs et la sortie des commandes : tout est envoyé à {company} comme messages de ce chat. {use}"
+  },
+  "data_short": {
+    "message": "{company} reçoit tout ce qu’Agent Helper lit pour vos tâches. Ne l’utilisez pas dans des dossiers contenant des données bancaires, médicales, des mots de passe ou les données d’autres personnes."
   },
   "diag_copy": {
     "message": "Copier le diagnostic de la page"
@@ -525,28 +528,28 @@
     "message": "Va dans la corbeille du système quand c'est possible, et à la fin de la tâche vous pourrez l'annuler d'ici."
   },
   "effect_delete_dir": {
-    "message": "L'agent veut supprimer ce dossier et tout ce qu'il contient :"
+    "message": "L’IA veut supprimer ce dossier et tout son contenu :"
   },
   "effect_delete_file": {
-    "message": "L'agent veut supprimer ce fichier :"
+    "message": "L’IA veut supprimer ce fichier :"
   },
   "effect_delete_special": {
-    "message": "L'agent veut supprimer ce fichier spécial :"
+    "message": "L’IA veut supprimer ce fichier spécial :"
   },
   "effect_delete_symlink": {
-    "message": "L'agent veut supprimer ce lien :"
+    "message": "L’IA veut supprimer ce lien :"
   },
   "effect_http": {
-    "message": "L'agent veut faire cette requête depuis votre ordinateur :"
+    "message": "L’IA veut envoyer cette requête depuis votre ordinateur :"
   },
   "effect_http_body_cut": {
     "message": "Le corps est long ; il est affiché tronqué."
   },
   "effect_http_caution": {
-    "message": "La requête part telle quelle vers ce site. Approuvez-la seulement si vous faites confiance au site et à ce qu'elle envoie."
+    "message": "La requête part telle quelle vers ce site. Envoyez-la seulement si vous faites confiance au site et à son contenu."
   },
   "effect_mcp": {
-    "message": "L'agent veut utiliser un outil du connecteur {server} :"
+    "message": "L’IA veut utiliser une fonction du connecteur {server} :"
   },
   "effect_mcp_args": {
     "message": "Avec ces données :"
@@ -555,31 +558,31 @@
     "message": "Les données sont longues ; elles sont affichées tronquées."
   },
   "effect_mcp_caution": {
-    "message": "S'exécute avec votre compte et vos droits sur ce service. Approuvez-le seulement si vous êtes d'accord avec ce qu'il fait."
+    "message": "Elle s’exécute avec votre compte et vos autorisations sur ce service. Utilisez-la seulement si vous êtes d’accord avec ce qu’elle fait."
   },
   "effect_mcp_destructive": {
-    "message": "Le connecteur prévient que cet outil peut modifier, supprimer ou envoyer des choses."
+    "message": "Le connecteur indique que cette fonction peut modifier, supprimer ou envoyer des choses."
   },
   "effect_mcp_read": {
-    "message": "L'agent veut lire cette ressource du connecteur {server} :"
+    "message": "L’IA veut lire ceci depuis le connecteur {server} :"
   },
   "effect_mcp_read_caution": {
-    "message": "Elle est lue avec votre compte sur ce service et le contenu passe dans le chat. Si c'est une image ou un autre fichier, il est enregistré sur votre ordinateur et l'agent reçoit son chemin."
+    "message": "C’est lu avec votre compte et le contenu passe à l’IA. Les images et autres fichiers sont enregistrés sur votre ordinateur et l’IA reçoit leur chemin."
   },
   "effect_mcp_read_only": {
-    "message": "Le connecteur indique que cet outil ne fait que consulter, sans rien modifier."
+    "message": "Le connecteur indique que cette fonction ne fait que consulter, sans rien modifier."
   },
   "effect_move_dir": {
-    "message": "L'agent veut déplacer ce dossier dans votre dossier :"
+    "message": "L’IA veut déplacer ce dossier dans votre dossier :"
   },
   "effect_move_file": {
-    "message": "L'agent veut déplacer ce fichier dans votre dossier :"
+    "message": "L’IA veut déplacer ce fichier dans votre dossier :"
   },
   "effect_move_special": {
-    "message": "L'agent veut déplacer ce fichier spécial dans votre dossier :"
+    "message": "L’IA veut déplacer ce fichier spécial dans votre dossier :"
   },
   "effect_move_symlink": {
-    "message": "L'agent veut déplacer ce lien dans votre dossier :"
+    "message": "L’IA veut déplacer ce lien dans votre dossier :"
   },
   "effect_symlink_note": {
     "message": "Seul le lien est supprimé, pas ce vers quoi il pointe ({link})."
@@ -606,16 +609,19 @@
     "message": "Connecter"
   },
   "effect_yes_delete": {
-    "message": "Supprimer"
+    "message": "Supprimer {name}"
   },
   "effect_yes_http": {
-    "message": "Envoyer"
+    "message": "Envoyer la requête"
   },
   "effect_yes_mcp": {
-    "message": "Utiliser"
+    "message": "Utiliser le connecteur"
+  },
+  "effect_yes_mcp_read": {
+    "message": "Lire depuis le connecteur"
   },
   "effect_yes_move": {
-    "message": "Déplacer"
+    "message": "Déplacer {name}"
   },
   "entries_more": {
     "message": "… et {count} de plus"
@@ -627,7 +633,7 @@
     "message": "Détail"
   },
   "env_no_answer": {
-    "message": "Le moteur n'a pas répondu ({error})."
+    "message": "Agent Helper n’a pas répondu ({error}). Rouvrez cette section dans un instant."
   },
   "env_prepare": {
     "message": "Préparer"
@@ -636,16 +642,16 @@
     "message": "Réparer"
   },
   "err_auto_unavailable": {
-    "message": "Le mode automatique n'est pas disponible dans ce chat."
+    "message": "L’envoi automatique n’est pas disponible sur ce site."
   },
   "err_cannot_new_conv": {
     "message": "Impossible de passer à une nouvelle conversation pour l'instant."
   },
   "err_cannot_open_chat": {
-    "message": "Je ne sais pas ouvrir ce chat."
+    "message": "Impossible d’ouvrir ce chat depuis cet onglet."
   },
   "err_cannot_switch": {
-    "message": "Impossible de poursuivre la tâche dans un autre chat pour l'instant."
+    "message": "La tâche ne peut pas passer sur un autre site pour le moment."
   },
   "err_chat_gone": {
     "message": "Ce chat n'existe plus."
@@ -663,13 +669,13 @@
     "message": "Confirmez l'avertissement."
   },
   "err_deliver_reply": {
-    "message": "Impossible de transmettre la réponse : {error}"
+    "message": "Impossible de transmettre la réponse de l’IA à Agent Helper : {error}"
   },
   "err_engine_unreachable": {
-    "message": "Impossible de communiquer avec le moteur d'Agent Helper."
+    "message": "Pas de connexion avec le programme Agent Helper sur cet ordinateur. S’il ne revient pas dans quelques secondes, redémarrez Chrome ou réinstallez-le."
   },
   "err_engine_unreachable_detail": {
-    "message": "Impossible de communiquer avec le moteur d'Agent Helper : {error}"
+    "message": "Pas de connexion avec le programme Agent Helper ({error}). S’il ne revient pas dans quelques secondes, redémarrez Chrome ou réinstallez-le."
   },
   "err_failed": {
     "message": "Échec : {error}"
@@ -696,7 +702,7 @@
     "message": "Le fichier est trop volumineux pour être importé."
   },
   "err_insert_failed": {
-    "message": "Impossible d'écrire dans la zone de saisie du chat. Cliquez sur « Insérer le message » pour réessayer."
+    "message": "Impossible d’écrire dans la zone de texte du site. Cliquez sur « Insérer le message » pour réessayer."
   },
   "err_interval_range": {
     "message": "L'intervalle va de {min} à {max} secondes."
@@ -705,13 +711,13 @@
     "message": "Ce message n'attend plus d'approbation."
   },
   "err_mode_unknown": {
-    "message": "Mode inconnu."
+    "message": "Ce mode n’existe pas dans cette version. Rechargez le panneau."
   },
   "err_no_memory_proposal": {
     "message": "Il n'y a pas de mémoire proposée dans cette tâche."
   },
   "err_no_paid_plan": {
-    "message": "Ce chat n'a pas de forfait payant avec plus de contexte."
+    "message": "Ce site n’a pas d’offre payante avec plus de mémoire."
   },
   "err_not_waiting_answer": {
     "message": "Cette tâche n'attend plus cette réponse."
@@ -726,25 +732,25 @@
     "message": "Il n'y a rien à approuver."
   },
   "err_open_chat": {
-    "message": "Impossible d'ouvrir le chat : {error}"
+    "message": "Impossible d’ouvrir le chat : {error}"
   },
   "err_open_site": {
-    "message": "Impossible d'ouvrir {site} : {error}"
+    "message": "Impossible d’ouvrir {site} : {error}"
   },
   "err_perm_mode_unknown": {
-    "message": "Mode d'autorisation inconnu."
+    "message": "Ce mode d’autorisations n’existe pas dans cette version. Rechargez le panneau."
   },
   "err_pick_other_chat": {
-    "message": "Choisissez un autre chat."
+    "message": "Choisissez un autre site."
   },
   "err_picker_busy": {
     "message": "Une fenêtre de choix de dossier est déjà ouverte."
   },
   "err_picker_failed": {
-    "message": "Impossible d'ouvrir le sélecteur de dossiers : {error}"
+    "message": "Impossible d’ouvrir le sélecteur de dossiers : {error}"
   },
   "err_picker_unsupported": {
-    "message": "Impossible d'ouvrir le sélecteur de dossiers sur cet ordinateur. Écrivez le chemin du dossier."
+    "message": "Agent Helper ne peut pas ouvrir le sélecteur de dossiers sur cet ordinateur. Saisissez le chemin du dossier."
   },
   "err_request_new_conv": {
     "message": "Impossible de demander une nouvelle conversation : {error}"
@@ -753,10 +759,10 @@
     "message": "Impossible de demander un message plus court : {error}"
   },
   "err_unknown_command": {
-    "message": "Commande inconnue."
+    "message": "Cette version d’Agent Helper ne reconnaît pas cette commande. Rechargez le panneau."
   },
   "err_unknown_site": {
-    "message": "Cette page n'est pas celle d'un chat connu."
+    "message": "Agent Helper ne fonctionne pas sur cette page : ouvrez ChatGPT, Gemini ou DeepSeek."
   },
   "err_wait_task": {
     "message": "Attendez la fin de la tâche en cours."
@@ -774,16 +780,16 @@
     "message": "Exporter ce chat"
   },
   "export_caution": {
-    "message": "Il contient bien tout ce que vous avez écrit et ce que l'IA a répondu, avec les résultats des commandes. Partagez-le seulement avec des personnes qui peuvent le voir."
+    "message": "Il contient tout ce que vous avez écrit et ce que l’IA a répondu, avec les résultats des commandes. Ne le partagez qu’avec qui peut le voir."
   },
   "export_desc": {
-    "message": "Enregistre dans un fichier .zip la mémoire et les tâches terminées de ce chat, pour l'ouvrir sur un autre ordinateur ou le partager. Il ne contient ni les fichiers de votre dossier, ni le dossier, ni vos clés ou connecteurs."
+    "message": "Enregistre la mémoire et les tâches terminées de ce chat dans un fichier .zip. Sans les fichiers du dossier, ni vos clés ou connecteurs."
   },
   "export_done": {
     "message": "C'est fait : Chrome a téléchargé {file} ({size}) avec {tasks}."
   },
   "export_failed": {
-    "message": "Impossible d'exporter le chat : {error}"
+    "message": "Impossible d’exporter le chat : {error}"
   },
   "export_skipped_one": {
     "message": "{count} tâche non terminée n'a pas été incluse."
@@ -798,7 +804,7 @@
     "message": "Préparation du fichier…"
   },
   "ext_description": {
-    "message": "Un agent qui travaille dans vos dossiers via votre chat d'IA. Vous discutez dans le panneau latéral ; vous décidez de ce qui est envoyé et de ce qui change."
+    "message": "L’IA de votre chat travaille dans vos dossiers. Vous discutez dans le panneau latéral et décidez de ce qui est envoyé et modifié."
   },
   "ext_name": {
     "message": "Agent Helper"
@@ -807,7 +813,7 @@
     "message": "n'existe plus"
   },
   "files_note": {
-    "message": "Vous avez joint ces fichiers dans le chat. L'agent peut les lire et, avec votre approbation, les modifier ; rien d'autre de leurs dossiers. En retirer un lui en retire l'accès."
+    "message": "L’IA peut lire ces fichiers joints et, avec votre accord, les modifier ; rien d’autre dans leurs dossiers. En retirer un lui en retire l’accès."
   },
   "files_title": {
     "message": "Fichiers hors du dossier"
@@ -828,7 +834,7 @@
     "message": "Un nouveau dossier dans Agent Helper, dans votre dossier personnel. Il est créé avec votre premier message."
   },
   "folder_note": {
-    "message": "L'agent ne voit que ce dossier et les fichiers que vous joignez. Lui donner un autre dossier prend effet à partir de la prochaine tâche."
+    "message": "L’IA ne voit que ce dossier et les fichiers que vous joignez. Un autre dossier s’applique dès la tâche suivante."
   },
   "folder_own": {
     "message": "Revenir à son propre dossier"
@@ -852,28 +858,34 @@
     "message": "Écrire le chemin"
   },
   "global_mode_failed": {
-    "message": "Impossible de changer le mode : {error}"
+    "message": "Impossible de changer de mode : {error}"
   },
   "global_mode_label": {
     "message": "Mode d'autorisation des chats qui n'en choisissent pas un autre :"
   },
   "guard_rule": {
-    "message": "Quel que soit le mode, après que l'agent a lu un document (PDF, Word, Excel), un fichier téléchargé d'internet, une page web ou la réponse d'un connecteur, les commandes, les requêtes vers internet, les connecteurs et les suppressions vous demandent une approbation jusqu'à ce que vous commenciez une nouvelle conversation : ce contenu peut contenir des instructions cachées pour l'IA."
+    "message": "Dans tous les modes, après que l’IA a lu un document, une page web, un téléchargement ou un connecteur, les actions à risque redemandent votre accord jusqu’à une nouvelle conversation."
+  },
+  "guard_rule_detail": {
+    "message": "Ce sont les commandes, les requêtes vers internet, les connecteurs et les suppressions. Les documents (PDF, Word, Excel), les fichiers téléchargés, les pages web et les réponses des connecteurs peuvent contenir des instructions cachées pour l’IA."
   },
   "guard_text": {
-    "message": "Dans cette conversation, l'agent a lu du contenu que vous n'avez pas écrit : {sources}. Un document ou une page peut contenir des instructions cachées pour l'IA ; cette action vous demande donc une approbation même si votre mode d'autorisation ne le demande pas. Approuvez-la seulement si elle fait partie de ce que vous avez demandé."
+    "message": "L’IA a lu un contenu que vous n’avez pas écrit ({sources}), qui pourrait contenir des instructions cachées. Approuvez seulement si cette action fait partie de votre demande."
+  },
+  "guard_text_detail": {
+    "message": "Un document ou une page peut contenir des instructions cachées pour l’IA ; cette action demande donc votre accord même si votre mode d’autorisations ne le demande pas."
   },
   "guard_title": {
-    "message": "Vérifiez ceci attentivement."
+    "message": "Vérifiez cette action avec attention"
   },
   "handoff_new": {
-    "message": "A continué dans une nouvelle conversation du chat. Pour vous, c'est le même chat."
+    "message": "Suite dans une nouvelle conversation. Pour vous, c’est le même chat."
   },
   "handoff_notes": {
-    "message": "A continué dans une nouvelle conversation du chat ({why}), avec des notes que l'IA a écrites avant de passer. Pour vous, c'est le même chat."
+    "message": "Suite dans une nouvelle conversation ({why}), avec des notes écrites par l’IA avant de passer. Pour vous, c’est le même chat."
   },
   "handoff_reason": {
-    "message": "A continué dans une nouvelle conversation du chat ({why}). Pour vous, c'est le même chat."
+    "message": "Suite dans une nouvelle conversation ({why}). Pour vous, c’est le même chat."
   },
   "handoff_switch": {
     "message": "A continué sur {site}, dans une nouvelle conversation. Pour vous, c'est le même chat."
@@ -885,7 +897,7 @@
     "message": "la précédente était devenue trop longue"
   },
   "handoff_why_provider": {
-    "message": "le chat a indiqué que la précédente avait atteint sa limite"
+    "message": "le site a indiqué que la précédente avait atteint sa limite"
   },
   "handoff_why_user": {
     "message": "vous l'avez demandé"
@@ -894,7 +906,7 @@
     "message": "Tous les chats"
   },
   "help_data_title": {
-    "message": "Vos données et le chat"
+    "message": "Vos données et les sites d’IA"
   },
   "help_guard_more": {
     "message": "L'IA reçoit ce contenu marqué comme information, pas comme des ordres de votre part."
@@ -903,7 +915,10 @@
     "message": "Instructions cachées"
   },
   "help_intro": {
-    "message": "Agent Helper écrit chaque message dans le chat de l'onglet. Selon le mode d'envoi, vous l'envoyez vous-même là-bas, vous l'approuvez ici pour que l'extension l'envoie, ou l'extension l'envoie toute seule. Le mode d'autorisation décide de ce que vous approuvez ici : par défaut, chaque modification de fichiers, chaque commande et chaque utilisation d'un connecteur. Chaque chat travaille dans son propre dossier dans « Agent Helper », dans votre dossier personnel, sauf si vous lui en donnez un autre."
+    "message": "Agent Helper écrit vos demandes à l’IA dans l’onglet du site et effectue sur votre ordinateur les actions qu’elle demande, selon vos autorisations."
+  },
+  "help_intro_detail": {
+    "message": "Le mode d’envoi décide qui envoie chaque message : vous sur le site, Agent Helper quand vous l’approuvez ici, ou Agent Helper seul. Le mode d’autorisations décide de ce que vous approuvez ici : par défaut, chaque modification de fichier, chaque commande et chaque utilisation d’un connecteur. Chaque chat travaille dans son propre dossier dans « Agent Helper », dans votre dossier personnel, sauf si vous lui en donnez un autre."
   },
   "help_language": {
     "message": "Langue"
@@ -927,7 +942,7 @@
     "message": "Ce chat n'a pas encore de tâches."
   },
   "history_failed": {
-    "message": "Impossible de lire l'historique : {error}"
+    "message": "Impossible de lire l’historique : {error}"
   },
   "history_hide_actions": {
     "message": "Masquer les actions"
@@ -951,7 +966,7 @@
     "message": "a commencé avec le résumé"
   },
   "import_btn": {
-    "message": "Importer"
+    "message": "Importer le chat"
   },
   "import_caution": {
     "message": "La mémoire et l'historique viennent de ce fichier et l'IA les lira dans les prochaines tâches. N'importez que des fichiers de personnes en qui vous avez confiance."
@@ -969,7 +984,7 @@
     "message": "exporté le {when}"
   },
   "import_failed": {
-    "message": "Impossible d'importer le chat : {error}"
+    "message": "Impossible d’importer le chat : {error}"
   },
   "import_folder_new": {
     "message": "un nouveau dossier dans Agent Helper"
@@ -999,7 +1014,7 @@
     "message": "Choisissez le dossier auquel le chat importé pourra accéder"
   },
   "import_pick_unsupported": {
-    "message": "Impossible d'ouvrir le sélecteur de dossiers sur cet ordinateur : importez avec son propre dossier et changez-le ensuite."
+    "message": "Agent Helper ne peut pas ouvrir le sélecteur de dossiers sur cet ordinateur : importez avec un nouveau dossier et changez-le ensuite."
   },
   "import_reading": {
     "message": "Lecture du fichier…"
@@ -1023,13 +1038,13 @@
     "message": "approuvez l'envoi du message dans le panneau latéral."
   },
   "ind_countdown": {
-    "message": "envoi au chat dans {s} s (vous pouvez l'arrêter dans le panneau)."
+    "message": "envoi à l’IA dans {s} s (vous pouvez l’arrêter dans le panneau)."
   },
   "ind_indeterminate": {
     "message": "vérifiez dans le panneau latéral une action restée inachevée."
   },
   "ind_unrecognized": {
-    "message": "je ne reconnais pas cette page."
+    "message": "cette page n’est pas reconnue."
   },
   "indicator_title": {
     "message": "Agent Helper : ouvrez-le avec l'icône de l'extension dans la barre de Chrome."
@@ -1113,7 +1128,10 @@
     "message": "En-têtes, un par ligne (Nom: valeur ; presque jamais nécessaires)"
   },
   "mcp_intro": {
-    "message": "Les connecteurs (serveurs MCP) donnent à l'agent accès à d'autres services et applications. Les distants sont des services sur internet auxquels vous vous connectez avec votre compte ; les locaux s'exécutent sur votre ordinateur. Ils valent pour tous vos chats : l'agent les découvre quand il en a besoin, et chaque utilisation s'approuve selon le mode d'autorisation du chat."
+    "message": "Les connecteurs donnent à l’IA l’accès à d’autres services et applications. Ils valent pour tous vos chats, et chaque utilisation est approuvée selon votre mode d’autorisations."
+  },
+  "mcp_intro_detail": {
+    "message": "Les distants sont des services sur internet auxquels vous vous connectez avec votre compte ; les locaux s’exécutent sur votre ordinateur. L’IA les découvre quand elle en a besoin. Techniquement, ce sont des serveurs MCP."
   },
   "mcp_keep": {
     "message": "Conserver"
@@ -1143,7 +1161,7 @@
     "message": "il manque le secret {names}"
   },
   "mcp_name": {
-    "message": "Nom (celui qu'utilise l'agent)"
+    "message": "Nom (celui qu’utilise l’IA)"
   },
   "mcp_name_ph": {
     "message": "p. ex. github"
@@ -1206,10 +1224,10 @@
     "message": "La session a expiré ou l'accès a été retiré depuis le service. Reconnectez-vous pour continuer à l'utiliser."
   },
   "mcp_signed_in": {
-    "message": "Connecté. L'agent utilise le connecteur avec votre compte."
+    "message": "Connecté. L’IA utilise le connecteur avec votre compte."
   },
   "mcp_signed_in_at": {
-    "message": "Connecté à {server}. L'agent utilise le connecteur avec votre compte."
+    "message": "Connecté à {server}. L’IA utilise le connecteur avec votre compte."
   },
   "mcp_signing_in": {
     "message": "connexion…"
@@ -1236,7 +1254,7 @@
     "message": "Activer"
   },
   "mcp_unsafe_login": {
-    "message": "Le moteur a fourni une page de connexion qui n'est pas sûre ; je ne l'ai pas ouverte."
+    "message": "La page de connexion du service n’est pas sécurisée ; elle n’a pas été ouverte."
   },
   "mcp_url": {
     "message": "URL du serveur (dans la documentation du service)"
@@ -1281,10 +1299,10 @@
     "message": "Mémoire du chat mise à jour."
   },
   "memprop_changed": {
-    "message": "L'IA a proposé cette mémoire du chat, mais la mémoire a changé pendant qu'elle travaillait et je ne l'ai pas enregistrée."
+    "message": "L’IA a proposé cette mémoire du chat, mais la mémoire a changé pendant son travail ; elle n’a pas été enregistrée."
   },
   "memprop_decisions": {
-    "message": "L'IA veut retirer ou raccourcir des décisions déjà enregistrées. J'ai enregistré le reste de la mémoire ; les décisions ne changent que si vous le confirmez."
+    "message": "L’IA veut supprimer ou raccourcir des décisions déjà enregistrées. Le reste de la mémoire est enregistré ; les décisions ne changent que si vous confirmez."
   },
   "memprop_dismiss": {
     "message": "Ignorer"
@@ -1296,7 +1314,7 @@
     "message": "Utiliser cette mémoire"
   },
   "message_placeholder": {
-    "message": "Écrivez ce que vous voulez que l'agent fasse"
+    "message": "Écrivez ce que l’IA doit faire"
   },
   "metrics_copy": {
     "message": "Copier les statistiques"
@@ -1308,22 +1326,25 @@
     "message": "Approuver et envoyer"
   },
   "mode_approve_desc": {
-    "message": "vous vérifiez chaque message ici et, quand vous l'approuvez, l'extension l'envoie."
+    "message": "Vous relisez chaque message ici et Agent Helper l’envoie quand vous l’approuvez."
   },
   "mode_auto": {
     "message": "Automatique"
   },
   "mode_auto_desc": {
-    "message": "l'extension envoie chaque message sans vous demander. Les modifications de vos fichiers et les commandes s'approuvent selon le mode d'autorisation."
+    "message": "Agent Helper envoie chaque message sans vous demander ; les actions suivent votre mode d’autorisations."
+  },
+  "mode_auto_risk": {
+    "message": "Cela peut enfreindre les conditions d’utilisation du site et mettre votre compte en danger."
   },
   "mode_manual": {
     "message": "Manuel"
   },
   "mode_manual_desc": {
-    "message": "vous cliquez vous-même sur envoyer dans le chat pour chaque message."
+    "message": "Agent Helper écrit le message et vous l’envoyez sur le site."
   },
   "mode_unavailable": {
-    "message": "Non disponible dans ce chat."
+    "message": "Non disponible sur ce site."
   },
   "more_info": {
     "message": "Plus d'informations"
@@ -1347,10 +1368,10 @@
     "message": "sans réponse"
   },
   "noask_active": {
-    "message": "« Sans demander » activé."
+    "message": "« Sans demander » activé"
   },
   "noask_active_desc": {
-    "message": "L'agent modifie des fichiers et exécute des commandes sur votre ordinateur sans vous demander l'autorisation."
+    "message": "L’IA modifie des fichiers et exécute des commandes sur votre ordinateur sans vous demander."
   },
   "noask_confirm_title": {
     "message": "Activer « Sans demander »"
@@ -1365,7 +1386,7 @@
     "message": "Pas encore préparé : il est téléchargé après le Python inclus."
   },
   "node_outdated": {
-    "message": "Le moteur en marche est d'une version antérieure et n'indique pas l'état de Node.js. Il se met à jour tout seul quand le moteur redémarre (à la fin des tâches en cours)."
+    "message": "Agent Helper tourne encore dans une version antérieure qui n’indique pas Node.js. Il se met à jour seul à la fin des tâches en cours."
   },
   "node_phase_check": {
     "message": "vérification du démarrage"
@@ -1398,37 +1419,37 @@
     "message": "Compris, utiliser {site}"
   },
   "notice_before": {
-    "message": "Avant d'utiliser {site}."
+    "message": "Avant d’utiliser {site}"
   },
   "offline_no_tab": {
     "message": "Ouvrez une conversation ChatGPT, Gemini ou DeepSeek et cliquez sur l'icône d'Agent Helper pour travailler avec elle ici."
   },
   "page_error": {
-    "message": "Le chat a affiché une erreur"
+    "message": "Le site a affiché une erreur"
   },
   "page_limit": {
-    "message": "Limite d'utilisation du chat"
+    "message": "Le site a atteint sa limite d’utilisation"
   },
   "page_logged_out": {
-    "message": "Connectez-vous au chat"
+    "message": "Connectez-vous au site"
   },
   "page_not_ready": {
-    "message": "La zone de saisie du chat n'est pas disponible"
+    "message": "La zone de texte du site n’est pas disponible"
   },
   "page_ready": {
-    "message": "Chat prêt"
+    "message": "Site prêt"
   },
   "page_streaming": {
-    "message": "Le chat est en train de répondre"
+    "message": "L’IA est en train de répondre"
   },
   "page_too_long": {
     "message": "Message trop long"
   },
   "page_ui_unrecognized": {
-    "message": "Je ne reconnais pas cette page"
+    "message": "Cette page n’est pas reconnue"
   },
   "paid_desc": {
-    "message": " : le chat retient davantage, donc l'agent reste plus longtemps dans la même conversation avant de passer à une autre. Prend effet à partir de la tâche suivante."
+    "message": "Le site retient davantage, donc la tâche reste plus longtemps dans la même conversation. S’applique dès la tâche suivante."
   },
   "paid_label": {
     "message": "J'utilise un forfait payant de {site}"
@@ -1443,7 +1464,7 @@
     "message": "La modification est longue ; elle est affichée tronquée."
   },
   "patch_files_intro": {
-    "message": "L'agent veut écrire dans votre dossier. Tout est écrit, ou rien :"
+    "message": "L’IA veut écrire dans votre dossier. Tous sont écrits, ou aucun :"
   },
   "patch_files_title_one": {
     "message": "Modifier {count} fichier"
@@ -1452,40 +1473,43 @@
     "message": "Modifier {count} fichiers"
   },
   "patch_intro": {
-    "message": "L'agent veut écrire dans votre dossier. Vérifiez la modification :"
-  },
-  "patch_yes": {
-    "message": "Approuver la modification"
+    "message": "L’IA veut écrire dans votre dossier. Vérifiez la modification :"
   },
   "patch_yes_all": {
-    "message": "Approuver les modifications"
+    "message": "Modifier les {n} fichiers"
+  },
+  "patch_yes_change": {
+    "message": "Modifier {name}"
+  },
+  "patch_yes_create": {
+    "message": "Créer {name}"
   },
   "pending": {
-    "message": "Message de l'étape {step} pour le chat ({chars} caractères)"
+    "message": "Message de l’étape {step} pour l’IA ({chars} caractères)"
   },
   "pending_new_conv": {
-    "message": "Message de l'étape {step} pour une nouvelle conversation du chat ({chars} caractères)"
+    "message": "Message de l’étape {step} pour une nouvelle conversation ({chars} caractères)"
   },
   "pending_notes": {
-    "message": "Message de l'étape {step} pour le chat : l'IA note où en est la tâche avant de passer à une nouvelle conversation ({chars} caractères)"
+    "message": "Message de l’étape {step} : l’IA note où en est la tâche avant de passer à une nouvelle conversation ({chars} caractères)"
   },
   "perm_accept_edits": {
     "message": "Accepter les modifications de fichiers"
   },
   "perm_accept_edits_desc": {
-    "message": "créer, modifier, supprimer et déplacer des fichiers de votre dossier se fait sans demander ; les commandes, les requêtes vers internet et les connecteurs demandent toujours votre approbation."
+    "message": "Créer, modifier, supprimer et déplacer des fichiers du dossier se fait sans demander ; les commandes, internet et les connecteurs demandent toujours."
   },
   "perm_ask": {
     "message": "Demander"
   },
   "perm_ask_desc": {
-    "message": "vous approuvez ici chaque modification de fichiers (créer, modifier, supprimer ou déplacer), chaque commande, chaque requête vers internet et chaque utilisation d'un connecteur."
+    "message": "Vous approuvez ici chaque modification de fichier, commande, requête vers internet et utilisation d’un connecteur."
   },
   "perm_default": {
     "message": "Comme d'habitude ({mode})"
   },
   "perm_default_desc": {
-    "message": "ce que vous avez choisi ci-dessous, dans « Tous les chats »."
+    "message": "Le mode de « Tous les chats », plus bas."
   },
   "perm_heading": {
     "message": "Autorisations"
@@ -1494,13 +1518,19 @@
     "message": "Sans demander"
   },
   "perm_no_ask_desc": {
-    "message": "les modifications de fichiers, les commandes, les requêtes vers internet et les connecteurs sont utilisés sans vous demander, sauf après la lecture de contenu externe (voir ci-dessous)."
+    "message": "Tout se fait sans vous demander, sauf après la lecture d’un contenu extérieur."
+  },
+  "perm_no_ask_risk": {
+    "message": "Une commande peut modifier ou supprimer tout fichier auquel vous avez accès."
   },
   "perm_note": {
     "message": "Lire des fichiers ne demande jamais d'autorisation. Le mode s'applique à ce chat à partir de la prochaine action ; ce qui attend déjà votre approbation continue d'attendre."
   },
   "perm_risk": {
-    "message": "L'agent modifie et supprime des fichiers, exécute des commandes, fait des requêtes vers internet et utilise vos connecteurs depuis votre ordinateur sans vous demander l'autorisation. Une commande peut lire, modifier ou supprimer n'importe quel fichier auquel vous avez accès et utiliser internet. Si l'agent lit un document, une page ou un connecteur contenant des instructions cachées, ces actions vous redemandent une approbation, mais aucune protection n'est parfaite. Utilisez-le seulement avec des tâches et des dossiers auxquels vous faites confiance ; vous pouvez annuler la tâche à tout moment."
+    "message": "Agent Helper fait ce que l’IA demande sans vous consulter : modifier et supprimer des fichiers, exécuter des commandes, utiliser internet et vos connecteurs. Réservé aux tâches et dossiers de confiance."
+  },
+  "perm_risk_detail": {
+    "message": "Une commande peut lire, modifier ou supprimer tout fichier auquel vous avez accès et utiliser internet. Si l’IA lit un document, une page ou un connecteur contenant des instructions cachées, ces actions redemandent votre accord, mais aucune protection n’est parfaite. Vous pouvez annuler la tâche à tout moment."
   },
   "perm_summary": {
     "message": "Autorisations : {mode}"
@@ -1512,7 +1542,7 @@
     "message": "Vérifiez la commande proposée dans le panneau et approuvez-la ou refusez-la."
   },
   "phase_approve_connector": {
-    "message": "L'agent propose d'ajouter un connecteur : vérifiez-le dans le panneau."
+    "message": "L’IA propose d’ajouter un connecteur : vérifiez-le dans le panneau."
   },
   "phase_approve_mcp": {
     "message": "Vérifiez l'appel au connecteur dans le panneau et approuvez-le ou refusez-le."
@@ -1521,22 +1551,22 @@
     "message": "Vérifiez la modification proposée dans le panneau et approuvez-la ou refusez-la."
   },
   "phase_approve_send": {
-    "message": "Vérifiez le message et cliquez sur « Envoyer au chat » dans le panneau."
+    "message": "Relisez le message et envoyez-le depuis le panneau."
   },
   "phase_composer_busy": {
-    "message": "La zone de saisie du chat contient du texte. Cliquez sur « Insérer le message » pour le remplacer."
+    "message": "La zone de texte du site contient déjà du texte. Cliquez sur « Insérer le message » pour le remplacer."
   },
   "phase_connector_busy": {
     "message": "En attente du connecteur {server}…"
   },
   "phase_conv_stuck": {
-    "message": "Le chat n'accepte plus de messages dans cette conversation et je n'ai pas pu passer à une autre. Annulez la tâche ou demandez à continuer dans une nouvelle."
+    "message": "Le site n’accepte plus de messages dans cette conversation et le passage à une autre a échoué. Continuez dans une nouvelle conversation ou annulez la tâche."
   },
   "phase_countdown": {
-    "message": "Le message sera envoyé au chat dans quelques secondes."
+    "message": "Le message sera envoyé à l’IA dans quelques secondes."
   },
   "phase_handoff_failed": {
-    "message": "Impossible d'ouvrir une nouvelle conversation dans le chat. Ouvrez-la vous-même (nouveau chat) et le message y sera écrit, ou annulez la tâche."
+    "message": "Impossible d’ouvrir une nouvelle conversation sur le site. Ouvrez-la vous-même et le message y sera écrit, ou annulez la tâche."
   },
   "phase_indeterminate": {
     "message": "Une action est restée inachevée : vérifiez dans le panneau si elle a été faite."
@@ -1548,43 +1578,43 @@
     "message": "Impossible de passer à une nouvelle conversation."
   },
   "phase_new_conv_full": {
-    "message": "Le chat indique que la nouvelle conversation a aussi atteint sa limite. Raccourcissez la tâche ou annulez-la."
+    "message": "Le site indique que la nouvelle conversation a aussi atteint sa limite. Raccourcissez la tâche ou annulez-la."
   },
   "phase_opening_conv": {
-    "message": "Ouverture d'une nouvelle conversation dans le chat…"
+    "message": "Ouverture d’une nouvelle conversation sur le site…"
   },
   "phase_paused": {
     "message": "La tâche est en pause."
   },
   "phase_preparing_handoff": {
-    "message": "Je prépare le passage à une nouvelle conversation…"
+    "message": "Préparation du passage à une nouvelle conversation…"
   },
   "phase_prompt_inserted": {
-    "message": "Vérifiez le message dans la zone de saisie du chat et cliquez sur envoyer."
+    "message": "Relisez le message dans la zone de texte du site et cliquez sur envoyer."
   },
   "phase_protocol_lost_approve": {
-    "message": "L'IA n'a pas suivi le format du protocole deux fois de suite. Vous pouvez envoyer la correction, continuer dans une nouvelle conversation ou dans un autre chat."
+    "message": "L’IA a répondu deux fois sans suivre les instructions d’Agent Helper. Envoyez-lui la correction, ou continuez dans une nouvelle conversation ou sur un autre site."
   },
   "phase_protocol_lost_manual": {
-    "message": "L'IA n'a pas suivi le format du protocole deux fois de suite. Vous pouvez envoyer la correction depuis le chat, ou continuer dans une nouvelle conversation ou dans un autre chat."
+    "message": "L’IA a répondu deux fois sans suivre les instructions d’Agent Helper. Envoyez la correction depuis le site, ou continuez dans une nouvelle conversation ou sur un autre site."
   },
   "phase_reading_reply": {
-    "message": "Lecture de la réponse du chat…"
+    "message": "Lecture de la réponse de l’IA…"
   },
   "phase_reinsert": {
-    "message": "Le message n'est plus dans la zone de saisie du chat."
+    "message": "Le message n’est plus dans la zone de texte du site."
   },
   "phase_rejected_long": {
-    "message": "Le chat a refusé le message car il est trop long."
+    "message": "Le site a refusé le message, trop long."
   },
   "phase_reply_failed": {
-    "message": "La réponse du chat n'est pas arrivée au moteur."
+    "message": "La réponse de l’IA n’est pas parvenue à Agent Helper."
   },
   "phase_send_stopped": {
-    "message": "Envoi arrêté. Cliquez sur « Continuer » ou envoyez vous-même le message dans le chat."
+    "message": "Envoi arrêté. Cliquez sur « Reprendre l’envoi » ou envoyez vous-même le message sur le site."
   },
   "phase_sending": {
-    "message": "Envoi du message au chat…"
+    "message": "Envoi du message à l’IA…"
   },
   "phase_signin": {
     "message": "Connectez-vous à {server} dans l'onglet qui s'est ouvert."
@@ -1599,25 +1629,25 @@
     "message": "Arrêté : {error}"
   },
   "phase_streaming": {
-    "message": "Le chat est en train de répondre…"
+    "message": "L’IA est en train de répondre…"
   },
   "phase_switch_elsewhere": {
     "message": "La tâche continue sur {site}, mais son onglet ne s'est pas ouvert. Cliquez sur « Continuer sur {site} » pour l'ouvrir."
   },
   "phase_too_long": {
-    "message": "Le chat a refusé le message car il est trop long. J'en prépare un plus court…"
+    "message": "Le site a refusé le message, trop long. Préparation d’un message plus court…"
   },
   "phase_waiting_decision": {
     "message": "En attente d'une décision sur une action."
   },
   "phase_waiting_reply": {
-    "message": "En attente de la réponse du chat…"
+    "message": "En attente de la réponse de l’IA…"
   },
   "phase_working": {
     "message": "Travail en cours dans votre dossier…"
   },
   "pick_failed": {
-    "message": "Impossible d'ouvrir le sélecteur de dossiers : {error}"
+    "message": "Impossible d’ouvrir le sélecteur de dossiers : {error}"
   },
   "pick_folder_prompt": {
     "message": "Choisissez le dossier auquel Agent Helper peut accéder dans ce chat"
@@ -1698,10 +1728,10 @@
     "message": "Motif pour l'IA (facultatif)"
   },
   "rejected_no_send_button": {
-    "message": "{site} n'affiche pas de bouton d'envoi que l'extension puisse utiliser."
+    "message": "{site} n’affiche pas de bouton d’envoi utilisable par Agent Helper."
   },
   "rejected_send_not_accepted": {
-    "message": "{site} n'a pas accepté l'envoi fait par l'extension."
+    "message": "{site} n’a pas accepté l’envoi fait par Agent Helper."
   },
   "resolve_check_command": {
     "message": "Vérifiez votre dossier : la commande a-t-elle fait ce qu'elle devait faire ?"
@@ -1728,7 +1758,7 @@
     "message": "Agent Helper s'est fermé pendant cette action et ne sait pas si elle s'est terminée. Il ne la refait pas tout seul."
   },
   "resolve_unsure": {
-    "message": "Si vous n'êtes pas sûr, choisissez « Non, pas fait » : l'agent vérifiera l'état avant de continuer."
+    "message": "En cas de doute, choisissez « Ça n’a pas été fait » : l’IA vérifiera l’état avant de continuer."
   },
   "resolve_yes": {
     "message": "Oui, c'est fait"
@@ -1743,7 +1773,7 @@
     "message": "dans {dir}"
   },
   "rules_note": {
-    "message": "Vous les avez autorisées en les approuvant. Elles ne valent que dans leur dossier et jamais après que l'agent a lu du contenu externe."
+    "message": "Vous les avez autorisées en les approuvant. Elles ne valent que dans leur dossier et jamais après que l’IA a lu un contenu extérieur."
   },
   "rules_title": {
     "message": "Commandes autorisées sans demander"
@@ -1755,7 +1785,7 @@
     "message": "en attente d'approbation"
   },
   "run_awaiting_reply": {
-    "message": "en attente du chat"
+    "message": "en attente de l’IA"
   },
   "run_cancelled": {
     "message": "annulée"
@@ -1788,7 +1818,7 @@
     "message": "en cours"
   },
   "run_took_over": {
-    "message": "Vous avez continué à écrire dans le chat, la tâche s'est donc arrêtée. Pour la reprendre, redemandez-la ici."
+    "message": "Vous avez écrit sur le site pendant la tâche, elle s’est donc arrêtée. Pour la reprendre, redemandez-la ici."
   },
   "send_button": {
     "message": "Envoyer"
@@ -1797,16 +1827,16 @@
     "message": "Envoi"
   },
   "send_interval_note": {
-    "message": "Avant chaque envoi de l'extension, il y a une attente, pour que vous voyiez ce qui se passe et puissiez l'arrêter, et pour ne pas épuiser d'un coup les messages de votre forfait."
+    "message": "Agent Helper attend avant chaque envoi : vous voyez ce qui se passe, pouvez l’arrêter et n’épuisez pas d’un coup les messages de votre offre."
   },
   "send_rejected": {
-    "message": "{reason} Pour l'instant, vous envoyez vous-même chaque message dans le chat ; le mode {mode} revient quand vous cliquez sur « Réessayer l'envoi » ou que vous le choisissez à nouveau."
+    "message": "{reason} Pour l’instant, vous envoyez chaque message sur le site. Pour revenir à {mode}, cliquez sur le bouton ci-dessous."
   },
   "send_retry": {
-    "message": "Réessayer l'envoi par l'extension"
+    "message": "Réessayer l’envoi par Agent Helper"
   },
   "send_stopped": {
-    "message": "Envoi arrêté. La tâche attend toujours : cliquez sur « Continuer » ou envoyez vous-même le message dans le chat."
+    "message": "Envoi arrêté. La tâche attend toujours : cliquez sur « Reprendre l’envoi » ou envoyez vous-même le message sur le site."
   },
   "send_summary": {
     "message": "Envoi : {mode}"
@@ -1872,19 +1902,19 @@
     "message": "Étape {n}"
   },
   "steps_messages_one": {
-    "message": "{count} message du chat"
+    "message": "{count} message à l’IA"
   },
   "steps_messages_other": {
-    "message": "{count} messages du chat"
+    "message": "{count} messages à l’IA"
   },
   "steps_none": {
     "message": "Pas encore d'actions."
   },
   "steps_summary": {
-    "message": "Traitement : {steps}, {actions}"
+    "message": "{steps}, {actions}"
   },
   "steps_title": {
-    "message": "Traitement"
+    "message": "Étapes"
   },
   "support_copy": {
     "message": "Copier le rapport pour l'assistance"
@@ -1893,10 +1923,10 @@
     "message": "Collez-le dans votre message à l'assistance. Il n'inclut pas vos conversations, fichiers, chemins ni clés ; vous pouvez le relire ci-dessus avant de l'envoyer."
   },
   "switch_limit": {
-    "message": "Poursuivez la tâche dans un autre chat :"
+    "message": "Poursuivez la tâche sur un autre site :"
   },
   "switch_or": {
-    "message": "Ou poursuivez-la dans un autre chat :"
+    "message": "Ou poursuivez-la sur un autre site :"
   },
   "switch_to": {
     "message": "Continuer sur {site}"
@@ -1917,22 +1947,25 @@
     "message": "Historique ({n})"
   },
   "tab_lost": {
-    "message": "La connexion avec l'onglet a été perdue."
+    "message": "La connexion avec l’onglet a été perdue. Rechargez-le pour continuer."
   },
   "tab_not_connected": {
-    "message": "L'onglet du chat n'est pas connecté."
+    "message": "L’onglet du site n’est pas connecté. Rechargez-le."
   },
   "tab_settings": {
     "message": "Paramètres"
   },
   "tab_waiting": {
-    "message": "En attente de la page du chat… Si elle n'apparaît pas, rechargez l'onglet du chat."
+    "message": "En attente de la page du site… Si elle n’apparaît pas, rechargez son onglet."
+  },
+  "the_ai": {
+    "message": "l’IA"
   },
   "the_service": {
     "message": "le service"
   },
   "took_over": {
-    "message": "Vous avez continué à écrire dans le chat, la tâche s'est donc arrêtée."
+    "message": "Vous avez écrit sur le site pendant la tâche, elle s’est donc arrêtée."
   },
   "trust_ask": {
     "message": "Demander la prochaine fois"
@@ -1956,7 +1989,7 @@
     "message": "Autoriser « {prefix} … » ici jusqu'à la fin de la tâche"
   },
   "trust_why_guard": {
-    "message": "l'agent a lu du contenu externe"
+    "message": "l’IA a lu un contenu extérieur"
   },
   "trust_why_redirect": {
     "message": "elle écrit hors du dossier"
@@ -1995,7 +2028,7 @@
     "message": "Ce qu'ont fait les {count} commandes de terminal de cette tâche n'est pas annulé."
   },
   "undo_confirm": {
-    "message": "Annuler"
+    "message": "Annuler les modifications"
   },
   "undo_conflicts_one": {
     "message": "Un fichier a changé après la tâche. Si vous annulez quand même, son contenu actuel va à la corbeille."
@@ -2097,7 +2130,7 @@
     "message": "Extension {v}"
   },
   "ver_incompatible": {
-    "message": "Cette extension et le moteur installé ne sont pas compatibles. Relancez le programme d'installation d'Agent Helper et rechargez l'extension dans chrome://extensions."
+    "message": "L’extension et le programme Agent Helper installé ne sont pas compatibles. Relancez le programme d’installation et rechargez l’extension dans chrome://extensions."
   },
   "ver_installed": {
     "message": "installé {v}"
@@ -2109,36 +2142,36 @@
     "message": "Cette extension ({ext}) est plus récente que l'installation d'Agent Helper, qui inclut la {want}. Relancez le programme d'installation."
   },
   "ver_update_pending": {
-    "message": "Le moteur sera mis à jour vers la {v} à la fin de la tâche en cours."
+    "message": "Agent Helper passera à la {v} à la fin de la tâche en cours."
   },
   "wait_conv_full": {
-    "message": "Le chat indique que cette conversation a atteint sa limite."
+    "message": "Le site indique que cette conversation a atteint sa limite."
   },
   "wait_error": {
-    "message": "Le chat a affiché une erreur. Réessayez dans le chat."
+    "message": "Le site a affiché une erreur. Réessayez-y."
   },
   "wait_limit": {
-    "message": "Le chat ne permet pas d'envoyer de messages, pas même dans une nouvelle conversation. Attendez qu'il le permette à nouveau ou poursuivez la tâche dans un autre chat."
+    "message": "Le site n’accepte plus de messages, même dans une nouvelle conversation. Attendez qu’il les accepte à nouveau ou poursuivez la tâche sur un autre site."
   },
   "wait_logged_out": {
-    "message": "Connectez-vous au chat pour continuer."
+    "message": "Connectez-vous au site pour continuer."
   },
   "wait_not_ready": {
-    "message": "Ouvrez une conversation du chat pour continuer."
+    "message": "Ouvrez une conversation sur le site pour continuer."
   },
   "wait_not_ready_generic": {
-    "message": "Le chat n'est pas prêt."
+    "message": "Le site n’est pas prêt."
   },
   "wait_streaming": {
-    "message": "Attendez que le chat ait fini de répondre."
+    "message": "Attendez que l’IA ait fini de répondre."
   },
   "wait_too_long": {
-    "message": "Le chat a refusé le dernier message car il est trop long."
+    "message": "Le site a refusé le dernier message, trop long."
   },
   "wait_too_long_stuck": {
-    "message": "Le chat refuse le message car il est trop long, et il ne peut plus être découpé. Annulez la tâche et demandez-la en parties plus petites."
+    "message": "Le site refuse le message, trop long, et il ne peut plus être découpé. Annulez la tâche et demandez-la en plus petites parties."
   },
   "wait_ui_unrecognized": {
-    "message": "Je ne reconnais pas cette page du chat, je n'y écrirai donc rien."
+    "message": "Cette page du site n’est pas reconnue ; Agent Helper n’y écrira donc rien."
   }
 }

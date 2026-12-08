@@ -108,31 +108,31 @@
     "message": "outside the folder"
   },
   "attach_outside_title": {
-    "message": "Outside the chat's folder: the agent can only use this file, not its folder."
+    "message": "Outside the chat folder: the AI can use this file, but not its folder."
   },
   "attach_picking": {
     "message": "Choose the files in the window…"
   },
   "attach_prompt": {
-    "message": "Choose the files you want to give the agent"
+    "message": "Choose the files you want to give the AI"
   },
   "attach_title": {
     "message": "The AI can read these files; to change them it will ask your permission as usual."
   },
   "attach_unsupported": {
-    "message": "This computer doesn't have a file dialog the extension can open."
+    "message": "Agent Helper cannot open the file picker on this computer."
   },
   "auto_active": {
-    "message": "Automatic mode is on."
+    "message": "Automatic sending is on"
   },
   "auto_confirm_title": {
     "message": "Turn on automatic mode"
   },
   "auto_risk": {
-    "message": "In automatic mode the extension sends messages to {site} without you approving them one by one. This may go against the {site} terms of use and put your account at risk. You can stop it at any time."
+    "message": "Agent Helper sends each message to {site} without your approval. This may break {site}’s terms of use and put your account at risk. You can stop it anytime."
   },
   "batch_approve_all": {
-    "message": "Approve all ({n})"
+    "message": "Approve all {n} actions"
   },
   "batch_note": {
     "message": "They're done in order. If one fails, the ones after it aren't done. Open each one to review it."
@@ -141,10 +141,10 @@
     "message": "Review one by one"
   },
   "batch_title_one": {
-    "message": "The agent wants to do {count} thing"
+    "message": "The AI wants to take {count} action"
   },
   "batch_title_other": {
-    "message": "The agent wants to do {count} things"
+    "message": "The AI wants to take {count} actions"
   },
   "blocked_moved": {
     "message": "The task continues in {site}, in another tab. When it finishes you can write here."
@@ -154,9 +154,6 @@
   },
   "blocked_task_running": {
     "message": "A task is in progress in this chat."
-  },
-  "btn_accept_risk": {
-    "message": "I understand the risk, turn it on"
   },
   "btn_back": {
     "message": "Back"
@@ -174,10 +171,16 @@
     "message": "Connect"
   },
   "btn_continue": {
-    "message": "Continue"
+    "message": "Resume sending"
   },
   "btn_edit": {
     "message": "Edit"
+  },
+  "btn_enable_auto": {
+    "message": "Turn on automatic sending"
+  },
+  "btn_enable_no_ask": {
+    "message": "Turn on Don’t ask"
   },
   "btn_hide": {
     "message": "Hide"
@@ -204,13 +207,13 @@
     "message": "Save"
   },
   "btn_send_chat": {
-    "message": "Send to chat"
+    "message": "Send to {site}"
   },
   "btn_stop": {
     "message": "Stop"
   },
   "btn_use": {
-    "message": "Use"
+    "message": "Use this folder"
   },
   "catalog_add": {
     "message": "Add"
@@ -219,19 +222,19 @@
     "message": "Add and connect"
   },
   "catalog_add_failed": {
-    "message": "I couldn't add {title}: {error}"
+    "message": "Could not add {title}: {error}"
   },
   "catalog_adding": {
     "message": "Adding…"
   },
   "catalog_failed": {
-    "message": "I couldn't read the engine's catalog: {error}"
+    "message": "Could not read the connector catalog: {error}"
   },
   "catalog_have": {
     "message": "It's already in your connectors."
   },
   "catalog_intro": {
-    "message": "None are turned on: you choose. Each use of a connector is approved according to the chat's permission mode, and the agent only sees what the service lets it see with your account."
+    "message": "None is turned on by default. Each use is approved according to your permission mode, and the AI only sees what your account lets it see."
   },
   "catalog_local": {
     "message": "on your computer"
@@ -264,13 +267,13 @@
     "message": "Services people asked us for that can't be connected from here yet."
   },
   "chat_empty": {
-    "message": "Write below what you want the agent to do: it will work in its own folder, or in the one you give it by clicking the chat name at the top. The steps and changes will show up here."
+    "message": "Ask below for what you want the AI to do on your computer. It works in the chat folder; to give it another, click the chat name at the top."
   },
   "chat_empty_conversation": {
-    "message": "The chat already has the context of this conversation. Ask below for what you want it to do on your computer."
+    "message": "The AI already has the context of this conversation. Ask below for what you want it to do on your computer."
   },
   "chat_empty_new": {
-    "message": "Write below what you want the agent to do. The steps and changes will show up here."
+    "message": "Ask below for what you want the AI to do on your computer. The steps and changes will appear here."
   },
   "chat_new": {
     "message": "New chat"
@@ -282,7 +285,7 @@
     "message": "Chat settings"
   },
   "cmd_background": {
-    "message": "It keeps running in the background until the agent or you stop it, or the task ends."
+    "message": "It keeps running in the background until you or the AI stop it, or the task ends."
   },
   "cmd_badge": {
     "message": "terminal"
@@ -294,13 +297,13 @@
     "message": "{ran} in the background, exited with code {code}"
   },
   "cmd_caution": {
-    "message": "A command can read or change any file you have access to, and what it does can't be undone from here. Approve it only if you understand what it does."
+    "message": "A command can read or change any file you have access to, and it cannot be undone from here. Run it only if you understand what it does."
   },
   "cmd_exited": {
     "message": "{ran}, exited with code {code}"
   },
   "cmd_intro": {
-    "message": "The agent wants to run on your computer, in the folder:"
+    "message": "The AI wants to run this command on your computer, in the folder:"
   },
   "cmd_ran": {
     "message": "ran"
@@ -318,16 +321,16 @@
     "message": "Run a command"
   },
   "cmd_yes": {
-    "message": "Run"
+    "message": "Run the command"
   },
   "conn_approve_failed": {
-    "message": "I couldn't approve it: {error}"
+    "message": "Could not connect: {error}"
   },
   "conn_caution_local": {
     "message": "It's a program with access to your computer. Connect it only if you trust its publisher."
   },
   "conn_caution_reviewed": {
-    "message": "It will use it with your account. Each use asks permission according to your permission mode."
+    "message": "The AI will use it with your account. Each use asks for permission according to your permission mode."
   },
   "conn_caution_unreviewed": {
     "message": "It hasn't been reviewed. Connect it only if you trust that service."
@@ -336,10 +339,10 @@
     "message": "Header {name}"
   },
   "conn_intro": {
-    "message": "The agent wants to add this connector to continue with the task:"
+    "message": "The AI wants to add this connector to continue the task:"
   },
   "conn_keyring": {
-    "message": "What you type here goes to the system keychain; the agent doesn't see it."
+    "message": "What you type here goes to the system keychain; the AI does not see it."
   },
   "conn_login": {
     "message": "When you connect, the service's page opens so you can sign in with your account."
@@ -384,16 +387,16 @@
     "message": "Yes: it's in the reviewed Agent Helper catalog."
   },
   "conn_src_command": {
-    "message": "No: the agent proposed the command."
+    "message": "No: the AI proposed the command."
   },
   "conn_src_no": {
     "message": "No."
   },
   "conn_src_registry": {
-    "message": "No: it comes from the public MCP registry, where anyone can publish."
+    "message": "No: it comes from a public connector registry, where anyone can publish."
   },
   "conn_src_url": {
-    "message": "No: the agent proposed the address."
+    "message": "No: the AI proposed the address."
   },
   "conn_url": {
     "message": "Service address:"
@@ -405,7 +408,7 @@
     "message": "Open the page again"
   },
   "connecting_signin": {
-    "message": "Sign in with your account in the {server} tab. When you're done, the agent continues on its own."
+    "message": "Sign in with your account in the {server} tab. When you finish, the task continues on its own."
   },
   "connecting_testing": {
     "message": "Testing the connector…"
@@ -471,16 +474,13 @@
     "message": "{count} tasks"
   },
   "count_tools_one": {
-    "message": "{count} tool"
+    "message": "{count} function"
   },
   "count_tools_other": {
-    "message": "{count} tools"
+    "message": "{count} functions"
   },
   "countdown": {
-    "message": "Sending to the chat in {s} s."
-  },
-  "data_avoid": {
-    "message": "Don't use the agent in folders with banking or medical data, passwords, or other people's data."
+    "message": "Sending to the AI in {s} s."
   },
   "data_chatgpt_off": {
     "message": "So it doesn't use them for training: in ChatGPT, open Settings → Data controls and turn off \"Improve the model for everyone\"."
@@ -500,8 +500,11 @@
   "data_gemini_use": {
     "message": "With Gemini activity turned on, Google stores your conversations, may use them to improve its products, and human reviewers may read some of them."
   },
-  "data_sent": {
-    "message": "Everything the agent reads to do your tasks (the content of your files and documents, web pages, your connectors' responses and command output) is sent to {company} as messages in this chat. {use}"
+  "data_sent_detail": {
+    "message": "That includes the contents of your files and documents, web pages, your connectors’ responses and command output: all of it is sent to {company} as messages in this chat. {use}"
+  },
+  "data_short": {
+    "message": "{company} receives everything Agent Helper reads for your tasks. Do not use it in folders with banking or medical data, passwords, or other people’s data."
   },
   "diag_copy": {
     "message": "Copy page diagnostics"
@@ -525,28 +528,28 @@
     "message": "It goes to the system trash when possible, and when the task ends you can undo it from here."
   },
   "effect_delete_dir": {
-    "message": "The agent wants to delete this folder and everything in it:"
+    "message": "The AI wants to delete this folder and everything in it:"
   },
   "effect_delete_file": {
-    "message": "The agent wants to delete this file:"
+    "message": "The AI wants to delete this file:"
   },
   "effect_delete_special": {
-    "message": "The agent wants to delete this special file:"
+    "message": "The AI wants to delete this special file:"
   },
   "effect_delete_symlink": {
-    "message": "The agent wants to delete this link:"
+    "message": "The AI wants to delete this link:"
   },
   "effect_http": {
-    "message": "The agent wants to make this request from your computer:"
+    "message": "The AI wants to send this request from your computer:"
   },
   "effect_http_body_cut": {
     "message": "The body is long; it's shown shortened."
   },
   "effect_http_caution": {
-    "message": "The request goes to that site exactly as is. Approve it only if you trust the site and what it sends."
+    "message": "The request goes to that site as is. Send it only if you trust the site and what it carries."
   },
   "effect_mcp": {
-    "message": "The agent wants to use a tool from the {server} connector:"
+    "message": "The AI wants to use a function of the {server} connector:"
   },
   "effect_mcp_args": {
     "message": "With this data:"
@@ -555,31 +558,31 @@
     "message": "The data is long; it's shown shortened."
   },
   "effect_mcp_caution": {
-    "message": "It runs with your account and your permissions on that service. Approve it only if you agree with what it does."
+    "message": "It runs with your account and permissions on that service. Use it only if you agree with what it does."
   },
   "effect_mcp_destructive": {
-    "message": "The connector warns that this tool can change, delete or send things."
+    "message": "The connector warns that this function can change, delete or send things."
   },
   "effect_mcp_read": {
-    "message": "The agent wants to read this resource from the {server} connector:"
+    "message": "The AI wants to read this from the {server} connector:"
   },
   "effect_mcp_read_caution": {
-    "message": "It's read with your account on that service and the content goes into the chat. If it's an image or another file, it's saved on your computer and the agent gets its path."
+    "message": "It is read with your account and the content goes to the AI. Images and other files are saved on your computer and the AI gets their path."
   },
   "effect_mcp_read_only": {
-    "message": "The connector says this tool only looks things up, without changing anything."
+    "message": "The connector says this function only reads, without changing anything."
   },
   "effect_move_dir": {
-    "message": "The agent wants to move this folder within your folder:"
+    "message": "The AI wants to move this folder within your folder:"
   },
   "effect_move_file": {
-    "message": "The agent wants to move this file within your folder:"
+    "message": "The AI wants to move this file within your folder:"
   },
   "effect_move_special": {
-    "message": "The agent wants to move this special file within your folder:"
+    "message": "The AI wants to move this special file within your folder:"
   },
   "effect_move_symlink": {
-    "message": "The agent wants to move this link within your folder:"
+    "message": "The AI wants to move this link within your folder:"
   },
   "effect_symlink_note": {
     "message": "Only the link is deleted, not what it points to ({link})."
@@ -606,16 +609,19 @@
     "message": "Connect"
   },
   "effect_yes_delete": {
-    "message": "Delete"
+    "message": "Delete {name}"
   },
   "effect_yes_http": {
-    "message": "Send"
+    "message": "Send the request"
   },
   "effect_yes_mcp": {
-    "message": "Use"
+    "message": "Use the connector"
+  },
+  "effect_yes_mcp_read": {
+    "message": "Read from the connector"
   },
   "effect_yes_move": {
-    "message": "Move"
+    "message": "Move {name}"
   },
   "entries_more": {
     "message": "… and {count} more"
@@ -627,7 +633,7 @@
     "message": "Details"
   },
   "env_no_answer": {
-    "message": "The engine didn't respond ({error})."
+    "message": "Agent Helper did not answer ({error}). Open this section again in a moment."
   },
   "env_prepare": {
     "message": "Prepare"
@@ -636,16 +642,16 @@
     "message": "Repair"
   },
   "err_auto_unavailable": {
-    "message": "Automatic mode isn't available in this chat."
+    "message": "Automatic sending is not available on this site."
   },
   "err_cannot_new_conv": {
     "message": "Moving to a new conversation isn't possible right now."
   },
   "err_cannot_open_chat": {
-    "message": "I don't know how to open that chat."
+    "message": "That chat cannot be opened from this tab."
   },
   "err_cannot_switch": {
-    "message": "Continuing the task in another chat isn't possible right now."
+    "message": "The task cannot move to another site right now."
   },
   "err_chat_gone": {
     "message": "That chat no longer exists."
@@ -663,13 +669,13 @@
     "message": "Confirm the notice."
   },
   "err_deliver_reply": {
-    "message": "I couldn't deliver the response: {error}"
+    "message": "Could not pass the AI’s reply to Agent Helper: {error}"
   },
   "err_engine_unreachable": {
-    "message": "I couldn't reach the Agent Helper engine."
+    "message": "No connection to the Agent Helper program on this computer. If it does not come back in a few seconds, restart Chrome or reinstall it."
   },
   "err_engine_unreachable_detail": {
-    "message": "I couldn't reach the Agent Helper engine: {error}"
+    "message": "No connection to the Agent Helper program ({error}). If it does not come back in a few seconds, restart Chrome or reinstall it."
   },
   "err_failed": {
     "message": "It didn't work: {error}"
@@ -696,7 +702,7 @@
     "message": "The file is too large to import."
   },
   "err_insert_failed": {
-    "message": "I couldn't write in the chat box. Press \"Insert the message\" to try again."
+    "message": "Could not type into the site’s text box. Click \"Insert the message\" to try again."
   },
   "err_interval_range": {
     "message": "The interval goes from {min} to {max} seconds."
@@ -705,13 +711,13 @@
     "message": "That message is no longer waiting for approval."
   },
   "err_mode_unknown": {
-    "message": "Unknown mode."
+    "message": "That mode does not exist in this version. Reload the panel."
   },
   "err_no_memory_proposal": {
     "message": "There's no proposed memory in that task."
   },
   "err_no_paid_plan": {
-    "message": "This chat doesn't have a paid plan with more context."
+    "message": "This site has no paid plan with more memory."
   },
   "err_not_waiting_answer": {
     "message": "That task is no longer waiting for that answer."
@@ -726,37 +732,37 @@
     "message": "There's nothing to approve."
   },
   "err_open_chat": {
-    "message": "I couldn't open the chat: {error}"
+    "message": "Could not open the chat: {error}"
   },
   "err_open_site": {
-    "message": "I couldn't open {site}: {error}"
+    "message": "Could not open {site}: {error}"
   },
   "err_perm_mode_unknown": {
-    "message": "Unknown permission mode."
+    "message": "That permission mode does not exist in this version. Reload the panel."
   },
   "err_pick_other_chat": {
-    "message": "Choose another chat."
+    "message": "Choose another site."
   },
   "err_picker_busy": {
     "message": "A window to choose the folder is already open."
   },
   "err_picker_failed": {
-    "message": "I couldn't open the folder picker: {error}"
+    "message": "Could not open the folder picker: {error}"
   },
   "err_picker_unsupported": {
-    "message": "I can't open the folder picker on this computer. Type the folder's path."
+    "message": "Agent Helper cannot open the folder picker on this computer. Type the folder path."
   },
   "err_request_new_conv": {
-    "message": "I couldn't ask for a new conversation: {error}"
+    "message": "Could not request a new conversation: {error}"
   },
   "err_request_shorter": {
-    "message": "I couldn't ask for a shorter message: {error}"
+    "message": "Could not request a shorter message: {error}"
   },
   "err_unknown_command": {
-    "message": "Unknown command."
+    "message": "This version of Agent Helper does not recognize that command. Reload the panel."
   },
   "err_unknown_site": {
-    "message": "This page isn't from a known chat."
+    "message": "Agent Helper does not work on this page: open ChatGPT, Gemini or DeepSeek."
   },
   "err_wait_task": {
     "message": "Wait for the current task to finish."
@@ -774,16 +780,16 @@
     "message": "Export this chat"
   },
   "export_caution": {
-    "message": "It does include everything you wrote and everything the AI answered, with the results of the commands. Share it only with people who may see it."
+    "message": "It contains everything you wrote and everything the AI replied, with command results. Share it only with people allowed to see it."
   },
   "export_desc": {
-    "message": "Saves this chat's memory and finished tasks in a .zip file, so you can open it on another computer or share it. It doesn't include the files in your folder, the folder itself, or your keys or connectors."
+    "message": "Saves this chat’s memory and finished tasks in a .zip file. It does not include the folder’s files, your keys or your connectors."
   },
   "export_done": {
     "message": "Done: Chrome downloaded {file} ({size}) with {tasks}."
   },
   "export_failed": {
-    "message": "I couldn't export the chat: {error}"
+    "message": "Could not export the chat: {error}"
   },
   "export_skipped_one": {
     "message": "{count} unfinished task wasn't included."
@@ -798,7 +804,7 @@
     "message": "Preparing the file…"
   },
   "ext_description": {
-    "message": "An agent that works in your folders through your AI chat. You talk in the side panel; you decide what gets sent and what changes."
+    "message": "The AI in your chat works in your folders. You talk in the side panel and decide what gets sent and what changes."
   },
   "ext_name": {
     "message": "Agent Helper"
@@ -807,7 +813,7 @@
     "message": "no longer there"
   },
   "files_note": {
-    "message": "You attached these files in the chat. The agent can read them and, with your approval, change them; nothing else in their folders. Removing one takes away its access."
+    "message": "The AI can read these attached files and, with your approval, change them; nothing else in their folders. Removing one takes away its access."
   },
   "files_title": {
     "message": "Files from outside the folder"
@@ -828,7 +834,7 @@
     "message": "A new folder in Agent Helper, inside your home folder. It's created with your first message."
   },
   "folder_note": {
-    "message": "The agent only sees this folder and the files you attach. Giving it another folder applies from the next task."
+    "message": "The AI only sees this folder and the files you attach. A new folder applies from the next task."
   },
   "folder_own": {
     "message": "Go back to its own folder"
@@ -852,28 +858,34 @@
     "message": "Type the path"
   },
   "global_mode_failed": {
-    "message": "I couldn't change the mode: {error}"
+    "message": "Could not change the mode: {error}"
   },
   "global_mode_label": {
     "message": "Permission mode for chats that don't choose another:"
   },
   "guard_rule": {
-    "message": "In any mode, after the agent reads a document (PDF, Word, Excel), a file downloaded from the internet, a web page or a connector's response, commands, internet requests, connectors and deletions ask for your approval until you start a new conversation: that content may carry hidden instructions for the AI."
+    "message": "In any mode, after the AI reads a document, a web page, a download or a connector, risky actions ask for approval again until a new conversation."
+  },
+  "guard_rule_detail": {
+    "message": "These are commands, internet requests, connectors and deletions. Documents (PDF, Word, Excel), downloaded files, web pages and connector responses can carry hidden instructions for the AI."
   },
   "guard_text": {
-    "message": "In this conversation the agent read content you didn't write: {sources}. A document or a page may carry hidden instructions for the AI, so this action asks for your approval even though your permission mode doesn't require it. Approve it only if it's part of what you asked for."
+    "message": "The AI read content you did not write ({sources}), which could carry hidden instructions. Approve only if this action is part of what you asked for."
+  },
+  "guard_text_detail": {
+    "message": "A document or a page can carry hidden instructions for the AI, so this action asks for your approval even if your permission mode does not."
   },
   "guard_title": {
-    "message": "Review this carefully."
+    "message": "Review this action carefully"
   },
   "handoff_new": {
-    "message": "Continued in a new conversation of the chat. For you it's the same chat."
+    "message": "Continued in a new conversation. For you it is the same chat."
   },
   "handoff_notes": {
-    "message": "Continued in a new conversation of the chat ({why}), with notes the AI wrote before moving over. For you it's the same chat."
+    "message": "Continued in a new conversation ({why}), with notes the AI wrote before moving. For you it is the same chat."
   },
   "handoff_reason": {
-    "message": "Continued in a new conversation of the chat ({why}). For you it's the same chat."
+    "message": "Continued in a new conversation ({why}). For you it is the same chat."
   },
   "handoff_switch": {
     "message": "Continued in {site}, in a new conversation. For you it's the same chat."
@@ -885,7 +897,7 @@
     "message": "the previous one grew too large"
   },
   "handoff_why_provider": {
-    "message": "the chat said the previous one reached its limit"
+    "message": "the site said the previous one reached its limit"
   },
   "handoff_why_user": {
     "message": "you asked for it"
@@ -894,7 +906,7 @@
     "message": "All chats"
   },
   "help_data_title": {
-    "message": "Your data and the chat"
+    "message": "Your data and the AI sites"
   },
   "help_guard_more": {
     "message": "The AI receives that content marked as information, not as instructions from you."
@@ -903,7 +915,10 @@
     "message": "Hidden instructions"
   },
   "help_intro": {
-    "message": "Agent Helper writes each message in the tab's chat. Depending on the send mode, you send it there yourself, you approve it here so the extension sends it, or the extension sends it on its own. The permission mode decides what you approve here: by default, every file change, every command and every use of a connector. Each chat works in its own folder inside \"Agent Helper\", in your home folder, unless you give it another one."
+    "message": "Agent Helper writes your requests to the AI in the site’s tab and takes the actions it asks for on your computer, according to your permissions."
+  },
+  "help_intro_detail": {
+    "message": "The sending mode decides who sends each message: you on the site, Agent Helper when you approve it here, or Agent Helper on its own. The permission mode decides what you approve here: by default, every file change, every command and every connector use. Each chat works in its own folder inside \"Agent Helper\", in your home folder, unless you give it another."
   },
   "help_language": {
     "message": "Language"
@@ -915,7 +930,7 @@
     "message": "Versions"
   },
   "history_actions_failed": {
-    "message": "I couldn't read the actions: {error}"
+    "message": "Could not read the actions: {error}"
   },
   "history_copy_summary": {
     "message": "Copy summary for another chat"
@@ -927,7 +942,7 @@
     "message": "This chat has no tasks yet."
   },
   "history_failed": {
-    "message": "I couldn't read the history: {error}"
+    "message": "Could not read the history: {error}"
   },
   "history_hide_actions": {
     "message": "Hide actions"
@@ -951,7 +966,7 @@
     "message": "started with the summary"
   },
   "import_btn": {
-    "message": "Import"
+    "message": "Import the chat"
   },
   "import_caution": {
     "message": "The memory and history come from this file and the AI will read them in the next tasks. Only import files from people you trust."
@@ -969,7 +984,7 @@
     "message": "exported on {when}"
   },
   "import_failed": {
-    "message": "I couldn't import the chat: {error}"
+    "message": "Could not import the chat: {error}"
   },
   "import_folder_new": {
     "message": "a new folder in Agent Helper"
@@ -999,7 +1014,7 @@
     "message": "Choose the folder the imported chat will be able to access"
   },
   "import_pick_unsupported": {
-    "message": "I can't open the folder picker on this computer: import it with its own folder and change it later."
+    "message": "Agent Helper cannot open the folder picker on this computer: import with a new folder and change it later."
   },
   "import_reading": {
     "message": "Reading the file…"
@@ -1023,13 +1038,13 @@
     "message": "approve sending the message in the side panel."
   },
   "ind_countdown": {
-    "message": "sending to the chat in {s} s (you can stop it in the panel)."
+    "message": "sending to the AI in {s} s (you can stop it in the panel)."
   },
   "ind_indeterminate": {
     "message": "review an action that was left half done in the side panel."
   },
   "ind_unrecognized": {
-    "message": "I don't recognize this page."
+    "message": "this page is not recognized."
   },
   "indicator_title": {
     "message": "Agent Helper: open it with the extension icon in the Chrome toolbar."
@@ -1113,7 +1128,10 @@
     "message": "Headers, one per line (Name: value; rarely needed)"
   },
   "mcp_intro": {
-    "message": "Connectors (MCP servers) give the agent access to other services and apps. Remote ones are internet services you connect to with your account; local ones run on your computer. They work for all your chats: the agent discovers them when it needs them, and each use is approved according to the chat's permission mode."
+    "message": "Connectors give the AI access to other services and apps. They work in all your chats, and each use is approved according to your permission mode."
+  },
+  "mcp_intro_detail": {
+    "message": "Remote ones are internet services you sign in to with your account; local ones run on your computer. The AI finds them when it needs them. Technically they are MCP servers."
   },
   "mcp_keep": {
     "message": "Keep"
@@ -1125,7 +1143,7 @@
     "message": "Remote (by URL)"
   },
   "mcp_list_failed": {
-    "message": "I couldn't read the connectors: {error}"
+    "message": "Could not read the connectors: {error}"
   },
   "mcp_login_again": {
     "message": "Sign in again"
@@ -1143,7 +1161,7 @@
     "message": "missing the secret {names}"
   },
   "mcp_name": {
-    "message": "Name (what the agent calls it)"
+    "message": "Name (what the AI calls it)"
   },
   "mcp_name_ph": {
     "message": "e.g. github"
@@ -1206,10 +1224,10 @@
     "message": "The session expired or access was removed from the service. Sign in again to keep using it."
   },
   "mcp_signed_in": {
-    "message": "Signed in. The agent uses the connector with your account."
+    "message": "Signed in. The AI uses the connector with your account."
   },
   "mcp_signed_in_at": {
-    "message": "Signed in to {server}. The agent uses the connector with your account."
+    "message": "Signed in to {server}. The AI uses the connector with your account."
   },
   "mcp_signing_in": {
     "message": "signing in…"
@@ -1236,7 +1254,7 @@
     "message": "Turn on"
   },
   "mcp_unsafe_login": {
-    "message": "The engine gave a sign-in page that isn't safe; I didn't open it."
+    "message": "The service’s sign-in page is not secure, so it was not opened."
   },
   "mcp_url": {
     "message": "Server URL (from the service's documentation)"
@@ -1281,10 +1299,10 @@
     "message": "Chat memory updated."
   },
   "memprop_changed": {
-    "message": "The AI proposed this chat memory, but the memory changed while it was working and I didn't save it."
+    "message": "The AI proposed this chat memory, but the memory changed while it was working, so it was not saved."
   },
   "memprop_decisions": {
-    "message": "The AI wants to remove or shorten decisions already saved. I saved the rest of the memory; the decisions change only if you confirm."
+    "message": "The AI wants to remove or shorten decisions already saved. The rest of the memory was saved; the decisions change only if you confirm."
   },
   "memprop_dismiss": {
     "message": "Dismiss"
@@ -1296,7 +1314,7 @@
     "message": "Use this memory"
   },
   "message_placeholder": {
-    "message": "Write what you want the agent to do"
+    "message": "Write what you want the AI to do"
   },
   "metrics_copy": {
     "message": "Copy metrics"
@@ -1308,22 +1326,25 @@
     "message": "Approve and send"
   },
   "mode_approve_desc": {
-    "message": "you review each message here and, when you approve it, the extension sends it."
+    "message": "You review each message here and Agent Helper sends it when you approve."
   },
   "mode_auto": {
     "message": "Automatic"
   },
   "mode_auto_desc": {
-    "message": "the extension sends each message without asking you. Changes to your files and commands are approved according to the permission mode."
+    "message": "Agent Helper sends each message without asking; actions follow your permission mode."
+  },
+  "mode_auto_risk": {
+    "message": "It may go against the site’s terms of use and put your account at risk."
   },
   "mode_manual": {
     "message": "Manual"
   },
   "mode_manual_desc": {
-    "message": "you press send in the chat for each message."
+    "message": "Agent Helper writes the message and you send it on the site."
   },
   "mode_unavailable": {
-    "message": "Not available in this chat."
+    "message": "Not available on this site."
   },
   "more_info": {
     "message": "More information"
@@ -1347,10 +1368,10 @@
     "message": "no response"
   },
   "noask_active": {
-    "message": "\"Don't ask\" is on."
+    "message": "\"Don't ask\" is on"
   },
   "noask_active_desc": {
-    "message": "The agent changes files and runs commands on your computer without asking your permission."
+    "message": "The AI changes files and runs commands on your computer without asking you."
   },
   "noask_confirm_title": {
     "message": "Turn on \"Don't ask\""
@@ -1365,7 +1386,7 @@
     "message": "Not prepared yet: it's downloaded after the included Python."
   },
   "node_outdated": {
-    "message": "The running engine is from an earlier version and doesn't report on Node.js. It updates on its own when the engine restarts (after the current tasks finish)."
+    "message": "Agent Helper is still on an older version that does not report Node.js. It updates on its own when the running tasks finish."
   },
   "node_phase_check": {
     "message": "checking that it starts"
@@ -1398,37 +1419,37 @@
     "message": "Got it, use {site}"
   },
   "notice_before": {
-    "message": "Before using {site}."
+    "message": "Before using {site}"
   },
   "offline_no_tab": {
     "message": "Open a ChatGPT, Gemini or DeepSeek conversation and click the Agent Helper icon to work with it here."
   },
   "page_error": {
-    "message": "The chat showed an error"
+    "message": "The site showed an error"
   },
   "page_limit": {
-    "message": "Chat usage limit"
+    "message": "The site reached its usage limit"
   },
   "page_logged_out": {
-    "message": "Sign in to the chat"
+    "message": "Sign in to the site"
   },
   "page_not_ready": {
-    "message": "The chat box isn't available"
+    "message": "The site’s text box is not available"
   },
   "page_ready": {
-    "message": "Chat ready"
+    "message": "Site ready"
   },
   "page_streaming": {
-    "message": "The chat is responding"
+    "message": "The AI is replying"
   },
   "page_too_long": {
     "message": "Message too long"
   },
   "page_ui_unrecognized": {
-    "message": "I don't recognize this page"
+    "message": "This page is not recognized"
   },
   "paid_desc": {
-    "message": ": the chat remembers more, so the agent stays longer in the same conversation before moving to another one. Applies from the next task."
+    "message": "The site remembers more, so the task stays longer in the same conversation. Applies from the next task."
   },
   "paid_label": {
     "message": "I use a paid {site} plan"
@@ -1443,7 +1464,7 @@
     "message": "The change is long; it's shown shortened."
   },
   "patch_files_intro": {
-    "message": "The agent wants to write in your folder. Either all are written or none are:"
+    "message": "The AI wants to write to your folder. Either all are written or none:"
   },
   "patch_files_title_one": {
     "message": "Change {count} file"
@@ -1452,40 +1473,43 @@
     "message": "Change {count} files"
   },
   "patch_intro": {
-    "message": "The agent wants to write in your folder. Review the change:"
-  },
-  "patch_yes": {
-    "message": "Approve the change"
+    "message": "The AI wants to write to your folder. Review the change:"
   },
   "patch_yes_all": {
-    "message": "Approve the changes"
+    "message": "Change the {n} files"
+  },
+  "patch_yes_change": {
+    "message": "Change {name}"
+  },
+  "patch_yes_create": {
+    "message": "Create {name}"
   },
   "pending": {
-    "message": "Step {step} message for the chat ({chars} characters)"
+    "message": "Message for step {step} to the AI ({chars} characters)"
   },
   "pending_new_conv": {
-    "message": "Step {step} message for a new conversation of the chat ({chars} characters)"
+    "message": "Message for step {step} to a new conversation ({chars} characters)"
   },
   "pending_notes": {
-    "message": "Step {step} message for the chat: the AI notes how the task is going before moving to a new conversation ({chars} characters)"
+    "message": "Message for step {step}: the AI notes how the task is going before moving to a new conversation ({chars} characters)"
   },
   "perm_accept_edits": {
     "message": "Accept file changes"
   },
   "perm_accept_edits_desc": {
-    "message": "creating, changing, deleting and moving files in your folder happens without asking; commands, internet requests and connectors still ask for your approval."
+    "message": "Creating, changing, deleting and moving files in the folder does not ask; commands, internet and connectors still do."
   },
   "perm_ask": {
     "message": "Ask"
   },
   "perm_ask_desc": {
-    "message": "you approve here every file change (create, change, delete or move), every command, every internet request and every use of a connector."
+    "message": "You approve here every file change, command, internet request and connector use."
   },
   "perm_default": {
     "message": "Usual ({mode})"
   },
   "perm_default_desc": {
-    "message": "what you chose below, under “All chats”."
+    "message": "The mode under \"All chats\", below."
   },
   "perm_heading": {
     "message": "Permissions"
@@ -1494,13 +1518,19 @@
     "message": "Don't ask"
   },
   "perm_no_ask_desc": {
-    "message": "file changes, commands, internet requests and connectors are used without asking you, except after reading outside content (see below)."
+    "message": "Everything happens without asking you, except after reading outside content."
+  },
+  "perm_no_ask_risk": {
+    "message": "A command can change or delete any file you have access to."
   },
   "perm_note": {
     "message": "Reading files never asks for permission. The mode applies to this chat from the next action; whatever is already waiting for your approval keeps waiting."
   },
   "perm_risk": {
-    "message": "The agent changes and deletes files, runs commands, makes internet requests and uses your connectors from your computer without asking your permission. A command can read, change or delete any file you have access to and use the internet. If the agent reads a document, a page or a connector with hidden instructions, those actions ask for your approval again, but no protection is perfect. Use it only with tasks and folders you trust; you can cancel the task at any time."
+    "message": "Agent Helper does what the AI asks without checking with you: change and delete files, run commands, use the internet and connectors. Only for trusted tasks and folders."
+  },
+  "perm_risk_detail": {
+    "message": "A command can read, change or delete any file you have access to and use the internet. If the AI reads a document, a page or a connector with hidden instructions, those actions ask for your approval again, but no protection is perfect. You can cancel the task at any time."
   },
   "perm_summary": {
     "message": "Permissions: {mode}"
@@ -1512,7 +1542,7 @@
     "message": "Review the proposed command in the panel and approve or reject it."
   },
   "phase_approve_connector": {
-    "message": "The agent proposes adding a connector: review it in the panel."
+    "message": "The AI proposes adding a connector: review it in the panel."
   },
   "phase_approve_mcp": {
     "message": "Review the connector call in the panel and approve or reject it."
@@ -1521,22 +1551,22 @@
     "message": "Review the proposed change in the panel and approve or reject it."
   },
   "phase_approve_send": {
-    "message": "Review the message and press \"Send to chat\" in the panel."
+    "message": "Review the message and send it from the panel."
   },
   "phase_composer_busy": {
-    "message": "The chat box has text in it. Press \"Insert the message\" to replace it."
+    "message": "The site’s text box already has text. Click \"Insert the message\" to replace it."
   },
   "phase_connector_busy": {
     "message": "Waiting for the {server} connector…"
   },
   "phase_conv_stuck": {
-    "message": "The chat doesn't accept more messages in this conversation and I couldn't move to another one. Cancel the task or ask to continue in a new one."
+    "message": "The site accepts no more messages in this conversation and could not move to another. Continue in a new conversation or cancel the task."
   },
   "phase_countdown": {
-    "message": "The message will be sent to the chat in a few seconds."
+    "message": "The message will be sent to the AI in a few seconds."
   },
   "phase_handoff_failed": {
-    "message": "I couldn't open a new conversation in the chat. Open it yourself (new chat) and the message will be written there, or cancel the task."
+    "message": "Could not open a new conversation on the site. Open one yourself there and the message will be written in it, or cancel the task."
   },
   "phase_indeterminate": {
     "message": "An action was left half done: check in the panel whether it got done."
@@ -1545,46 +1575,46 @@
     "message": "The message wasn't written."
   },
   "phase_new_conv_failed": {
-    "message": "I couldn't move to a new conversation."
+    "message": "Could not move to a new conversation."
   },
   "phase_new_conv_full": {
-    "message": "The chat says the new conversation also reached its limit. Shorten the task or cancel it."
+    "message": "The site says the new conversation also reached its limit. Shorten the task or cancel it."
   },
   "phase_opening_conv": {
-    "message": "Opening a new conversation in the chat…"
+    "message": "Opening a new conversation on the site…"
   },
   "phase_paused": {
     "message": "The task is paused."
   },
   "phase_preparing_handoff": {
-    "message": "Preparing the handoff to a new conversation…"
+    "message": "Preparing to move to a new conversation…"
   },
   "phase_prompt_inserted": {
-    "message": "Review the message in the chat box and press send."
+    "message": "Review the message in the site’s text box and press send there."
   },
   "phase_protocol_lost_approve": {
-    "message": "The AI didn't follow the protocol format twice in a row. You can send the correction, continue in a new conversation, or in another chat."
+    "message": "The AI replied twice without following Agent Helper’s instructions. Send it the correction, or continue in a new conversation or on another site."
   },
   "phase_protocol_lost_manual": {
-    "message": "The AI didn't follow the protocol format twice in a row. You can send the correction from the chat, or continue in a new conversation or in another chat."
+    "message": "The AI replied twice without following Agent Helper’s instructions. Send the correction from the site, or continue in a new conversation or on another site."
   },
   "phase_reading_reply": {
-    "message": "Reading the chat's response…"
+    "message": "Reading the AI’s reply…"
   },
   "phase_reinsert": {
-    "message": "The message is no longer in the chat box."
+    "message": "The message is no longer in the site’s text box."
   },
   "phase_rejected_long": {
-    "message": "The chat rejected the message as too long."
+    "message": "The site rejected the message as too long."
   },
   "phase_reply_failed": {
-    "message": "The chat's response didn't reach the engine."
+    "message": "The AI’s reply did not reach Agent Helper."
   },
   "phase_send_stopped": {
-    "message": "Sending stopped. Press \"Continue\" or send the message yourself in the chat."
+    "message": "Sending stopped. Click \"Resume sending\" or send the message yourself on the site."
   },
   "phase_sending": {
-    "message": "Sending the message to the chat…"
+    "message": "Sending the message to the AI…"
   },
   "phase_signin": {
     "message": "Sign in to {server} in the tab that opened."
@@ -1599,25 +1629,25 @@
     "message": "It stopped: {error}"
   },
   "phase_streaming": {
-    "message": "The chat is responding…"
+    "message": "The AI is replying…"
   },
   "phase_switch_elsewhere": {
     "message": "The task continues in {site}, but its tab didn't open. Press \"Continue in {site}\" to open it."
   },
   "phase_too_long": {
-    "message": "The chat rejected the message as too long. Preparing a shorter one…"
+    "message": "The site rejected the message as too long. Preparing a shorter one…"
   },
   "phase_waiting_decision": {
     "message": "Waiting for a decision on an action."
   },
   "phase_waiting_reply": {
-    "message": "Waiting for the chat's response…"
+    "message": "Waiting for the AI’s reply…"
   },
   "phase_working": {
     "message": "Working in your folder…"
   },
   "pick_failed": {
-    "message": "I couldn't open the folder picker: {error}"
+    "message": "Could not open the folder picker: {error}"
   },
   "pick_folder_prompt": {
     "message": "Choose the folder Agent Helper can access in this chat"
@@ -1698,10 +1728,10 @@
     "message": "Reason for the AI (optional)"
   },
   "rejected_no_send_button": {
-    "message": "{site} doesn't show a send button the extension can use."
+    "message": "{site} does not show a send button Agent Helper can use."
   },
   "rejected_send_not_accepted": {
-    "message": "{site} didn't accept the send made by the extension."
+    "message": "{site} did not accept the message sent by Agent Helper."
   },
   "resolve_check_command": {
     "message": "Check your folder: did the command get to do what it should?"
@@ -1728,7 +1758,7 @@
     "message": "Agent Helper closed while doing this action and doesn't know whether it finished. It won't repeat it on its own."
   },
   "resolve_unsure": {
-    "message": "If you're not sure, choose \"It wasn't done\": the agent will check the state before continuing."
+    "message": "If you are not sure, choose \"It was not done\": the AI will check the state before continuing."
   },
   "resolve_yes": {
     "message": "Yes, it was done"
@@ -1743,7 +1773,7 @@
     "message": "in {dir}"
   },
   "rules_note": {
-    "message": "You allowed them when approving them. They only apply in their folder and never after the agent reads outside content."
+    "message": "You allowed them when approving them. They only apply in their folder and never after the AI reads outside content."
   },
   "rules_title": {
     "message": "Commands allowed without asking"
@@ -1755,7 +1785,7 @@
     "message": "waiting for approval"
   },
   "run_awaiting_reply": {
-    "message": "waiting for the chat"
+    "message": "waiting for the AI"
   },
   "run_cancelled": {
     "message": "cancelled"
@@ -1788,7 +1818,7 @@
     "message": "working"
   },
   "run_took_over": {
-    "message": "You kept writing in the chat, so the task stopped. To resume it, ask for it again here."
+    "message": "You wrote on the site during the task, so it stopped. To resume it, ask for it again here."
   },
   "send_button": {
     "message": "Send"
@@ -1797,16 +1827,16 @@
     "message": "Sending"
   },
   "send_interval_note": {
-    "message": "Before each send by the extension there's a wait, so you can see what's happening and stop it, and so your plan's messages aren't used up all at once."
+    "message": "Agent Helper waits before each send: you see what happens, can stop it, and do not use up your plan’s messages all at once."
   },
   "send_rejected": {
-    "message": "{reason} For now you send each message yourself in the chat; the {mode} mode comes back when you press \"Try again\" or choose it again."
+    "message": "{reason} For now you send each message yourself on the site. To go back to {mode}, click the button below."
   },
   "send_retry": {
-    "message": "Try again to send through the extension"
+    "message": "Try sending from Agent Helper again"
   },
   "send_stopped": {
-    "message": "Sending stopped. The task is still waiting: press \"Continue\" or send the message yourself in the chat."
+    "message": "Sending stopped. The task is still waiting: click \"Resume sending\" or send the message yourself on the site."
   },
   "send_summary": {
     "message": "Sending: {mode}"
@@ -1872,19 +1902,19 @@
     "message": "Step {n}"
   },
   "steps_messages_one": {
-    "message": "{count} chat message"
+    "message": "{count} message to the AI"
   },
   "steps_messages_other": {
-    "message": "{count} chat messages"
+    "message": "{count} messages to the AI"
   },
   "steps_none": {
     "message": "No actions yet."
   },
   "steps_summary": {
-    "message": "Processing: {steps}, {actions}"
+    "message": "{steps}, {actions}"
   },
   "steps_title": {
-    "message": "Processing"
+    "message": "Steps"
   },
   "support_copy": {
     "message": "Copy support report"
@@ -1893,10 +1923,10 @@
     "message": "Paste it into your message to support. It doesn't include your conversations, files, paths or keys; you can review it above before sending it."
   },
   "switch_limit": {
-    "message": "Continue the task in another chat:"
+    "message": "Continue the task on another site:"
   },
   "switch_or": {
-    "message": "Or continue it in another chat:"
+    "message": "Or continue it on another site:"
   },
   "switch_to": {
     "message": "Continue in {site}"
@@ -1917,22 +1947,25 @@
     "message": "History ({n})"
   },
   "tab_lost": {
-    "message": "The connection with the tab was lost."
+    "message": "The connection to the tab was lost. Reload it to continue."
   },
   "tab_not_connected": {
-    "message": "The chat tab isn't connected."
+    "message": "The site’s tab is not connected. Reload it."
   },
   "tab_settings": {
     "message": "Settings"
   },
   "tab_waiting": {
-    "message": "Waiting for the chat page… If it doesn't show up, reload the chat tab."
+    "message": "Waiting for the site’s page… If it does not appear, reload its tab."
+  },
+  "the_ai": {
+    "message": "the AI"
   },
   "the_service": {
     "message": "the service"
   },
   "took_over": {
-    "message": "You kept writing in the chat, so the task stopped."
+    "message": "You wrote on the site during the task, so it stopped."
   },
   "trust_ask": {
     "message": "Ask next time"
@@ -1956,7 +1989,7 @@
     "message": "Allow “{prefix} …” here until the task ends"
   },
   "trust_why_guard": {
-    "message": "the agent read outside content"
+    "message": "the AI read outside content"
   },
   "trust_why_redirect": {
     "message": "it writes outside the folder"
@@ -1995,7 +2028,7 @@
     "message": "What the {count} terminal commands in this task did isn't undone."
   },
   "undo_confirm": {
-    "message": "Undo"
+    "message": "Undo the changes"
   },
   "undo_conflicts_one": {
     "message": "A file changed after the task. If you undo anyway, what it has now goes to the trash."
@@ -2076,7 +2109,7 @@
     "message": "{count} changes reverted"
   },
   "undo_review_failed": {
-    "message": "I couldn't check the changes: {error}"
+    "message": "Could not check the changes: {error}"
   },
   "undo_skipped": {
     "message": "not attempted"
@@ -2097,7 +2130,7 @@
     "message": "Extension {v}"
   },
   "ver_incompatible": {
-    "message": "This extension and the installed engine aren't compatible. Run the Agent Helper installer again and reload the extension in chrome://extensions."
+    "message": "The extension and the installed Agent Helper program are not compatible. Run the installer again and reload the extension in chrome://extensions."
   },
   "ver_installed": {
     "message": "installed {v}"
@@ -2109,36 +2142,36 @@
     "message": "This extension ({ext}) is newer than the Agent Helper installation, which has {want}. Run the installer again."
   },
   "ver_update_pending": {
-    "message": "The engine will update to {v} when the current task finishes."
+    "message": "Agent Helper will update to {v} when the current task finishes."
   },
   "wait_conv_full": {
-    "message": "The chat says this conversation reached its limit."
+    "message": "The site says this conversation reached its limit."
   },
   "wait_error": {
-    "message": "The chat showed an error. Try again in the chat."
+    "message": "The site showed an error. Try again there."
   },
   "wait_limit": {
-    "message": "The chat isn't letting you send messages, not even in a new conversation. Wait until it lets you again or continue the task in another chat."
+    "message": "The site does not allow more messages, not even in a new conversation. Wait until it does, or continue the task on another site."
   },
   "wait_logged_out": {
-    "message": "Sign in to the chat to continue."
+    "message": "Sign in to the site to continue."
   },
   "wait_not_ready": {
-    "message": "Open a chat conversation to continue."
+    "message": "Open a conversation on the site to continue."
   },
   "wait_not_ready_generic": {
-    "message": "The chat isn't ready."
+    "message": "The site is not ready."
   },
   "wait_streaming": {
-    "message": "Wait for the chat to finish responding."
+    "message": "Wait for the AI to finish replying."
   },
   "wait_too_long": {
-    "message": "The chat rejected the last message as too long."
+    "message": "The site rejected the last message as too long."
   },
   "wait_too_long_stuck": {
-    "message": "The chat rejects the message as too long and it can't be split any further. Cancel the task and ask for it in smaller parts."
+    "message": "The site rejects the message as too long and it cannot be split further. Cancel the task and ask for it in smaller parts."
   },
   "wait_ui_unrecognized": {
-    "message": "I don't recognize this chat page, so I won't write anything in it."
+    "message": "This site page is not recognized, so Agent Helper will not write anything on it."
   }
 }

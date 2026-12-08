@@ -63,6 +63,10 @@ textarea{resize:vertical}
 label{color:var(--muted);font-size:var(--text-s);line-height:var(--lh-s)}
 label.check{display:flex;gap:var(--space-2);align-items:flex-start;color:var(--fg);font-size:var(--text-m);line-height:var(--lh-m);padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);cursor:pointer}
 label.check:has(input:checked){background:var(--accent-soft)}
+label.check .desc{display:block;color:var(--muted);font-size:var(--text-s);line-height:var(--lh-s)}
+label.check .desc.risk{color:var(--fg);border-left:3px solid var(--warn);padding-left:var(--space-2);margin-top:var(--space-1)}
+details.more>summary{color:var(--accent);font-size:var(--text-s);line-height:var(--lh-s);min-height:var(--target);display:flex;align-items:center}
+details.more>p{margin:var(--space-1) 0 0}
 label.check input{width:auto;min-height:0;margin:var(--space-1) 0 0;accent-color:var(--accent)}
 details>summary{cursor:pointer}
 code,pre,.path,kbd{font-family:var(--mono);font-size:var(--text-s);line-height:var(--lh-s)}

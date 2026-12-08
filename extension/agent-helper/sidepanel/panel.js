@@ -65,6 +65,11 @@ const when = (ms) => AHI18n.date(ms)
 const short = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s)
 // "Etiqueta: " (en francés lleva espacio antes de los dos puntos).
 const colon = (label) => t('label_colon', { label })
+// Un aviso visible no pasa de 30 palabras (TASK-063, DESIGN.md 5): lo demás
+// va plegado detrás de "Ver detalle".
+const moreDetail = (...lines) => h('details', { class: 'more', name: 'more' },
+  h('summary', {}, t('status_detail')), ...lines.filter(Boolean).map((x) => typeof x === 'string' ? h('p', { class: 'small' }, x) : x))
+const baseName = (path) => String(path ?? '').split(/[\\/]/).filter(Boolean).pop() ?? path
 
 // Una acción en una línea: herramienta, destino y resultado.
 function actionLine(a) {
@@ -694,7 +699,13 @@ function effectBody(e, a) {
 
 const EFFECT_TITLE = () => ({ delete: t('effect_title_delete'), move: t('effect_title_move'), http: t('effect_title_http'), mcp: t('effect_title_mcp'), connector: t('effect_title_connector') })
 const EFFECT_BADGE = () => ({ delete: t('effect_badge_delete'), move: t('effect_badge_move'), http: t('effect_badge_http'), mcp: 'MCP', connector: t('effect_badge_connector') })
-const EFFECT_YES = () => ({ delete: t('effect_yes_delete'), move: t('effect_yes_move'), http: t('effect_yes_http'), mcp: t('effect_yes_mcp'), connector: t('effect_yes_connector') })
+const effectYes = (e) => ({
+  delete: () => t('effect_yes_delete', { name: baseName(e.path) }),
+  move: () => t('effect_yes_move', { name: baseName(e.path) }),
+  http: () => t('effect_yes_http'),
+  mcp: () => e.resource ? t('effect_yes_mcp_read') : t('effect_yes_mcp'),
+  connector: () => t('effect_yes_connector'),
+})[e.kind]?.() ?? t('btn_continue')
 const effectHeading = (e) => (e.kind === 'mcp' && e.resource ? t('effect_title_mcp_read') : EFFECT_TITLE()[e.kind]) + (e.kind === 'http' ? '' : e.kind === 'mcp' ? `: ${e.server}` : e.kind === 'connector' ? `: ${e.connector.title || e.connector.name}` : ' ' + e.path)
 
 // ---- Conectores que propone la IA (TASK-055, ADR-0041) -----------------------
@@ -807,7 +818,7 @@ function approvalParts(a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
-  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE()[e.kind], yes: EFFECT_YES()[e.kind], body: effectBody(e, a) }
+  if (e) return { kind: e.kind, title: effectHeading(e), badge: EFFECT_BADGE()[e.kind], yes: effectYes(e), body: effectBody(e, a) }
   if (c) {
     return {
       kind: 'command', title: t('cmd_title'), badge: t('cmd_badge'), yes: t('cmd_yes'),
@@ -823,7 +834,7 @@ function approvalParts(a) {
   if (p.files?.length) {
     // Parche de varios archivos (TASK-053): una revisión, todo o nada.
     return {
-      kind: 'patch', title: t('patch_files_title', { count: p.files.length }), badge: stats, yes: t('patch_yes_all'),
+      kind: 'patch', title: t('patch_files_title', { count: p.files.length }), badge: stats, yes: t('patch_yes_all', { n: p.files.length }),
       body: kids(
         h('p', { class: 'muted small' }, t('patch_files_intro')),
         p.files.map((f, i) => h('details', { class: 'file', name: 'file', 'data-path': f.path, open: i === 0 },
@@ -833,7 +844,7 @@ function approvalParts(a) {
     }
   }
   return {
-    kind: 'patch', title: p.create ? t('patch_create', { path: p.path }) : t('patch_change', { path: p.path }), badge: stats, yes: t('patch_yes'),
+    kind: 'patch', title: p.create ? t('patch_create', { path: p.path }) : t('patch_change', { path: p.path }), badge: stats, yes: p.create ? t('patch_yes_create', { name: baseName(p.path) }) : t('patch_yes_change', { name: baseName(p.path) }),
     body: kids(
       h('p', { class: 'muted small' }, t('patch_intro')),
       h('pre', { name: 'diff' }, diffLines(p.diff)),
@@ -971,9 +982,10 @@ function batchCard(run, acts) {
 
 function guardNotice(sources) {
   return h('div', { class: 'warn', name: 'guard' },
-    h('p', { class: 'small' }, h('b', {}, t('guard_title')), ' ',
+    h('p', { class: 'small' }, h('b', {}, t('guard_title')), ' · ',
       ...tn('guard_text',
-        { sources: h('span', { name: 'guard-sources' }, sources.join(', ')) })))
+        { sources: h('span', { name: 'guard-sources' }, sources.join(', ')) })),
+    moreDetail(t('guard_text_detail')))
 }
 
 // Una acción que quedó a medias (el motor se cortó mientras corría): el
@@ -1359,7 +1371,7 @@ function renderStatus() {
     pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
   }
   const primary = kids(
-    a.canApproveSend && once('approve-send', t('btn_send_chat'), 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
+    a.canApproveSend && once('approve-send', t('btn_send_chat', { site: view.send?.label || t('the_ai') }), 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
     a.canContinue && once('continue-send', t('btn_continue'), 'continueSend', {}, 'primary'),
     a.canInsert && btn('insert', t('btn_insert'), async () => report(await cmd('insert')), 'primary'),
     a.canResume && btn('resume', t('btn_retry'), async () => report(await cmd('resume')), 'primary'))
@@ -1429,11 +1441,10 @@ const SITE_DATA = () => ({
 })
 const dataNotice = (site) => {
   const d = SITE_DATA()[site]
-  return d && [
-    t('data_sent', { company: d.company, use: d.use }),
-    d.off,
-    t('data_avoid'),
-  ]
+  return d && {
+    short: t('data_short', { company: d.company }),
+    detail: [t('data_sent_detail', { company: d.company, use: d.use }), d.off],
+  }
 }
 let confirmingAuto = false
 let sendSettingsError = ''
@@ -1465,10 +1476,11 @@ function renderSend() {
   notice.replaceChildren(...kids(
     s.notice && DATA_SITES.includes(s.notice) && h('div', { class: 'card', name: 'site-notice', 'data-site': s.notice },
       h('h2', {}, t('notice_before', { site: s.label })),
-      ...dataNotice(s.notice).map((line) => h('p', { class: 'small' }, line)),
+      h('p', { class: 'small', name: 'data-short' }, dataNotice(s.notice).short),
+      moreDetail(...dataNotice(s.notice).detail),
       h('div', { class: 'row' }, btn('ack-notice', t('notice_ack', { site: s.label }), () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')))))
   turnHead()
-  setStatusItem('auto-warning', s.effective === 'auto' ? { tone: 'warn', short: t('auto_active'), detail: [h('p', {}, h('b', {}, t('auto_active') + ' '), riskText(s.label))] } : null)
+  setStatusItem('auto-warning', s.effective === 'auto' ? { tone: 'warn', short: t('auto_active'), detail: [h('p', {}, riskText(s.label))] } : null)
   setStatusItem('send-rejected', s.rejected ? { tone: 'warn', short: t('status_send_rejected'), detail: [
     h('p', {}, t('send_rejected', { reason: s.rejected, mode: MODE_TEXT()[s.mode][0] })),
     h('div', { class: 'row' }, btn('retry-send', t('send_retry'), () => runCmd('retrySend', {}, setErr), 'link'))] } : null)
@@ -1489,13 +1501,16 @@ function renderSend() {
       runCmd('setSendMode', { mode }, setErr)
     })
     return h('label', { class: 'check', 'data-mode': mode }, input,
-      h('span', {}, ...tn('label_colon', { label: h('b', {}, title) }), desc, off ? ' ' + t('mode_unavailable') : ''))
+      h('span', {}, h('b', {}, title),
+        h('span', { class: 'desc' }, desc),
+        mode === 'auto' && h('span', { class: 'desc risk' }, t('mode_auto_risk')),
+        off && h('span', { class: 'desc' }, t('mode_unavailable'))))
   })
   const confirm = confirmingAuto && h('div', { class: 'card', name: 'auto-confirm' },
     h('h2', {}, t('auto_confirm_title')),
     h('p', { class: 'small' }, riskText(s.label)),
     h('div', { class: 'row grow' },
-      btn('confirm-auto', t('btn_accept_risk'), async () => {
+      btn('confirm-auto', t('btn_enable_auto'), async () => {
         if (await runCmd('setSendMode', { mode: 'auto', acknowledged: true }, setErr)) {
           confirmingAuto = false
           again()
@@ -1521,7 +1536,7 @@ function renderSend() {
       runCmd('setPaidPlan', { paid: paid.checked }, setErr)
     })
     paidRow = h('label', { class: 'check', name: 'paid-plan-row' }, paid,
-      h('span', {}, h('b', {}, t('paid_label', { site: s.label })), t('paid_desc')))
+      h('span', {}, h('b', {}, t('paid_label', { site: s.label })), h('span', { class: 'desc' }, t('paid_desc'))))
   }
   $('#send-settings-body').replaceChildren(...kids(...radios, confirm,
     h('p', { class: 'muted small' }, t('send_interval_note')),
@@ -1582,7 +1597,7 @@ function renderPermissions() {
     again()
   }
   // El aviso se ve siempre mientras "Sin preguntar" está activo.
-  setStatusItem('no-ask-warning', mode === 'no_ask' ? { tone: 'warn', short: t('noask_active'), detail: [h('p', {}, h('b', {}, t('noask_active') + ' '), t('noask_active_desc'))] } : null)
+  setStatusItem('no-ask-warning', mode === 'no_ask' ? { tone: 'warn', short: t('noask_active'), detail: [h('p', {}, t('noask_active_desc'))] } : null)
   $('[name=perm-summary]').textContent = t('perm_summary', { mode: PERM_TEXT()[mode]?.[0] ?? mode })
   const shown = confirmingNoAsk ? 'no_ask' : own
   const choices = [['', [t('perm_default', { mode: PERM_TEXT()[globalMode.mode || 'ask']?.[0] ?? globalMode.mode }), t('perm_default_desc')]], ...Object.entries(PERM_TEXT())]
@@ -1595,13 +1610,16 @@ function renderPermissions() {
       if (confirmingNoAsk) return again()
       runCmd('setPermissionMode', { mode: m }, setErr)
     })
-    return h('label', { class: 'check', 'data-perm': m || 'default' }, input, h('span', {}, ...tn('label_colon', { label: h('b', {}, title) }), desc))
+    return h('label', { class: 'check', 'data-perm': m || 'default' }, input, h('span', {}, h('b', {}, title),
+      h('span', { class: 'desc' }, desc),
+      m === 'no_ask' && h('span', { class: 'desc risk' }, t('perm_no_ask_risk'))))
   })
   const confirm = confirmingNoAsk && h('div', { class: 'card', name: 'no-ask-confirm' },
     h('h2', {}, t('noask_confirm_title')),
     h('p', { class: 'small' }, permRisk()),
+    moreDetail(t('perm_risk_detail')),
     h('div', { class: 'row grow' },
-      btn('confirm-no-ask', t('btn_accept_risk'), async () => {
+      btn('confirm-no-ask', t('btn_enable_no_ask'), async () => {
         if (await runCmd('setPermissionMode', { mode: 'no_ask', acknowledged: true }, setErr)) {
           confirmingNoAsk = false
           again()
@@ -1614,6 +1632,7 @@ function renderPermissions() {
   $('#perm-settings-body').replaceChildren(...kids(...radios, confirm,
     h('p', { class: 'muted small' }, t('perm_note')),
     h('p', { class: 'muted small', name: 'guard-rule' }, guardRule()),
+    moreDetail(t('guard_rule_detail')),
     permError && h('p', { class: 'err small', name: 'perm-error' }, permError)))
 }
 
@@ -1879,10 +1898,11 @@ function renderHelpStatic() {
   $('#help-data').replaceChildren(
     h('h3', {}, t('help_data_title')),
     ...DATA_SITES.map((site) => h('div', { name: 'help-site', 'data-site': site },
-      h('p', { class: 'small' }, h('b', {}, PROVIDER_LABEL[site] + '. '), dataNotice(site).slice(0, 2).join(' ')))),
-    h('p', { class: 'small' }, dataNotice('chatgpt')[2]),
+      h('p', { class: 'small' }, h('b', {}, PROVIDER_LABEL[site] + ' · '), dataNotice(site).short),
+      moreDetail(...dataNotice(site).detail))),
     h('h3', {}, t('help_guard_title')),
-    h('p', { class: 'small', name: 'help-guard' }, guardRule() + ' ' + t('help_guard_more')))
+    h('p', { class: 'small', name: 'help-guard' }, guardRule()),
+    moreDetail(t('guard_rule_detail'), t('help_guard_more')))
   $('#diagnosis-box').replaceChildren(copyBlock('diagnosis', t('diag_copy'), () => new Promise((resolve, reject) => {
     onDiagnosis = (text) => {
       onDiagnosis = null
@@ -2734,6 +2754,7 @@ function renderMCP() {
   if (typing) return
   box.replaceChildren(...kids(
     h('p', { class: 'muted small' }, t('mcp_intro')),
+    moreDetail(t('mcp_intro_detail')),
     mcp.error && h('p', { class: 'err small' }, mcp.error),
     mcp.loaded && !mcp.servers.length && !mcpForm && h('p', { class: 'muted', name: 'mcp-empty' }, t('mcp_empty')),
     mcpCatalog.open && !mcpForm ? null : mcp.servers.map(serverCard),
@@ -2791,8 +2812,9 @@ function renderGlobalSettings() {
     ...radios,
     confirmingGlobalNoAsk && h('div', { class: 'card', name: 'default-no-ask-confirm' },
       h('p', { class: 'small' }, permRisk()),
+    moreDetail(t('perm_risk_detail')),
       h('div', { class: 'row grow' },
-        btn('confirm-default-no-ask', t('btn_accept_risk'), () => set('no_ask'), 'primary'),
+        btn('confirm-default-no-ask', t('btn_enable_no_ask'), () => set('no_ask'), 'primary'),
         btn('cancel-default-no-ask', t('btn_cancel'), () => { confirmingGlobalNoAsk = false; again() }))),
     (globalError || globalMode.error) && h('p', { class: 'err small', name: 'global-error' }, globalError || globalMode.error)))
   $('#import-box').replaceChildren(h('div', { class: 'row' }, btn('import-chat', t('import_chat_btn'), () => { startImport(); setView('chat') })))
