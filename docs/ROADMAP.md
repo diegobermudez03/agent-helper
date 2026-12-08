@@ -104,7 +104,7 @@ Hito: una persona que no vio el producto completa el primer uso y la tarea de ej
 
 ## F3-M. Multiplataforma temprana (desde macOS)
 
-- Integración continua en GitHub Actions (TASK-073, ADR-0049): pruebas en macOS, compilación cruzada para macOS y Windows, pruebas portables en Windows con una lista de fallos conocidos, y comprobación de los catálogos de idiomas. Hace compilar el motor en Windows (hoy falla en `enginelink`).
+- Integración continua en GitHub Actions (TASK-073, ADR-0049): pruebas en macOS, compilación cruzada para macOS y Windows, pruebas portables en Windows con una lista de fallos conocidos, y comprobación de los catálogos de idiomas. Hecha (2026-12-08): el motor compila en Windows y la CI está en verde.
 
 Hito: `main` en verde en la integración, con la lista de fallos de Windows escrita.
 

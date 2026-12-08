@@ -123,7 +123,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-071 | Chats híbridos: usar el panel a mitad de una conversación normal (ADR-0044) | Hecha (prueba real: Juan Diego) | 070 |
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 | TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Hecha | — |
-| TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Pendiente | — |
+| TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Hecha | — |
 | TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Pendiente (se puede adelantar) | — |
 | TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
 | TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Pendiente | — |
@@ -141,7 +141,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-073** (integración continua). Después, en este orden: TASK-062, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+Ninguna en curso. La siguiente es **TASK-062**. Después, en este orden: TASK-063, TASK-063, TASK-064 y TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+
+TASK-073 quedó hecha (ADR-0049): GitHub Actions corre en cada push el motor en macOS, la compilación cruzada a macOS y Windows, `go test` en Windows contra una lista de fallos conocidos por paquete (`.github/windows-known-failures.txt`, 13 paquetes que TASK-043 a TASK-045 irán vaciando) y la extensión (`node --check` e idiomas). El motor ya compila y pasa `go vet` para Windows. `main` no debe quedar en rojo.
 
 TASK-069 quedó hecha (ADR-0043; solo motor, sin cambio de esquema, de `ipc.ProtocolVersion` ni de extensión): la IA nombra el chat con un bloque `@title` (en bloque o línea suelta, con llamadas o con la final) en su primera respuesta; el primer mensaje de un chat nuevo del panel lo pide (+224 bytes). El nombre solo se guarda si el chat aún lleva el de las primeras palabras: no pisa al usuario ni a un nombre anterior de la IA, y un chat `site` no lo pide. Falta ver en un chat real que ChatGPT lo escribe (Juan Diego, al actualizar con `scripts/register-host.sh`).
 
@@ -334,7 +336,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-073 (integración continua). Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
+Para Claude, en una sesión nueva: TASK-062 (panel: estructura y sistema visual). Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
 
 Para Juan Diego, ahora: en una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes" (prueba pendiente de TASK-071).
 

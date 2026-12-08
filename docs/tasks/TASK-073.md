@@ -1,6 +1,6 @@
 # TASK-073: Integración continua multiplataforma en GitHub Actions
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F3-M (multiplataforma temprana, desde macOS)
 - Depende de: — (si TASK-072 ya está, incluye su comprobación de idiomas)
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -22,12 +22,18 @@ ADR-0049: ver desde ahora lo que rompe Windows (y macOS) sin dejar de desarrolla
 
 ## Criterios de aceptación
 
-- [ ] Desde macOS: `GOOS=windows GOARCH=amd64 go build ./...` y `GOOS=windows go vet ./...` en verde.
-- [ ] El flujo corre en GitHub y queda en verde en `main`, con la lista de fallos conocidos de Windows escrita.
-- [ ] Mutación: una prueba portable rota a propósito en una rama rompe el trabajo de Windows; restaurada.
-- [ ] Batería local del motor en verde en macOS.
+- [x] Desde macOS: `GOOS=windows GOARCH=amd64 go build ./...` y `GOOS=windows go vet ./...` en verde.
+- [x] El flujo corre en GitHub y queda en verde en `main`, con la lista de fallos conocidos de Windows escrita.
+- [x] Mutación: una prueba portable rota a propósito en una rama rompe el trabajo de Windows; restaurada.
+- [x] Batería local del motor en verde en macOS.
 
 ## Evidencia
+
+- `GOOS=windows GOARCH=amd64|arm64 go build ./...` y `GOOS=windows go vet ./...` (con pruebas) en verde desde macOS. `Setsid` pasó a `enginelink/detach_unix.go` y `detach_windows.go`; las pruebas que usaban `syscall.Kill` usan `termProc`/`procAlive` (`procsignal_*_test.go`); los ayudantes de `internal/run` que pedían las pruebas portables se movieron a `harness_mode_test.go`.
+- Batería local `go test -race ./...` en macOS en verde.
+- Flujo `.github/workflows/ci.yml` en verde en `main`: https://github.com/diegobermudez03/agent-helper/actions/runs/48114049193 (macOS, compilación cruzada, Windows, extensión). macOS corre con `AGENTD_CI=1` y `AGENTD_LAUNCHER=direct` (sin launchd). La primera ejecución destapó una carrera de `TestServerExits` (el servidor muere antes del `initialized`): corregida en la prueba.
+- Lista de fallos conocidos de Windows: `.github/windows-known-failures.txt`, por paquete, medida en windows-latest (13 paquetes). `scripts/ci-go-known-failures.mjs` compara y publica anotaciones con los fallos nuevos (los registros de GitHub no se leen sin sesión).
+- Mutación: rama `ci-mutacion` con `TestBareFinal` roto a propósito → fallaron Windows y macOS (https://github.com/diegobermudez03/agent-helper/actions/runs/48116735310); rama borrada.
 
 ## Notas
 
