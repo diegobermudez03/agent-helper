@@ -13,6 +13,8 @@ Actualizado: 2026-12-08
 
 **Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Entonces había seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11); el 2026-12-07 quedaron decididas D5 y D6 (arriba).
 
+TASK-062 quedó hecha (panel alrededor de la conversación; `docs/DESIGN.md`, extensión 0.36.0): cabecera de una línea con el detalle del chat, vista Ajustes con lo que antes estaba en el pie, una línea de estado en lugar de los avisos apilados y una cola "te toca" sobre el cuadro de texto con todo lo que espera una decisión. Con una aprobación abierta, conversación y cola ocupan el 81 % del alto de un panel de 400 × 900. Colores, tamaños y radios salen solo de las variables de `DESIGN.md` (`scripts/css-check.mjs`); acento verde petróleo, contraste AA en los dos temas.
+
 TASK-072 quedó hecha (interfaz en cuatro idiomas, base; ADR-0048; extensión 0.35.0): todo texto visible de la extensión sale de los catálogos en, es, pt_BR y fr (687 claves; el español es el de antes) y se elige en Ayuda → Idioma ("Automático" sigue a Chrome); el panel y el indicador cambian sin recargar. Los errores del motor que lee una persona llevan `reason` y `params` y el panel los traduce; la página de vuelta de un conector y el catálogo de conectores van en el idioma elegido; el informe para soporte y las métricas, en inglés. `scripts/i18n-check.mjs` comprueba catálogos y texto suelto. Juan Diego lo probó con la extensión 0.35.0 y revisó el inglés.
 
 TASK-071 quedó hecha (chats híbridos, ADR-0044; extensión 0.34.0, esquema 19): se puede conversar a mano en ChatGPT o Gemini y pedir algo desde el panel en la misma conversación. Las instrucciones dicen que el protocolo vale solo para los mensajes con marca; al volver al panel tras charlar a mano, el motor las reenvía completas (`resends` en las métricas). Un chat que nace así es de origen `site` y no sale en "Chats recientes" ni recibe el recordatorio de memoria. Si la persona escribe a mano durante una tarea, la tarea se detiene (`user_took_over`) y el panel lo dice. Falta la prueba real de Juan Diego en ChatGPT gratis.
@@ -112,7 +114,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
-| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | En curso (revisión de DESIGN.md: Juan Diego) | 072 |
+| TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
 | TASK-063 | Texto de la interfaz (cuatro idiomas) | Pendiente | 062, 072 |
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062, 072 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
@@ -336,7 +338,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Juan Diego, primero: revisar `docs/DESIGN.md` (TASK-062), sobre todo los tres puntos **[Revisar]** (nombre fuera de la cabecera, fuente del sistema, acento verde petróleo). Con la revisión, Claude implementa TASK-062 en una sesión nueva. Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
+Para Claude, en una sesión nueva: TASK-063 (texto de la interfaz en los cuatro idiomas), sobre la estructura de TASK-062. Desde TASK-072, todo texto visible nuevo entra como clave en los cuatro catálogos.
+
+Para Juan Diego, cuando pueda: recargar la extensión 0.36.0 y mirar el panel nuevo en ChatGPT real (cabecera, Ajustes, línea de estado y la cola "te toca" al aprobar algo).
 
 Para Juan Diego, ahora: en una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes" (prueba pendiente de TASK-071).
 

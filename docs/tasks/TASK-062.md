@@ -1,6 +1,6 @@
 # TASK-062: Panel: estructura alrededor de la conversación y sistema visual
 
-- Estado: En curso
+- Estado: Hecha
 - Fase: F3-X
 - Depende de: TASK-072
 - Modelo sugerido: Opus, esfuerzo alto
@@ -26,15 +26,20 @@ Que el panel se lea como un chat con un asistente y no como un formulario con un
 ## Criterios de aceptación
 
 - [x] `docs/DESIGN.md` escrito y revisado por Juan Diego antes de implementar.
-- [ ] Con una tarjeta de aprobación abierta en un panel de 400 × 900, la conversación y la tarjeta ocupan al menos el 65 % de la altura (medido en la prueba E2E).
-- [ ] Capturas con `E2E_SHOTS` de todos los estados en claro y oscuro, revisadas una por una contra `DESIGN.md`.
-- [ ] Ningún texto por debajo de 12 px; ningún valor de color, radio o tamaño fuera de las variables de `DESIGN.md` (comprobación con un script sobre `panel.css`).
-- [ ] Batería E2E completa en verde.
+- [x] Con una tarjeta de aprobación abierta en un panel de 400 × 900, la conversación y la tarjeta ocupan al menos el 65 % de la altura (medido en la prueba E2E).
+- [x] Capturas con `E2E_SHOTS` de todos los estados en claro y oscuro, revisadas una por una contra `DESIGN.md`.
+- [x] Ningún texto por debajo de 12 px; ningún valor de color, radio o tamaño fuera de las variables de `DESIGN.md` (comprobación con un script sobre `panel.css`).
+- [x] Batería E2E completa en verde.
 
 ## Evidencia
 
 - 2026-12-08: `docs/DESIGN.md` escrito (borrador). Contrastes de la paleta medidos con la fórmula de WCAG 2.1 en los dos temas: todos los pares de texto ≥ 4,5:1 y los bordes de controles ≥ 3:1 (tabla en la sección 3.2). Tres puntos marcados **[Revisar]**: quitar el nombre del producto de la cabecera, fuente del sistema frente a una incluida, y el acento verde petróleo. Implementación sin empezar hasta la revisión.
 - 2026-12-08: Juan Diego aprueba `DESIGN.md` con los tres puntos tal como se proponían.
+- 2026-12-08: implementado (extensión 0.36.0). Cabecera de una línea con el detalle del chat (nombre, carpeta, memoria, exportar) por encima de la conversación; vistas Chat, Historial, Conectores y Ajustes (Permisos, Envío, Datos, Entorno, Idioma, Licencia, Ayuda); línea de estado con prioridad y "Ver detalle" en lugar de los avisos apilados y la insignia de la página; cola "te toca" sobre el cuadro de texto con el aviso de datos, las aprobaciones, "¿Se ejecutó?", la memoria propuesta y el envío al chat; pie solo con el cuadro, adjuntar y enviar (iconos SVG propios en `sidepanel/icons.js`). `panel.css` reescrito con las variables de `DESIGN.md`; el indicador de la página usa los mismos colores. Textos que nombraban "Ayuda" o "Ajustes del chat" corregidos en los cuatro idiomas.
+- `node scripts/css-check.mjs`: "css: panel.css usa solo las variables de DESIGN.md". Comprobado que detecta errores: el `panel.css` anterior da 89 problemas y una mutación con `--text-s: 11px`, `#fff`, `3px` y `700` da los 4.
+- `node scripts/i18n-check.mjs`: 697 claves en 4 idiomas, sin problemas (ahora también mira `data-i18n-label`).
+- `caffeinate -i env E2E_SHOTS=… E2E_DARK=1 node scripts/extension-e2e.mjs`: "extension e2e: passed", 1302 comprobaciones. La medición nueva: "a: la aprobación está en la cola "te toca" y con la conversación ocupa el 81 % del alto (400 × 900)". Después, un ajuste de CSS (Exportar sin tarjeta dentro del detalle) con `E2E_ONLY=export` en verde (40).
+- Capturas: 77 en claro y 77 en oscuro. Revisadas contra `DESIGN.md` las de cada componente y estado (unas 30, en claro y en oscuro, y francés): chat nuevo, detalle del chat, aprobación, paso entero, comando, inyección, "¿Se ejecutó?", aprobar envío, cuenta atrás, automático, rechazo del sitio, Sin preguntar, memoria propuesta y por secciones, deshacer, en marcha, adjuntos, chats recientes, aviso de datos, propuesta de conector remoto y local, catálogo, Ajustes (permisos, envío, idioma, ayuda e informe) y francés (chat, ayuda, envío). Corregido tras la revisión: un "0" suelto bajo la tarjeta, títulos del catálogo sin escala, tarjeta dentro del detalle del chat, y que un botón secundario suelto no se presente como "Te toca".
 
 ## Notas
 

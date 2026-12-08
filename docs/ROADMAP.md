@@ -95,7 +95,7 @@ Se pueden adelantar sin romper el orden, porque no cambian código del producto 
 - **Chats híbridos (ADR-0044)**: conversar a mano en el chat y pedir desde el panel en la misma conversación (TASK-071, hecha el 2026-12-07).
 - **Interfaz en cuatro idiomas, base (TASK-072, ADR-0048)** (hecha el 2026-12-07): primera de lo que queda de la fase, para que las tareas de interfaz siguientes escriban claves y no cadenas.
 - La IA le pone nombre al chat (TASK-069, hecha el 2026-12-07).
-- Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062).
+- Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062, hecha el 2026-12-08).
 - Texto de la interfaz, en los cuatro idiomas (TASK-063).
 - Pasos y entregables legibles para quien no programa (TASK-064).
 - Primer uso guiado (TASK-061, tras TASK-062; el caso "sin motor" pasa a TASK-081).

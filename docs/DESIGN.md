@@ -33,7 +33,7 @@ Panel de 400 × 900 con una tarjeta de aprobación abierta:
 │  ● Esperando tu decisión                 │
 │                                          │
 ├──────────────────────────────────────────┤
-│ Te toca · 1 de 2                         │
+│ Te toca · 2                              │
 │ Cambiar 2 archivos                       │  cola "te toca": pegada sobre
 │ ▸ Ver cambios                            │  el cuadro, máx. 50 % del alto,
 │ [ Aprobar y cambiar ]  [ Rechazar ]      │  se desplaza por dentro
@@ -49,7 +49,7 @@ Presupuesto de alto a 400 × 900: cabecera, vistas y línea de estado suman 104 
 
 ### 2.2 Cabecera (una línea)
 
-- Un solo control con el nombre del chat y su carpeta abreviada (`Agent Helper/Informe…`, nunca la ruta absoluta). Al pulsarlo se abre el detalle del chat debajo de la cabecera, por encima de la conversación (no la empuja hacia abajo): renombrar, carpeta (elegir, escribir la ruta, volver a la propia), memoria, archivos adjuntos del chat, exportar. Se cierra con Escape, con el mismo control o al pulsar fuera.
+- Un solo control con el nombre del chat y su carpeta abreviada (`Agent Helper/Informe…`, nunca la ruta absoluta). Al pulsarlo se abre el detalle del chat debajo de la cabecera, por encima de la conversación (no la empuja hacia abajo): renombrar, carpeta (elegir, escribir la ruta, volver a la propia), memoria, exportar. Se cierra con Escape, con el mismo control o al pulsar fuera.
 - A la derecha, dos botones de icono: "Chats recientes" (abre la lista en el mismo lugar que el detalle) y "Chat nuevo".
 - El estado de la página del sitio (hoy, la insignia `#page-badge`) deja de ser una insignia: si la página está lista no se dice nada; si no, pasa a la línea de estado (2.4).
 
@@ -61,13 +61,13 @@ Chat, Historial, Conectores y Ajustes, como pestañas de texto. Ajustes reúne l
 
 | Sección de Ajustes | Contenido (hoy) |
 |---|---|
-| Permisos | Modo de este chat y el de siempre, reglas guardadas (`#perm-settings`, `#trust-rules`, parte de `#global-settings`) |
+| Permisos | Modo de este chat y el de siempre, comandos permitidos y archivos de fuera de la carpeta que el chat puede leer (`#perm-settings`, `#global-settings`, `#trust-rules`, `#chat-files`) |
 | Envío | Modo de envío del sitio, intervalo, plan de pago (`#send-settings`) |
 | Datos | Avisos de datos de cada sitio (`#help-data`) |
 | Entorno | Python, Node.js (`#pyenv-box`, `#nodeenv-box`) |
 | Idioma | `#language-box` |
 | Licencia | Vacía hasta TASK-078 |
-| Ayuda | Texto de ayuda, versiones, informe para soporte, diagnóstico, importar un chat |
+| Ayuda | Texto de ayuda, versiones, informe para soporte, diagnóstico, importar un chat (`#help`) |
 
 Cada sección es un bloque con título (no un `<details>` dentro de otro). La vista Ajustes se desplaza entera; las secciones no se pliegan.
 
@@ -96,7 +96,7 @@ Qué entra (hoy repartido entre `#status` y las tarjetas dentro de la conversaci
 Forma común de una tarjeta de la cola:
 
 ```
-Te toca · 1 de 2                   ← solo si hay más de una
+Te toca · 2                        ← el número, solo si hay más de una
 <Qué pasa al pulsar, en una línea>  ← título: "Enviar el mensaje 3 al chat"
 <Detalle plegado o corto>           ← diff, comando, texto del mensaje
 <Aviso de riesgo, si lo hay>
@@ -107,7 +107,8 @@ Te toca · 1 de 2                   ← solo si hay más de una
 - El botón principal dice qué pasa: "Enviar al chat", "Aprobar y cambiar 2 archivos", "Ejecutar el comando", nunca "Aceptar" u "OK".
 - Una sola acción principal por tarjeta. Rechazar, Detener y Cancelar son secundarios.
 - Lo que la conversación ya muestra no se repite: el comando no aparece en la línea del paso y otra vez en la tarjeta (va en la tarjeta mientras espera, en el paso cuando ya se decidió).
-- La cola ocupa como mucho el 50 % del alto del panel y se desplaza por dentro. Si hay varias tarjetas se ve la primera entera y "1 de N".
+- La cola ocupa como mucho el 50 % del alto del panel y se desplaza por dentro. Si hay varias tarjetas van una debajo de otra, en el orden en que hay que decidirlas, y la cabecera dice cuántas son.
+- Un botón secundario suelto (Detener, Seguir en una conversación nueva) sin nada que decidir va como fila simple, sin tarjeta ni "Te toca".
 - "Cancelar la tarea" no es de la cola: vive en la línea "trabajando" de la conversación como acción secundaria, para que esté también cuando no hay nada pendiente.
 
 ### 2.6 Conversación
@@ -283,6 +284,13 @@ La interfaz va en inglés, español, portugués de Brasil y francés (ADR-0048).
 - Usar el naranja de aviso para algo que no es un riesgo.
 - Un framework, un paso de compilación o fuentes y bibliotecas descargadas de internet.
 
-## 8. El indicador de la página
+## 8. Pruebas
+
+- `node scripts/css-check.mjs` comprueba `panel.css` (sección 6).
+- En `scripts/extension-e2e.mjs`, el clic de prueba (`q.click`) hace lo que haría una persona para llegar a un control: si está en otra vista, pulsa su pestaña; si está dentro de un desplegable cerrado (el detalle del chat, la línea de estado, la memoria), lo abre. Las comprobaciones de texto leen el DOM aunque la vista esté oculta, salvo `innerText`, que solo ve lo visible.
+- `q.shot(nombre, vista)` captura la vista Chat salvo que se pida otra, siempre en tema claro; con `E2E_DARK=1` guarda también `<nombre>-oscuro.png`.
+- Con una aprobación abierta en un panel de 400 × 900, la prueba mide que conversación y cola ocupen al menos el 65 % del alto (escenario de la variante `a`).
+
+## 9. El indicador de la página
 
 `content/indicator.js` es una píldora en la página del sitio, sin botones. Usa los mismos colores (`--bg`, `--fg`, `--line`, `--accent`, `--bad`), `--text-s` y `--radius-pill`, copiados en su `:host` porque vive en otro documento; si cambian aquí, cambian ahí.
