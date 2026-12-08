@@ -105,17 +105,59 @@ let nextCmd = 0
 const acks = new Map()
 let offlineTimer = null
 
+let offlineText = ''
 function setOffline(text) {
-  const el = $('#offline')
-  el.textContent = text
-  el.classList.toggle('hidden', !text)
+  if (text === offlineText) return
+  offlineText = text
+  renderStatusLine()
+}
+
+// ---- Línea de estado (docs/DESIGN.md, 2.4) ------------------------------------
+// Una sola línea bajo las vistas con el estado de mayor prioridad y "Ver
+// detalle", que despliega todos con su texto completo. Cada parte del panel
+// deja su estado en statusItems[clave] (o null) y llama a renderStatusLine.
+// Prioridad: orden de STATUS_ORDER.
+
+const STATUS_ORDER = ['offline', 'version', 'send-rejected', 'no-ask-warning', 'auto-warning', 'page-state']
+const statusItems = {} // clave → {tone: 'warn'|'bad'|'', short, detail: [nodos]}
+let lastStatusLineKey = ''
+let statusLineOpen = false
+
+function setStatusItem(key, item) {
+  statusItems[key] = item
+  renderStatusLine()
+}
+
+function renderStatusLine() {
+  const el = $('#status-line')
+  const items = []
+  if (offlineText) items.push(['offline', { tone: 'bad', short: offlineText, detail: [h('p', {}, offlineText)] }])
+  for (const k of STATUS_ORDER) if (k !== 'offline' && statusItems[k]) items.push([k, statusItems[k]])
+  const key = JSON.stringify([items.map(([k, x]) => [k, x.tone, x.short, x.detail.map((n) => n.textContent).join('\n')]), AHI18n.lang])
+  if (key === lastStatusLineKey) return
+  lastStatusLineKey = key
+  el.classList.toggle('hidden', !items.length)
+  if (!items.length) {
+    statusLineOpen = false
+    el.open = false
+    return el.replaceChildren()
+  }
+  const [, top] = items[0]
+  const summary = h('summary', { name: 'status-summary', title: top.short },
+    h('span', { class: 'dot', 'data-tone': top.tone }),
+    h('span', { class: 'status-text', name: 'status-text' }, top.short),
+    h('span', { class: 'status-more' }, (items.length > 1 ? t('status_more', { n: items.length - 1 }) + ' · ' : '') + t('status_detail')))
+  summary.addEventListener('click', (e) => e.isTrusted && (statusLineOpen = !el.open))
+  el.replaceChildren(summary, h('div', { class: 'status-detail' },
+    items.map(([k, x]) => h('div', { class: 'status-item', name: k, 'data-tone': x.tone }, ...x.detail))))
+  el.open = statusLineOpen
 }
 
 function connect() {
   if (!tabId) {
     body.dataset.connected = 'no-tab'
     setOffline(t('offline_no_tab'))
-    for (const el of document.querySelectorAll('nav, section#chat-head, footer')) el.classList.add('hidden')
+    for (const el of document.querySelectorAll('nav, section#chat-head, footer, #turn')) el.classList.add('hidden')
     return
   }
   const p = chrome.tabs.connect(tabId, { name: 'ah-panel' })
@@ -247,13 +289,6 @@ function renderMemory(c) {
 }
 let lastHeadKey = ''
 
-function keepInputs(container, build) {
-  const kept = new Map()
-  for (const e of container.querySelectorAll('input[name]:not([type=checkbox])')) if (e.value) kept.set(e.name, e.value)
-  container.replaceChildren(...build().flat().filter((k) => k != null && k !== false && k !== ''))
-  for (const e of container.querySelectorAll('input[name]')) if (kept.has(e.name)) e.value = kept.get(e.name)
-}
-
 async function runCmd(name, args, onError) {
   const err = await cmd(name, args)
   onError(err ?? '')
@@ -268,91 +303,161 @@ function folderText(c) {
   return c.workdir
 }
 
+// Carpeta abreviada para la cabecera: las dos últimas partes de la ruta
+// (nunca la ruta entera; esa está en el detalle y en el title).
+function shortFolder(c) {
+  if (!c) return t('folder_short_new')
+  if (c.workdir_is_home) return '~'
+  const path = c.workdir || c.workdir_planned || ''
+  return path.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || path
+}
+
+// Cabecera de una línea (docs/DESIGN.md, 2.2): un control con el nombre del
+// chat y su carpeta que abre el detalle (nombre, carpeta, memoria,
+// exportar) por encima de la conversación, y dos botones de icono: chats
+// recientes y chat nuevo.
+const chatDetail = h('details', { id: 'chat-settings', class: 'chat-settings' })
+chatDetail.addEventListener('toggle', () => {
+  if (chatDetail.open && showRecent) {
+    showRecent = false
+    lastHeadKey = ''
+    render()
+  }
+})
+function closeOverlays() {
+  let changed = false
+  if (chatDetail.open) chatDetail.open = false
+  if (showRecent) {
+    showRecent = false
+    changed = true
+  }
+  if (renaming) {
+    renaming = false
+    changed = true
+  }
+  if (changed) {
+    lastHeadKey = ''
+    render()
+  }
+}
+document.addEventListener('keydown', (e) => e.isTrusted && e.key === 'Escape' && closeOverlays())
+document.addEventListener('click', (e) => {
+  if (!e.isTrusted || !e.target.isConnected) return
+  if (e.target.closest('#chat-head')) return
+  if (chatDetail.open || showRecent) closeOverlays()
+})
+
+function iconBtn(name, label, icon, fn, cls) {
+  const b = btn(name, '', fn, 'icon' + (cls ? ' ' + cls : ''))
+  b.setAttribute('aria-label', label)
+  b.title = label
+  b.append(AHIcons.icon(icon))
+  return b
+}
+
 function renderChatHead() {
   const v = view
   const c = v.chat
-  const key = JSON.stringify([v.chatId, c && [c.title, c.workdir, c.workdir_is_home, c.workdir_planned, c.workdir_own], v.recent, v.locked, v.picking, v.typePath, renaming, showRecent, chatError])
-  if (key !== lastHeadKey) {
-    lastHeadKey = key
-    const setErr = (e) => {
-      chatError = e
-      lastHeadKey = ''
-      render()
-    }
-    keepInputs($('#chat-head'), () => {
-      let title
-      if (renaming && c) {
-        const input = h('input', { name: 'chat-title-input', value: c.title, maxlength: '200' })
-        const save = async () => {
-          if (await runCmd('renameChat', { title: input.value }, setErr)) {
-            renaming = false
-            lastHeadKey = ''
-            render()
-          }
-        }
-        input.addEventListener('keydown', (e) => {
-          if (!e.isTrusted) return
-          if (e.key === 'Enter') save()
-          if (e.key === 'Escape') { renaming = false; lastHeadKey = ''; render() }
-        })
-        setTimeout(() => input.focus(), 0)
-        title = h('div', { class: 'row title-edit' }, h('div', { style: 'flex:1' }, input), btn('save-title', t('btn_save'), save, 'primary'),
-          btn('cancel-title', t('btn_cancel'), () => { renaming = false; lastHeadKey = ''; render() }, 'link'))
-      } else {
-        title = h('div', { class: 'row chat-title-row' },
-          c ? h('button', { type: 'button', name: 'chat-title', class: 'chat-title', title: t('chat_rename'), onclick: trusted(() => { renaming = true; lastHeadKey = ''; render() }) }, c.title)
-            : h('span', { class: 'chat-title', name: 'chat-title' }, t('chat_new')),
-          h('span', { class: 'row head-actions' },
-            btn('recent-toggle', showRecent ? t('recent_hide') : t('recent_show'), () => { showRecent = !showRecent; lastHeadKey = ''; render() }, 'link'),
-            c && btn('new-chat', t('chat_new'), () => runCmd('newChat', {}, setErr), 'link')))
-        if (v.locked) title.querySelector('[name=new-chat]')?.setAttribute('disabled', '')
-      }
-      let list = null
-      if (showRecent) {
-        const others = v.recent.filter((x) => !x.current)
-        list = others.length
-          ? h('ul', { class: 'recent', name: 'recent' }, others.map((x) => h('li', { 'data-chat-id': x.id },
-            h('button', { type: 'button', name: 'open-chat', class: 'recent-item', disabled: v.locked, title: v.locked ? t('recent_locked') : t('recent_open'),
-              onclick: trusted(async () => {
-                if (await runCmd('openChat', { chatId: x.id }, setErr)) {
-                  showRecent = false
-                  lastHeadKey = ''
-                  render()
-                }
-              }) },
-            h('span', { class: 'recent-title' }, x.title),
-            h('span', { class: 'muted small' }, [x.label, when(x.at), x.busy ? t('recent_busy') : ''].filter(Boolean).join(' · '))))))
-          : h('p', { class: 'muted small', name: 'no-recent' }, t('recent_none'))
-      }
-      const folder = h('div', { class: 'folder', name: 'folder' },
-        h('span', { class: 'muted small' }, t('folder_label')),
-        h('span', { class: 'path', name: 'workdir', title: c?.workdir || c?.workdir_planned || '' }, folderText(c)),
-        h('span', { class: 'row' },
-          btn('pick', v.picking ? t('folder_picking') : t('folder_pick'), async (e) => {
-            // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
-            e.target.disabled = true
-            e.target.textContent = t('folder_picking')
-            await runCmd('pickFolder', {}, setErr)
-            lastHeadKey = ''
-            render()
-          }, 'link'),
-          btn('type-path', v.typePath ? t('btn_hide') : t('folder_type'), () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
-          c && !c.workdir_own && btn('own-folder', t('folder_own'), () => runCmd('ownFolder', {}, setErr), 'link')))
-      if (v.picking || v.locked) folder.querySelector('[name=pick]').disabled = true
-      let pathRow = null
-      if (v.typePath) {
-        const path = h('input', { name: 'path', placeholder: t('folder_path_placeholder') })
-        pathRow = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, path),
-          btn('set-path', t('btn_use'), () => runCmd('setFolder', { path: path.value }, setErr)))
-      }
-      const settings = $('#chat-settings') ?? h('details', { id: 'chat-settings', class: 'chat-settings' })
-      settings.replaceChildren(...kids(h('summary', {}, t('chat_settings')),
-        h('div', { class: 'chat-settings-body' }, folder, pathRow,
-          h('p', { class: 'muted small' }, t('folder_note')),
-          c && memoryBox, c && exportBox)))
-      return [title, list, settings, chatError && h('p', { class: 'err small', name: 'chat-error' }, chatError)]
-    })
+  const key = JSON.stringify([v.chatId, c && [c.title, c.workdir, c.workdir_is_home, c.workdir_planned, c.workdir_own], v.recent, v.locked, v.picking, v.typePath, renaming, showRecent, chatError, AHI18n.lang])
+  if (key === lastHeadKey) return renderMemory(c)
+  lastHeadKey = key
+  const setErr = (e) => {
+    chatError = e
+    lastHeadKey = ''
+    render()
   }
+  const box = $('#chat-head')
+  const kept = new Map()
+  for (const e of box.querySelectorAll('input[name]:not([type=checkbox])')) if (e.value) kept.set(e.name, e.value)
+
+  let nameRow
+  if (renaming && c) {
+    const input = h('input', { name: 'chat-title-input', value: c.title, maxlength: '200', 'aria-label': t('chat_rename') })
+    const save = async () => {
+      if (await runCmd('renameChat', { title: input.value }, setErr)) {
+        renaming = false
+        lastHeadKey = ''
+        render()
+      }
+    }
+    input.addEventListener('keydown', (e) => {
+      if (!e.isTrusted) return
+      if (e.key === 'Enter') save()
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        renaming = false
+        lastHeadKey = ''
+        render()
+      }
+    })
+    setTimeout(() => input.focus(), 0)
+    nameRow = h('div', { class: 'row title-edit' }, h('div', {}, input), btn('save-title', t('btn_save'), save, 'primary'),
+      btn('cancel-title', t('btn_cancel'), () => { renaming = false; lastHeadKey = ''; render() }, 'link'))
+  } else if (c) {
+    nameRow = h('div', { class: 'row' }, btn('rename-chat', t('chat_rename'), () => { renaming = true; lastHeadKey = ''; render() }, 'link'))
+  }
+
+  const folder = h('div', { class: 'folder', name: 'folder' },
+    h('h3', {}, t('folder_label')),
+    h('span', { class: 'path', name: 'workdir', title: c?.workdir || c?.workdir_planned || '' }, folderText(c)),
+    h('span', { class: 'row' },
+      btn('pick', v.picking ? t('folder_picking') : t('folder_pick'), async (e) => {
+        // Desactivado hasta que el diálogo se cierre (el ack llega entonces).
+        e.target.disabled = true
+        e.target.textContent = t('folder_picking')
+        await runCmd('pickFolder', {}, setErr)
+        lastHeadKey = ''
+        render()
+      }),
+      btn('type-path', v.typePath ? t('btn_hide') : t('folder_type'), () => runCmd('typePath', { value: !v.typePath }, setErr), 'link'),
+      c && !c.workdir_own && btn('own-folder', t('folder_own'), () => runCmd('ownFolder', {}, setErr), 'link')))
+  if (v.picking || v.locked) folder.querySelector('[name=pick]').disabled = true
+  let pathRow = null
+  if (v.typePath) {
+    const path = h('input', { name: 'path', placeholder: t('folder_path_placeholder'), 'aria-label': t('folder_path_placeholder') })
+    pathRow = h('div', { class: 'row' }, h('div', { style: 'flex:1' }, path),
+      btn('set-path', t('btn_use'), () => runCmd('setFolder', { path: path.value }, setErr)))
+  }
+  const err = chatError && h('p', { class: 'err small', name: 'chat-error' }, chatError)
+  const folderShown = shortFolder(c)
+  chatDetail.replaceChildren(...kids(
+    h('summary', { name: 'chat-control', title: t('chat_settings') },
+      h('span', { class: 'chat-title', name: 'chat-title', title: c?.title ?? '' }, c ? c.title : t('chat_new')),
+      h('span', { class: 'folder-short', name: 'folder-short', title: c?.workdir || c?.workdir_planned || '' }, folderShown),
+      AHIcons.icon('chevron')),
+    h('div', { class: 'chat-settings-body', name: 'chat-detail' }, ...kids(nameRow, folder, pathRow,
+      h('p', { class: 'muted small' }, t('folder_note')),
+      c && memoryBox, c && exportBox, !showRecent && err))))
+  if (err && !showRecent) chatDetail.open = true
+
+  let pop = null
+  if (showRecent) {
+    const others = v.recent.filter((x) => !x.current)
+    pop = h('div', { class: 'pop', name: 'recent-pop' }, h('h3', {}, t('recent_show')), others.length
+      ? h('ul', { class: 'recent', name: 'recent' }, others.map((x) => h('li', { 'data-chat-id': x.id },
+        h('button', { type: 'button', name: 'open-chat', class: 'recent-item', disabled: v.locked, title: v.locked ? t('recent_locked') : t('recent_open'),
+          onclick: trusted(async () => {
+            if (await runCmd('openChat', { chatId: x.id }, setErr)) {
+              showRecent = false
+              lastHeadKey = ''
+              render()
+            }
+          }) },
+        h('span', { class: 'recent-title' }, x.title),
+        h('span', { class: 'muted small' }, [x.label, when(x.at), x.busy ? t('recent_busy') : ''].filter(Boolean).join(' · '))))))
+      : h('p', { class: 'muted small', name: 'no-recent' }, t('recent_none')), err)
+  }
+  const recent = iconBtn('recent-toggle', showRecent ? t('recent_hide') : t('recent_show'), 'list', () => {
+    showRecent = !showRecent
+    if (showRecent) chatDetail.open = false
+    lastHeadKey = ''
+    render()
+  })
+  recent.setAttribute('aria-expanded', String(showRecent))
+  const newChat = iconBtn('new-chat', t('chat_new'), 'plus', () => runCmd('newChat', {}, setErr))
+  if (!c || v.locked) newChat.disabled = true
+  box.replaceChildren(...kids(chatDetail, recent, newChat, pop))
+  for (const e of box.querySelectorAll('input[name]')) if (kept.has(e.name)) e.value = kept.get(e.name)
   renderMemory(c)
 }
 
@@ -857,8 +962,8 @@ function batchCard(run, acts) {
       btn('approve-all', t('batch_approve_all', { n: acts.length }), approveAll, 'primary'),
       btn('review-each', t('batch_review'), () => {
         reviewing.add(run.id)
-        lastChatKey = ''
-        renderChat()
+        lastTurnKey = ''
+        renderTurn()
       })),
     status)
   return card
@@ -910,7 +1015,7 @@ function memoryCard(run) {
     const err = await cmd(name, { runId: run.id })
     if (err) status.textContent = err
   }
-  return h('div', { class: 'card', name: 'memory-proposal' },
+  return h('div', { class: 'card', name: 'memory-proposal', 'data-run-id': run.id },
     h('h2', {}, t('memprop_title')),
     h('p', { class: 'muted small', name: 'proposal-reason' }, run.memory_proposal_reason === 'decisions'
       ? t('memprop_decisions')
@@ -981,7 +1086,8 @@ function approvals(r, waiting) {
 
 function renderChat() {
   const v = view
-  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message], undoVersion])
+  renderTurn()
+  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message, v.active.canCancel], undoVersion, AHI18n.lang])
   if (key === lastChatKey) return
   lastChatKey = key
   const box = $('#chat')
@@ -997,8 +1103,6 @@ function renderChat() {
   }
   box.replaceChildren(...v.runs.map((r) => {
     const isActive = v.active?.runId === r.id
-    const waiting = r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command || a.effect))
-    const unknown = r.actions.filter((a) => a.state === 'indeterminate')
     let end = null
     if (r.final_text) end = h('div', { class: 'bubble final md', name: 'final' }, renderMarkdown(r.final_text))
     // La persona siguió escribiendo en el chat a mano (ADR-0044).
@@ -1011,18 +1115,64 @@ function renderChat() {
       h('div', { class: 'bubble user', name: 'goal' }, r.goal,
         r.attachments?.length ? h('div', { class: 'chips', name: 'goal-attachments' }, r.attachments.map((a) => h('span', { class: 'chip', title: a }, a.split('/').pop()))) : null),
       stepsBlock(r, isActive),
-      isActive && approvals(r, waiting),
       isActive && r.actions.filter((a) => a.state === 'started' && a.effect?.connector?.phase).map(connectingCard),
       isActive && r.actions.filter((a) => a.state === 'started' && a.progress).map(progressLine),
-      isActive && unknown.map((a) => resolveCard(r, a)),
       processesCard(r),
-      isActive && h('p', { class: 'live', name: 'live' }, v.active.message),
+      isActive && liveLine(v.active),
       end,
       r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, t('memory_saved')),
-      r.memory_proposal && memoryCard(r),
       !isActive && undoBlock(r))
   }))
   if (atBottom) scroller.scrollTop = scroller.scrollHeight
+}
+
+// Línea "trabajando" de la tarea en curso, con "Cancelar la tarea" (está
+// también cuando no hay nada pendiente; docs/DESIGN.md, 2.5).
+function liveLine(a) {
+  const cancel = a.canCancel && btn('cancel', t('btn_cancel_task'), async (e) => {
+    e.target.disabled = true
+    const err = await cmd('cancel')
+    if (err) {
+      e.target.disabled = false
+      const box = $('[name=cmd-error]')
+      if (box) box.textContent = err
+      turnHead()
+    }
+  }, 'link')
+  return h('div', { class: 'live', name: 'live-row' }, h('span', { class: 'grow', name: 'live' }, a.message), cancel)
+}
+
+// ---- Cola "te toca" (docs/DESIGN.md, 2.5) ------------------------------------
+// Todo lo que espera una decisión de la persona, en un solo lugar sobre el
+// cuadro de texto: aviso de datos del sitio (#turn-notice), aprobaciones,
+// "¿Se ejecutó?" y memoria propuesta (#approvals), y el envío al chat y
+// seguir en otra conversación (#status, renderStatus).
+
+let lastTurnKey = ''
+function renderTurn() {
+  const v = view
+  const r = v.runs.find((x) => x.id === v.active?.runId)
+  const waiting = r ? r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command || a.effect)) : []
+  const unknown = r ? r.actions.filter((a) => a.state === 'indeterminate') : []
+  const proposals = v.runs.filter((x) => x.memory_proposal)
+  const key = JSON.stringify([r?.id, waiting, unknown, proposals.map((x) => [x.id, x.memory_proposal, x.memory_proposal_reason]), r && reviewing.has(r.id), AHI18n.lang])
+  if (key !== lastTurnKey) {
+    lastTurnKey = key
+    $('#approvals').replaceChildren(...kids(
+      r && approvals(r, waiting),
+      r && unknown.map((a) => resolveCard(r, a)),
+      proposals.map((x) => memoryCard(x))))
+  }
+  turnHead()
+}
+
+// Cabecera de la cola y si se ve: solo con algo que decidir.
+function turnHead() {
+  if (showing !== 'chat') return $('#turn').classList.add('hidden')
+  const n = $('#approvals').children.length + $('#turn-notice').children.length + ($('#status').querySelector('[name=turn-card]') ? 1 : 0)
+  const any = n > 0 || !!$('#status [name=run-error], #status [name=turn-row]') || !!$('#status [name=cmd-error]')?.textContent
+  $('#turn').classList.toggle('hidden', !any)
+  $('[name=turn-head]').textContent = n > 1 ? t('turn_title_n', { n }) : n === 1 ? t('turn_title') : ''
 }
 
 // ---- Procesos en segundo plano (TASK-054) -------------------------------------
@@ -1182,13 +1332,14 @@ const secondsLeft = (at) => String(Math.max(1, Math.ceil((at - Date.now()) / 100
 
 function renderStatus() {
   const a = view.active
-  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canCancel, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.notesRequest, a.canNewConversation, a.switchTo])
+  const key = JSON.stringify(a && [a.runId, a.phase, a.step, a.error, a.canInsert, a.canResume, a.canApproveSend, a.canStop, a.canContinue, a.sendAt, a.pendingChars, a.pending.length, a.newConversation, a.notesRequest, a.canNewConversation, a.switchTo, AHI18n.lang])
   if (key === lastStatusKey) return
   lastStatusKey = key
   const box = $('#status')
   if (!a) return box.replaceChildren()
   const report = (e) => {
     if (e) box.querySelector('[name=cmd-error]').textContent = e
+    turnHead()
   }
   // Un botón que se desactiva mientras su orden está en curso.
   const once = (name, text, c, args, cls) => btn(name, text, async (e) => {
@@ -1207,28 +1358,37 @@ function renderStatus() {
       h('pre', { name: 'pending-text' }, a.pending + (a.pendingChars > a.pending.length ? '\n…' : '')))
     pending.querySelector('summary').addEventListener('click', (e) => e.isTrusted && (pendingOpen = !pending.open))
   }
-  box.replaceChildren(...kids(
-    a.error && h('p', { class: 'err small', name: 'run-error' }, a.error),
-    h('p', { class: 'err small', name: 'cmd-error' }),
+  const primary = kids(
+    a.canApproveSend && once('approve-send', t('btn_send_chat'), 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
+    a.canContinue && once('continue-send', t('btn_continue'), 'continueSend', {}, 'primary'),
+    a.canInsert && btn('insert', t('btn_insert'), async () => report(await cmd('insert')), 'primary'),
+    a.canResume && btn('resume', t('btn_retry'), async () => report(await cmd('resume')), 'primary'))
+  const secondary = kids(
+    a.canStop && once('stop-send', t('btn_stop'), 'stopSend', {}),
+    a.canNewConversation && once('new-conversation', t('btn_new_conv'), 'newConversation', { runId: a.runId }))
+  const buttons = [...primary, ...secondary]
+  // Seguir la tarea en otro chat (TASK-040): abre una pestaña de ese sitio.
+  const sw = a.switchTo?.length > 0 && h('div', { class: 'row', name: 'switch-sites' },
+    h('span', { class: 'muted small' }, a.phase === 'limit' ? t('switch_limit') : t('switch_or')),
+    ...a.switchTo.map((x) => {
+      const b = once('switch-site', t('switch_to', { site: x.label }), 'switchSite', { runId: a.runId, site: x.site })
+      b.dataset.site = x.site
+      return b
+    }))
+  // Solo es "te toca" si hay algo que decidir; un botón secundario suelto
+  // (Detener, Seguir en una conversación nueva) va como fila simple.
+  const decide = pending || primary.length || sw || a.phase === 'countdown' || a.phase === 'send_stopped'
+  const content = kids(
     pending,
     a.phase === 'countdown' && h('p', { class: 'small', name: 'countdown-row' }, ...tn('countdown', { s: h('b', { name: 'countdown' }, secondsLeft(a.sendAt)) })),
     a.phase === 'send_stopped' && h('p', { class: 'small', name: 'stopped' }, t('send_stopped')),
-    h('div', { class: 'row' },
-      a.canApproveSend && once('approve-send', t('btn_send_chat'), 'approveSend', { runId: a.runId, step: a.step }, 'primary'),
-      a.canStop && once('stop-send', t('btn_stop'), 'stopSend', {}),
-      a.canContinue && once('continue-send', t('btn_continue'), 'continueSend', {}, 'primary'),
-      a.canInsert && btn('insert', t('btn_insert'), async () => report(await cmd('insert')), 'primary'),
-      a.canResume && btn('resume', t('btn_retry'), async () => report(await cmd('resume')), 'primary'),
-      a.canNewConversation && once('new-conversation', t('btn_new_conv'), 'newConversation', { runId: a.runId }),
-      a.canCancel && btn('cancel', t('btn_cancel_task'), async () => report(await cmd('cancel')))),
-    // Seguir la tarea en otro chat (TASK-040): abre una pestaña de ese sitio.
-    a.switchTo?.length > 0 && h('div', { class: 'row', name: 'switch-sites' },
-      h('span', { class: 'muted small' }, a.phase === 'limit' ? t('switch_limit') : t('switch_or')),
-      ...a.switchTo.map((x) => {
-        const b = once('switch-site', t('switch_to', { site: x.label }), 'switchSite', { runId: a.runId, site: x.site })
-        b.dataset.site = x.site
-        return b
-      }))))
+    buttons.length > 0 && h('div', { class: 'row' }, ...buttons),
+    sw)
+  box.replaceChildren(...kids(
+    a.error && h('p', { class: 'err small', name: 'run-error' }, a.error),
+    h('p', { class: 'err small', name: 'cmd-error' }),
+    decide ? h('div', { class: 'card', name: 'turn-card' }, ...content) : buttons.length > 0 && h('div', { class: 'row', name: 'turn-row' }, ...buttons)))
+  if (view) turnHead()
 }
 
 // La cuenta regresiva corre en el panel: la vista solo trae la hora de envío.
@@ -1284,9 +1444,14 @@ function renderSend() {
   const key = JSON.stringify([s, confirmingAuto, sendSettingsError])
   if (key === lastSendKey) return
   lastSendKey = key
-  const notice = $('#send-notice')
+  const notice = $('#turn-notice')
   $('#send-settings').classList.toggle('hidden', !s)
-  if (!s) return notice.replaceChildren()
+  if (!s) {
+    setStatusItem('auto-warning', null)
+    setStatusItem('send-rejected', null)
+    notice.replaceChildren()
+    return turnHead()
+  }
   const again = () => {
     lastSendKey = ''
     render()
@@ -1295,17 +1460,19 @@ function renderSend() {
     sendSettingsError = e
     again()
   }
-  // Avisos fuera de los ajustes: se ven siempre.
+  // El aviso de datos espera una decisión: va en la cola "te toca". El
+  // automático y el rechazo del sitio son estados: van en la línea de estado.
   notice.replaceChildren(...kids(
-    s.notice && DATA_SITES.includes(s.notice) && h('div', { class: 'warn', name: 'site-notice', 'data-site': s.notice },
-      ...dataNotice(s.notice).map((line, i) => h('p', {}, i === 0 ? h('b', {}, t('notice_before', { site: s.label }) + ' ') : '', line)),
-      btn('ack-notice', t('notice_ack', { site: s.label }), () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')),
-    s.effective === 'auto' && h('div', { class: 'warn', name: 'auto-warning' },
-      h('p', {}, h('b', {}, t('auto_active') + ' '), riskText(s.label))),
-    s.rejected && h('div', { class: 'warn', name: 'send-rejected' },
-      h('p', {}, t('send_rejected', { reason: s.rejected, mode: MODE_TEXT()[s.mode][0] })),
-      btn('retry-send', t('send_retry'), () => runCmd('retrySend', {}, setErr), 'link'))))
-  $('#send-settings summary').textContent = (s.rejected
+    s.notice && DATA_SITES.includes(s.notice) && h('div', { class: 'card', name: 'site-notice', 'data-site': s.notice },
+      h('h2', {}, t('notice_before', { site: s.label })),
+      ...dataNotice(s.notice).map((line) => h('p', { class: 'small' }, line)),
+      h('div', { class: 'row' }, btn('ack-notice', t('notice_ack', { site: s.label }), () => runCmd('ackNotice', { acknowledged: true }, setErr), 'primary')))))
+  turnHead()
+  setStatusItem('auto-warning', s.effective === 'auto' ? { tone: 'warn', short: t('auto_active'), detail: [h('p', {}, h('b', {}, t('auto_active') + ' '), riskText(s.label))] } : null)
+  setStatusItem('send-rejected', s.rejected ? { tone: 'warn', short: t('status_send_rejected'), detail: [
+    h('p', {}, t('send_rejected', { reason: s.rejected, mode: MODE_TEXT()[s.mode][0] })),
+    h('div', { class: 'row' }, btn('retry-send', t('send_retry'), () => runCmd('retrySend', {}, setErr), 'link'))] } : null)
+  $('[name=send-summary]').textContent = (s.rejected
     ? t('send_summary_rejected', { mode: MODE_TEXT()[s.mode][0] })
     : s.effective === 'manual' ? t('send_summary', { mode: MODE_TEXT()[s.effective][0] })
       : t('send_summary_interval', { mode: MODE_TEXT()[s.effective][0], s: s.interval }))
@@ -1406,7 +1573,6 @@ function renderPermissions() {
   if (key === lastPermKey) return
   lastPermKey = key
   $('#perm-settings').classList.remove('hidden')
-  const notice = $('#perm-notice')
   const again = () => {
     lastPermKey = ''
     render()
@@ -1416,9 +1582,8 @@ function renderPermissions() {
     again()
   }
   // El aviso se ve siempre mientras "Sin preguntar" está activo.
-  notice.replaceChildren(...kids(mode === 'no_ask' && h('div', { class: 'warn', name: 'no-ask-warning' },
-    h('p', {}, h('b', {}, t('noask_active') + ' '), t('noask_active_desc')))))
-  $('#perm-settings summary').textContent = t('perm_summary', { mode: PERM_TEXT()[mode]?.[0] ?? mode })
+  setStatusItem('no-ask-warning', mode === 'no_ask' ? { tone: 'warn', short: t('noask_active'), detail: [h('p', {}, h('b', {}, t('noask_active') + ' '), t('noask_active_desc'))] } : null)
+  $('[name=perm-summary]').textContent = t('perm_summary', { mode: PERM_TEXT()[mode]?.[0] ?? mode })
   const shown = confirmingNoAsk ? 'no_ask' : own
   const choices = [['', [t('perm_default', { mode: PERM_TEXT()[globalMode.mode || 'ask']?.[0] ?? globalMode.mode }), t('perm_default_desc')]], ...Object.entries(PERM_TEXT())]
   const radios = choices.map(([m, [title, desc]]) => {
@@ -1497,6 +1662,8 @@ let attached = [] // [{path, name, kind, size, in_folder, shown}]
 let attachChat = ''
 let attachBusy = false
 const attachBtn = $('[name=attach]')
+attachBtn.append(AHIcons.icon('attach'))
+$('[name=send]').append(AHIcons.icon('send'))
 
 function setAttached(list) {
   attached = list
@@ -1519,12 +1686,13 @@ function renderAttachments() {
     attachError('')
   }
   attachBtn.disabled = attachBusy || sending
-  attachBtn.textContent = attachBusy ? t('attach_picking') : t('attach_btn')
-  attachBtn.title = t('attach_title')
+  const label = attachBusy ? t('attach_picking') : t('attach_btn')
+  attachBtn.setAttribute('aria-label', label)
+  attachBtn.title = label + ' ' + t('attach_title')
   $('#attachments').replaceChildren(...attached.map((a, i) => h('span', { class: 'chip', name: 'attachment', 'data-path': a.path, title: a.path },
     h('span', {}, a.name), h('span', { class: 'muted' }, ` · ${bytes(a.size)}`),
     !a.in_folder && h('span', { class: 'muted', title: t('attach_outside_title') }, ' · ' + t('attach_outside')),
-    h('button', { type: 'button', name: 'remove-attachment', class: 'link', title: t('btn_remove'), onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, '×'))))
+    h('button', { type: 'button', name: 'remove-attachment', title: t('btn_remove'), 'aria-label': t('btn_remove'), onclick: trusted(() => setAttached(attached.filter((_, j) => j !== i))) }, AHIcons.icon('close')))))
 }
 
 async function pickAttachments() {
@@ -1764,9 +1932,7 @@ function versionWarning() {
 function renderVersions() {
   const [key, text] = versionWarning()
   body.dataset.versionWarning = key
-  const notice = $('#version-notice')
-  notice.textContent = text
-  notice.classList.toggle('hidden', !text)
+  setStatusItem('version', text ? { tone: 'bad', short: text, detail: [h('p', {}, text)] } : null)
   const i = hostInfo
   const parts = [t('ver_extension', { v: EXT_VERSION })]
   if (i) {
@@ -1787,7 +1953,7 @@ async function refreshInfo() {
   renderVersions()
 }
 setInterval(refreshInfo, 5 * 60_000)
-$('#help').addEventListener('toggle', () => $('#help').open && refreshInfo())
+
 
 // Diagnóstico de la página para el informe; null si la pestaña no responde.
 function pageDiagnosis() {
@@ -2003,7 +2169,7 @@ async function repairNodeenv() {
   }
   renderNodeenv()
 }
-$('#help').addEventListener('toggle', () => $('#help').open && refreshEnv())
+
 
 
 // Métricas por tarea (TASK-048, ADR-0040): las del chat abierto (o de
@@ -2029,15 +2195,26 @@ function setView(name) {
   $('#composer').classList.toggle('hidden', name !== 'chat')
   $('#view-history').classList.toggle('hidden', name !== 'history')
   $('#view-mcp').classList.toggle('hidden', name !== 'mcp')
-  $('section#chat-head').classList.toggle('hidden', name === 'mcp')
-  $('#chat-import').classList.toggle('hidden', name === 'mcp')
-  for (const t of ['chat', 'history', 'mcp']) $(`[name=tab-${t}]`).classList.toggle('on', name === t)
+  $('#view-settings').classList.toggle('hidden', name !== 'settings')
+  $('#chat-import').classList.toggle('hidden', name !== 'chat')
+  if (name !== 'chat') $('#turn').classList.add('hidden')
+  else if (view) turnHead()
+  for (const x of ['chat', 'history', 'mcp', 'settings']) {
+    const tab = $(`[name=tab-${x}]`)
+    tab.classList.toggle('on', name === x)
+    tab.setAttribute('aria-selected', String(name === x))
+  }
   if (name === 'history') refreshHistory(true)
   if (name === 'mcp') refreshMCP()
+  if (name === 'settings') {
+    refreshInfo()
+    refreshEnv()
+  }
 }
 $('[name=tab-chat]').addEventListener('click', trusted(() => setView('chat')))
 $('[name=tab-history]').addEventListener('click', trusted(() => setView('history')))
 $('[name=tab-mcp]').addEventListener('click', trusted(() => setView('mcp')))
+$('[name=tab-settings]').addEventListener('click', trusted(() => setView('settings')))
 
 async function refreshHistory(force) {
   const id = view?.chatId ?? ''
@@ -2617,8 +2794,8 @@ function renderGlobalSettings() {
       h('div', { class: 'row grow' },
         btn('confirm-default-no-ask', t('btn_accept_risk'), () => set('no_ask'), 'primary'),
         btn('cancel-default-no-ask', t('btn_cancel'), () => { confirmingGlobalNoAsk = false; again() }))),
-    (globalError || globalMode.error) && h('p', { class: 'err small', name: 'global-error' }, globalError || globalMode.error),
-    h('div', { class: 'row' }, btn('import-chat', t('import_chat_btn'), () => { startImport(); setView('chat') }, 'link'))))
+    (globalError || globalMode.error) && h('p', { class: 'err small', name: 'global-error' }, globalError || globalMode.error)))
+  $('#import-box').replaceChildren(h('div', { class: 'row' }, btn('import-chat', t('import_chat_btn'), () => { startImport(); setView('chat') })))
 }
 
 // ---- Dibujo -------------------------------------------------------------------
@@ -2626,10 +2803,9 @@ function renderGlobalSettings() {
 function render() {
   const v = view
   if (!v) return
+  // La página del sitio: nada si está lista; si no, a la línea de estado.
   const [text, cls] = PAGE_TEXT()[v.page.state] ?? [v.page.state, '']
-  const badge = $('#page-badge')
-  badge.textContent = v.page.label && v.page.state === 'ready' ? t('page_ready_site', { site: v.page.label }) : text
-  badge.className = 'badge ' + cls
+  setStatusItem('page-state', v.page.state === 'ready' ? null : { tone: cls === 'bad' ? 'bad' : '', short: text, detail: [h('p', {}, text)] })
   Object.assign(body.dataset, { page: v.page.state, variant: v.page.variant, phase: v.active?.phase ?? 'idle', chatId: v.chatId })
   if (v.active) Object.assign(body.dataset, { runState: v.active.state, runId: v.active.runId })
   else {
@@ -2651,6 +2827,7 @@ function render() {
   renderGlobalSettings()
   if (history.chatId !== v.chatId) refreshHistory()
   else renderHistory()
+  if (showing === 'chat') turnHead()
 }
 
 $('#chat-import').append(importBox)
@@ -2665,13 +2842,17 @@ function applyLanguage() {
   document.documentElement.lang = AHI18n.locale
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n)
   for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder)
+  for (const el of document.querySelectorAll('[data-i18n-label]')) {
+    el.setAttribute('aria-label', t(el.dataset.i18nLabel))
+    el.title = t(el.dataset.i18nLabel)
+  }
   renderHelpStatic()
   rpc('settings.update', { ui_language: AHI18n.lang }).catch(() => {})
 }
 
 AHI18n.onChange(() => {
   applyLanguage()
-  lastHeadKey = lastChatKey = lastStatusKey = lastSendKey = lastPermKey = lastGlobalKey = lastFilesKey = lastRulesKey = lastHistKey = ''
+  lastHeadKey = lastChatKey = lastStatusKey = lastSendKey = lastPermKey = lastGlobalKey = lastFilesKey = lastRulesKey = lastHistKey = lastTurnKey = lastStatusLineKey = ''
   memoryShown = null
   mcpCatalog.open = false
   renderVersions()

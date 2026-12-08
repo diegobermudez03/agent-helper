@@ -264,7 +264,7 @@
     "message": "Services people asked us for that can't be connected from here yet."
   },
   "chat_empty": {
-    "message": "Write below what you want the agent to do: it will work in its own folder, or in the one you give it in \"Chat settings\". The steps and changes will show up here."
+    "message": "Write below what you want the agent to do: it will work in its own folder, or in the one you give it by clicking the chat name at the top. The steps and changes will show up here."
   },
   "chat_empty_conversation": {
     "message": "The chat already has the context of this conversation. Ask below for what you want it to do on your computer."
@@ -845,6 +845,9 @@
   "folder_planned": {
     "message": "{path} (created with the first task)"
   },
+  "folder_short_new": {
+    "message": "New folder"
+  },
   "folder_type": {
     "message": "Type the path"
   },
@@ -957,7 +960,7 @@
     "message": "Import a chat…"
   },
   "import_choose": {
-    "message": "Choose a .zip file exported from Agent Helper (Chat settings → Export this chat)."
+    "message": "Choose a .zip file exported from Agent Helper (chat name at the top → Export this chat)."
   },
   "import_copy_name": {
     "message": "{name} (imported)"
@@ -1415,9 +1418,6 @@
   "page_ready": {
     "message": "Chat ready"
   },
-  "page_ready_site": {
-    "message": "{site} ready"
-  },
   "page_streaming": {
     "message": "The chat is responding"
   },
@@ -1485,7 +1485,7 @@
     "message": "Usual ({mode})"
   },
   "perm_default_desc": {
-    "message": "what you chose in Help for all chats."
+    "message": "what you chose below, under “All chats”."
   },
   "perm_heading": {
     "message": "Permissions"
@@ -1820,6 +1820,18 @@
   "send_summary_rejected": {
     "message": "Sending: Manual for now (you chose {mode})"
   },
+  "settings_data": {
+    "message": "Data"
+  },
+  "settings_env": {
+    "message": "Environment"
+  },
+  "settings_license": {
+    "message": "License"
+  },
+  "settings_license_soon": {
+    "message": "Agent Helper is in testing: no license is needed yet."
+  },
   "size_kb": {
     "message": "{n} KB"
   },
@@ -1835,8 +1847,14 @@
   "status_connecting": {
     "message": "Connecting…"
   },
+  "status_detail": {
+    "message": "Details"
+  },
   "status_doing": {
     "message": "Doing it…"
+  },
+  "status_more": {
+    "message": "+{n}"
   },
   "status_rejecting": {
     "message": "Rejecting…"
@@ -1846,6 +1864,9 @@
   },
   "status_saving": {
     "message": "Saving…"
+  },
+  "status_send_rejected": {
+    "message": "The site rejected the send"
   },
   "step_n": {
     "message": "Step {n}"
@@ -1901,6 +1922,9 @@
   "tab_not_connected": {
     "message": "The chat tab isn't connected."
   },
+  "tab_settings": {
+    "message": "Settings"
+  },
   "tab_waiting": {
     "message": "Waiting for the chat page… If it doesn't show up, reload the chat tab."
   },
@@ -1923,7 +1947,7 @@
     "message": "Allow this command here until the task ends"
   },
   "trust_note": {
-    "message": "“Here” is the folder above. You can remove permissions in Permissions."
+    "message": "“Here” is the folder above. You can remove permissions in Settings → Permissions."
   },
   "trust_prefix_chat": {
     "message": "Always allow “{prefix} …” here in this chat"
@@ -1942,6 +1966,12 @@
   },
   "trust_why_sudo": {
     "message": "it asks for administrator permissions"
+  },
+  "turn_title": {
+    "message": "Your turn"
+  },
+  "turn_title_n": {
+    "message": "Your turn · {n}"
   },
   "undo_blocked_nothing": {
     "message": "There's nothing left to undo: the files are already as they were before the task."

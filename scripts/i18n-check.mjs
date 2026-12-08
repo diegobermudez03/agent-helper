@@ -5,7 +5,7 @@
 //    parámetros ({nombre}). Las formas plurales (clave_one, clave_other,
 //    clave_many…) pueden variar por idioma, pero todas tienen _other.
 // 2. Ninguna clave sobra y ninguna que use el código falta: se buscan t('…'),
-//    tn('…'), data-i18n="…", data-i18n-placeholder="…" y __MSG_…__.
+//    tn('…'), data-i18n="…", data-i18n-placeholder="…", data-i18n-label="…" y __MSG_…__.
 // 3. No queda texto visible en español escrito en el código (búsqueda
 //    heurística en los literales y en el HTML). Una línea con el comentario
 //    `i18n-ok` queda fuera (p. ej. los nombres de los idiomas).
@@ -88,7 +88,7 @@ const walk = (dir) => {
 }
 walk(EXT)
 const used = new Set()
-const KEY_RES = [/\btn?\(\s*'([A-Za-z0-9_]+)'/g, /data-i18n(?:-placeholder)?="([A-Za-z0-9_]+)"/g, /__MSG_([A-Za-z0-9_]+)__/g]
+const KEY_RES = [/\btn?\(\s*'([A-Za-z0-9_]+)'/g, /data-i18n(?:-placeholder|-label)?="([A-Za-z0-9_]+)"/g, /__MSG_([A-Za-z0-9_]+)__/g]
 for (const f of files) {
   const src = readFileSync(f, 'utf8')
   for (const re of KEY_RES) for (const m of src.matchAll(re)) used.add(m[1])

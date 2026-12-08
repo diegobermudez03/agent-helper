@@ -18,10 +18,11 @@ function createIndicator() {
   const style = document.createElement('style')
   style.textContent = `
 :host{all:initial}
-.pill{display:flex;gap:8px;align-items:center;font:12px/1.35 system-ui,-apple-system,sans-serif;padding:6px 10px;border-radius:99px;
+.pill{display:flex;gap:8px;align-items:center;font:12px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:6px 10px;border-radius:99px;
   background:var(--bg);color:var(--fg);border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.12);cursor:default}
-:host{--bg:#fff;--fg:#1d1d1f;--line:#d6d6db;--dot:#8a8a92;--act:#0b6bcb;--bad:#b42318}
-@media (prefers-color-scheme: dark){:host{--bg:#1f1f23;--fg:#ececf1;--line:#3a3a42;--dot:#7a7a82;--act:#5aa2ff;--bad:#ff7b72}}
+/* Mismos colores que el panel (docs/DESIGN.md, 3.2 y 9). */
+:host{--bg:#ffffff;--fg:#1c1b19;--line:#e2e1dd;--dot:#5c5a54;--act:#0f6b66;--bad:#b42318}
+@media (prefers-color-scheme: dark){:host{--bg:#1a1a19;--fg:#ecebe7;--line:#353430;--dot:#a9a7a0;--act:#5cc4b8;--bad:#ff8a80}}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dot);flex:none}
 .pill[data-tone=act] .dot{background:var(--act)}.pill[data-tone=bad] .dot{background:var(--bad)}
 b{font-weight:600}.text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
