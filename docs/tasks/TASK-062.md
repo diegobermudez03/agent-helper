@@ -1,6 +1,6 @@
 # TASK-062: Panel: estructura alrededor de la conversación y sistema visual
 
-- Estado: En curso (esperando la revisión de `docs/DESIGN.md` por Juan Diego)
+- Estado: En curso
 - Fase: F3-X
 - Depende de: TASK-072
 - Modelo sugerido: Opus, esfuerzo alto
@@ -25,7 +25,7 @@ Que el panel se lea como un chat con un asistente y no como un formulario con un
 
 ## Criterios de aceptación
 
-- [ ] `docs/DESIGN.md` escrito y revisado por Juan Diego antes de implementar.
+- [x] `docs/DESIGN.md` escrito y revisado por Juan Diego antes de implementar.
 - [ ] Con una tarjeta de aprobación abierta en un panel de 400 × 900, la conversación y la tarjeta ocupan al menos el 65 % de la altura (medido en la prueba E2E).
 - [ ] Capturas con `E2E_SHOTS` de todos los estados en claro y oscuro, revisadas una por una contra `DESIGN.md`.
 - [ ] Ningún texto por debajo de 12 px; ningún valor de color, radio o tamaño fuera de las variables de `DESIGN.md` (comprobación con un script sobre `panel.css`).
@@ -34,6 +34,7 @@ Que el panel se lea como un chat con un asistente y no como un formulario con un
 ## Evidencia
 
 - 2026-12-08: `docs/DESIGN.md` escrito (borrador). Contrastes de la paleta medidos con la fórmula de WCAG 2.1 en los dos temas: todos los pares de texto ≥ 4,5:1 y los bordes de controles ≥ 3:1 (tabla en la sección 3.2). Tres puntos marcados **[Revisar]**: quitar el nombre del producto de la cabecera, fuente del sistema frente a una incluida, y el acento verde petróleo. Implementación sin empezar hasta la revisión.
+- 2026-12-08: Juan Diego aprueba `DESIGN.md` con los tres puntos tal como se proponían.
 
 ## Notas
 

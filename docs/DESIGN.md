@@ -2,7 +2,7 @@
 
 Reglas de la interfaz de Agent Helper: el panel lateral (`extension/agent-helper/sidepanel/`) y el indicador de la página (`content/indicator.js`). Lee esto antes de tocar cualquiera de los dos. Escrito en TASK-062 a partir de la auditoría del 2026-12-05 ("Auditoría de la interfaz").
 
-Estado: **borrador para revisión de Juan Diego**. Los puntos marcados con **[Revisar]** son decisiones que conviene confirmar antes de implementar.
+Estado: **aprobado por Juan Diego el 2026-12-08**, con los tres puntos que estaban por revisar tal como se proponían (nombre fuera de la cabecera, fuente del sistema, acento verde petróleo).
 
 ## 1. Para quién y para qué
 
@@ -53,7 +53,7 @@ Presupuesto de alto a 400 × 900: cabecera, vistas y línea de estado suman 104 
 - A la derecha, dos botones de icono: "Chats recientes" (abre la lista en el mismo lugar que el detalle) y "Chat nuevo".
 - El estado de la página del sitio (hoy, la insignia `#page-badge`) deja de ser una insignia: si la página está lista no se dice nada; si no, pasa a la línea de estado (2.4).
 
-**[Revisar]** El nombre del producto ya no aparece en la cabecera: Chrome lo muestra en la barra del panel lateral. Así la cabecera cabe en una línea.
+El nombre del producto ya no aparece en la cabecera: Chrome lo muestra en la barra del panel lateral. Así la cabecera cabe en una línea.
 
 ### 2.3 Vistas
 
@@ -133,7 +133,7 @@ Familia: la del sistema (`system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 
 Motivo: el panel vive dentro de Chrome, junto a la interfaz del sistema; la fuente del sistema se lee bien en los cuatro idiomas a 12–14 px, no pesa nada y no exige incluir un archivo de fuente con su licencia (TASK-083). La identidad sale del color, el espaciado y el texto, no de la familia.
 
-**[Revisar]** La alternativa es incluir una fuente propia (por ejemplo Inter o IBM Plex Sans, licencia OFL, ~100 KB por peso). Da más identidad, pero añade un aviso de terceros y peso a la extensión. Recomendación: sistema.
+La alternativa es incluir una fuente propia (por ejemplo Inter o IBM Plex Sans, licencia OFL, ~100 KB por peso). Da más identidad, pero añade un aviso de terceros y peso a la extensión. Recomendación: sistema.
 
 Escala (cuatro tamaños, dos pesos):
 
@@ -191,7 +191,7 @@ Reglas:
 - Ningún significado solo por color: cada punto de estado lleva texto, cada diff lleva `+`/`−`.
 - Tema claro u oscuro según el sistema (`prefers-color-scheme`); `data-theme=light` en `<html>` fuerza el claro (lo usa la vista previa).
 
-**[Revisar]** El acento verde petróleo sustituye al azul genérico (`#0b6bcb`). El verde de "hecho" (`--ok`) se distingue por tono y porque siempre va con texto. Si prefieres otro tono, solo cambian `--accent`, `--on-accent` y `--accent-soft` (y vuelvo a medir los contrastes).
+El acento verde petróleo sustituye al azul genérico (`#0b6bcb`). El verde de "hecho" (`--ok`) se distingue por tono y porque siempre va con texto. Si prefieres otro tono, solo cambian `--accent`, `--on-accent` y `--accent-soft` (y vuelvo a medir los contrastes).
 
 ### 3.3 Espaciado
 
