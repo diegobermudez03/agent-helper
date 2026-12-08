@@ -16,11 +16,11 @@ function createIndicator() {
   host.style.cssText = 'position:fixed;right:16px;top:64px;z-index:2147483647;max-width:min(320px,calc(100vw - 32px));pointer-events:auto'
   const root = host.attachShadow({ mode: 'open' })
   const style = document.createElement('style')
+  // Mismos colores que el panel (docs/DESIGN.md, 3.2 y 9).
   style.textContent = `
 :host{all:initial}
 .pill{display:flex;gap:8px;align-items:center;font:12px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:6px 10px;border-radius:99px;
   background:var(--bg);color:var(--fg);border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.12);cursor:default}
-/* Mismos colores que el panel (docs/DESIGN.md, 3.2 y 9). */
 :host{--bg:#ffffff;--fg:#1c1b19;--line:#e2e1dd;--dot:#5c5a54;--act:#0f6b66;--bad:#b42318}
 @media (prefers-color-scheme: dark){:host{--bg:#1a1a19;--fg:#ecebe7;--line:#353430;--dot:#a9a7a0;--act:#5cc4b8;--bad:#ff8a80}}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dot);flex:none}

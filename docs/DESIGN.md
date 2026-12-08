@@ -76,7 +76,7 @@ Cada sección es un bloque con título (no un `<details>` dentro de otro). La vi
 Una sola línea entre las vistas y la conversación, con un punto de color, un texto de menos de ~8 palabras y "Ver detalle". Sustituye a `#send-notice`, `#perm-notice`, `#offline`, `#version-notice` y a la insignia de la página.
 
 - Si hay varios estados, se muestra el de mayor prioridad y "+N": sin conexión con el motor > versión desfasada > el sitio rechazó el envío > Sin preguntar activo > envío automático activo > la página no está lista.
-- "Ver detalle" abre el texto completo debajo de la línea (o la sección de Ajustes que corresponda, si el detalle es un ajuste). El texto completo de un aviso de riesgo sigue siendo el de hoy hasta TASK-063.
+- "Ver detalle" abre el texto completo debajo de la línea (o la sección de Ajustes que corresponda, si el detalle es un ajuste). Los textos siguen la sección 10.
 - El color del punto: aviso (`--warn`) para riesgo (automático, Sin preguntar, rechazo), error (`--bad`) para sin conexión, neutro (`--muted`) para información (página cargando).
 
 ### 2.5 Cola "te toca"
@@ -259,7 +259,7 @@ La interfaz va en inglés, español, portugués de Brasil y francés (ADR-0048).
 - Lo que sí se corta con puntos suspensivos, con el texto entero en `title`: el nombre del chat, la carpeta abreviada, la línea de estado y los nombres de archivos en fichas.
 - Las pestañas caben en una línea a 360 px en los cuatro idiomas (en francés: "Chat", "Historique", "Connecteurs", "Paramètres"). Si no, se desplazan en horizontal, nunca pasan a dos líneas.
 - Las capturas se revisan en español y en francés.
-- Un aviso visible no pasa de 30 palabras; lo demás va detrás de "Ver detalle".
+- Un aviso visible no pasa de 30 palabras; lo demás va detrás de "Ver detalle" (sección 10).
 
 ## 6. Accesibilidad y comprobaciones
 
@@ -294,3 +294,40 @@ La interfaz va en inglés, español, portugués de Brasil y francés (ADR-0048).
 ## 9. El indicador de la página
 
 `content/indicator.js` es una píldora en la página del sitio, sin botones. Usa los mismos colores (`--bg`, `--fg`, `--line`, `--accent`, `--bad`), `--text-s` y `--radius-pill`, copiados en su `:host` porque vive en otro documento; si cambian aquí, cambian ahí.
+
+## 10. Textos y vocabulario
+
+Escrito en TASK-063. Vale para el panel, el indicador de la página, la página de vuelta de los conectores, el instalador, `LEEME.txt` y los mensajes del motor que llegan a una persona. Los textos que ve la IA (protocolo) no entran aquí.
+
+### 10.1 Una palabra por cosa
+
+| Cosa | es | en | pt_BR | fr | Palabras descartadas |
+|---|---|---|---|---|---|
+| Quien responde en la pestaña y propone las acciones (ChatGPT, Gemini, DeepSeek) | la IA | the AI | a IA | l'IA | agente, asistente, modelo; "el chat" como actor ("el chat está respondiendo") |
+| Quien hace las acciones en el equipo y escribe los mensajes | Agent Helper | Agent Helper | Agent Helper | Agent Helper | la extensión, el motor, primera persona ("no pude", "no reconozco") |
+| La parte instalada en el equipo, cuando hay que distinguirla | el programa de Agent Helper | the Agent Helper program | o programa do Agent Helper | le programme Agent Helper | el motor, el host |
+| La página de ChatGPT, Gemini o DeepSeek | el sitio (o su nombre) | the site | o site | le site | el chat ("inicia sesión en el chat", "el cuadro del chat") |
+| La unidad del panel: nombre, carpeta, memoria, historial | chat | chat | chat | chat | proyecto |
+| Una conversación del sitio (un chat puede tener varias) | conversación | conversation | conversa | conversation | — |
+| Lo que la persona pide en un mensaje y todo hasta la respuesta final | tarea | task | tarefa | tâche | ciclo, ejecución |
+| Una vuelta: un mensaje a la IA y su respuesta | paso | step | passo | étape | procesamiento, turno |
+| Lo que Agent Helper escribe en el sitio para la IA | mensaje | message | mensagem | message | prompt |
+| Algo que la IA pide hacer en el equipo (cambiar un archivo, un comando, un conector) | acción | action | ação | action | herramienta, llamada |
+| Lo que ofrece un conector y la IA usa | función | function | função | fonction | herramienta (salvo en el formulario técnico del conector) |
+| Un servicio o programa que se conecta para que la IA lo use | conector | connector | conector | connecteur | servidor MCP (solo en el detalle y el formulario a mano) |
+| Donde trabaja la IA | la carpeta del chat | the chat folder | a pasta do chat | le dossier du chat | directorio, raíz |
+| El ordenador de la persona | tu equipo | your computer | seu computador | votre ordinateur | máquina |
+
+"Extensión", "motor" y "protocolo" solo aparecen donde la persona los ve con ese nombre: Ajustes → Ayuda → Versiones y las instrucciones de `chrome://extensions`.
+
+### 10.2 Reglas
+
+- **Avisos**: una frase con el efecto y, si la hay, la acción; como mucho 30 palabras visibles en los cuatro idiomas. El resto va detrás de "Ver detalle" (`moreDetail` en `panel.js`, claves `<clave>_detail`). El contenido legal del aviso de datos y de los modos con riesgo no se recorta: se reordena (primero qué pasa y cómo evitarlo; en el detalle, qué hace la empresa con los datos y cómo apagarlo).
+- **Botones**: dicen lo que pasa al pulsarlos y sobre qué: "Enviar a ChatGPT", "Crear notes.txt", "Ejecutar el comando", "Borrar viejo.txt", "Activar el envío automático". Nunca "Aceptar", "OK" ni "Aprobar" a secas.
+- **Errores**: qué pasó, por qué si se sabe, y el siguiente paso ("Recarga el panel", "reinicia Chrome"). Sin primera persona ("No se pudo…", no "No pude…") y sin códigos internos como texto principal.
+- **Modos**: el nombre en negrita, debajo una línea con el efecto y, si tiene riesgo, una línea con borde de aviso. Sin la frase larga tras dos puntos.
+- **Estilo**: frases cortas; sin signos de exclamación; sin mayúsculas de énfasis; títulos sin punto final; un número va con su comparación cuando la hay ("las últimas 20 de 45").
+
+### 10.3 Comprobación
+
+`node scripts/i18n-check.mjs` falla si un texto pasa de 30 palabras (salvo las claves `_detail` y el detalle legal de cada sitio, `data_<sitio>_use|off`) o usa una palabra descartada de 10.1 (salvo `ver_*`, `indicator_title`, `paid_label` y los ejemplos de configuración).

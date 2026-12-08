@@ -11,6 +11,10 @@
 //    `i18n-ok` queda fuera (p. ej. los nombres de los idiomas).
 // 4. El catálogo del motor (engine/internal/i18n/catalog.json) tiene las
 //    mismas claves y parámetros en los cuatro idiomas.
+// 5. Ningún texto pasa de 30 palabras (TASK-063, DESIGN.md 5), salvo los que
+//    solo se ven detrás de "Ver detalle" (DETAIL_ONLY).
+// 6. Ningún texto usa una palabra descartada del vocabulario de DESIGN.md
+//    (sección 10), salvo las claves de VOCAB_OK.
 //
 // Uso: node scripts/i18n-check.mjs   (sale con 1 si encuentra algo)
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -181,6 +185,39 @@ for (const f of files) {
       const attrs = [...l.matchAll(/(?:placeholder|title|aria-label)="([^"]*)"/g)].map((m) => m[1])
       for (const s of [text, ...attrs]) if (looksVisible(s)) fail(`${rel}:${idx + 1}: texto sin catálogo: ${JSON.stringify(s.trim().slice(0, 80))}`)
     })
+  }
+}
+
+// ---- 5. Textos cortos ---------------------------------------------------------
+// Las claves que solo se leen al desplegar "Ver detalle" pueden ser largas.
+const DETAIL_ONLY = /_detail$|^data_(chatgpt|gemini|deepseek)_(use|off)$/
+const MAX_WORDS = 30
+for (const l of LANGS) {
+  for (const [k, v] of Object.entries(cats[l])) {
+    if (DETAIL_ONLY.test(k)) continue
+    const words = v.split(/\s+/).filter((w) => /[\p{L}\p{N}{]/u.test(w)).length
+    if (words > MAX_WORDS) fail(`${l}: ${k} tiene ${words} palabras (máximo ${MAX_WORDS}; lo demás va en ${k}_detail)`)
+  }
+}
+
+// ---- 6. Vocabulario (DESIGN.md, sección 10) ------------------------------------
+// Quien propone y decide es "la IA"; quien actúa en el equipo, "Agent Helper"
+// (nunca en primera persona); la página de ChatGPT o Gemini, "el sitio".
+// "Extensión" y "motor" solo donde la persona los ve en Chrome o en Versiones.
+const DISCARDED = {
+  es: [/\bagentes?\b/i, /\bmotor\b/i, /extensión/i, /\bprotocolo\b/i, /procesamiento/i, /\b(pude|puedo|reconozco|guardé|preparo|abrí)\b/i, /herramienta/i, /\b(cuadro|respuesta|página|pestaña) del chat\b/i, /\bel chat (está|mostró|rechaz|dice|avisó|no deja|no acepta|no está)/i, /otro chat:/i],
+  en: [/\bagents?\b/i, /\bengine\b/i, /extension/i, /\bprotocol\b/i, /processing/i, /\bI(\b|')/, /\btools?\b/i, /\bchat(\u2019s|'s) (text box|reply|page|tab)/i, /\bthe chat (is|showed|rejected|says|said|does not|is not)/i],
+  pt_BR: [/\bagentes?\b/i, /\bmotor\b/i, /extensão/i, /\bprotocolo\b/i, /processamento/i, /\b(consegui|reconheço|salvei)\b/i, /ferramenta/i, /\b(caixa|resposta|página|aba) do chat\b/i, /\bo chat (está|mostrou|rejeit|diz|avisou|não deixa|não aceita)/i],
+  fr: [/\bagents?\b/i, /\bmoteur\b/i, /extension/i, /\bprotocole\b/i, /traitement/i, /\bj(e\b|’|')/i, /\boutils?\b/i, /\b(zone de texte|réponse|page|onglet) du chat\b/i, /\ble chat (est|a affiché|a refusé|indique|n’accepte)/i],
+}
+// Versiones e instrucciones de Chrome nombran las piezas por su nombre.
+// paid_label es la persona quien habla ("Uso un plan de pago").
+const VOCAB_OK = /^(ver_|indicator_title$|mcp_args_ph$|mcp_paste_placeholder$|ext_name$|paid_label$)/
+for (const l of LANGS) {
+  for (const [k, v] of Object.entries(cats[l])) {
+    if (VOCAB_OK.test(k)) continue
+    const text = v.replace(/Agent Helper/g, '').replace(/\{\w+\}/g, '')
+    for (const re of DISCARDED[l]) if (re.test(text)) fail(`${l}: ${k} usa una palabra descartada (${re.source}): ${JSON.stringify(v.slice(0, 80))}`)
   }
 }
 
