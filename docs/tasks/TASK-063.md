@@ -1,6 +1,6 @@
 # TASK-063: Texto de la interfaz
 
-- Estado: Pendiente
+- Estado: Hecha en código (revisión de los textos con riesgo: Juan Diego)
 - Fase: F3-X
 - Depende de: TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
@@ -21,12 +21,26 @@ Que cada texto del panel se lea de un vistazo y diga qué hacer. Hoy los avisos 
 
 ## Criterios de aceptación
 
-- [ ] Tabla de vocabulario en `DESIGN.md` y ninguna cadena del panel que la contradiga (búsqueda por las palabras descartadas).
-- [ ] Ningún aviso visible sin desplegar pasa de 30 palabras, en ninguno de los cuatro idiomas.
+- [x] Tabla de vocabulario en `DESIGN.md` y ninguna cadena del panel que la contradiga (búsqueda por las palabras descartadas).
+- [x] Ningún aviso visible sin desplegar pasa de 30 palabras, en ninguno de los cuatro idiomas.
 - [ ] Juan Diego revisa los textos con riesgo (datos, automático, sin preguntar) antes de cerrar: el sentido no puede cambiar.
-- [ ] Batería E2E en verde (las pruebas que buscan textos se actualizan).
+- [x] Batería E2E en verde (las pruebas que buscan textos se actualizan).
 
 ## Evidencia
+
+2026-12-08, extensión 0.37.0.
+
+- Vocabulario en `docs/DESIGN.md`, sección 10 (una palabra por cosa en los cuatro idiomas, reglas de avisos, botones, errores, modos y estilo). `node scripts/i18n-check.mjs` comprueba ahora dos reglas nuevas: ningún texto pasa de 30 palabras salvo las claves `_detail` y el detalle legal de cada sitio (`data_<sitio>_use|off`), y ninguno usa una palabra descartada ("agente", "motor", "extensión" fuera de Versiones, primera persona, "el chat" como página del sitio, "herramienta"…). Resultado: `i18n: 708 claves en 4 idiomas, 10 del motor; sin problemas`. Antes había 12 textos de más de 30 palabras en español y 18 en francés.
+- Avisos con detalle plegado (`moreDetail` en `panel.js`): aviso de datos (27 palabras visibles: qué recibe la empresa y en qué carpetas no usarlo; detrás, qué incluye, qué hace la empresa y cómo apagarlo), envío automático, Sin preguntar, contenido externo (tarjeta y regla), conectores y ayuda.
+- Botones con verbo: "Enviar a ChatGPT", "Crear notes.txt" / "Cambiar notes.txt" / "Cambiar los 2 archivos", "Ejecutar el comando", "Borrar viejo.txt", "Mover …", "Enviar la petición", "Usar el conector", "Leer del conector", "Aprobar las 4 acciones", "Activar el envío automático", "Activar Sin preguntar", "Reanudar el envío", "Usar esta carpeta", "Deshacer los cambios", "Importar el chat".
+- Errores sin primera persona ("No se pudo…") y con siguiente paso donde había uno ("Recarga el panel", "reinicia Chrome o vuelve a instalarlo").
+- Modos de envío y de permisos en tres líneas: nombre, efecto y, en Automático y Sin preguntar, una línea de riesgo con borde de aviso. El plan de pago ya no empieza con dos puntos.
+- `kit/LEEME.txt` con el vocabulario y la estructura de Ajustes. El catálogo del motor (página de vuelta de OAuth) ya lo cumplía.
+- Se arregló un fallo previo de `i18n-check.mjs`: un comentario en español dentro del CSS de `content/indicator.js`.
+- `node scripts/css-check.mjs`: en verde (clases nuevas `.desc`, `.desc.risk` y `details.more` solo con variables).
+- E2E: la batería completa con `E2E_SHOTS` dio 5 fallos, todos por textos que buscaban las pruebas (estado vacío, regla de contenido externo, aviso del automático con el nombre del sitio, recuperación). Corregidos, y corregido también el aviso del automático ("sus términos" era ambiguo: ahora "los términos de uso de {site}"). `E2E_ONLY=hybrid|injection|sites|recover|permissions|modes|batch|effects|commands`: todos en verde. Segunda batería completa (`caffeinate -i node scripts/extension-e2e.mjs`): `extension e2e: passed`, 1302 comprobaciones y 0 fallos.
+- Capturas revisadas: aviso de datos, paso con cuatro acciones, guarda de contenido externo, Envío y Datos en francés.
+- Revisión de los textos con riesgo: `docs/validacion/textos-riesgo-TASK-063.md` (antes y después). **Pendiente de Juan Diego**: si algún texto cambia de sentido, se corrige en los cuatro idiomas.
 
 ## Notas
 
