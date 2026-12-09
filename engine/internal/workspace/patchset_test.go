@@ -196,12 +196,7 @@ func TestPatchSetRollsBackOnWriteFailure(t *testing.T) {
 	}
 	actx := f.act("apply_patch", "")
 	ref, _ := tools.ActionFrom(actx)
-	locked := filepath.Join(f.undo, "run1", PartActionID(ref.ActionID, 2), "locked")
-	write(t, filepath.Join(locked, "x"), "x")
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	blockSlot(t, filepath.Join(f.undo, "run1", PartActionID(ref.ActionID, 2)))
 	_, err = f.w.ApplyPatch(actx, p)
 	if err == nil || !strings.Contains(err.Error(), "changed none of its files") {
 		t.Fatalf("aplicar: %v", err)

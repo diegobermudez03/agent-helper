@@ -37,3 +37,6 @@ desktop/frontend/dist/
 feedback.txt
 chat_gpt_*.txt
 *_trial.txt
+
+# Espacio de trabajo de Go (generado)
+go.work.sum

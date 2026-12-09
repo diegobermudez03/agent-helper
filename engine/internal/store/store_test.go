@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,9 @@ import (
 
 func openTest(t *testing.T) (*Store, string) {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "a b?#%.db") // caracteres que la URI debe escapar
+	// Caracteres que la URI debe escapar. "?" no se puede usar: Windows no
+	// lo admite en un nombre de archivo (TASK-043).
+	file := filepath.Join(t.TempDir(), "a b#%.db")
 	s, err := Open(context.Background(), file, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -37,9 +40,13 @@ func TestMigrations(t *testing.T) {
 	if err != nil || v != len(mustMigrations(t)) {
 		t.Fatalf("version = %d, %v", v, err)
 	}
-	info, err := os.Stat(file)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("perm = %v, %v", info.Mode().Perm(), err)
+	// Windows no tiene bits de permiso: la base la protege la lista de
+	// control de acceso de la carpeta de datos (ADR-0052).
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(file)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("perm = %v, %v", info.Mode().Perm(), err)
+		}
 	}
 	c := seed(t, s)
 	s.Close()

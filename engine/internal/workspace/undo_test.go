@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -183,7 +184,8 @@ func TestUndoAllKinds(t *testing.T) {
 	if link, err := os.Readlink(filepath.Join(f.proj, "d", "link")); err != nil || link != "x.txt" {
 		t.Fatalf("link = %q %v", link, err)
 	}
-	if info, _ := os.Stat(filepath.Join(f.proj, "c.txt")); info.Mode().Perm() != 0o600 {
+	// Windows no tiene bits de permiso (ADR-0052).
+	if info, _ := os.Stat(filepath.Join(f.proj, "c.txt")); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("perm %v", info.Mode().Perm())
 	}
 	f.gone("nueva")

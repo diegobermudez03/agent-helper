@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
@@ -184,7 +184,8 @@ func (w *Workspace) survey(ctx context.Context, t target) (Tree, error) {
 			}
 			fmt.Fprintf(h, "%s\x00", link)
 			if rel == "" {
-				tr.Link = link
+				// El panel y la IA ven barras normales en cualquier sistema.
+				tr.Link = filepath.ToSlash(link)
 			}
 		}
 		if rel == "" {
@@ -479,7 +480,7 @@ func (w *Workspace) Move(ctx context.Context, p *MovePlan) (tools.Output, error)
 		}
 	}
 	if err := r.r.Rename(osPath(from.rel), osPath(to)); err != nil {
-		if errors.Is(err, syscall.EXDEV) {
+		if crossDevice(err) {
 			return tools.Output{}, errf(KindIO, p.From, "cannot be moved to another disk with move_path; use run_command (mv) instead")
 		}
 		return tools.Output{}, ioErr(p.From, err)

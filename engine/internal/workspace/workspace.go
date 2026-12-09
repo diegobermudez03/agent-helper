@@ -405,6 +405,12 @@ func (w *Workspace) resolve(r *root, rel string) (target, error) {
 			return target{}, ioErr(shown, err)
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
+			// Un componente intermedio que no es carpeta da el mismo error en
+			// todos los sistemas: Unix responde ENOTDIR y Windows "no existe"
+			// (TASK-043).
+			if len(pending) > 0 && !info.IsDir() {
+				return target{}, errf(KindNotDir, w.display(r, cand), "is not a directory")
+			}
 			resolved = append(resolved, part)
 			continue
 		}

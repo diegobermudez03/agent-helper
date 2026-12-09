@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -97,7 +98,8 @@ func TestProposeThenApply(t *testing.T) {
 	if v != Version([]byte(want)) || v != p.NewVersion {
 		t.Fatalf("versión = %s", v)
 	}
-	if info, _ := os.Stat(file); info.Mode().Perm() != 0o755 {
+	// Windows no tiene bits de permiso (ADR-0052).
+	if info, _ := os.Stat(file); runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Errorf("permisos = %v, se deben conservar", info.Mode().Perm())
 	}
 	noTempFiles(t, proj)
@@ -396,7 +398,7 @@ func TestPatchSecurity(t *testing.T) {
 		{"carpeta", PatchArgs{Path: "src", BaseVersion: "x", Edits: anyEdit}, KindIsDir},
 		{"raíz", PatchArgs{Path: ".", BaseVersion: "new", Content: &c}, KindIsDir},
 		{"binario", PatchArgs{Path: "bin.dat", BaseVersion: Version([]byte("a\x00b")), Edits: []Edit{{OldText: "a", NewText: "b"}}}, KindBinary},
-		{"bajo un archivo", PatchArgs{Path: "main.go/x.txt", BaseVersion: "new", Content: &c}, KindIO},
+		{"bajo un archivo", PatchArgs{Path: "main.go/x.txt", BaseVersion: "new", Content: &c}, KindNotDir},
 		{"inexistente sin new", PatchArgs{Path: "nope.txt", BaseVersion: "abc", Edits: anyEdit}, KindNotFound},
 		{"new con edits", PatchArgs{Path: "n.txt", BaseVersion: "new", Edits: anyEdit}, KindInvalid},
 		{"content sin new", PatchArgs{Path: "main.go", BaseVersion: "abc", Content: &c}, KindInvalid},
