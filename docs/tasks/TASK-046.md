@@ -38,6 +38,7 @@ Que una persona con Windows x86-64 instale, actualice y desinstale el motor con 
 - `powershell -ExecutionPolicy Bypass -File scripts\build-windows-setup.ps1` deja `dist\agent-helper-windows-amd64.exe` (fuentes en `installer/windows/agent-helper.iss`).
 - `node scripts/setup-e2e.mjs` en verde: instala en silencio en una carpeta temporal con una carpeta de datos falsa, comprueba binarios, manifiesto, registro y versión, que el motor y el puente arrancan y que lo instalado no lleva marca de descarga; actualiza con el motor en marcha (el instalador lo cierra antes de reemplazar el `.exe`); desinstala conservando los datos; reinstala y desinstala con `/DELETEDATA=1` borrándolos.
 - `AGENTD_TEST_REAL_TRASH=1 go test -count=1 -run RealTrash ./internal/trash/` en verde (y se limpió lo que dejó en la Papelera).
+- El motor del instalador se compila con `-trimpath`: el `.exe` no lleva rutas del equipo de compilación (comprobado buscando la carpeta personal dentro del binario).
 
 Decisiones del instalador:
 
