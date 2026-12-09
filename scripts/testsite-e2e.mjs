@@ -8,18 +8,18 @@
 // trozos con el bloque ```json del contrato, y que /x/ no tenga nada que un
 // adaptador pueda reconocer.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chromeBin, testBase } from './e2e-platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const chromeBin = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 18000 + Math.floor(Math.random() * 1000)
 const base = `http://127.0.0.1:${port}`
-const profile = mkdtempSync('/tmp/tsite')
+const profile = testBase('tsite')
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
-const chrome = spawn(chromeBin, [
+const chrome = spawn(chromeBin(), [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--remote-debugging-pipe', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })

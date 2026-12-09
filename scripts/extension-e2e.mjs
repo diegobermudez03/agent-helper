@@ -111,48 +111,58 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync, appendFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync, copyFileSync, appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  buildFakeTool, chromeBin, isWindows, registerHost, sqlite, stopEngine, testBase, unloadJob,
+  writeFakeOpener, writeFakePicker, writeZip, zipText,
+} from './e2e-platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const chromeBin = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const extDir = join(root, 'extension/agent-helper')
 const expectedId = 'hnpdfckddgpkleccllneojefccdpmefn'
 const port = 18000 + Math.floor(Math.random() * 1000)
 const site = `http://127.0.0.1:${port}`
 const panelURL = (tabId) => `chrome-extension://${expectedId}/sidepanel/panel.html` + (tabId ? `?tab=${tabId}` : '')
 
-const base = mkdtempSync('/tmp/exte2e')
+const base = testBase('exte2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
-// unloadJob descarga el trabajo de launchd del motor de prueba (etiqueta de
-// enginelink.JobLabel): matar el proceso no basta y quedaría registrado.
-const unloadJob = (dir) => {
-  const label = 'dev.agenthelper.agentd.' + createHash('sha256').update(dir).digest('hex').slice(0, 16)
-  try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }) } catch {}
-}
-// Selector de carpetas simulado: devuelve la ruta de next-pick y la borra; sin
-// ese archivo, el usuario cancela.
+// Selector de carpetas y abridor simulados (TASK-064): el primero devuelve
+// la ruta de next-pick y la borra; el segundo anota cada pedido en
+// opened.log en vez de abrir un programa.
 const nextPick = join(base, 'next-pick')
-const picker = join(base, 'pick.sh')
-writeFileSync(picker, `#!/bin/sh\n[ -f '${nextPick}' ] || exit 1\ncat '${nextPick}'\nrm -f '${nextPick}'\n`)
-chmodSync(picker, 0o755)
-
-// Abridor de archivos simulado (host.open_path, TASK-064): anota cada
-// pedido en opened.log en lugar de abrir un programa.
+const picker = writeFakePicker(base, nextPick)
 const openedLog = join(base, 'opened.log')
-const opener = join(base, 'open.sh')
-writeFileSync(opener, `#!/bin/sh\nprintf '%s %s\\n' "$1" "$2" >> '${openedLog}'\n`)
-chmodSync(opener, 0o755)
+const opener = writeFakeOpener(base, openedLog)
 
-// uv simulado (TASK-031): prepara al instante un "Python" que responde
-// "bundled python"; con el archivo uv-offline, falla como sin red.
+// uv y Node simulados (TASK-031, TASK-047). En macOS son guiones de shell;
+// en Windows, un pequeño programa de Go que imita a uv, python y node
+// (tienen que ser ejecutables de verdad).
 const uvOffline = join(base, 'uv-offline')
-const fakeUV = join(base, 'fake-uv', 'uv')
-mkdirSync(join(base, 'fake-uv'))
-writeFileSync(fakeUV, `#!/bin/sh
+const nodeOffline = join(base, 'node-offline')
+const fakeDir = join(base, 'fake-uv')
+mkdirSync(fakeDir)
+let fakeUV, nodeArchive, nodeAssetSuffix, nodeTop
+if (isWindows) {
+  const tool = buildFakeTool(base)
+  fakeUV = join(fakeDir, 'uv.exe')
+  copyFileSync(tool, fakeUV)
+  copyFileSync(tool, join(fakeDir, 'uvx.exe'))
+  // nodejs.org publica un .zip en Windows: node.exe en la raíz del paquete.
+  nodeTop = 'node-v26.0.0-win-test'
+  nodeAssetSuffix = (arch) => `win-${arch}.zip`
+  nodeArchive = join(base, 'fake-node.zip')
+  writeZip(nodeArchive, [
+    { name: `${nodeTop}/node.exe`, data: readFileSync(tool) },
+    { name: `${nodeTop}/node_modules/npm/bin/npm-cli.js`, data: Buffer.alloc(0) },
+    { name: `${nodeTop}/node_modules/npm/bin/npx-cli.js`, data: Buffer.alloc(0) },
+  ])
+} else {
+  fakeUV = join(fakeDir, 'uv')
+  writeFileSync(fakeUV, `#!/bin/sh
 case "$1" in
 python) [ -f '${uvOffline}' ] && { echo 'error: Failed to download cpython: dns error: failed to lookup address information' >&2; exit 1; }; exit 0 ;;
 venv) for d; do :; done; mkdir -p "$d/bin"
@@ -161,33 +171,37 @@ venv) for d; do :; done; mkdir -p "$d/bin"
 esac
 exit 0
 `)
-writeFileSync(join(base, 'fake-uv', 'uvx'), '#!/bin/sh\necho "bundled uvx $*"\n')
-chmodSync(fakeUV, 0o755)
-chmodSync(join(base, 'fake-uv', 'uvx'), 0o755)
-
-// Node simulado (TASK-047): un .tar con la forma de nodejs.org cuyo node
-// responde "bundled node" (y "bundled npx" por npx-cli.js), servido por un
-// espejo local; con el archivo node-offline, el espejo responde 503.
-const nodeOffline = join(base, 'node-offline')
-const nodeSrc = join(base, 'fake-node-src')
-const nodeTop = 'node-v26.0.0-darwin-test'
-mkdirSync(join(nodeSrc, nodeTop, 'bin'), { recursive: true })
-mkdirSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin'), { recursive: true })
-writeFileSync(join(nodeSrc, nodeTop, 'bin/node'), `#!/bin/sh
+  writeFileSync(join(fakeDir, 'uvx'), '#!/bin/sh\necho "bundled uvx $*"\n')
+  chmodSync(fakeUV, 0o755)
+  chmodSync(join(fakeDir, 'uvx'), 0o755)
+  nodeTop = 'node-v26.0.0-darwin-test'
+  nodeAssetSuffix = (arch) => `darwin-${arch}.tar.xz`
+  const nodeSrc = join(base, 'fake-node-src')
+  mkdirSync(join(nodeSrc, nodeTop, 'bin'), { recursive: true })
+  mkdirSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin'), { recursive: true })
+  writeFileSync(join(nodeSrc, nodeTop, 'bin/node'), `#!/bin/sh
 [ "$1" = -e ] && { printf 26.0.0; exit 0; }
 case "$1" in *npx-cli.js) shift; echo "bundled npx: $*"; exit 0 ;; esac
 echo "bundled node: $*"
 `)
-chmodSync(join(nodeSrc, nodeTop, 'bin/node'), 0o755)
-for (const f of ['npm-cli.js', 'npx-cli.js']) writeFileSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin', f), '')
-const nodeArchive = join(base, 'fake-node.tar.gz')
-execFileSync('tar', ['-czf', nodeArchive, '-C', nodeSrc, nodeTop])
+  chmodSync(join(nodeSrc, nodeTop, 'bin/node'), 0o755)
+  for (const f of ['npm-cli.js', 'npx-cli.js']) writeFileSync(join(nodeSrc, nodeTop, 'lib/node_modules/npm/bin', f), '')
+  nodeArchive = join(base, 'fake-node.tar.gz')
+  execFileSync('tar', ['-czf', nodeArchive, '-C', nodeSrc, nodeTop])
+}
+// Espejo local con la forma de nodejs.org; con el archivo node-offline
+// responde 503.
 const nodeBytes = readFileSync(nodeArchive)
 const nodeSum = createHash('sha256').update(nodeBytes).digest('hex')
 const nodeRelease = join(base, 'node-release.txt')
-writeFileSync(nodeRelease, `version 26.0.0\ndarwin-arm64.tar.xz ${nodeSum}\ndarwin-x64.tar.xz ${nodeSum}\n`)
+writeFileSync(nodeRelease, `version 26.0.0\n${nodeAssetSuffix('arm64')} ${nodeSum}\n${nodeAssetSuffix('x64')} ${nodeSum}\n`)
+// Lo que el motor pide al espejo: /v26.0.0/node-v26.0.0-<sistema>-<arq>.<ext>
+const nodeWanted = new Set([
+  `/v26.0.0/node-v26.0.0-${nodeAssetSuffix('arm64')}`,
+  `/v26.0.0/node-v26.0.0-${nodeAssetSuffix('x64')}`,
+])
 const nodeMirror = createServer((req, res) => {
-  if (existsSync(nodeOffline) || !/^\/v26\.0\.0\/node-v26\.0\.0-darwin-(arm64|x64)\.tar\.xz$/.test(req.url)) {
+  if (existsSync(nodeOffline) || !nodeWanted.has(req.url)) {
     res.writeHead(existsSync(nodeOffline) ? 503 : 404)
     return res.end()
   }
@@ -201,12 +215,11 @@ const fakeHome = join(base, 'home')
 mkdirSync(fakeHome)
 const nodeEnvVars = { AGENTD_NODE: 'on', AGENTD_NODE_MIRROR: `http://127.0.0.1:${nodeMirror.address().port}`, AGENTD_NODE_RELEASE: nodeRelease }
 
-execFileSync(join(root, 'scripts/register-host.sh'),
-  ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker, '--opener', opener], { stdio: 'inherit' })
+const unregister = registerHost({ profile, engineDir, binDir: join(base, 'bin'), picker, opener, extensionIds: [expectedId] })
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
 let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
-const chrome = spawn(chromeBin, [
+const chrome = spawn(chromeBin(), [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
 ], { env: { ...process.env, AGENTD_UV: fakeUV, AGENTD_HOME: fakeHome, ...nodeEnvVars, ...(process.env.E2E_ONLY === 'license' ? { AGENTD_LICENSE: 'enforce' } : {}) }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
@@ -1438,7 +1451,7 @@ process.stdin.on('data', (d) => {
 
   if (only === 'license') {
     const db = join(engineDir, 'agentd.db')
-    const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, q], { encoding: 'utf8' }).trim()
+    const sql = (q) => sqlite(db, q)
     const started = `SELECT value FROM settings WHERE key = 'license_trial_started_ms'`
     const dir = folder('proj-license')
     await fetch(site + '/api/reset', { method: 'POST' })
@@ -1759,7 +1772,7 @@ process.stdin.on('data', (d) => {
     const file = join(downloads, 'Exportable.agent-helper.zip')
     for (let i = 0; i < 50 && !existsSync(file); i++) await sleep(100)
     if (check(existsSync(file), 'exportar: Chrome descargó Exportable.agent-helper.zip')) {
-      const text = execFileSync('unzip', ['-p', file]).toString()
+      const text = zipText(file)
       check(text.includes('"format": "agent-helper-project"') && text.includes('Crea notes.txt con un saludo') && text.includes('notes.txt creado con el saludo'),
         'exportar: el archivo lleva el formato, la tarea y la memoria')
       check(!text.includes(base) && !text.includes(homedir()) && !text.includes(origId), 'exportar: el archivo no lleva rutas del equipo ni ids del motor')
@@ -2668,7 +2681,7 @@ process.stdin.on('data', (d) => {
     let started = false
     for (let t = 0; t < 20000 && !started; t += 200) { started = existsSync(join(dir, 'inicio.txt')); if (!started) await sleep(200) }
     check(started, 'corte: el comando largo está corriendo')
-    try { execFileSync('pkill', ['-KILL', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
+      stopEngine(engineDir, true)
     check(await q.until(`${ds('phase')} === 'indeterminate' && !!${Q('[name=resolve] [name=resolved-no]')}`, 30000), 'corte: tras el kill -9, el panel pregunta si el comando se ejecutó')
     const card = await q.ev(`(() => { const c = ${Q('[name=resolve]')}; return { h: c.querySelector('h2').textContent, cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent } })()`)
     check(card.h === '¿Se ejecutó el comando?' && card.cmd.startsWith('echo empieza') && card.folder.endsWith(dir), `corte: la tarjeta muestra el comando y su carpeta (${card.folder})`)
@@ -3426,8 +3439,9 @@ process.stdin.on('data', (d) => {
   server.kill()
   remoteMCP?.kill()
   nodeMirror.close()
-  try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
-  unloadJob(engineDir)
+  unregister()
+  stopEngine(engineDir)
+  await unloadJob(engineDir)
   await sleep(500)
   rmSync(base, { recursive: true, force: true })
 }

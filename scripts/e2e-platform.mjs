@@ -8,9 +8,11 @@
 // En Windows, Chrome solo busca los hosts en el registro, que es del usuario
 // y no del perfil: la prueba guarda lo que hubiera y lo devuelve al terminar.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+import { inflateRawSync } from 'node:zlib'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -75,10 +77,11 @@ function regRead() {
   }
 }
 
-// stopEngine para el motor que sirve engineDir.
-export function stopEngine(engineDir) {
+// stopEngine para el motor que sirve engineDir; con force lo mata de golpe
+// (para probar qué pasa si el motor muere a mitad de un comando).
+export function stopEngine(engineDir, force = false) {
   if (!isWindows) {
-    try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
+    try { execFileSync('pkill', [force ? '-KILL' : '-TERM', '-f', `agentd serve --dir ${engineDir}`]) } catch {}
     return
   }
   const ps = `Get-CimInstance Win32_Process -Filter "Name='agentd.exe' OR Name='agentd-host.exe'" |` +
@@ -96,4 +99,151 @@ export async function unloadJob(dir) {
   const { createHash } = await import('node:crypto')
   const label = 'dev.agenthelper.agentd.' + createHash('sha256').update(dir).digest('hex').slice(0, 16)
   try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }) } catch {}
+}
+
+// --- utilidades que en macOS daban programas del sistema -------------------
+
+// sqlite ejecuta una consulta sobre una base SQLite y devuelve el texto de
+// las filas (una por línea, columnas separadas por "|"), como hacía el
+// programa sqlite3.
+export function sqlite(db, query) {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
+  const d = new DatabaseSync(db, { readOnly: false })
+  try {
+    const rows = d.prepare(query).all()
+    return rows.map((r) => Object.values(r).join('|')).join('\n').trim()
+  } finally {
+    d.close()
+  }
+}
+
+// zipText devuelve el texto de todas las entradas de un .zip, como hacía
+// "unzip -p".
+export function zipText(file) {
+  const buf = readFileSync(file)
+  // Fin del directorio central: la firma 0x06054b50 cerca del final.
+  let end = buf.length - 22
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--
+  if (end < 0) throw new Error(`${file}: no parece un .zip`)
+  const count = buf.readUInt16LE(end + 10)
+  let p = buf.readUInt32LE(end + 16)
+  let out = ''
+  for (let i = 0; i < count; i++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error(`${file}: directorio central dañado`)
+    const method = buf.readUInt16LE(p + 10)
+    const size = buf.readUInt32LE(p + 20)
+    const nameLen = buf.readUInt16LE(p + 28)
+    const extraLen = buf.readUInt16LE(p + 30)
+    const commentLen = buf.readUInt16LE(p + 32)
+    const offset = buf.readUInt32LE(p + 42)
+    // Cabecera local: su extra puede medir otra cosa que la del directorio.
+    const lNameLen = buf.readUInt16LE(offset + 26)
+    const lExtraLen = buf.readUInt16LE(offset + 28)
+    const data = buf.subarray(offset + 30 + lNameLen + lExtraLen, offset + 30 + lNameLen + lExtraLen + size)
+    out += method === 0 ? data.toString() : inflateRawSync(data).toString()
+    p += 46 + nameLen + extraLen + commentLen
+  }
+  return out
+}
+
+// --- programas simulados de las pruebas -----------------------------------
+//
+// En macOS son guiones de shell; en Windows, guiones .cmd (los que solo
+// imprimen) o un pequeño programa de Go compilado al vuelo (los que tienen
+// que ser un ejecutable de verdad: uv.exe, python.exe, node.exe).
+
+// writeFakePicker escribe el selector de carpetas simulado: devuelve la ruta
+// escrita en nextPick y la borra; sin ese archivo, el usuario cancela.
+export function writeFakePicker(dir, nextPick) {
+  if (!isWindows) {
+    const p = join(dir, 'pick.sh')
+    writeFileSync(p, `#!/bin/sh\n[ -f '${nextPick}' ] || exit 1\ncat '${nextPick}'\nrm -f '${nextPick}'\n`)
+    chmodSync(p, 0o755)
+    return p
+  }
+  const p = join(dir, 'pick.cmd')
+  writeFileSync(p, ['@echo off', `if not exist "${nextPick}" exit /b 1`, `type "${nextPick}"`, `del "${nextPick}"`, ''].join('\r\n'))
+  return p
+}
+
+// writeFakeOpener escribe el abridor simulado (host.open_path): anota cada
+// pedido en logFile en lugar de abrir un programa.
+export function writeFakeOpener(dir, logFile) {
+  if (!isWindows) {
+    const p = join(dir, 'open.sh')
+    writeFileSync(p, `#!/bin/sh\nprintf '%s %s\n' "$1" "$2" >> '${logFile}'\n`)
+    chmodSync(p, 0o755)
+    return p
+  }
+  const p = join(dir, 'open.cmd')
+  writeFileSync(p, ['@echo off', `echo %~1 %~2>> "${logFile}"`, ''].join('\r\n'))
+  return p
+}
+
+// buildFakeTool compila el programa que hace de uv, python y node en
+// Windows, donde tienen que ser ejecutables de verdad. Devuelve su ruta.
+export function buildFakeTool(dir) {
+  const out = join(dir, 'faketool.exe')
+  execFileSync('go', ['build', '-o', out, './cmd/faketool'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+  return out
+}
+
+// writeZip escribe un .zip sin comprimir con las entradas dadas
+// ({name, data}): sirve para imitar el paquete de nodejs.org de Windows.
+export function writeZip(file, entries) {
+  const locals = []
+  const central = []
+  let offset = 0
+  for (const e of entries) {
+    const name = Buffer.from(e.name)
+    const crc = crc32(e.data)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4) // versión necesaria
+    local.writeUInt16LE(0, 8) // sin comprimir
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(e.data.length, 18)
+    local.writeUInt32LE(e.data.length, 22)
+    local.writeUInt16LE(name.length, 26)
+    locals.push(local, name, e.data)
+
+    const dir = Buffer.alloc(46)
+    dir.writeUInt32LE(0x02014b50, 0)
+    dir.writeUInt16LE(20, 4)
+    dir.writeUInt16LE(20, 6)
+    dir.writeUInt16LE(0, 10)
+    dir.writeUInt32LE(crc, 16)
+    dir.writeUInt32LE(e.data.length, 20)
+    dir.writeUInt32LE(e.data.length, 24)
+    dir.writeUInt16LE(name.length, 28)
+    // Permisos de Unix en los 16 bits altos: 0755 para que el ejecutable lo
+    // siga siendo al abrirlo.
+    dir.writeUInt32LE((0o100755 << 16) >>> 0, 38)
+    dir.writeUInt32LE(offset, 42)
+    central.push(dir, name)
+    offset += local.length + name.length + e.data.length
+  }
+  const centralBuf = Buffer.concat(central)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(entries.length, 8)
+  end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(centralBuf.length, 12)
+  end.writeUInt32LE(offset, 16)
+  writeFileSync(file, Buffer.concat([...locals, centralBuf, end]))
+}
+
+let crcTable
+function crc32(buf) {
+  if (!crcTable) {
+    crcTable = new Int32Array(256)
+    for (let n = 0; n < 256; n++) {
+      let c = n
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+      crcTable[n] = c
+    }
+  }
+  let c = -1
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
+  return (c ^ -1) >>> 0
 }
