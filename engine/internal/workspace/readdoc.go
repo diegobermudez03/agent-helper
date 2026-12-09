@@ -92,7 +92,7 @@ func (w *Workspace) loadDoc(ctx context.Context, shown string, kind doctext.Kind
 	return doc, nil
 }
 
-// readDocument es read_file para un PDF, DOCX o XLSX.
+// readDocument es read_file para un PDF, DOCX, XLSX o PPTX.
 func (w *Workspace) readDocument(ctx context.Context, shown string, t target, kind doctext.Kind, a ReadFileArgs) (tools.Output, error) {
 	if t.info.Size() > doctext.MaxInputBytes {
 		return tools.Output{}, errf(KindTooLarge, shown, "file is %d bytes; %s documents can be up to %d", t.info.Size(), kind.Label(), doctext.MaxInputBytes)
@@ -112,6 +112,9 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	}
 	if len(data) > doctext.MaxInputBytes {
 		return tools.Output{}, errf(KindTooLarge, shown, "%s documents can be up to %d bytes", kind.Label(), doctext.MaxInputBytes)
+	}
+	if a.Formulas {
+		kind = kind.WithFormulas()
 	}
 	doc, err := w.loadDoc(ctx, shown, kind, data, w.extractTime)
 	if err != nil {
@@ -144,11 +147,14 @@ func (w *Workspace) readDocument(ctx context.Context, shown string, t target, ki
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s (%s document%s; text extracted by agent-helper, read-only: apply_patch cannot change it; lines %d-%d of %d%s)\n",
 		shown, kind.Label(), units(doc), start, lastShown, total, moreNote(truncated, lastShown))
+	if doc.Note != "" {
+		fmt.Fprintf(&out, "[note: %s]\n", doc.Note)
+	}
 	out.WriteString(body.String())
 	if !truncated && doc.Cut != "" && lastShown == total {
 		fmt.Fprintf(&out, "[document cut: %s]\n", doc.Cut)
 	}
-	return tools.Output{Text: out.String(), Truncated: truncated, External: shown, More: moreFrom(truncated, shown, lastShown)}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: shown, More: moreFrom(truncated, shown, lastShown, a.Formulas)}, nil
 }
 
 func units(doc *doctext.Doc) string {
@@ -157,6 +163,8 @@ func units(doc *doctext.Doc) string {
 		return fmt.Sprintf(", %d pages", doc.Units)
 	case doc.Kind == doctext.XLSX:
 		return fmt.Sprintf(", %d sheets", doc.Units)
+	case doc.Kind == doctext.PPTX:
+		return fmt.Sprintf(", %d slides", doc.Units)
 	}
 	return ""
 }

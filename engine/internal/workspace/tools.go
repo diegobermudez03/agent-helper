@@ -50,7 +50,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Name:   "read_file",
 			Hidden: true,
 			Description: "Read a text file as numbered lines. The header shows the file version needed by apply_patch. " +
-				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way.",
+				"PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files return their extracted text the same way.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 				"path":       pathSchema("File to read, relative to the project root."),
 				"start_line": {Type: "integer", Description: "First line to return (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
@@ -61,13 +61,14 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		{
 			Name: "read_files",
 			Description: "Read one or more files as numbered lines, each with its own line range. The header of each file shows its version (needed by apply_patch) and, if the limits stopped the read early, the start_line to continue from. Up to 400 lines per file (fewer in chats with little context). " +
-				"PDF, Word (.docx) and Excel (.xlsx) files return their extracted text the same way (pages, headings, tables and sheet rows marked); they are read-only and have no version.",
+				"PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files return their extracted text the same way (pages, slides with notes, headings, tables and sheet rows marked); they are read-only and have no version. A PDF page with no text is reported as a scanned image. For Excel, formulas:true shows each formula cell as \"C2: =SUM(A2:B2) → 5\".",
 			Params: &tools.Schema{Type: "object", Required: []string{"files"}, Properties: map[string]*tools.Schema{
 				"files": {Type: "array", Description: "Files to read.", MaxItems: tools.Ptr(MaxReadFilesPaths), Items: &tools.Schema{
 					Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
 						"path":       pathSchema("File, relative to the project root."),
 						"start_line": {Type: "integer", Description: "First line (1-based). Default 1.", Minimum: tools.Ptr(1.0)},
 						"end_line":   {Type: "integer", Description: "Last line, inclusive. Default: as many as the limits allow.", Minimum: tools.Ptr(1.0)},
+						"formulas":   {Type: "boolean", Description: "Excel only: show the formula of each cell that has one, with its stored value."},
 					},
 				}},
 			}},
@@ -75,7 +76,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "search_files",
-			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word and Excel documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets and ignored folders like list_dir. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
+			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word, Excel and PowerPoint documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets and ignored folders like list_dir. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":           {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
 				"path":            pathSchema("Directory or file to search. Default: project root."),

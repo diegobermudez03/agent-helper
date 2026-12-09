@@ -40,7 +40,7 @@ func extractPDF(data []byte) (*Doc, error) {
 	w := newWriter()
 	doc := &Doc{Units: total}
 	withText := 0
-	var damaged []int
+	var damaged, blank []int
 	for i := 1; i <= pages; i++ {
 		if !w.line(fmt.Sprintf("[page %d of %d]", i, total)) {
 			break
@@ -52,7 +52,8 @@ func extractPDF(data []byte) (*Doc, error) {
 			continue
 		}
 		if len(lines) == 0 {
-			w.line("[no text on this page; it may be an image]")
+			blank = append(blank, i)
+			w.line(fmt.Sprintf("[page %d: no text; it looks like a scanned image]", i))
 			continue
 		}
 		withText++
@@ -69,6 +70,9 @@ func extractPDF(data []byte) (*Doc, error) {
 		return nil, errorf(CodeNoText, "the PDF has no text to extract (%d pages); it is probably scanned images. Text recognition (OCR) is not supported: ask the user for a version with text", total)
 	}
 	doc.Text = w.String()
+	if len(blank) > 0 {
+		doc.Note = fmt.Sprintf("%d of %d pages have no text (they look like scanned images; text recognition is not supported): %s", len(blank), pages, pageList(blank))
+	}
 	switch {
 	case w.full:
 		doc.Cut = fmt.Sprintf("text cut at %d bytes", MaxTextBytes)
@@ -137,4 +141,18 @@ func endsSpace(s string) bool {
 
 func startsSpace(s string) bool {
 	return s != "" && unicode.IsSpace(rune(s[0]))
+}
+
+// pageList lista números de página, con "…" si son muchos.
+func pageList(pp []int) string {
+	const show = 20
+	var parts []string
+	for _, p := range pp[:min(len(pp), show)] {
+		parts = append(parts, fmt.Sprint(p))
+	}
+	s := strings.Join(parts, ", ")
+	if len(pp) > show {
+		s += fmt.Sprintf(", … (%d more)", len(pp)-show)
+	}
+	return s
 }

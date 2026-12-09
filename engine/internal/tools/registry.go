@@ -108,6 +108,8 @@ type More struct {
 	Path      string `json:"path,omitempty"`
 	Offset    int    `json:"offset,omitempty"`
 	StartLine int    `json:"start_line,omitempty"`
+	// Formulas sigue una lectura de Excel con fórmulas (TASK-060).
+	Formulas bool `json:"formulas,omitempty"`
 }
 
 // CommandResult son los datos de un comando ejecutado (run_command,

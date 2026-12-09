@@ -22,6 +22,9 @@ type ReadFileArgs struct {
 	Path      string `json:"path"`
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
+	// Formulas pide, en un libro de Excel, la fórmula de cada celda que la
+	// tiene (TASK-060). En otros archivos no hace nada.
+	Formulas bool `json:"formulas,omitempty"`
 }
 
 // ReadFile devuelve un intervalo de líneas numeradas. Si los límites cortan
@@ -82,7 +85,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 		if advice := doctext.Unsupported(t.rel); advice != "" {
 			return tools.Output{}, errf(KindBinary, shown, "binary file; %s", advice)
 		}
-		return tools.Output{}, errf(KindBinary, shown, "binary file; read_files only returns text, and the text of PDF, Word (.docx) and Excel (.xlsx) files")
+		return tools.Output{}, errf(KindBinary, shown, "binary file; read_files only returns text, and the text of PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files")
 	}
 
 	var body strings.Builder
@@ -134,7 +137,7 @@ func (w *Workspace) ReadFile(ctx context.Context, a ReadFileArgs) (tools.Output,
 	var out strings.Builder
 	fmt.Fprintf(&out, "%s (lines %d-%d of %d, version %s%s)\n", shown, start, lastShown, total, version, moreNote(truncated, lastShown))
 	out.WriteString(body.String())
-	return tools.Output{Text: out.String(), Truncated: truncated, External: external, More: moreFrom(truncated, shown, lastShown)}, nil
+	return tools.Output{Text: out.String(), Truncated: truncated, External: external, More: moreFrom(truncated, shown, lastShown, false)}, nil
 }
 
 // moreNote va en la cabecera de un archivo leído hasta un tope: dice desde
@@ -147,11 +150,11 @@ func moreNote(truncated bool, last int) string {
 }
 
 // moreFrom son los argumentos de read_more para seguir leyendo el archivo.
-func moreFrom(truncated bool, shown string, last int) *tools.More {
+func moreFrom(truncated bool, shown string, last int, formulas bool) *tools.More {
 	if !truncated {
 		return nil
 	}
-	return &tools.More{Path: shown, StartLine: last + 1}
+	return &tools.More{Path: shown, StartLine: last + 1, Formulas: formulas}
 }
 
 // readLine lee una línea sin el salto final (ni "\r"). Si supera

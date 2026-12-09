@@ -1442,7 +1442,7 @@ try {
     await chatFolder(q, dir, 'documentos')
     const runId = await panelSends(q, 'Resume guia.pdf en resumen.md', 'documentos')
     const first = await userSends(p, V.a, 'documentos paso 1', 0)
-    check(first.includes('PDF, Word (.docx) and Excel (.xlsx)'), 'documentos: las instrucciones dicen que read_files lee PDF, Word y Excel')
+    check(first.includes('PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx)'), 'documentos: las instrucciones dicen que read_files lee PDF, Word y Excel')
     const second = await userSends(p, V.a, 'documentos paso 2', 1)
     check(second.includes('guia.pdf (PDF document, 2 pages;') && second.includes('[page 1 of 2]') && second.includes('La c\u00e9lula es la unidad b\u00e1sica de la vida.') && second.includes('La mitocondria produce energ\u00eda.'),
       'documentos: el resultado de read_files trae el texto del PDF, con sus páginas')
@@ -1468,6 +1468,47 @@ try {
     await q.shot('18-documentos')
     await q.close()
     await p.close()
+
+    // PowerPoint y fórmulas de Excel (TASK-060): la IA lee una presentación
+    // con notas y un libro con `formulas: true`.
+    const { zip } = await import(join(root, 'scripts/bench.mjs'))
+    const ns = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+    const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    const para = (t) => `<a:p><a:r><a:t>${t}</a:t></a:r></a:p>`
+    const shape = (ph, t) => `<p:sp><p:nvSpPr><p:cNvPr id="1" name="s"/><p:cNvSpPr/><p:nvPr><p:ph type="${ph}"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>${para(t)}</p:txBody></p:sp>`
+    const rels = (items) => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items}</Relationships>`
+    writeFileSync(join(dir, 'deck.pptx'), zip({
+      '_rels/.rels': rels(`<Relationship Id="rId1" Type="${rel}/officeDocument" Target="ppt/presentation.xml"/>`),
+      'ppt/presentation.xml': `<?xml version="1.0" encoding="UTF-8"?><p:presentation ${ns}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+      'ppt/_rels/presentation.xml.rels': rels(`<Relationship Id="rId1" Type="${rel}/slide" Target="slides/slide1.xml"/>`),
+      'ppt/slides/slide1.xml': `<?xml version="1.0" encoding="UTF-8"?><p:sld ${ns}><p:cSld><p:spTree>${shape('title', 'Plan de lanzamiento')}${shape('body', 'Tres mercados nuevos')}</p:spTree></p:cSld></p:sld>`,
+      'ppt/slides/_rels/slide1.xml.rels': rels(`<Relationship Id="rId1" Type="${rel}/notesSlide" Target="../notesSlides/notesSlide1.xml"/>`),
+      'ppt/notesSlides/notesSlide1.xml': `<?xml version="1.0" encoding="UTF-8"?><p:notes ${ns}><p:cSld><p:spTree>${shape('body', 'El tercer mercado es opcional')}</p:spTree></p:cSld></p:notes>`,
+    }))
+    writeFileSync(join(dir, 'cuentas.xlsx'), zip({
+      '_rels/.rels': rels(`<Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/>`),
+      'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${rel}"><sheets><sheet name="Cuentas" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': rels(`<Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/>`),
+      'xl/worksheets/sheet1.xml': '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><v>3</v></c><c r="C1"><f>SUM(A1:B1)</f><v>5</v></c></row></sheetData></worksheet>',
+    }))
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p2 = await openChat('/a/?chunk=20&script=documentspptx&conv=doc2', 'documentos pptx')
+    const q2 = await openPanel(p2.tabId, 'documentos pptx', { newWindow: true })
+    if ((await q2.ev(summary)) !== 'Envío: Manual') {
+      await q2.click(Q('[data-mode=manual] input'))
+      check(await q2.until(`${summary} === 'Envío: Manual'`), 'documentos pptx: modo manual')
+    }
+    await chatFolder(q2, dir, 'documentos pptx')
+    const runId2 = await panelSends(q2, 'Lee deck.pptx y cuentas.xlsx', 'documentos pptx')
+    const f1 = await userSends(p2, V.a, 'documentos pptx paso 1', 0)
+    check(f1.includes('PowerPoint (.pptx)') && f1.includes('formulas'), 'documentos pptx: las instrucciones dicen que se lee PowerPoint y que hay `formulas`')
+    const f2 = await userSends(p2, V.a, 'documentos pptx paso 2', 1)
+    check(f2.includes('deck.pptx (PowerPoint document, 1 slides;') && f2.includes('# Plan de lanzamiento') && f2.includes('[notes]') && f2.includes('El tercer mercado es opcional'),
+      `documentos pptx: el resultado trae la diapositiva y sus notas (${f2.slice(0, 400)})`)
+    check(f2.includes('C1: =SUM(A1:B1) \u2192 5'), 'documentos pptx: el libro con formulas:true muestra la fórmula y su valor')
+    check(await q2.until(`${cycle(runId2)}?.dataset.state === 'completed'`), 'documentos pptx: la tarea termina')
+    await q2.close()
+    await p2.close()
   }
 
   // Buscar dentro de documentos (TASK-033, ADR-0025): search_files encuentra
@@ -1492,7 +1533,7 @@ try {
     const first = await userSends(p, V.a, 'busqueda paso 1', 0)
     check(first.includes('line numbers match read_files'), 'busqueda: las instrucciones dicen que search_files busca en documentos')
     const second = await userSends(p, V.a, 'busqueda paso 2', 1)
-    check(/guia\.pdf:\d+: La mitocondria produce/.test(second) && second.includes('searched the text of 1 PDF/Word/Excel documents'),
+    check(/guia\.pdf:\d+: La mitocondria produce/.test(second) && second.includes('searched the text of 1 PDF/Word/Excel/PowerPoint documents'),
       `busqueda: el resultado trae la línea del PDF (${second.slice(0, 300)})`)
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'busqueda: la tarea termina')
     await q.close()

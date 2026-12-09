@@ -42,7 +42,9 @@ import (
 // La petición del nombre del chat (@title, TASK-069) suma 224 bytes solo al
 // primer mensaje de un chat nuevo del panel: la prueba usa un chat ya
 // nombrado y no los cuenta.
-const firstMessageBytes = 12317
+// PowerPoint y fórmulas (TASK-060): 12539 (+222: ".pptx" en las descripciones
+// de lectura y búsqueda, `formulas` en read_files y read_more).
+const firstMessageBytes = 12539
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

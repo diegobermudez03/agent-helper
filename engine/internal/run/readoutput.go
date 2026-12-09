@@ -33,6 +33,7 @@ type readMoreArgs struct {
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
 	Length    int    `json:"length"`
+	Formulas  bool   `json:"formulas"`
 }
 
 // readMoreDef es read_more para una ejecución: según lo que traiga "more",
@@ -50,6 +51,7 @@ func (r *Runner) readMoreDef(runID string, reg *tools.Registry) tools.Definition
 			"offset":     {Type: "integer", Description: "Byte offset to continue from.", Minimum: tools.Ptr(0.0)},
 			"start_line": {Type: "integer", Description: "Line to continue from.", Minimum: tools.Ptr(1.0)},
 			"end_line":   {Type: "integer", Description: "Last line to return, inclusive (with start_line).", Minimum: tools.Ptr(1.0)},
+			"formulas":   {Type: "boolean", Description: "formulas from the more field (an Excel read that showed formulas)."},
 			"length":     {Type: "integer", Description: "Bytes to return (with offset). Default: what fits in one message.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(maxReadOutputBytes))},
 		}},
 		Run: tools.Typed(func(ctx context.Context, a readMoreArgs) (tools.Output, error) {
@@ -63,6 +65,9 @@ func (r *Runner) readMoreDef(runID string, reg *tools.Registry) tools.Definition
 				}
 				if a.EndLine > 0 {
 					f["end_line"] = a.EndLine
+				}
+				if a.Formulas {
+					f["formulas"] = true
 				}
 				return reg.Execute(ctx, "read_files", rawJSON(map[string]any{"files": []any{f}}))
 			case a.ID == "":

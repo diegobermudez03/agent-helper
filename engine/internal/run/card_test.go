@@ -228,7 +228,7 @@ func TestHelpTool(t *testing.T) {
 		t.Fatalf("resultados = %+v", res)
 	}
 	all, one, none := res[0].Output, res[1].Output, res[2].Output
-	for _, want := range []string{"- read_files {files*: [{end_line: integer, path*: string, start_line: integer}]}: Read one or more files as numbered lines, each with its own line range.", "- help {tool: string}", "- read_more {"} {
+	for _, want := range []string{"- read_files {files*: [{end_line: integer, formulas: boolean, path*: string, start_line: integer}]}: Read one or more files as numbered lines, each with its own line range.", "- help {tool: string}", "- read_more {"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("help sin argumentos no trae %q:\n%s", want, all)
 		}

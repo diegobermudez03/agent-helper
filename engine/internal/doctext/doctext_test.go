@@ -53,7 +53,7 @@ func TestPDF(t *testing.T) {
 		if doc.Units != 3 || doc.Kind != doctext.PDF {
 			t.Fatalf("%+v: units %d kind %s", opt, doc.Units, doc.Kind)
 		}
-		want := "[page 1 of 3]\nGuía de estudio\nCapítulo uno: la célula (resumen)\n[page 2 of 3]\n[no text on this page; it may be an image]\n[page 3 of 3]\nPágina tres, año 2026\n"
+		want := "[page 1 of 3]\nGuía de estudio\nCapítulo uno: la célula (resumen)\n[page 2 of 3]\n[page 2: no text; it looks like a scanned image]\n[page 3 of 3]\nPágina tres, año 2026\n"
 		if doc.Text != want {
 			t.Fatalf("%+v: text:\n%q\nwant:\n%q", opt, doc.Text, want)
 		}
@@ -246,5 +246,102 @@ func TestInProcessTimeout(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestPPTX(t *testing.T) {
+	data := dt.PPTX(
+		dt.Slide{Title: "Plan 2027", Body: []string{"Crecer en tres mercados"}, Notes: "Decir que el tercero es opcional", Footer: "Confidencial"},
+		dt.Slide{Title: "Cifras", Table: [][]string{{"Mes", "Ventas"}, {"Enero", "12|3"}}},
+		dt.Slide{},
+	)
+	doc, err := doctext.Extract(doctext.PPTX, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Kind != doctext.PPTX || doc.Units != 3 {
+		t.Fatalf("kind %s units %d", doc.Kind, doc.Units)
+	}
+	// sldIdLst lista las diapositivas al revés: el orden sale de ahí.
+	want := "[slide 1 of 3]\n[no text on this slide]\n[slide 2 of 3]\n# Cifras\n| Mes | Ventas |\n| Enero | 12\\|3 |\n[slide 3 of 3]\n# Plan 2027\nCrecer en tres mercados\n[notes]\nDecir que el tercero es opcional\n"
+	if doc.Text != want {
+		t.Fatalf("text:\n%q\nwant:\n%q", doc.Text, want)
+	}
+	if strings.Contains(doc.Text, "Confidencial") || strings.Contains(doc.Text, "imagen") {
+		t.Fatalf("footer or slide image read:\n%s", doc.Text)
+	}
+
+	_, err = doctext.Extract(doctext.PPTX, dt.PPTX(dt.Slide{}))
+	wantCode(t, err, doctext.CodeNoText)
+	_, err = doctext.Extract(doctext.PPTX, dt.DOCX(dt.Para("x")))
+	wantCode(t, err, doctext.CodeDamaged)
+	_, err = doctext.Extract(doctext.PPTX, []byte("no es un zip"))
+	wantCode(t, err, doctext.CodeDamaged)
+
+	if k, ok := doctext.Detect("deck.PPTX", nil); !ok || k != doctext.PPTX {
+		t.Fatal("Detect pptx")
+	}
+	if doctext.Unsupported("viejo.ppt") == "" || doctext.Unsupported("a.pptx") != "" {
+		t.Fatal("Unsupported ppt")
+	}
+}
+
+// Una presentación dañada o con partes enormes no cuelga ni tumba al hijo.
+func TestPPTXSubprocess(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := doctext.Subprocess(exe)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	doc, err := ex(ctx, doctext.PPTX, dt.PPTX(dt.Slide{Title: "Hola"}))
+	if err != nil || !strings.Contains(doc.Text, "# Hola") {
+		t.Fatalf("%v %v", doc, err)
+	}
+	cut := dt.PPTX(dt.Slide{Title: "Hola"})
+	_, err = ex(ctx, doctext.PPTX, cut[:len(cut)/2])
+	wantCode(t, err, doctext.CodeDamaged)
+	// Un árbol XML con miles de niveles se rechaza sin agotar la memoria.
+	deep := strings.Repeat("<a:x>", 5000)
+	_, err = ex(ctx, doctext.PPTX, dt.PPTXRaw("ppt/slides/slide1.xml", `<p:sld xmlns:a="a" xmlns:p="p">`+deep+`</p:sld>`))
+	wantCode(t, err, doctext.CodeDamaged)
+}
+
+func TestXLSXFormulas(t *testing.T) {
+	data := dt.XLSX(dt.Sheet{Name: "Cuentas", Rows: [][]dt.Cell{
+		{{Text: "A"}, {Text: "B"}, {Text: "Total"}},
+		{{Num: "2"}, {Num: "3"}, {Num: "5", Formula: "SUM(A2:B2)"}},
+		{{Num: "4"}, {Num: "6"}, {Formula: "SUM(A3:B3)"}},
+	}})
+	plain, err := doctext.Extract(doctext.XLSX, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, plain.Text, "row 2: 2 | 3 | 5\n", "row 3: 4 | 6 | =SUM(A3:B3)\n")
+	doc, err := doctext.Extract(doctext.XLSX.WithFormulas(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Kind != doctext.XLSX {
+		t.Fatalf("kind %s", doc.Kind)
+	}
+	contains(t, doc.Text, "row 2: 2 | 3 | C2: =SUM(A2:B2) → 5\n", "row 3: 4 | 6 | C3: =SUM(A3:B3)\n", "row 1: A | B | Total\n")
+	if doctext.PDF.WithFormulas() != doctext.PDF {
+		t.Fatal("WithFormulas only changes XLSX")
+	}
+}
+
+func TestPDFBlankPagesNote(t *testing.T) {
+	data := dt.PDF([][]string{{"uno"}, {}, {"tres"}, {}}, dt.PDFOptions{})
+	doc, err := doctext.Extract(doctext.PDF, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, doc.Text, "[page 2: no text; it looks like a scanned image]\n", "[page 4: no text;")
+	contains(t, doc.Note, "2 of 4 pages have no text", "2, 4")
+	full, _ := doctext.Extract(doctext.PDF, dt.PDF([][]string{{"uno"}}, dt.PDFOptions{}))
+	if full.Note != "" {
+		t.Fatalf("note %q", full.Note)
 	}
 }

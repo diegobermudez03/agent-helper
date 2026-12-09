@@ -1,5 +1,5 @@
 // Package doctext saca el texto de los documentos de oficina más comunes
-// (PDF, DOCX y XLSX) para que la IA los lea con read_file (ADR-0025).
+// (PDF, DOCX, XLSX y PPTX) para que la IA los lea con read_file (ADR-0025).
 //
 // Extract es una función pura sobre los bytes del archivo: no abre rutas ni
 // toca el disco. Como los formatos son complejos y el archivo puede venir de
@@ -26,7 +26,22 @@ const (
 	PDF  Kind = "pdf"
 	DOCX Kind = "docx"
 	XLSX Kind = "xlsx"
+	PPTX Kind = "pptx"
+
+	// XLSXFormulas es XLSX mostrando la fórmula de cada celda que la tiene
+	// (TASK-060). Es el mismo formato con otra extracción: Detect nunca lo
+	// devuelve y la caché de documentos lo distingue por su nombre.
+	XLSXFormulas Kind = "xlsx+formulas"
 )
+
+// WithFormulas devuelve la variante del formato que muestra fórmulas; solo
+// cambia XLSX.
+func (k Kind) WithFormulas() Kind {
+	if k == XLSX {
+		return XLSXFormulas
+	}
+	return k
+}
 
 // Label es el nombre del formato tal como lo ve la IA.
 func (k Kind) Label() string {
@@ -35,8 +50,10 @@ func (k Kind) Label() string {
 		return "PDF"
 	case DOCX:
 		return "Word"
-	case XLSX:
+	case XLSX, XLSXFormulas:
 		return "Excel"
+	case PPTX:
+		return "PowerPoint"
 	}
 	return string(k)
 }
@@ -57,10 +74,13 @@ const (
 // una tabla) van en líneas propias.
 type Doc struct {
 	Kind  Kind   `json:"kind"`
-	Units int    `json:"units"` // páginas de un PDF, hojas de un Excel; 0 en Word
+	Units int    `json:"units"` // páginas de un PDF, hojas de un Excel, diapositivas de un PowerPoint; 0 en Word
 	Text  string `json:"text"`
 	// Cut explica, si no está vacío, por qué falta parte del documento.
 	Cut string `json:"cut,omitempty"`
+	// Note avisa de algo que la IA debe saber aunque se lea todo el texto
+	// (p. ej. páginas de un PDF sin texto).
+	Note string `json:"note,omitempty"`
 }
 
 // Code clasifica los errores de extracción.
@@ -102,6 +122,8 @@ func Detect(name string, head []byte) (Kind, bool) {
 		return DOCX, true
 	case ".xlsx", ".xlsm", ".xltx", ".xltm":
 		return XLSX, true
+	case ".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm":
+		return PPTX, true
 	}
 	return "", false
 }
@@ -111,8 +133,7 @@ func Detect(name string, head []byte) (Kind, bool) {
 var unsupported = map[string]string{
 	".doc":     "Word 97-2003 (.doc) files are not supported; ask the user to save it as .docx or PDF",
 	".xls":     "Excel 97-2003 (.xls) files are not supported; ask the user to save it as .xlsx or CSV",
-	".ppt":     "PowerPoint files are not supported yet; ask the user to save it as PDF",
-	".pptx":    "PowerPoint files are not supported yet; ask the user to save it as PDF",
+	".ppt":     "PowerPoint 97-2003 (.ppt) files are not supported; ask the user to save it as .pptx or PDF",
 	".odt":     "OpenDocument files are not supported; ask the user to save it as .docx or PDF",
 	".ods":     "OpenDocument files are not supported; ask the user to save it as .xlsx or CSV",
 	".odp":     "OpenDocument files are not supported; ask the user to save it as PDF",
@@ -150,7 +171,12 @@ func Extract(kind Kind, data []byte) (doc *Doc, err error) {
 	case DOCX:
 		doc, err = extractDOCX(data)
 	case XLSX:
-		doc, err = extractXLSX(data)
+		doc, err = extractXLSX(data, false)
+	case XLSXFormulas:
+		doc, err = extractXLSX(data, true)
+		kind = XLSX
+	case PPTX:
+		doc, err = extractPPTX(data)
 	default:
 		return nil, errorf(CodeUnsupported, "unknown document kind %q", kind)
 	}

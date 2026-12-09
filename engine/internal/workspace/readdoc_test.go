@@ -202,7 +202,7 @@ func TestSearchDocuments(t *testing.T) {
 			t.Fatalf("missing %q:\n%s", line, out.Text)
 		}
 	}
-	if !strings.Contains(out.Text, "4 matches in 4 files") || !strings.Contains(out.Text, "searched the text of 3 PDF/Word/Excel documents") ||
+	if !strings.Contains(out.Text, "4 matches in 4 files") || !strings.Contains(out.Text, "searched the text of 3 PDF/Word/Excel/PowerPoint documents") ||
 		!strings.Contains(out.Text, "skipped 2 unreadable") {
 		t.Fatalf("search:\n%s", out.Text)
 	}

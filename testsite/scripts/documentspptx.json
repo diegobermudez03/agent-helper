@@ -1,0 +1,4 @@
+[
+  "Leo la presentación y el libro con sus fórmulas.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"deck.pptx\"}, {\"path\": \"cuentas.xlsx\", \"formulas\": true}]}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"La presentación tiene una diapositiva y el total es una suma.\"}\n```"
+]

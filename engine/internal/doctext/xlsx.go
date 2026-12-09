@@ -14,7 +14,7 @@ import (
 // extractXLSX saca cada hoja de un libro de Excel como filas numeradas:
 // "row 3: Ana | 12 | | 5". Las fórmulas muestran el último valor calculado
 // que guardó Excel (sin recalcular); las fechas salen en formato ISO.
-func extractXLSX(data []byte) (*Doc, error) {
+func extractXLSX(data []byte, formulas bool) (*Doc, error) {
 	o, err := openOOXML(XLSX, data)
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func extractXLSX(data []byte) (*Doc, error) {
 	if len(sheets) == 0 {
 		return nil, errorf(CodeDamaged, "the Excel file has no sheets; it may be damaged")
 	}
-	x := &xlsxReader{o: o, date1904: date1904}
+	x := &xlsxReader{o: o, date1904: date1904, formulas: formulas}
 	if p := relTarget(rels, "/sharedStrings"); p != "" && o.has(p) {
 		if x.strings, err = xlsxSharedStrings(o, p); err != nil {
 			return nil, err
@@ -309,6 +309,7 @@ type xlsxReader struct {
 	strings  []string
 	formats  []numFormat
 	date1904 bool
+	formulas bool // mostrar la fórmula de cada celda que la tiene
 	cells    int  // celdas con valor leídas en todo el libro
 	wide     bool // alguna fila tenía más de MaxColumns columnas
 }
@@ -327,8 +328,10 @@ func (x *xlsxReader) sheet(name string, w *writer) (int, error) {
 		maxCol  int
 		cellCol int
 		cell    struct {
-			typ, style, value, formula, inline string
+			ref, typ, style, value, formula, inline string
+			shared                                  string // si de una fórmula compartida
 		}
+		masters             = map[string][2]string{} // si → {celda, fórmula} de la principal
 		inV, inF, inIS, inT bool
 		text                strings.Builder
 	)
@@ -372,14 +375,17 @@ func (x *xlsxReader) sheet(name string, w *writer) (int, error) {
 				} else {
 					cellCol++
 				}
-				cell.typ, cell.style = attr(t, "t"), attr(t, "s")
-				cell.value, cell.formula, cell.inline = "", "", ""
+				cell.ref, cell.typ, cell.style = attr(t, "r"), attr(t, "t"), attr(t, "s")
+				cell.value, cell.formula, cell.inline, cell.shared = "", "", "", ""
 			case "v":
 				inV = true
 				text.Reset()
 			case "f":
 				inF = true
 				text.Reset()
+				if attr(t, "t") == "shared" {
+					cell.shared = attr(t, "si")
+				}
 			case "is":
 				inIS = true
 			case "t":
@@ -395,12 +401,22 @@ func (x *xlsxReader) sheet(name string, w *writer) (int, error) {
 			case "f":
 				inF = false
 				cell.formula = text.String()
+				if cell.shared != "" {
+					if m, ok := masters[cell.shared]; ok && cell.formula == "" {
+						cell.formula = m[1] + " (shared formula, same as " + m[0] + ")"
+					} else if cell.formula != "" {
+						masters[cell.shared] = [2]string{cell.ref, cell.formula}
+					}
+				}
 			case "t":
 				inT = false
 			case "is":
 				inIS = false
 			case "c":
 				v := x.display(cell.typ, cell.style, cell.value, cell.formula, cell.inline)
+				if x.formulas && cell.formula != "" {
+					v = x.withFormula(cell.ref, cell.typ, cell.style, cell.value, cell.formula, cell.inline)
+				}
 				if v == "" || row == nil {
 					continue
 				}
@@ -458,6 +474,21 @@ func (x *xlsxReader) display(typ, style, value, formula, inline string) string {
 	s = strings.TrimSpace(clean(s))
 	s = strings.NewReplacer("\t", " ", "\r\n", " ⏎ ", "\n", " ⏎ ", "\r", " ⏎ ", "|", `\|`).Replace(s)
 	return s
+}
+
+// withFormula es la celda en modo fórmulas: "D2: =SUM(B2:C2) → 42" (la
+// coordenada, la fórmula y el último valor que guardó Excel, que puede faltar
+// si nadie recalculó el libro).
+func (x *xlsxReader) withFormula(ref, typ, style, value, formula, inline string) string {
+	f := strings.NewReplacer("\t", " ", "\r\n", " ", "\n", " ", "\r", " ", "|", `\|`).Replace(strings.TrimSpace(clean(formula)))
+	val := x.display(typ, style, value, "", inline)
+	if ref != "" {
+		ref += ": "
+	}
+	if val == "" {
+		return ref + "=" + f
+	}
+	return ref + "=" + f + " → " + val
 }
 
 // number da formato a un número según el estilo de la celda.

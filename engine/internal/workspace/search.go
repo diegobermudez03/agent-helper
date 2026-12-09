@@ -408,13 +408,13 @@ func (s *searcher) output() tools.Output {
 		fmt.Fprintf(&b, "; skipped %d over %d bytes", s.skipLarge, MaxSearchFileBytes)
 	}
 	if s.docsScanned > 0 {
-		fmt.Fprintf(&b, "; searched the text of %d PDF/Word/Excel documents", s.docsScanned)
+		fmt.Fprintf(&b, "; searched the text of %d PDF/Word/Excel/PowerPoint documents", s.docsScanned)
 	}
 	if s.docsBad > 0 {
-		fmt.Fprintf(&b, "; skipped %d unreadable PDF/Word/Excel documents (empty, scanned, damaged or too large)", s.docsBad)
+		fmt.Fprintf(&b, "; skipped %d unreadable PDF/Word/Excel/PowerPoint documents (empty, scanned, damaged or too large)", s.docsBad)
 	}
 	if s.docsUnseen > 0 {
-		fmt.Fprintf(&b, "; %d PDF/Word/Excel documents not checked (search out of time: search again with a narrower path or glob)", s.docsUnseen)
+		fmt.Fprintf(&b, "; %d PDF/Word/Excel/PowerPoint documents not checked (search out of time: search again with a narrower path or glob)", s.docsUnseen)
 	}
 	b.WriteString("]\n")
 	ig := ignorer{dirs: s.ignoredDirs, files: s.ignoredFiles, names: compactNames(s.ignoredNames)}

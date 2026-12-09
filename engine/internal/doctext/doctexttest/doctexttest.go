@@ -320,3 +320,90 @@ func colName(n int) string {
 	}
 	return s
 }
+
+// Slide es una diapositiva de PPTX: Title y Body son párrafos, Table una
+// tabla, Notes las notas del orador y Footer un pie (que no se lee).
+type Slide struct {
+	Title  string
+	Body   []string
+	Table  [][]string
+	Notes  string
+	Footer string
+}
+
+const pNS = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"`
+
+func pShape(ph, text string) string {
+	phTag := ""
+	if ph != "" {
+		phTag = `<p:ph type="` + ph + `"/>`
+	}
+	return `<p:sp><p:nvSpPr><p:cNvPr id="1" name="s"/><p:cNvSpPr/><p:nvPr>` + phTag + `</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>` + esc(text) + `</a:t></a:r></a:p></p:txBody></p:sp>`
+}
+
+// PPTX genera una presentación con las diapositivas dadas.
+func PPTX(slides ...Slide) []byte {
+	var ids, prels, ctypes strings.Builder
+	parts := [][2]string{}
+	for i, s := range slides {
+		n := i + 1
+		var b strings.Builder
+		b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><p:sld ` + pNS + `><p:cSld><p:spTree>`)
+		if s.Title != "" {
+			b.WriteString(pShape("title", s.Title))
+		}
+		for _, para := range s.Body {
+			b.WriteString(pShape("body", para))
+		}
+		if s.Table != nil {
+			b.WriteString(`<p:graphicFrame><a:graphic><a:graphicData><a:tbl>`)
+			for _, r := range s.Table {
+				b.WriteString("<a:tr>")
+				for _, c := range r {
+					b.WriteString(`<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>` + esc(c) + `</a:t></a:r></a:p></a:txBody></a:tc>`)
+				}
+				b.WriteString("</a:tr>")
+			}
+			b.WriteString(`</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`)
+		}
+		if s.Footer != "" {
+			b.WriteString(pShape("ftr", s.Footer))
+			b.WriteString(pShape("sldNum", fmt.Sprint(n)))
+		}
+		b.WriteString(`</p:spTree></p:cSld></p:sld>`)
+		parts = append(parts, [2]string{fmt.Sprintf("ppt/slides/slide%d.xml", n), b.String()})
+		srel := ""
+		if s.Notes != "" {
+			srel = fmt.Sprintf(`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide%d.xml"/>`, n)
+			parts = append(parts, [2]string{fmt.Sprintf("ppt/notesSlides/notesSlide%d.xml", n),
+				`<?xml version="1.0" encoding="UTF-8"?><p:notes ` + pNS + `><p:cSld><p:spTree>` + pShape("sldImg", "imagen") + pShape("body", s.Notes) + pShape("sldNum", fmt.Sprint(n)) + `</p:spTree></p:cSld></p:notes>`})
+		}
+		parts = append(parts, [2]string{fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", n),
+			`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + srel + `</Relationships>`})
+		// Los ids de las diapositivas van al revés de su nombre para probar
+		// que el orden sale de sldIdLst.
+		fmt.Fprintf(&prels, `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide%d.xml"/>`, n, n)
+		fmt.Fprintf(&ctypes, `<Override PartName="/ppt/slides/slide%d.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`, n)
+	}
+	for i := len(slides); i >= 1; i-- {
+		fmt.Fprintf(&ids, `<p:sldId id="%d" r:id="rId%d"/>`, 255+i, i)
+	}
+	all := [][2]string{
+		{"[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` + ctypes.String() + `</Types>`},
+		{"_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`},
+		{"ppt/presentation.xml", `<?xml version="1.0" encoding="UTF-8"?><p:presentation ` + pNS + `><p:sldIdLst>` + ids.String() + `</p:sldIdLst></p:presentation>`},
+		{"ppt/_rels/presentation.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + prels.String() + `</Relationships>`},
+	}
+	return zipFiles(append(all, parts...)...)
+}
+
+// PPTXRaw es una presentación mínima con una sola diapositiva cuyo XML es el
+// dado tal cual (para probar archivos dañados).
+func PPTXRaw(slidePart, xml string) []byte {
+	return zipFiles(
+		[2]string{"_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`},
+		[2]string{"ppt/presentation.xml", `<?xml version="1.0" encoding="UTF-8"?><p:presentation ` + pNS + `><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`},
+		[2]string{"ppt/_rels/presentation.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>`},
+		[2]string{slidePart, xml},
+	)
+}
