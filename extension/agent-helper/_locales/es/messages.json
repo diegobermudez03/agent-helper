@@ -62,6 +62,36 @@
   "ask_patch": {
     "message": "¿Se aplicó el cambio?"
   },
+  "ask_s_change": {
+    "message": "Cambiar {name}: {added} y {removed}"
+  },
+  "ask_s_cmd": {
+    "message": "Ejecutar un programa en la carpeta {dir}"
+  },
+  "ask_s_cmd_out": {
+    "message": "El comando nombra {names}: puede crearlo o cambiarlo."
+  },
+  "ask_s_create": {
+    "message": "Crear un archivo nuevo: {name}, {lines}"
+  },
+  "ask_s_delete": {
+    "message": "Borrar {name} (va a la Papelera)"
+  },
+  "ask_s_files_one": {
+    "message": "Cambiar {count} archivo de una vez"
+  },
+  "ask_s_files_other": {
+    "message": "Cambiar {count} archivos de una vez"
+  },
+  "ask_s_http": {
+    "message": "Enviar una petición a {site}"
+  },
+  "ask_s_mcp": {
+    "message": "Usar el conector {server}"
+  },
+  "ask_s_move": {
+    "message": "Mover {name} a {to}"
+  },
   "attach_btn": {
     "message": "Adjuntar archivo…"
   },
@@ -461,6 +491,24 @@
   "count_folders_other": {
     "message": "{count} carpetas"
   },
+  "count_lines_added_one": {
+    "message": "{count} línea nueva"
+  },
+  "count_lines_added_other": {
+    "message": "{count} líneas nuevas"
+  },
+  "count_lines_one": {
+    "message": "{count} línea"
+  },
+  "count_lines_other": {
+    "message": "{count} líneas"
+  },
+  "count_lines_removed_one": {
+    "message": "{count} quitada"
+  },
+  "count_lines_removed_other": {
+    "message": "{count} quitadas"
+  },
   "count_steps_one": {
     "message": "{count} paso"
   },
@@ -511,6 +559,84 @@
   },
   "diag_note": {
     "message": "No incluye el texto de tus conversaciones."
+  },
+  "do_change": {
+    "message": "cambiar {name}"
+  },
+  "do_change_n_one": {
+    "message": "cambiar {count} archivo"
+  },
+  "do_change_n_other": {
+    "message": "cambiar {count} archivos"
+  },
+  "do_cmd": {
+    "message": "ejecutar un programa"
+  },
+  "do_create": {
+    "message": "crear {name}"
+  },
+  "do_delete": {
+    "message": "borrar {name}"
+  },
+  "do_find": {
+    "message": "buscar archivos «{pattern}»"
+  },
+  "do_help": {
+    "message": "repasar las instrucciones de Agent Helper"
+  },
+  "do_history": {
+    "message": "repasar las tareas anteriores del chat"
+  },
+  "do_http": {
+    "message": "consultar {site}"
+  },
+  "do_list_dir": {
+    "message": "mirar qué hay en {path}"
+  },
+  "do_list_root": {
+    "message": "mirar qué hay en la carpeta"
+  },
+  "do_mcp_call": {
+    "message": "usar el conector {server}"
+  },
+  "do_mcp_list": {
+    "message": "revisar los conectores"
+  },
+  "do_mcp_propose": {
+    "message": "añadir el conector {name}"
+  },
+  "do_mcp_read": {
+    "message": "leer datos del conector {server}"
+  },
+  "do_mcp_search": {
+    "message": "buscar un conector para «{query}»"
+  },
+  "do_move": {
+    "message": "mover {name} a {to}"
+  },
+  "do_proc_read": {
+    "message": "mirar cómo va un programa en marcha"
+  },
+  "do_proc_stop": {
+    "message": "detener un programa en marcha"
+  },
+  "do_read_more": {
+    "message": "leer el resto de un resultado"
+  },
+  "do_read_n_one": {
+    "message": "leer {count} archivo"
+  },
+  "do_read_n_other": {
+    "message": "leer {count} archivos"
+  },
+  "do_read_single": {
+    "message": "leer {name}"
+  },
+  "do_search": {
+    "message": "buscar «{query}» en la carpeta"
+  },
+  "do_tool": {
+    "message": "usar {tool}"
   },
   "effect_badge_connector": {
     "message": "conector"
@@ -734,8 +860,23 @@
   "err_open_chat": {
     "message": "No se pudo abrir el chat: {error}"
   },
+  "err_open_failed": {
+    "message": "No se pudo abrir el archivo. Ábrelo desde su carpeta."
+  },
+  "err_open_link": {
+    "message": "No se abre: la ruta pasa por un enlace a otra carpeta."
+  },
+  "err_open_missing": {
+    "message": "Ese archivo ya no está ahí. Mira la carpeta del chat."
+  },
+  "err_open_not_in_task": {
+    "message": "Solo se abren archivos que creó o cambió esta tarea."
+  },
   "err_open_site": {
     "message": "No se pudo abrir {site}: {error}"
+  },
+  "err_open_unsupported": {
+    "message": "Este sistema no deja abrir archivos desde aquí. Ábrelo desde su carpeta."
   },
   "err_perm_mode_unknown": {
     "message": "Ese modo de permisos no existe en esta versión. Recarga el panel."
@@ -809,11 +950,41 @@
   "ext_name": {
     "message": "Agent Helper"
   },
+  "file_gone": {
+    "message": "Ya no está en la carpeta."
+  },
+  "file_in": {
+    "message": "En {dir}"
+  },
+  "file_op_changed": {
+    "message": "cambiado"
+  },
+  "file_op_command": {
+    "message": "lo creó o cambió un programa"
+  },
+  "file_op_created": {
+    "message": "nuevo"
+  },
+  "file_op_moved": {
+    "message": "movido aquí"
+  },
+  "file_open": {
+    "message": "Abrir {name}"
+  },
+  "file_reveal": {
+    "message": "Mostrar en la carpeta"
+  },
+  "files_failed": {
+    "message": "No se pudo ver la lista de archivos: {error}"
+  },
   "files_missing": {
     "message": "ya no está"
   },
   "files_note": {
     "message": "La IA puede leer estos archivos adjuntos y, con tu aprobación, cambiarlos; nada más de sus carpetas. Quitar uno le quita el acceso."
+  },
+  "files_partial": {
+    "message": "Puede haber más: la carpeta es grande y la búsqueda paró antes."
   },
   "files_title": {
     "message": "Archivos de fuera de la carpeta"
@@ -1862,6 +2033,9 @@
   "settings_license_soon": {
     "message": "Agent Helper está en pruebas: aún no hace falta una licencia."
   },
+  "settings_view": {
+    "message": "Vista"
+  },
   "size_kb": {
     "message": "{n} KB"
   },
@@ -1898,8 +2072,119 @@
   "status_send_rejected": {
     "message": "El sitio rechazó el envío"
   },
+  "step_approved": {
+    "message": "Aprobado: {what}"
+  },
+  "step_change": {
+    "message": "Cambió {name}"
+  },
+  "step_change_n_one": {
+    "message": "Cambió {count} archivo"
+  },
+  "step_change_n_other": {
+    "message": "Cambió {count} archivos"
+  },
+  "step_cmd_bg": {
+    "message": "Dejó un programa en marcha"
+  },
+  "step_cmd_bg_exit": {
+    "message": "Dejó un programa en marcha (terminó con el código {code})"
+  },
+  "step_cmd_code": {
+    "message": "Ejecutó un programa (terminó con el código {code})"
+  },
+  "step_cmd_ok": {
+    "message": "Ejecutó un programa (terminó bien)"
+  },
+  "step_cmd_timeout": {
+    "message": "Ejecutó un programa (se pasó de tiempo)"
+  },
+  "step_create": {
+    "message": "Creó {name}"
+  },
+  "step_delete": {
+    "message": "Borró {name}"
+  },
+  "step_doing": {
+    "message": "En curso: {what}"
+  },
+  "step_failed": {
+    "message": "No se pudo {what}"
+  },
+  "step_find": {
+    "message": "Buscó archivos «{pattern}»"
+  },
+  "step_help": {
+    "message": "Repasó las instrucciones de Agent Helper"
+  },
+  "step_history": {
+    "message": "Repasó las tareas anteriores del chat"
+  },
+  "step_http": {
+    "message": "Consultó {site}"
+  },
+  "step_list_dir": {
+    "message": "Miró qué hay en {path}"
+  },
+  "step_list_root": {
+    "message": "Miró qué hay en la carpeta"
+  },
+  "step_mcp_call": {
+    "message": "Usó el conector {server}"
+  },
+  "step_mcp_list": {
+    "message": "Revisó los conectores"
+  },
+  "step_mcp_propose": {
+    "message": "Añadió el conector {name}"
+  },
+  "step_mcp_read": {
+    "message": "Leyó datos del conector {server}"
+  },
+  "step_mcp_search": {
+    "message": "Buscó un conector para «{query}»"
+  },
+  "step_move": {
+    "message": "Movió {name} a {to}"
+  },
   "step_n": {
     "message": "Paso {n}"
+  },
+  "step_not_run": {
+    "message": "Sin hacer: {what}"
+  },
+  "step_proc_read": {
+    "message": "Miró cómo va un programa en marcha"
+  },
+  "step_proc_stop": {
+    "message": "Detuvo un programa en marcha"
+  },
+  "step_read_more": {
+    "message": "Leyó el resto de un resultado"
+  },
+  "step_read_n_one": {
+    "message": "Leyó {count} archivo"
+  },
+  "step_read_n_other": {
+    "message": "Leyó {count} archivos"
+  },
+  "step_read_single": {
+    "message": "Leyó {name}"
+  },
+  "step_rejected": {
+    "message": "Rechazado: {what}"
+  },
+  "step_search": {
+    "message": "Buscó «{query}» en la carpeta"
+  },
+  "step_tool": {
+    "message": "Usó {tool}"
+  },
+  "step_unsure": {
+    "message": "Sin confirmar: {what}"
+  },
+  "step_wants": {
+    "message": "Quiere {what}"
   },
   "steps_messages_one": {
     "message": "{count} mensaje a la IA"
@@ -1957,6 +2242,15 @@
   },
   "tab_waiting": {
     "message": "Esperando la página del sitio… Si no aparece, recarga su pestaña."
+  },
+  "task_files_title": {
+    "message": "Archivos de esta tarea"
+  },
+  "tech_detail": {
+    "message": "Mostrar detalle técnico"
+  },
+  "tech_detail_desc": {
+    "message": "Cada paso muestra qué función usó la IA, con qué datos y su resultado, como lo lee alguien que programa."
   },
   "the_ai": {
     "message": "la IA"

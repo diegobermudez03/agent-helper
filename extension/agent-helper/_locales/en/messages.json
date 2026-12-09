@@ -62,6 +62,36 @@
   "ask_patch": {
     "message": "Was the change applied?"
   },
+  "ask_s_change": {
+    "message": "Change {name}: {added} and {removed}"
+  },
+  "ask_s_cmd": {
+    "message": "Run a program in the {dir} folder"
+  },
+  "ask_s_cmd_out": {
+    "message": "The command names {names}: it may create or change it."
+  },
+  "ask_s_create": {
+    "message": "Create a new file: {name}, {lines}"
+  },
+  "ask_s_delete": {
+    "message": "Delete {name} (it goes to the Trash)"
+  },
+  "ask_s_files_one": {
+    "message": "Change {count} file at once"
+  },
+  "ask_s_files_other": {
+    "message": "Change {count} files at once"
+  },
+  "ask_s_http": {
+    "message": "Send a request to {site}"
+  },
+  "ask_s_mcp": {
+    "message": "Use the {server} connector"
+  },
+  "ask_s_move": {
+    "message": "Move {name} to {to}"
+  },
   "attach_btn": {
     "message": "Attach file…"
   },
@@ -461,6 +491,24 @@
   "count_folders_other": {
     "message": "{count} folders"
   },
+  "count_lines_added_one": {
+    "message": "{count} new line"
+  },
+  "count_lines_added_other": {
+    "message": "{count} new lines"
+  },
+  "count_lines_one": {
+    "message": "{count} line"
+  },
+  "count_lines_other": {
+    "message": "{count} lines"
+  },
+  "count_lines_removed_one": {
+    "message": "{count} removed"
+  },
+  "count_lines_removed_other": {
+    "message": "{count} removed"
+  },
   "count_steps_one": {
     "message": "{count} step"
   },
@@ -511,6 +559,84 @@
   },
   "diag_note": {
     "message": "It doesn't include the text of your conversations."
+  },
+  "do_change": {
+    "message": "change {name}"
+  },
+  "do_change_n_one": {
+    "message": "change {count} file"
+  },
+  "do_change_n_other": {
+    "message": "change {count} files"
+  },
+  "do_cmd": {
+    "message": "run a program"
+  },
+  "do_create": {
+    "message": "create {name}"
+  },
+  "do_delete": {
+    "message": "delete {name}"
+  },
+  "do_find": {
+    "message": "look for files named “{pattern}”"
+  },
+  "do_help": {
+    "message": "go over the Agent Helper instructions"
+  },
+  "do_history": {
+    "message": "go over the chat’s earlier tasks"
+  },
+  "do_http": {
+    "message": "contact {site}"
+  },
+  "do_list_dir": {
+    "message": "look inside {path}"
+  },
+  "do_list_root": {
+    "message": "look inside the folder"
+  },
+  "do_mcp_call": {
+    "message": "use the {server} connector"
+  },
+  "do_mcp_list": {
+    "message": "check the connectors"
+  },
+  "do_mcp_propose": {
+    "message": "add the {name} connector"
+  },
+  "do_mcp_read": {
+    "message": "read data from the {server} connector"
+  },
+  "do_mcp_search": {
+    "message": "look for a connector for “{query}”"
+  },
+  "do_move": {
+    "message": "move {name} to {to}"
+  },
+  "do_proc_read": {
+    "message": "check on a running program"
+  },
+  "do_proc_stop": {
+    "message": "stop a running program"
+  },
+  "do_read_more": {
+    "message": "read the rest of a result"
+  },
+  "do_read_n_one": {
+    "message": "read {count} file"
+  },
+  "do_read_n_other": {
+    "message": "read {count} files"
+  },
+  "do_read_single": {
+    "message": "read {name}"
+  },
+  "do_search": {
+    "message": "search the folder for “{query}”"
+  },
+  "do_tool": {
+    "message": "use {tool}"
   },
   "effect_badge_connector": {
     "message": "connector"
@@ -734,8 +860,23 @@
   "err_open_chat": {
     "message": "Could not open the chat: {error}"
   },
+  "err_open_failed": {
+    "message": "Couldn’t open the file. Open it from its folder."
+  },
+  "err_open_link": {
+    "message": "Not opened: the path goes through a link to another folder."
+  },
+  "err_open_missing": {
+    "message": "That file is no longer there. Check the chat folder."
+  },
+  "err_open_not_in_task": {
+    "message": "Only files this task created or changed can be opened."
+  },
   "err_open_site": {
     "message": "Could not open {site}: {error}"
+  },
+  "err_open_unsupported": {
+    "message": "This system can’t open files from here. Open it from its folder."
   },
   "err_perm_mode_unknown": {
     "message": "That permission mode does not exist in this version. Reload the panel."
@@ -809,11 +950,41 @@
   "ext_name": {
     "message": "Agent Helper"
   },
+  "file_gone": {
+    "message": "It is no longer in the folder."
+  },
+  "file_in": {
+    "message": "In {dir}"
+  },
+  "file_op_changed": {
+    "message": "changed"
+  },
+  "file_op_command": {
+    "message": "made or changed by a program"
+  },
+  "file_op_created": {
+    "message": "new"
+  },
+  "file_op_moved": {
+    "message": "moved here"
+  },
+  "file_open": {
+    "message": "Open {name}"
+  },
+  "file_reveal": {
+    "message": "Show in folder"
+  },
+  "files_failed": {
+    "message": "Couldn’t get the list of files: {error}"
+  },
   "files_missing": {
     "message": "no longer there"
   },
   "files_note": {
     "message": "The AI can read these attached files and, with your approval, change them; nothing else in their folders. Removing one takes away its access."
+  },
+  "files_partial": {
+    "message": "There may be more: the folder is large and the search stopped early."
   },
   "files_title": {
     "message": "Files from outside the folder"
@@ -1862,6 +2033,9 @@
   "settings_license_soon": {
     "message": "Agent Helper is in testing: no license is needed yet."
   },
+  "settings_view": {
+    "message": "View"
+  },
   "size_kb": {
     "message": "{n} KB"
   },
@@ -1898,8 +2072,119 @@
   "status_send_rejected": {
     "message": "The site rejected the send"
   },
+  "step_approved": {
+    "message": "Approved: {what}"
+  },
+  "step_change": {
+    "message": "Changed {name}"
+  },
+  "step_change_n_one": {
+    "message": "Changed {count} file"
+  },
+  "step_change_n_other": {
+    "message": "Changed {count} files"
+  },
+  "step_cmd_bg": {
+    "message": "Left a program running"
+  },
+  "step_cmd_bg_exit": {
+    "message": "Left a program running (it ended with code {code})"
+  },
+  "step_cmd_code": {
+    "message": "Ran a program (it ended with code {code})"
+  },
+  "step_cmd_ok": {
+    "message": "Ran a program (it finished fine)"
+  },
+  "step_cmd_timeout": {
+    "message": "Ran a program (it ran out of time)"
+  },
+  "step_create": {
+    "message": "Created {name}"
+  },
+  "step_delete": {
+    "message": "Deleted {name}"
+  },
+  "step_doing": {
+    "message": "In progress: {what}"
+  },
+  "step_failed": {
+    "message": "Couldn’t {what}"
+  },
+  "step_find": {
+    "message": "Looked for files named “{pattern}”"
+  },
+  "step_help": {
+    "message": "Went over the Agent Helper instructions"
+  },
+  "step_history": {
+    "message": "Went over the chat’s earlier tasks"
+  },
+  "step_http": {
+    "message": "Contacted {site}"
+  },
+  "step_list_dir": {
+    "message": "Looked inside {path}"
+  },
+  "step_list_root": {
+    "message": "Looked inside the folder"
+  },
+  "step_mcp_call": {
+    "message": "Used the {server} connector"
+  },
+  "step_mcp_list": {
+    "message": "Checked the connectors"
+  },
+  "step_mcp_propose": {
+    "message": "Added the {name} connector"
+  },
+  "step_mcp_read": {
+    "message": "Read data from the {server} connector"
+  },
+  "step_mcp_search": {
+    "message": "Looked for a connector for “{query}”"
+  },
+  "step_move": {
+    "message": "Moved {name} to {to}"
+  },
   "step_n": {
     "message": "Step {n}"
+  },
+  "step_not_run": {
+    "message": "Not done: {what}"
+  },
+  "step_proc_read": {
+    "message": "Checked on a running program"
+  },
+  "step_proc_stop": {
+    "message": "Stopped a running program"
+  },
+  "step_read_more": {
+    "message": "Read the rest of a result"
+  },
+  "step_read_n_one": {
+    "message": "Read {count} file"
+  },
+  "step_read_n_other": {
+    "message": "Read {count} files"
+  },
+  "step_read_single": {
+    "message": "Read {name}"
+  },
+  "step_rejected": {
+    "message": "Rejected: {what}"
+  },
+  "step_search": {
+    "message": "Searched the folder for “{query}”"
+  },
+  "step_tool": {
+    "message": "Used {tool}"
+  },
+  "step_unsure": {
+    "message": "Not confirmed: {what}"
+  },
+  "step_wants": {
+    "message": "Wants to {what}"
   },
   "steps_messages_one": {
     "message": "{count} message to the AI"
@@ -1957,6 +2242,15 @@
   },
   "tab_waiting": {
     "message": "Waiting for the site’s page… If it does not appear, reload its tab."
+  },
+  "task_files_title": {
+    "message": "Files from this task"
+  },
+  "tech_detail": {
+    "message": "Show technical detail"
+  },
+  "tech_detail_desc": {
+    "message": "Each step shows which function the AI used, with what input and its result, the way a programmer reads it."
   },
   "the_ai": {
     "message": "the AI"

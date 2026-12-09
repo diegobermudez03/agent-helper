@@ -150,6 +150,11 @@ footer#composer{flex:none;border-top:1px solid var(--line);padding:var(--space-2
 .steps li.step>span{color:var(--muted)}
 .steps ul{margin:2px 0 0;padding:0;list-style:none}
 .steps ul li{font-family:var(--mono);word-break:break-all}
+/* Pasos en palabras (TASK-064): la frase con letra normal; plegado, el detalle técnico. */
+.steps ul li:has(>details.tech){font-family:inherit;word-break:normal;overflow-wrap:anywhere}
+.steps details.tech>summary{list-style:none;cursor:pointer;color:var(--fg)}
+.steps details.tech>summary::-webkit-details-marker{display:none}
+.steps details.tech>pre{margin:2px 0 var(--space-1);font-family:var(--mono);color:var(--muted)}
 .steps ul li[data-status=error],.steps ul li[data-status=denied]{color:var(--bad)}
 .steps li.handoff{padding:2px 0 var(--space-1) var(--space-2);color:var(--muted);font-style:italic}
 .state{font-size:var(--text-s);line-height:var(--lh-s);color:var(--muted);margin-top:var(--space-2)}
@@ -239,6 +244,10 @@ ol.batch{margin:0;padding-left:20px;display:grid;gap:var(--space-1)}
 ol.batch li{font-size:var(--text-s);line-height:var(--lh-s)}
 ol.batch summary{color:var(--fg);overflow-wrap:anywhere}
 #trust-rules code{overflow-wrap:anywhere}
+/* Archivos de esta tarea (TASK-064). */
+.files ul{list-style:none;padding:0;margin:var(--space-2) 0 0;display:grid;gap:var(--space-2)}
+.files li p{margin:0;overflow-wrap:anywhere}
+.files li .row{gap:var(--space-2)}
 .procs ul{list-style:none;padding:0;margin:var(--space-2) 0 0}
 .procs li{margin-bottom:var(--space-2)}
 .procs li .grow{flex:1}

@@ -971,6 +971,18 @@
       return ''
     }
   }
+  // Lo que el panel necesita para contar la acción en palabras (TASK-064):
+  // cuántos archivos y qué se buscó.
+  function actionBrief(a) {
+    try {
+      const args = JSON.parse(a.args)
+      const list = Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : null
+      const query = args.query ?? args.pattern
+      return { count: list ? list.length : 0, query: typeof query === 'string' ? clip(query, 80) : '' }
+    } catch {
+      return { count: 0, query: '' }
+    }
+  }
   const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s ?? '')
   // delete_path, move_path, http_request (ADR-0021) y mcp_call (ADR-0022).
   // Y el conector que propone la IA (mcp_propose, TASK-055).
@@ -984,7 +996,7 @@
     if (tab?.runId && !runs.some((r) => r.id === tab.runId) && details.has(tab.runId)) runs.push(details.get(tab.runId).run)
     return runs.map((r) => {
       const actions = (details.get(r.id)?.actions ?? []).map((a) => ({
-        id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), state: a.state, status: a.status ?? '',
+        id: a.id, step: a.step, tool: a.tool, target: clip(actionTarget(a), 160), ...actionBrief(a), state: a.state, status: a.status ?? '',
         error: clip(a.error, 300), proposal: a.proposal ?? null, command: a.command ?? null, effect: a.effect ?? null,
         auto_approved: !!a.auto_approved, external: clip(a.external, 200), guard: (a.guard ?? []).map((g) => clip(g, 200)), reason: clip(a.reason, 200),
         // Progreso de una llamada a un conector en curso (TASK-056).

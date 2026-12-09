@@ -102,6 +102,144 @@ function commandResult(a) {
   return c?.exit_code != null && c.exit_code !== 0 ? t('cmd_exited', { ran, code: String(c.exit_code) }) : ran
 }
 
+// ---- Pasos en lenguaje llano (TASK-064) -------------------------------------
+// Cada acción se cuenta en una frase ("Leyó 3 archivos", "Quiere crear
+// informe.docx"); la herramienta, sus argumentos y el resultado técnico
+// quedan plegados en el paso. Con "Mostrar detalle técnico" (Ajustes →
+// Vista) los pasos se ven como antes. Una herramienta sin entrada en la
+// tabla muestra su nombre.
+
+let techDetail = false // chrome.storage.local.techDetail
+const siteOf = (url) => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return String(url ?? '')
+  }
+}
+const serverOf = (a) => a.effect?.server ?? String(a.target ?? '').split(/[/ ]/)[0]
+const readCount = (a) => a.count || String(a.target ?? '').split(', ').filter(Boolean).length
+const listPath = (a) => a.target && a.target !== '.'
+
+// Por herramienta: [hecho (pasado), qué hace (infinitivo, para "Quiere …",
+// "No se pudo …")].
+const STEP_TEXT = () => ({
+  list_dir: (a) => listPath(a) ? [t('step_list_dir', { path: a.target }), t('do_list_dir', { path: a.target })] : [t('step_list_root'), t('do_list_root')],
+  find_files: (a) => [t('step_find', { pattern: a.query || a.target }), t('do_find', { pattern: a.query || a.target })],
+  read_file: (a) => [t('step_read_single', { name: baseName(a.target) }), t('do_read_single', { name: baseName(a.target) })],
+  read_files: (a) => readCount(a) === 1
+    ? [t('step_read_single', { name: baseName(a.target) }), t('do_read_single', { name: baseName(a.target) })]
+    : [t('step_read_n', { count: readCount(a) }), t('do_read_n', { count: readCount(a) })],
+  search_files: (a) => [t('step_search', { query: a.query || a.target }), t('do_search', { query: a.query || a.target })],
+  apply_patch: (a) => {
+    const p = a.proposal
+    const n = p?.files?.length || a.count
+    if (n > 1) return [t('step_change_n', { count: n }), t('do_change_n', { count: n })]
+    const name = baseName(p?.path ?? a.target)
+    return p?.create ? [t('step_create', { name }), t('do_create', { name })] : [t('step_change', { name }), t('do_change', { name })]
+  },
+  delete_path: (a) => [t('step_delete', { name: baseName(a.effect?.path ?? a.target) }), t('do_delete', { name: baseName(a.effect?.path ?? a.target) })],
+  move_path: (a) => {
+    const name = baseName(a.effect?.path ?? a.target)
+    const to = a.effect?.to ?? ''
+    return [t('step_move', { name, to }), t('do_move', { name, to })]
+  },
+  run_command: (a) => [commandStep(a), t('do_cmd')],
+  process_read: () => [t('step_proc_read'), t('do_proc_read')],
+  process_stop: () => [t('step_proc_stop'), t('do_proc_stop')],
+  http_request: (a) => [t('step_http', { site: siteOf(a.effect?.url ?? a.target) }), t('do_http', { site: siteOf(a.effect?.url ?? a.target) })],
+  mcp_list: () => [t('step_mcp_list'), t('do_mcp_list')],
+  mcp_call: (a) => [t('step_mcp_call', { server: serverOf(a) }), t('do_mcp_call', { server: serverOf(a) })],
+  mcp_read: (a) => [t('step_mcp_read', { server: serverOf(a) }), t('do_mcp_read', { server: serverOf(a) })],
+  mcp_search: (a) => [t('step_mcp_search', { query: a.query || a.target }), t('do_mcp_search', { query: a.query || a.target })],
+  mcp_propose: (a) => {
+    const name = a.effect?.connector?.title || a.effect?.connector?.name || a.target
+    return [t('step_mcp_propose', { name }), t('do_mcp_propose', { name })]
+  },
+  chat_history: () => [t('step_history'), t('do_history')],
+  project_history: () => [t('step_history'), t('do_history')],
+  read_more: () => [t('step_read_more'), t('do_read_more')],
+  read_output: () => [t('step_read_more'), t('do_read_more')],
+  read_command_output: () => [t('step_read_more'), t('do_read_more')],
+  help: () => [t('step_help'), t('do_help')],
+})
+
+// Cómo terminó un comando, en palabras.
+function commandStep(a) {
+  const c = a.command
+  if (c?.background) return c.exit_code != null ? t('step_cmd_bg_exit', { code: String(c.exit_code) }) : t('step_cmd_bg')
+  if (c?.timed_out) return t('step_cmd_timeout')
+  if (c?.exit_code != null && c.exit_code !== 0) return t('step_cmd_code', { code: String(c.exit_code) })
+  return t('step_cmd_ok')
+}
+
+// La frase de una acción según su estado.
+function plainStep(a) {
+  const f = STEP_TEXT()[a.tool]
+  const [done, what] = f ? f(a) : [t('step_tool', { tool: a.tool }), t('do_tool', { tool: a.tool })]
+  if (a.state === 'awaiting_approval') return t('step_wants', { what })
+  if (a.state === 'approved') return t('step_approved', { what })
+  if (a.state === 'started') return t('step_doing', { what })
+  if (a.state !== 'done') return t('step_unsure', { what })
+  if (a.status === 'error' && a.error?.startsWith('Not run: ')) return t('step_not_run', { what })
+  if (a.status === 'denied') {
+    const why = a.reason ? ' ' + t('act_reason', { reason: short(a.reason, 120) }) : ''
+    return t('step_rejected', { what }) + why
+  }
+  if (a.status === 'error') return t('step_failed', { what })
+  return done
+}
+
+// Un paso de la lista: la frase y, plegado, el detalle técnico.
+function stepItem(a) {
+  const attrs = { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }
+  if (techDetail) return h('li', attrs, actionLine(a))
+  return h('li', attrs, h('details', { class: 'tech', name: 'tech' },
+    h('summary', { name: 'plain' }, plainStep(a)),
+    h('pre', { class: 'wrap small', name: 'tech-line' }, actionLine(a)),
+    a.error && h('pre', { class: 'wrap small muted', name: 'tech-error' }, short(a.error, 300))))
+}
+
+// Archivos que un comando dice que va a escribir (TASK-064): tras ">", "-o",
+// "--output", o en un .save("…")/open("…", "w") de un script en línea.
+const OUT_EXT = 'docx|xlsx|pptx|pdf|csv|png|jpe?g|svg|html?|md|txt|zip|json|odt|ods|odp|mp3|mp4|wav'
+const OUT_PATTERNS = [
+  new RegExp(String.raw`(?:^|[\s;&|])(?:>>?|-o|--output(?:=|\s+)|--out(?:=|\s+)|--outfile(?:=|\s+))\s*["']?([^\s"';&|<>]+\.(?:${OUT_EXT}))\b`, 'gi'),
+  new RegExp(String.raw`\.(?:save|savefig|to_excel|to_csv|to_html|write_text|write_bytes|write_pdf|output)\(\s*[rf]?["']([^"']+\.(?:${OUT_EXT}))["']`, 'gi'),
+  new RegExp(String.raw`open\(\s*[rf]?["']([^"']+\.(?:${OUT_EXT}))["']\s*,\s*["'][wax]`, 'gi'),
+]
+function namedOutputs(command) {
+  const out = []
+  for (const re of OUT_PATTERNS) {
+    for (const m of String(command ?? '').matchAll(re)) {
+      const name = baseName(m[1])
+      if (name && !out.includes(name)) out.push(name)
+    }
+  }
+  return out.slice(0, 3)
+}
+
+// Qué va a pasar, en una frase, arriba de la tarjeta de aprobación.
+function approvalWhat(a) {
+  const p = a.proposal
+  const c = a.command
+  const e = a.effect
+  if (c) {
+    const outs = namedOutputs(c.command)
+    return kids(h('p', { name: 'what' }, t('ask_s_cmd', { dir: c.shown_dir && c.shown_dir !== '.' ? c.shown_dir : baseName(c.dir) })),
+      outs.length && h('p', { class: 'small', name: 'will-create' }, t('ask_s_cmd_out', { names: outs.join(', ') })))
+  }
+  if (e) {
+    const text = { delete: () => t('ask_s_delete', { name: baseName(e.path) }), move: () => t('ask_s_move', { name: baseName(e.path), to: e.to }),
+      http: () => t('ask_s_http', { site: siteOf(e.url) }), mcp: () => t('ask_s_mcp', { server: e.server }) }[e.kind]
+    return text ? h('p', { name: 'what' }, text()) : null
+  }
+  if (!p) return null
+  if (p.files?.length) return h('p', { name: 'what' }, t('ask_s_files', { count: p.files.length }))
+  if (p.create) return h('p', { name: 'what' }, t('ask_s_create', { name: baseName(p.path), lines: t('count_lines', { count: p.added }) }))
+  return h('p', { name: 'what' }, t('ask_s_change', { name: baseName(p.path), added: t('count_lines_added', { count: p.added }), removed: t('count_lines_removed', { count: p.removed }) }))
+}
+
 // ---- Conexión con la pestaña ------------------------------------------------
 
 let port = null
@@ -239,6 +377,10 @@ function errText(err) {
     case 'import_damaged': return t('err_import_damaged')
     case 'import_not_chat': return t('err_import_not_chat')
     case 'import_memory_too_long': return t('err_import_memory_too_long', p)
+    case 'open_not_in_task': return t('err_open_not_in_task')
+    case 'open_missing': return t('err_open_missing')
+    case 'open_link': return t('err_open_link')
+    case 'open_failed': return t('err_open_failed')
   }
   if (err?.reason?.startsWith('attach_')) return attachErrorText(err.reason.slice(7), p)
   return err?.message ?? String(err)
@@ -815,6 +957,12 @@ const rejecting = new Map()
 // Lo que muestra una acción que espera aprobación: título, insignia y
 // cuerpo. Lo usan la tarjeta de una acción y la del paso entero.
 function approvalParts(a) {
+  const parts = approvalPartsRaw(a)
+  // Primero qué va a pasar, en una frase (TASK-064); después el cambio o el comando.
+  return { ...parts, body: kids(approvalWhat(a), parts.body) }
+}
+
+function approvalPartsRaw(a) {
   const p = a.proposal
   const c = a.command
   const e = a.effect
@@ -1070,14 +1218,18 @@ function stepsBlock(run, isActive) {
   const items = [
     ...steps.map((acts, i) => [acts[0].step, h('li', { class: 'step', 'data-step': acts[0].step },
       h('span', {}, t('step_n', { n: i + 1 })),
-      h('ul', {}, acts.map((a) => h('li', { 'data-tool': a.tool, 'data-status': a.status || a.state, title: a.error || null }, actionLine(a)))))]),
+      h('ul', {}, acts.map(stepItem)))]),
     ...handoffs.map((x) => [x.step + 0.5, handoffLine(x)]),
   ].sort((a, b) => a[0] - b[0]).map((x) => x[1])
-  const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive
+  // Plegada salvo que la persona la abra: en curso, el resumen dice qué
+  // pasa ahora (TASK-064). Con el detalle técnico, abierta en curso como antes.
+  const open = openSteps.has(run.id) ? openSteps.get(run.id) : isActive && techDetail
+  const last = run.actions.at(-1)
+  const head = isActive && last && !techDetail ? plainStep(last)
+    : steps.length ? t('steps_summary', { steps: t('count_steps', { count: steps.length }), actions: t('count_actions', { count: run.actions.length }) })
+      : t('steps_title')
   const d = h('details', { class: 'steps', name: 'steps', open },
-    h('summary', {}, (steps.length
-      ? t('steps_summary', { steps: t('count_steps', { count: steps.length }), actions: t('count_actions', { count: run.actions.length }) })
-      : t('steps_title')) + (run.step_count > 0 ? ' · ' + t('steps_messages', { count: run.step_count }) : '')),
+    h('summary', { name: 'steps-summary' }, head + (run.step_count > 0 ? ' · ' + t('steps_messages', { count: run.step_count }) : '')),
     items.length ? h('ol', {}, items) : h('p', { class: 'muted small' }, t('steps_none')))
   // Solo cuenta lo que eligió el usuario (el evento toggle salta también al
   // crear el elemento abierto).
@@ -1099,7 +1251,7 @@ function approvals(r, waiting) {
 function renderChat() {
   const v = view
   renderTurn()
-  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message, v.active.canCancel], undoVersion, AHI18n.lang])
+  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message, v.active.canCancel], undoVersion, filesVersion, techDetail, AHI18n.lang])
   if (key === lastChatKey) return
   lastChatKey = key
   const box = $('#chat')
@@ -1113,6 +1265,9 @@ function renderChat() {
         : t('chat_empty')))
     return
   }
+  // "Archivos de esta tarea" solo en las últimas tareas: cada una pide su
+  // lista al motor (TASK-064).
+  const recent = new Set(v.runs.slice(-5).map((r) => r.id))
   box.replaceChildren(...v.runs.map((r) => {
     const isActive = v.active?.runId === r.id
     let end = null
@@ -1133,6 +1288,7 @@ function renderChat() {
       isActive && liveLine(v.active),
       end,
       r.memory_saved && h('p', { class: 'state', name: 'memory-saved' }, t('memory_saved')),
+      !isActive && recent.has(r.id) && filesBlock(r),
       !isActive && undoBlock(r))
   }))
   if (atBottom) scroller.scrollTop = scroller.scrollHeight
@@ -1167,7 +1323,7 @@ function renderTurn() {
   const waiting = r ? r.actions.filter((a) => a.state === 'awaiting_approval' && (a.proposal || a.command || a.effect)) : []
   const unknown = r ? r.actions.filter((a) => a.state === 'indeterminate') : []
   const proposals = v.runs.filter((x) => x.memory_proposal)
-  const key = JSON.stringify([r?.id, waiting, unknown, proposals.map((x) => [x.id, x.memory_proposal, x.memory_proposal_reason]), r && reviewing.has(r.id), AHI18n.lang])
+  const key = JSON.stringify([r?.id, waiting, unknown, proposals.map((x) => [x.id, x.memory_proposal, x.memory_proposal_reason]), r && reviewing.has(r.id), techDetail, AHI18n.lang])
   if (key !== lastTurnKey) {
     lastTurnKey = key
     $('#approvals').replaceChildren(...kids(
@@ -1226,6 +1382,78 @@ async function stopProcess(runId, processId) {
     lastChatKey = ''
     renderChat()
   }
+}
+
+// ---- Archivos de esta tarea (TASK-064) -----------------------------------------
+// Al terminar, lo que la tarea creó o cambió, con "Abrir" y "Mostrar en la
+// carpeta". El motor dice qué archivos son (runs.files) y el host solo abre
+// esos (host.open_path), tras un clic real en el panel.
+
+const taskFiles = new Map() // runId → {phase: 'loading'|'done'|'error', files, partial, error}
+const openErrors = new Map() // ruta → error al abrir
+let filesVersion = 0
+const filesChanged = () => {
+  filesVersion++
+  lastChatKey = ''
+  renderChat()
+}
+const madeFiles = (r) => r.actions.some((a) => a.state === 'done' && a.status === 'ok' && (FILE_TOOLS.has(a.tool) || a.tool === 'run_command'))
+
+async function loadTaskFiles(runId) {
+  try {
+    const res = await rpc('runs.files', { run_id: runId })
+    taskFiles.set(runId, { phase: 'done', files: res.files ?? [], partial: !!res.partial })
+  } catch (err) {
+    taskFiles.set(runId, { phase: 'error', error: errText(err) })
+  }
+  filesChanged()
+}
+
+async function openTaskFile(runId, f, reveal) {
+  openErrors.delete(f.abs)
+  try {
+    await rpc('host.open_path', { run_id: runId, path: f.abs, reveal })
+  } catch (err) {
+    openErrors.set(f.abs, err.code === 'unsupported' ? t('err_open_unsupported') : errText(err))
+  }
+  filesChanged()
+}
+
+const FILE_OP = () => ({ created: t('file_op_created'), changed: t('file_op_changed'), moved: t('file_op_moved'), command: t('file_op_command') })
+
+function filesBlock(r) {
+  if (!['completed', 'failed', 'cancelled'].includes(r.state) || r.undone_at || !madeFiles(r)) return null
+  const st = taskFiles.get(r.id)
+  if (!st) {
+    taskFiles.set(r.id, { phase: 'loading' })
+    queueMicrotask(() => loadTaskFiles(r.id))
+    return null
+  }
+  if (st.phase === 'loading') return null
+  if (st.phase === 'error') {
+    return h('div', { class: 'card files', name: 'task-files' }, h('h2', {}, t('task_files_title')),
+      h('p', { class: 'err small', name: 'files-error' }, t('files_failed', { error: st.error })),
+      h('div', { class: 'row' }, btn('files-retry', t('btn_retry'), () => { taskFiles.delete(r.id); filesChanged() }, 'link')))
+  }
+  const shown = st.files.filter((f) => f.op !== 'deleted')
+  if (!shown.length) return null
+  return h('div', { class: 'card files', name: 'task-files', 'data-run-id': r.id },
+    h('h2', {}, t('task_files_title')),
+    h('ul', { name: 'files-list' }, shown.map((f) => {
+      const name = baseName(f.path)
+      const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : ''
+      const err = openErrors.get(f.abs)
+      return h('li', { name: 'task-file', 'data-path': f.abs, 'data-op': f.op },
+        h('p', {}, h('b', { name: 'file-name' }, name), ' ', h('span', { class: 'muted small' }, FILE_OP()[f.op] ?? f.op)),
+        dir && h('p', { class: 'muted small', name: 'file-dir' }, t('file_in', { dir })),
+        f.exists
+          ? h('div', { class: 'row' },
+            btn('open-file', t('file_open', { name }), () => openTaskFile(r.id, f, false), 'link'),
+            btn('reveal-file', t('file_reveal'), () => openTaskFile(r.id, f, true), 'link'))
+          : h('p', { class: 'muted small', name: 'file-gone' }, t('file_gone')),
+        err && h('p', { class: 'err small', name: 'open-error' }, err))
+    })),
+    st.partial && h('p', { class: 'muted small', name: 'files-partial' }, t('files_partial')))
 }
 
 // ---- Deshacer los cambios de una tarea (TASK-038, ADR-0028) -------------------
@@ -2820,6 +3048,31 @@ function renderGlobalSettings() {
   $('#import-box').replaceChildren(h('div', { class: 'row' }, btn('import-chat', t('import_chat_btn'), () => { startImport(); setView('chat') })))
 }
 
+// Ajustes → Vista (TASK-064): pasos con su detalle técnico a la vista.
+function renderViewBox() {
+  const input = h('input', { type: 'checkbox', name: 'tech-detail', checked: techDetail })
+  // Solo un clic de una persona (el change que sigue a un click() de script
+  // también llega como confiable).
+  input.addEventListener('click', (e) => {
+    if (!e.isTrusted) return e.preventDefault()
+    chrome.storage.local.set({ techDetail: input.checked })
+  })
+  $('#view-box').replaceChildren(h('label', { class: 'check' }, input,
+    h('span', {}, h('b', {}, t('tech_detail')), h('span', { class: 'desc' }, t('tech_detail_desc')))))
+}
+
+function setTechDetail(on) {
+  techDetail = !!on
+  body.dataset.techDetail = techDetail ? 'yes' : 'no'
+  renderViewBox()
+  lastChatKey = lastTurnKey = ''
+  if (view) render()
+}
+chrome.storage.local.get('techDetail').then((x) => setTechDetail(x.techDetail)).catch(() => {})
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.techDetail) setTechDetail(changes.techDetail.newValue)
+})
+
 // ---- Dibujo -------------------------------------------------------------------
 
 function render() {
@@ -2878,6 +3131,7 @@ AHI18n.onChange(() => {
   memoryShown = null
   mcpCatalog.open = false
   renderVersions()
+  renderViewBox()
   renderPyenv()
   renderNodeenv()
   renderExport()
