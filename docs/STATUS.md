@@ -129,18 +129,18 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Hecha | — |
 | TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Hecha | — |
 | TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Hecha (viable con condiciones; sandbox y soporte: Juan Diego) | — |
-| TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
+| TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-P) | Pendiente, al final: espera a Polar (necesita a Juan Diego) | 074 |
 | TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Hecha | — |
-| TASK-077 | Motor: activación con la API pública de Polar (F4-L) | Pendiente | 074, 076 (075) |
-| TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-L) | Pendiente | 077, 062, 072 |
+| TASK-077 | Motor: activación con la API pública de Polar (F4-P) | Pendiente, al final: espera a Polar | 074, 076 (075) |
+| TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-P) | Pendiente, al final: espera a Polar | 077, 062, 072 |
 | TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047) | Pendiente (se puede adelantar) | — |
 | TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
 | TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Pendiente | 072, 062 |
-| TASK-082 | Documentación pública y documentos legales (F4-D) | Pendiente | 074 (046, 079) |
+| TASK-082 | Documentación pública y documentos legales (F4-P) | Pendiente, al final: espera a Polar | 074 (046, 079) |
 | TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Pendiente (D12) | — |
-| TASK-084 | Ficha de la Chrome Web Store (F4-D) | Pendiente (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
-| TASK-085 | Validación en equipos limpios: instalar, activar, actualizar y desinstalar (F4-D) | Pendiente | 046, 079, 080, 078, 084 |
-| TASK-086 | Condiciones antes del lanzamiento: sitios de IA, tienda, Polar y privacidad (F5) | Pendiente | 074, 082, 084 |
+| TASK-084 | Ficha de la Chrome Web Store (F4-P) | Pendiente, al final: espera a Polar (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
+| TASK-085 | Validación en equipos limpios: instalar, activar, actualizar y desinstalar (F4-P) | Pendiente, al final: espera a Polar | 046, 079, 080, 078, 084 |
+| TASK-086 | Condiciones antes del lanzamiento: sitios de IA, tienda, Polar y privacidad (F4-P) | Pendiente, al final: espera a Polar | 074, 082, 084 |
 | TASK-087 | Lanzamiento público (F5) | Pendiente | 085, 086, 030 |
 
 ## Tarea activa
@@ -369,7 +369,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-077 (activación con Polar) solo tras la respuesta de soporte de Polar y TASK-075 (sandbox); mientras, TASK-079 (viabilidad del instalador de macOS), TASK-083 (licencia del código) o TASK-078 (panel de licencia, que ya puede hacerse contra `license.status`).
+Para Claude, en una sesión nueva, en este orden (lo que depende de Polar quedó al final, ROADMAP F4-P): TASK-079 (viabilidad del instalador de macOS; el `.pkg` y la prueba en un equipo limpio) → TASK-083 (licencia del código, con la decisión D12 de Juan Diego) → TASK-081 (asistente de instalación y versiones del motor en la extensión) → TASK-066 (segunda beta, Juan Diego) → Windows (TASK-043 a 046, desde un equipo Windows) → TASK-080 (releases) → F4-P cuando Polar responda.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.41.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 

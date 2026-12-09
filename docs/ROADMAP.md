@@ -79,13 +79,14 @@ Hito: en al menos un plan gratuito, seis de las ocho tareas del banco terminan s
 
 Juan Diego cambió la filosofía comercial: Agent Helper es un proyecto personal, con pago único "paga lo que quieras" desde USD 3,99 en Polar, prueba de 14 días, licencia local sin vencimiento y **sin infraestructura propia** (ADR-0045, ADR-0046). Se distribuye gratis por la Chrome Web Store y GitHub Releases, con instaladores sin firma comercial (ADR-0047); la interfaz va en cuatro idiomas (ADR-0048); el desarrollo sigue en macOS y Windows se adapta al final, con integración continua desde ya (ADR-0049). La fase comercial de antes (backend con Firebase, Cloud Run y Firestore, Paddle, licencias Ed25519, instalador firmado) desaparece.
 
-Orden de aquí en adelante:
+Orden de aquí en adelante (reordenado el 2026-12-09: lo que espera la respuesta de Polar va al final, para no frenar el resto):
 
 1. **Desarrollo principal en macOS**: terminar F3-X (experiencia, empezando por los idiomas) y lo que queda de F3-P; la integración continua (F3-M) en paralelo para no añadir acoplamientos con macOS.
-2. **Licencia y monetización** (F4-L).
+2. **Licencia, lo que no depende de Polar** (F4-L): validación documental (TASK-074) y prueba local (TASK-076), hechas.
 3. **Adaptación a Windows** (F4-W).
-4. **Distribución** (F4-D): instaladores, releases, asistente, documentación, tienda y validación en equipos limpios.
-5. **Lanzamiento** (F5).
+4. **Distribución sin Polar** (F4-D): instaladores, releases y asistente de instalación (TASK-046, 079, 080, 081, más TASK-083 cuando Juan Diego decida D12).
+5. **Lo que depende de Polar** (F4-P, nueva): sandbox, activación, panel de licencia, documentos legales, tienda, validación en equipos limpios y condiciones antes del lanzamiento (TASK-075, 077, 078, 082, 084, 085, 086). Empieza cuando soporte de Polar responda las preguntas de `docs/research/polar.md`.
+6. **Lanzamiento** (F5).
 
 Se pueden adelantar sin romper el orden, porque no cambian código del producto o responden preguntas de riesgo: la validación documental de Polar (TASK-074), la prueba de viabilidad del instalador de macOS (TASK-079), la licencia del código (TASK-083) y la ficha no listada de la tienda (TASK-084, en cuanto exista el asistente).
 
@@ -116,13 +117,8 @@ Hito: `main` en verde en la integración, con la lista de fallos de Windows escr
 ## F4-L. Licencia y monetización (ADR-0045, ADR-0046)
 
 - Validar Polar en su documentación: "Pay What You Want" con claves de licencia, validación pública por producto, pagos a Colombia, comisiones, políticas y recuperación (TASK-074). Si no es viable: alternativa con las mismas prioridades y un ADR nuevo.
-- Producto en el sandbox de Polar y compras de prueba (TASK-075, Juan Diego con lo que deja Claude).
-- Prueba gratuita local y estado de la licencia en el motor (TASK-076; no depende de Polar).
-- Activación con la API pública de Polar (TASK-077).
-- Panel: licencia, apoyo y desbloqueo (TASK-078).
-- Los escenarios con instaladores reales (actualizar, reinstalar, recuperar) van en TASK-085.
-
-Hito: en macOS, con el sandbox de Polar, una prueba vence (reloj falso), se compra con el mínimo, se activa, y la instalación sigue activada sin red y con Polar inaccesible.
+- Prueba gratuita local y estado de la licencia en el motor (TASK-076, hecha el 2026-12-09; no depende de Polar).
+- El resto de la licencia (sandbox, activación, panel, escenarios con instaladores reales) depende de la respuesta de Polar y pasó a F4-P, antes del lanzamiento.
 
 ## F4-W. Windows (ADR-0027, ADR-0049; validación en un equipo Windows)
 
@@ -138,16 +134,30 @@ Hito: la misma demostración de F3 y la licencia en un Windows real, y la bater�
 - Instalador `.pkg` de macOS con firma ad hoc y **prueba de viabilidad en un equipo limpio** (TASK-079): decide si macOS sale en el lanzamiento.
 - Releases en GitHub Actions con sumas, notas y solo plataformas validadas (TASK-080).
 - Asistente de instalación y versiones del motor en la extensión (TASK-081).
-- Documentación pública y documentos de privacidad, condiciones, licencia y reembolsos, en cuatro idiomas (TASK-082).
 - Licencia del código fuente y avisos de terceros (TASK-083, decisión D12).
-- Ficha de la Chrome Web Store, primero no listada (TASK-084).
-- Validación en equipos limpios: instalar, activar, actualizar y desinstalar (TASK-085).
+- La documentación pública y legal (TASK-082), la ficha de la tienda (TASK-084) y la validación en equipos limpios (TASK-085) mencionan precio, reembolsos y activación: esperan a Polar y pasaron a F4-P.
 
-Hito: en un Windows limpio (y en un Mac limpio si TASK-079 fue viable), alguien sin herramientas de desarrollo instala la extensión de la tienda y el motor de GitHub Releases, hace una tarea, activa una licencia del sandbox, actualiza sin perder nada y desinstala.
+Hito: los instaladores de Windows (y de macOS si TASK-079 fue viable) se construyen en GitHub Actions, con sumas y notas, y la extensión guía la instalación del motor.
+
+## F4-P. Lo que depende de Polar (al final, antes del lanzamiento)
+
+Todo esto espera la respuesta de soporte de Polar a las preguntas de [docs/research/polar.md](research/polar.md) (¿acepta el producto? ¿archivar deja las claves validando? ¿cuenta de pagos desde Colombia?). Si Polar lo rechaza, esta fase se reescribe con otro proveedor y un ADR nuevo; nada de las fases anteriores se pierde.
+
+Orden:
+
+1. Cuenta y producto en el sandbox de Polar, compras de prueba y revisión de la organización (TASK-075, Juan Diego con lo que deja Claude).
+2. Activación con la API pública de Polar: validación directa, sin "activar" (TASK-077).
+3. Panel: licencia, apoyo y desbloqueo (TASK-078).
+4. Documentación pública y documentos de privacidad, condiciones, licencia y reembolsos, en cuatro idiomas (TASK-082).
+5. Ficha de la Chrome Web Store, primero no listada (TASK-084).
+6. Validación en equipos limpios: instalar, activar, actualizar y desinstalar (TASK-085).
+7. Condiciones antes del lanzamiento (TASK-086).
+
+Hito: en un Windows limpio (y en un Mac limpio si TASK-079 fue viable), alguien sin herramientas de desarrollo instala la extensión de la tienda y el motor de GitHub Releases, hace una tarea, vence la prueba, compra con el mínimo en el sandbox de Polar, activa, actualiza sin perder nada, sigue activado sin red y desinstala.
 
 ## F5. Lanzamiento
 
-- Condiciones antes del lanzamiento: términos de los sitios de IA, políticas de la tienda, aceptación de Polar en producción, privacidad y revisión de traducciones (TASK-086).
+- Condiciones antes del lanzamiento (TASK-086, ya en F4-P): términos de los sitios de IA, políticas de la tienda, aceptación de Polar en producción, privacidad y revisión de traducciones.
 - Prueba manual de DeepSeek real (TASK-030, decisión de Juan Diego: al final de todo).
 - Lanzamiento: Windows y, si superó la prueba, macOS (TASK-087). Recomendada antes: la validación con personas (TASK-017).
 
@@ -162,9 +172,10 @@ En sesiones de Claude, al ritmo de las últimas fases; no incluye las esperas de
 | F3-X (072, 069, 062, 063, 064, 061) | 7–9 | Revisar `DESIGN.md` y textos con riesgo |
 | F3-M (073) | 1 | — |
 | F3-P restante (059, 060) | 2 | Banco con chats reales (066) |
-| F4-L (074 a 078) | 4–5 | Cuenta del sandbox de Polar y compras de prueba |
+| F4-L (074, 076, hechas) | 2 | — |
 | F4-W (043 a 045) | 3–4 | Sesiones en un equipo Windows |
-| F4-D (046, 079 a 085) | 7–9 | Cuenta de la tienda, prueba en limpio de macOS y Windows, revisión de la tienda (días a semanas) |
+| F4-D (046, 079 a 081, 083) | 4–5 | Prueba en limpio de macOS y Windows, decisión D12 |
+| F4-P (075, 077, 078, 082, 084 a 086) | 5–6 | Respuesta de soporte de Polar, cuenta del sandbox y de la tienda, compras de prueba, revisión de la tienda (días a semanas) |
 | F5 (086, 030, 087) | 2 | Aprobación de Polar en producción, compra real, publicar |
 
 ## Después (sin ficha todavía)
