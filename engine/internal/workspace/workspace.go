@@ -324,6 +324,9 @@ func clean(p string) (string, error) {
 	if c == ".." || strings.HasPrefix(c, "../") {
 		return "", errf(KindOutsideRoot, p, "path escapes the project root")
 	}
+	if err := checkOSPath(c); err != nil {
+		return "", err
+	}
 	return c, nil
 }
 
@@ -428,7 +431,9 @@ func (w *Workspace) resolve(r *root, rel string) (target, error) {
 		}
 		pending = append(splitPath(link), pending...)
 	}
-	real := path.Join(resolved...)
+	// Con el nombre largo: en Windows, el corto de 8.3 nombraría el mismo
+	// archivo sin que la lista de secretos lo reconociera (ADR-0052).
+	real := longRel(r.abs, path.Join(resolved...))
 	if r.only != "" && real != "" && real != r.only {
 		return target{}, errf(KindOutsideRoot, shown, "now points to a file the user did not attach")
 	}
