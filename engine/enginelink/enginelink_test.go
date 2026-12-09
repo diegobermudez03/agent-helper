@@ -10,13 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
 // buildAgentd compila el motor real del workspace.
 func buildAgentd(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "agentd")
+	bin := filepath.Join(t.TempDir(), AgentdName)
 	cmd := exec.Command("go", "build", "-o", bin, "github.com/diegobermudez03/agent-helper/engine/cmd/agentd")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build agentd: %v\n%s", err, out)
@@ -26,9 +27,12 @@ func buildAgentd(t *testing.T) string {
 
 func engineDir(t *testing.T) string {
 	t.Helper()
-	base, err := os.MkdirTemp("/tmp", "link")
+	base, err := tmpdir.Make("link")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if abs, err := filepath.Abs(base); err == nil {
+		base = abs
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	dir := filepath.Join(base, "engine")
@@ -45,7 +49,12 @@ func stopEngine(t *testing.T, pid int, sock string) {
 	for {
 		_, err := os.Lstat(sock)
 		alive := procAlive(pid)
-		if errors.Is(err, os.ErrNotExist) && !alive {
+		// Donde no se puede pedir al motor que termine (Windows no tiene
+		// SIGTERM), el socket queda ahí: lo borra el motor siguiente.
+		if (errors.Is(err, os.ErrNotExist) || !gracefulTerm) && !alive {
+			if !gracefulTerm {
+				os.Remove(sock)
+			}
 			return
 		}
 		if time.Now().After(deadline) {
@@ -79,8 +88,9 @@ func testLaunchesThenReuses(t *testing.T, bin, launcher string) {
 	t.Cleanup(func() { stopEngine(t, s1.PID, s1.Socket) })
 	checkLaunched(t, launcher, s1)
 
-	info, err := os.Lstat(s1.Socket)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	// Windows no tiene bits de permiso: el socket lo protege la lista de
+	// control de acceso de la carpeta del motor (ADR-0052).
+	if info, err := os.Lstat(s1.Socket); err != nil || (gracefulTerm && info.Mode().Perm() != 0o600) {
 		t.Errorf("socket: %v %v", info, err)
 	}
 
@@ -148,8 +158,7 @@ func testConcurrentConnects(t *testing.T, bin, launcher string) {
 		t.Errorf("%d connects claim to have launched the engine, want 1", launched)
 	}
 	// Todos los agentd lanzados de más ya salieron: solo queda uno sirviendo.
-	out, _ := exec.Command("pgrep", "-f", "agentd serve --dir "+dir).Output()
-	if n := len(strings.Fields(string(out))); n != 1 {
+	if n := countServing(t, dir); n != 1 {
 		t.Errorf("%d agentd processes serve %s, want 1", n, dir)
 	}
 }

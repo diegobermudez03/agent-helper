@@ -27,6 +27,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/service"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
+	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
 // Códigos de salida.
@@ -155,11 +156,10 @@ func (c *common) modelFlag() string {
 }
 
 func defaultDB() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := ipc.DefaultDir()
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(dir, "agent-helper")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

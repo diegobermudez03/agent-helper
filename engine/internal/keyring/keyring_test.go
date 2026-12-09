@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 )
 
 func check(t *testing.T, k Keyring) {
@@ -51,7 +53,7 @@ func TestSystem(t *testing.T) {
 		}
 		t.Skip("no keychain on this system")
 	}
-	dir, err := os.MkdirTemp("/tmp", "ah-keyring-")
+	dir, err := tmpdir.Make("ah-keyring-")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -236,6 +236,7 @@ func TestSubprocess(t *testing.T) {
 	if time.Since(start) > 3*time.Second {
 		t.Fatalf("took %v", time.Since(start))
 	}
+	os.Unsetenv(envHang)
 	// Un PDF cuyo árbol de páginas es un ciclo deja al lector en un bucle:
 	// el hijo se mata al vencer el plazo y el motor sigue.
 	ctx3, cancel3 := context.WithTimeout(ctx, time.Second)

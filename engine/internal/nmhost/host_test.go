@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/enginelink"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
@@ -25,7 +26,7 @@ type engine struct {
 
 func engineDir(t *testing.T) string {
 	t.Helper()
-	base, err := os.MkdirTemp("/tmp", "nmh")
+	base, err := tmpdir.Make("nmh")
 	if err != nil {
 		t.Fatal(err)
 	}

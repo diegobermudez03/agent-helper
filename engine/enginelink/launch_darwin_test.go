@@ -81,7 +81,7 @@ func TestLaunchdReportsCrash(t *testing.T) {
 		t.Skip("AGENTD_CI: no launchd session in CI")
 	}
 	dir := engineDir(t)
-	bad := filepath.Join(t.TempDir(), "agentd")
+	bad := filepath.Join(t.TempDir(), AgentdName)
 	if err := os.WriteFile(bad, []byte("#!/bin/sh\necho boom >&2\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -198,12 +198,12 @@ func FindAgentd(explicit string) (string, error) {
 		return p, nil
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "agentd")
+		p := filepath.Join(filepath.Dir(exe), AgentdName)
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p, nil
 		}
 	}
-	if p, err := exec.LookPath("agentd"); err == nil {
+	if p, err := exec.LookPath(AgentdName); err == nil {
 		return p, nil
 	}
 	return "", errors.New("agentd not found next to this program, in $AGENTD_PATH or in PATH")

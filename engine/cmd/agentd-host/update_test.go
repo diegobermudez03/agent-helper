@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/internal/nmhost"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
@@ -32,11 +34,22 @@ func buildVersion(t *testing.T, bin, ver string, host bool) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", ver, err, out)
 	}
-	for _, name := range []string{"agentd", "agentd-host"} {
-		if name == "agentd-host" && !host {
+	for _, name := range []string{enginelink.AgentdName, "agentd-host" + exeSuffix} {
+		if name == "agentd-host"+exeSuffix && !host {
 			continue
 		}
-		if err := os.Rename(filepath.Join(tmp, name), filepath.Join(bin, name)); err != nil {
+		dst := filepath.Join(bin, name)
+		// Windows no deja reemplazar un ejecutable en marcha, pero sí
+		// apartarlo: se mueve el viejo y se pone el nuevo en su sitio
+		// (el instalador hará lo mismo, ADR-0052).
+		if _, err := os.Stat(dst); err == nil {
+			old := dst + ".old" + strconv.FormatInt(time.Now().UnixNano(), 36)
+			if err := os.Rename(dst, old); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Remove(old) })
+		}
+		if err := os.Rename(filepath.Join(tmp, name), dst); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,7 +73,7 @@ func alive(pid int) bool { return procAlive(pid) }
 func TestHostRestartsOutdatedEngine(t *testing.T) {
 	bin := t.TempDir()
 	buildVersion(t, bin, "1.0.0", true)
-	base, err := os.MkdirTemp("/tmp", "nmhu")
+	base, err := tmpdir.Make("nmhu")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +88,9 @@ func TestHostRestartsOutdatedEngine(t *testing.T) {
 	}
 	t.Setenv("AGENTD_KEYRING", "memory")
 	t.Setenv("AGENTD_TRASH", "off")
+	// Carpeta personal falsa: en Windows la temporal cuelga de AppData, que
+	// el motor rechaza con razón como carpeta de trabajo (TASK-043).
+	t.Setenv("AGENTD_HOME", base)
 	var pids []int
 	t.Cleanup(func() {
 		for _, pid := range pids {

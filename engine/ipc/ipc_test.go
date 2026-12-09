@@ -11,13 +11,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 )
 
 // shortDir crea un directorio bajo /tmp: t.TempDir en macOS da rutas que no
 // caben en sun_path.
 func shortDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "ipc")
+	dir, err := tmpdir.Make("ipc")
 	if err != nil {
 		t.Fatal(err)
 	}

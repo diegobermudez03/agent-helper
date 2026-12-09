@@ -15,6 +15,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
@@ -55,7 +56,7 @@ func newHarness(t *testing.T, delay time.Duration) *harness {
 // newHarnessWith es newHarness con cambios en la configuración del servicio.
 func newHarnessWith(t *testing.T, delay time.Duration, tweak func(*Config)) *harness {
 	t.Helper()
-	base, err := os.MkdirTemp(shortTempDir, "svc")
+	base, err := tmpdir.Make("svc")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,22 +1,7 @@
 # Fallos conocidos de `go test ./...` en Windows (TASK-073, ADR-0049).
 # Un paquete (`internal/run`) o una prueba (`internal/run TestX`) por línea.
 # Un fallo que no esté aquí rompe el trabajo; una entrada que ya pasa avisa.
-# TASK-043 a TASK-045 van vaciando esta lista.
 #
-# Medido en la primera ejecución en windows-latest (2026-12-08). Por paquete:
-# muchas pruebas dependen de /tmp, shells de Unix, sockets de Unix, señales o
-# del bloqueo de carpetas del usuario (la carpeta temporal de Windows cuelga
-# de AppData). Cada fila dice quién la cierra.
-cmd/agentd          # carpeta de trabajo bajo AppData rechazada; /tmp fijo (TASK-043)
-cmd/agentd-host     # host, selector y motor como proceso (TASK-044)
-enginelink          # canal del motor: socket y lanzamiento (TASK-044)
-internal/doctext    # proceso hijo del extractor (TASK-043)
-internal/hostenv    # prueba de macOS (TASK-043)
-internal/mcp        # servidores de prueba lanzados con shell Unix (TASK-043)
-internal/nmhost    # puerto de Native Messaging y sockets (TASK-044)
-internal/pyenv      # uv simulado con scripts de shell (TASK-043)
-internal/run        # comandos de shell y carpeta temporal (TASK-043)
-internal/service    # idem, más socket del motor (TASK-043/044)
-internal/store      # rutas y archivos de la base (TASK-043)
-internal/workspace  # rutas, permisos y enlaces (TASK-043)
-ipc                 # sockets de Unix (TASK-044)
+# Vacía desde TASK-043 (ADR-0052): el motor compila y pasa todas sus pruebas
+# en Windows. Si una prueba nueva falla ahí, se arregla; esta lista no vuelve
+# a llenarse.

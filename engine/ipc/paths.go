@@ -19,16 +19,11 @@ const (
 // maxSocketPath es el límite de sun_path: 104 bytes con el NUL en macOS,
 // 108 en Windows.
 
-// DefaultDir es el directorio del motor: <config del usuario>/agent-helper.
-// En macOS, ~/Library/Application Support/agent-helper. Es el mismo directorio
-// de la base por defecto de agentd.
-func DefaultDir() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "agent-helper"), nil
-}
+// DefaultDir es el directorio del motor: en macOS
+// ~/Library/Application Support/agent-helper y en Windows
+// %LOCALAPPDATA%gent-helper (ADR-0052). Es el mismo directorio de la base
+// por defecto de agentd.
+func DefaultDir() (string, error) { return defaultDir() }
 
 // SocketPath devuelve la ruta del socket en dir y comprueba que quepa en
 // sun_path.

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 )
 
 // Prueba real (TASK-031): con el uv de verdad, descarga Python y las
@@ -27,7 +29,7 @@ func TestRealUV(t *testing.T) {
 	if uv == "" {
 		t.Skip("set AGENTD_TEST_REAL_UV to the uv binary to run it")
 	}
-	base, err := os.MkdirTemp("/tmp", "pyenv-real")
+	base, err := tmpdir.Make("pyenv-real")
 	if err != nil {
 		t.Fatal(err)
 	}

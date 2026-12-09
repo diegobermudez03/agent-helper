@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/enginelink"
 	"github.com/diegobermudez03/agent-helper/engine/internal/nmhost"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
 
@@ -98,7 +100,7 @@ func (h *hostProc) close() {
 
 func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	bin := build(t)
-	base, err := os.MkdirTemp("/tmp", "nmhi")
+	base, err := tmpdir.Make("nmhi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +109,7 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	// El motor corre como trabajo de launchd: al terminar se descarga, si no
 	// queda registrado con un binario que ya no existe.
 	t.Cleanup(func() { enginelink.UnloadJob(dir) })
-	picker := filepath.Join(base, "picker.sh")
-	if err := os.WriteFile(picker, []byte("#!/bin/sh\necho "+base+"/\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	picker := writeFixedPicker(t, base)
 	t.Setenv(PickerEnv, picker)
 
 	h1 := startHost(t, bin, dir)
@@ -170,7 +169,9 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	if err != nil || !strings.Contains(string(logb), "chrome-extension://abcdefghijklmnopabcdefghijklmnop/") {
 		t.Errorf("host log: %v\n%s", err, logb)
 	}
-	if info, err := os.Stat(filepath.Join(dir, LogName)); err == nil && info.Mode().Perm() != 0o600 {
+	// Windows no tiene bits de permiso: el registro lo protege la lista de
+	// control de acceso de la carpeta del motor (ADR-0052).
+	if info, err := os.Stat(filepath.Join(dir, LogName)); err == nil && runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("host log mode %v", info.Mode().Perm())
 	}
 }

@@ -80,12 +80,12 @@ func TestPickFolderDoesNotBlockThePort(t *testing.T) {
 	if r := c.call(MethodPickFolder, nil); code(r) != CodeBusy {
 		t.Fatalf("second dialog: %+v", r)
 	}
-	f.answers <- pickAnswer{path: "/Users/x/proyecto/"}
+	f.answers <- pickAnswer{path: pickFolderIn}
 	r := c.recv()
 	if r.ID != pickID {
 		t.Fatalf("response id %d, want %d", r.ID, pickID)
 	}
-	if p := pickResult(t, r); p.Path != "/Users/x/proyecto" || p.Cancelled {
+	if p := pickResult(t, r); p.Path != pickFolderWant || p.Cancelled {
 		t.Fatalf("pick = %+v", p)
 	}
 
@@ -191,13 +191,13 @@ func TestPickFiles(t *testing.T) {
 	if r := c.call(MethodPickFolder, nil); code(r) != CodeBusy {
 		t.Fatalf("folder dialog while choosing files: %+v", r)
 	}
-	files <- []string{"/Users/x/Downloads/tesis.pdf", "/Users/x/a/../b.txt"}
+	files <- []string{pickFileA, pickFileBIn}
 	r := c.recv()
 	var res PickFilesResult
 	if r.ID != id || r.Error != nil || json.Unmarshal(r.Result, &res) != nil {
 		t.Fatalf("response %+v", r)
 	}
-	if len(res.Paths) != 2 || res.Paths[0] != "/Users/x/Downloads/tesis.pdf" || res.Paths[1] != "/Users/x/b.txt" {
+	if len(res.Paths) != 2 || res.Paths[0] != pickFileA || res.Paths[1] != pickFileBWant {
 		t.Fatalf("paths = %v", res.Paths)
 	}
 	for _, answer := range [][]string{nil, {"relativa.txt"}} {

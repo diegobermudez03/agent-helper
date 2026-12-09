@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
+	"github.com/diegobermudez03/agent-helper/engine/internal/tmpdir"
 	"github.com/diegobermudez03/agent-helper/engine/internal/version"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -35,7 +36,7 @@ func (s *syncBuffer) String() string {
 }
 
 func TestServeHelloSingleInstanceAndShutdown(t *testing.T) {
-	base, err := os.MkdirTemp(shortTempDir, "agentd")
+	base, err := tmpdir.Make("agentd")
 	if err != nil {
 		t.Fatal(err)
 	}
