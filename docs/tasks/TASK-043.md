@@ -1,6 +1,6 @@
 # TASK-043: Windows, núcleo del motor
 
-- Estado: Pendiente
+- Estado: Hecha (2026-12-09, ADR-0052)
 - Fase: F4-W (después de la licencia, ADR-0049; validación final en un equipo Windows)
 - Depende de: TASK-073
 - Modelo sugerido: Opus, esfuerzo medio (seguridad de rutas y procesos)
@@ -26,15 +26,30 @@ ADR-0027: que el motor compile, pase sus pruebas y sea seguro en Windows. Es la 
 
 ## Criterios de aceptación
 
-- [ ] En Windows: `cd engine && go test -race ./... && go vet ./...` en verde (las pruebas que dependen del IPC pueden quedar para TASK-044, marcadas).
-- [ ] Pruebas nuevas de escapes propios de Windows (8.3, flujos alternativos, uniones, mayúsculas en secretos).
-- [ ] Prueba de que cancelar un `run_command` con hijos (`powershell` que lanza otro proceso) no deja procesos.
-- [ ] Procesos en segundo plano en Windows: arrancar un servidor con hijos, pararlo con `process_stop`, terminar la tarea con uno vivo y reiniciar el motor con otro vivo no dejan procesos (TASK-054).
-- [ ] Marca de descarga (ADR-0029): un archivo con `Zone.Identifier` `ZoneId=3` cuenta como externo en `read_file` y `search_files` (`downloadmark_windows.go`, escrito sin probar); uno sin el flujo, no.
-- [ ] CLAUDE.md con una sección "Verificación en Windows" y aprendizajes.
-- [ ] ADR de las decisiones de Windows (shell, procesos, rutas).
+- [x] En Windows: `cd engine && go test ./... && go vet ./...` en verde, **todo el paquete, también el IPC**. Sin `-race`: el detector pide un compilador de C que el equipo no tiene (la integración continua tampoco lo usa en Windows).
+- [x] Pruebas nuevas de escapes propios de Windows (8.3, flujos alternativos, uniones, mayúsculas en secretos).
+- [x] Prueba de que cancelar un `run_command` con hijos (`powershell` que lanza otro proceso) no deja procesos.
+- [x] Procesos en segundo plano en Windows: arrancar un servidor con hijos, pararlo con `process_stop`, terminar la tarea con uno vivo y reiniciar el motor con otro vivo no dejan procesos (TASK-054).
+- [x] Marca de descarga (ADR-0029): un archivo con `Zone.Identifier` `ZoneId=3` cuenta como externo en `read_file` y `search_files` (`downloadmark_windows.go`, escrito sin probar); uno sin el flujo, no.
+- [x] CLAUDE.md con los comandos de verificación de Windows y sus aprendizajes.
+- [x] ADR de las decisiones de Windows (shell, procesos, rutas): [ADR-0052](../adr/0052-motor-en-windows.md).
 
 ## Evidencia
+
+En Windows 11 (Go 1.26.11, windows/amd64), `cd engine`:
+
+- `go build ./...`, `go vet ./...`, `gofmt -l .` y `go test -count=1 ./...` en verde (todos los paquetes).
+- `GOOS=darwin go vet ./...` en verde: macOS no se rompió (lo confirma la integración continua).
+- `.github/windows-known-failures.txt` queda vacío (antes, trece paquetes).
+- Lo que se decidió está en [ADR-0052](../adr/0052-motor-en-windows.md).
+
+Pruebas que ahora cubren Windows de verdad (antes eran `//go:build unix`):
+
+- `internal/command`: tuberías, redirecciones, código de salida, carpeta por comando, entorno sin secretos, entrada vacía, matar el árbol al vencer el plazo y al cancelar, salida larga y recortes.
+- `internal/command` (segundo plano, TASK-054): servidor con hijos, `process_read`, `process_stop`, fin de la tarea y limpieza al arrancar tras un motor muerto.
+- `internal/mcp`: servidores por stdio, `PathFirst`, recursos y binarios.
+- `internal/doctext`: el proceso hijo del extractor, con plazo vencido y con un hijo que muere.
+- `internal/pyenv`: el entorno con un `uv` simulado y los guiones `.cmd` de `bin/`.
 
 ## Notas
 

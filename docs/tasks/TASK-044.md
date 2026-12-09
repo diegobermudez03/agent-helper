@@ -1,6 +1,6 @@
 # TASK-044: Windows, canal del motor, host de Chrome, diálogos y llavero
 
-- Estado: Pendiente
+- Estado: Hecha (2026-12-09, ADR-0052)
 - Fase: F4-W (equipo Windows; ADR-0049)
 - Depende de: TASK-043
 - Modelo sugerido: Opus, esfuerzo medio
@@ -22,10 +22,22 @@ ADR-0027: que la extensión hable con el motor en Windows como en macOS.
 
 ## Criterios de aceptación
 
-- [ ] Pruebas de `ipc`, `nmhost`, `agentd-host`, `enginelink` y `keyring` en verde en Windows (el llavero de prueba no toca el real).
-- [ ] Prueba del host en Chrome real en Windows (equivalente de `node scripts/host-e2e.mjs`).
-- [ ] ADR.
+- [x] Pruebas de `ipc`, `nmhost`, `agentd-host`, `enginelink` y `keyring` en verde en Windows (el llavero de prueba usa un servicio propio y borra lo suyo).
+- [x] Prueba del host en Chrome real en Windows: `node scripts/host-e2e.mjs` (el mismo guion, con lo que cambia por sistema en `scripts/e2e-platform.mjs`).
+- [x] ADR: [ADR-0052](../adr/0052-motor-en-windows.md).
 
 ## Evidencia
+
+- `cd engine && go test -count=1 ./ipc/ ./internal/nmhost/ ./internal/keyring/ ./enginelink/ ./cmd/agentd-host/` en verde en Windows 11.
+- `node scripts/host-e2e.mjs` en Chrome real: la extensión saluda y hace ping a través del host, que lanza el motor; un segundo puerto reutiliza el que corre; el registro del host anota el origen de la extensión.
+- `powershell -ExecutionPolicy Bypass -File scripts/register-host.ps1` registra el host y deja los binarios en `%LOCALAPPDATA%\agent-helper-dev\bin`; `-Unregister` lo quita.
+
+Lo decidido (ADR-0052):
+
+- **Canal**: el mismo socket de dominio Unix que en macOS (lo admite Windows 10 1803 y Go lo habla igual), protegido con una lista de control de acceso propia de la carpeta del motor, solo para el usuario. El candado de instancia única es `LockFileEx`. Un named pipe queda como alternativa si algún día hace falta identificar al cliente.
+- **Carpeta de datos**: `%LOCALAPPDATA%\agent-helper` (no `%APPDATA%`, que viaja con los perfiles móviles).
+- **Diálogos**: `powershell.exe -STA` con Windows Forms (`FolderBrowserDialog`, `OpenFileDialog`), no IFileOpenDialog: el motor no usa cgo.
+- **Llavero**: Administrador de credenciales, credenciales genéricas `agent-helper:<clave>`, con partes para los valores de más de 2560 bytes.
+- **Reemplazar un `.exe` en marcha**: apartar el viejo con `rename` y mover el nuevo a su sitio (lo hacen el script de registro y las pruebas del host; el instalador de TASK-046 hará lo mismo).
 
 ## Notas
