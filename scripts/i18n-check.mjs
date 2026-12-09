@@ -18,7 +18,7 @@
 //
 // Uso: node scripts/i18n-check.mjs   (sale con 1 si encuentra algo)
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative, dirname } from 'node:path'
+import { join, relative, dirname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -168,7 +168,9 @@ function literals(src) {
 }
 
 for (const f of files) {
-  const rel = relative(EXT, f)
+  // Con barras normales: en Windows, relative() las da invertidas y no
+  // coincidirían con SKIP (TASK-043).
+  const rel = relative(EXT, f).split(sep).join('/')
   if (SKIP.has(rel) || f.endsWith('.json')) continue
   const src = readFileSync(f, 'utf8')
   const lines = src.split('\n')
