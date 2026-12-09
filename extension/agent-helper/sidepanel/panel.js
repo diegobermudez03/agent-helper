@@ -1251,18 +1251,26 @@ function approvals(r, waiting) {
 function renderChat() {
   const v = view
   renderTurn()
-  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message, v.active.canCancel], undoVersion, filesVersion, techDetail, AHI18n.lang])
+  const key = JSON.stringify([v.chatId, v.conversation, v.runs, v.active && [v.active.runId, v.active.phase, v.active.message, v.active.canCancel], undoVersion, filesVersion, techDetail, AHI18n.lang, !v.runs.length && folderKindOf(v)])
   if (key === lastChatKey) return
   lastChatKey = key
   const box = $('#chat')
   const scroller = $('#view-chat')
   const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40
   if (!v.runs.length) {
-    box.replaceChildren(h('p', { class: 'empty', name: 'empty' },
-      // Conversación que la persona ya empezó a mano (ADR-0044).
+    // Ejemplos según lo que hay en la carpeta del chat (TASK-061); no en una
+    // conversación que la persona ya empezó a mano (ADR-0044).
+    const kind = v.conversation ? null : folderKindOf(v)
+    box.replaceChildren(...kids(h('p', { class: 'empty', name: 'empty' },
       v.conversation ? t('chat_empty_conversation')
         : v.chat?.runs === 0 && v.chatId ? t('chat_empty_new')
-        : t('chat_empty')))
+        : t('chat_empty')),
+    kind && h('div', { class: 'examples', name: 'examples', 'data-kind': kind },
+      h('p', { class: 'muted small' }, t('examples_title')),
+      ...EXAMPLES()[kind].map((text) => btn('example', text, () => {
+        message.value = text
+        message.focus()
+      })))))
     return
   }
   // "Archivos de esta tarea" solo en las últimas tareas: cada una pide su
@@ -2138,6 +2146,7 @@ function renderHelpStatic() {
     }
     cmd('diagnose').then((err) => err && reject(new Error(err)))
   }), t('diag_note')))
+  $('#firstrun-box').replaceChildren(h('div', { class: 'row' }, btn('fr-reopen', t('fr_reopen'), openFirstRun, 'link')))
   $('#support-box').replaceChildren(
     copyBlock('support-report', t('support_copy'), supportReport,
       t('support_note')),
@@ -3073,6 +3082,161 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.techDetail) setTechDetail(changes.techDetail.newValue)
 })
 
+// ---- Ejemplos del estado vacío (TASK-061) --------------------------------------
+// Tres pedidos que se pueden pulsar (llenan el cuadro, no envían), distintos
+// si la carpeta del chat está vacía, tiene documentos o es un proyecto de
+// programación (chats.folder_kind). Un chat que aún no existe tendrá su
+// carpeta propia, vacía.
+
+const EXAMPLES = () => ({
+  empty: [t('ex_empty_1'), t('ex_empty_2'), t('ex_empty_3')],
+  documents: [t('ex_docs_1'), t('ex_docs_2'), t('ex_docs_3')],
+  code: [t('ex_code_1'), t('ex_code_2'), t('ex_code_3')],
+})
+const folderKinds = new Map() // `${chatId}|${carpeta}` → tipo | 'loading'
+
+function folderKindOf(v) {
+  if (!v.chatId) return 'empty'
+  const key = `${v.chatId}|${v.chat?.workdir ?? ''}`
+  const known = folderKinds.get(key)
+  if (known) return known === 'loading' ? null : known
+  folderKinds.set(key, 'loading')
+  rpc('chats.folder_kind', { chat_id: v.chatId }).then((r) => r.kind, () => 'empty').then((kind) => {
+    folderKinds.set(key, EXAMPLES()[kind] ? kind : 'empty')
+    if (view) renderChat()
+  })
+  return null
+}
+
+// ---- Primer uso guiado (TASK-061) ---------------------------------------------
+// Una vez por instalación (chrome.storage.local.firstRun), en lugar del panel:
+// qué es Agent Helper, el aviso de datos del sitio, el modo de envío (D10: se
+// pregunta siempre, con "Aprobar y enviar" marcada y el riesgo del automático
+// a la vista) y una tarea de ejemplo en una carpeta de práctica. Se puede
+// saltar y volver a ver desde Ajustes → Ayuda.
+
+let firstRun = { open: false, step: 'intro', steps: null, mode: 'approve', error: '', busy: false }
+let lastFirstRunKey = ''
+
+function openFirstRun() {
+  firstRun = { open: true, step: 'intro', steps: null, mode: view?.send?.mode ?? 'approve', error: '', busy: false }
+  closeOverlays()
+  setView('chat')
+  body.dataset.firstrun = 'yes'
+  $('#view-firstrun').classList.remove('hidden')
+  lastFirstRunKey = ''
+  renderFirstRun()
+}
+
+function finishFirstRun(how) {
+  chrome.storage.local.set({ firstRun: { doneAt: Date.now(), how } })
+  firstRun = { ...firstRun, open: false }
+  delete body.dataset.firstrun
+  $('#view-firstrun').classList.add('hidden')
+  $('#view-firstrun').replaceChildren()
+  setView('chat')
+  lastChatKey = ''
+  if (view) render()
+}
+
+// Los pasos se deciden al empezar, con lo que dice la página: el aviso de
+// datos solo si el sitio lo pide y aún no se aceptó.
+function firstRunNext() {
+  const steps = firstRun.steps ?? ['intro', ...kids(view?.send?.notice && 'data', view?.send && 'send', view?.send && 'example')]
+  const next = steps[steps.indexOf(firstRun.step) + 1]
+  if (!next) return finishFirstRun('done')
+  firstRun = { ...firstRun, steps, step: next, error: '', busy: false }
+  renderFirstRun()
+}
+
+// Una orden al script de contenido desde la guía: deshabilita, y al volver
+// sigue o muestra el error.
+async function firstRunCmd(name, args, then) {
+  firstRun = { ...firstRun, busy: true, error: '' }
+  renderFirstRun()
+  const err = await cmd(name, args)
+  firstRun = { ...firstRun, busy: false, error: err ?? '' }
+  if (err) return renderFirstRun()
+  then()
+}
+
+function renderFirstRun() {
+  if (!firstRun.open) return
+  const s = view?.send
+  const key = JSON.stringify([firstRun, s, !!view, AHI18n.lang])
+  if (key === lastFirstRunKey) return
+  lastFirstRunKey = key
+  body.dataset.firstrunStep = firstRun.step
+  const skip = btn('fr-skip', t('fr_skip'), () => finishFirstRun('skipped'))
+  const err = firstRun.error && h('p', { class: 'err small', name: 'fr-error' }, firstRun.error)
+  const n = firstRun.steps ? firstRun.steps.indexOf(firstRun.step) : 0
+  const count = n > 0 && h('p', { class: 'muted small', name: 'fr-count' }, t('fr_step', { n, total: firstRun.steps.length - 1 }))
+  const primary = (name, text, fn) => {
+    const b = btn(name, text, fn, 'primary')
+    b.disabled = firstRun.busy
+    return b
+  }
+  let content
+  switch (firstRun.step) {
+    case 'intro': {
+      const start = primary('fr-start', t('fr_start'), firstRunNext)
+      start.disabled = !view
+      content = [h('h1', {}, t('fr_intro_title')),
+        h('div', { class: 'fr-body' }, h('p', {}, t('fr_intro_1')), h('p', { class: 'muted' }, t('fr_intro_2'))),
+        !view && h('p', { class: 'muted small', name: 'fr-wait' }, t('fr_wait_page')),
+        h('div', { class: 'row' }, start, skip)]
+      break
+    }
+    case 'data': {
+      const d = dataNotice(s?.notice || s?.site)
+      content = [h('h1', {}, t('notice_before', { site: s?.label ?? '' })),
+        d && h('div', { class: 'fr-body' }, h('p', { name: 'data-short' }, d.short), moreDetail(...d.detail)),
+        h('div', { class: 'row' }, primary('fr-ack', t('notice_ack', { site: s?.label ?? '' }), () => firstRunCmd('ackNotice', { acknowledged: true }, firstRunNext)), skip)]
+      break
+    }
+    case 'send': {
+      const radios = Object.entries(MODE_TEXT()).map(([mode, [title, desc]]) => {
+        const off = mode === 'auto' && !s?.autoAllowed
+        const input = h('input', { type: 'radio', name: 'fr-mode', value: mode, checked: firstRun.mode === mode, disabled: off })
+        input.addEventListener('change', (e) => {
+          if (!e.isTrusted) return
+          firstRun = { ...firstRun, mode, error: '' }
+          renderFirstRun()
+        })
+        // El riesgo del automático siempre a la vista (D10); elegido, el
+        // aviso entero con el nombre del sitio.
+        const chosen = mode === 'auto' && firstRun.mode === 'auto'
+        return h('label', { class: 'check', 'data-mode': mode }, input,
+          h('span', {}, h('b', {}, title),
+            h('span', { class: 'desc' }, desc),
+            mode === 'auto' && h('span', { class: 'desc risk', name: chosen ? 'fr-auto-risk' : null }, chosen ? riskText(s?.label ?? '') : t('mode_auto_risk')),
+            off && h('span', { class: 'desc' }, t('mode_unavailable'))))
+      })
+      const auto = firstRun.mode === 'auto'
+      content = [h('h1', {}, t('fr_send_title')),
+        h('p', {}, t('fr_send_intro')),
+        h('div', { class: 'fr-modes' }, ...radios),
+        h('p', { class: 'muted small' }, t('fr_send_later')),
+        h('div', { class: 'row' },
+          primary('fr-send', auto ? t('btn_enable_auto') : t('fr_use_mode', { mode: MODE_TEXT()[firstRun.mode][0] }),
+            () => firstRunCmd('setSendMode', { mode: firstRun.mode, acknowledged: auto }, firstRunNext)),
+          skip)]
+      break
+    }
+    case 'example':
+      content = [h('h1', {}, t('fr_example_title')),
+        h('div', { class: 'fr-body' },
+          h('p', {}, t('fr_example_text')),
+          h('div', { class: 'bubble user', name: 'fr-goal' }, t('firstrun_example_goal')),
+          h('p', { class: 'muted small' }, t('fr_example_note'))),
+        h('div', { class: 'row' },
+          primary('fr-try', t('fr_example_try'), () => firstRunCmd('practice', {}, () => finishFirstRun('example'))),
+          btn('fr-finish', t('fr_finish'), () => finishFirstRun('done')))]
+      break
+  }
+  $('#view-firstrun').replaceChildren(...kids(count, ...content, err))
+}
+
 // ---- Dibujo -------------------------------------------------------------------
 
 function render() {
@@ -3103,6 +3267,7 @@ function render() {
   if (history.chatId !== v.chatId) refreshHistory()
   else renderHistory()
   if (showing === 'chat') turnHead()
+  renderFirstRun()
 }
 
 $('#chat-import').append(importBox)
@@ -3127,7 +3292,7 @@ function applyLanguage() {
 
 AHI18n.onChange(() => {
   applyLanguage()
-  lastHeadKey = lastChatKey = lastStatusKey = lastSendKey = lastPermKey = lastGlobalKey = lastFilesKey = lastRulesKey = lastHistKey = lastTurnKey = lastStatusLineKey = ''
+  lastHeadKey = lastChatKey = lastStatusKey = lastSendKey = lastPermKey = lastGlobalKey = lastFilesKey = lastRulesKey = lastHistKey = lastTurnKey = lastStatusLineKey = lastFirstRunKey = ''
   memoryShown = null
   mcpCatalog.open = false
   renderVersions()
@@ -3147,6 +3312,8 @@ AHI18n.load().catch(() => {}).then(() => {
   applyLanguage()
   setView('chat')
   connect()
+  // El primer uso, una vez por instalación (TASK-061).
+  chrome.storage.local.get('firstRun').then((x) => !x.firstRun && tabId && openFirstRun()).catch(() => {})
   refreshInfo()
   refreshEnv()
 })

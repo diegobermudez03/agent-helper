@@ -917,6 +917,36 @@
   "err_write_path": {
     "message": "Type the folder's path."
   },
+  "ex_code_1": {
+    "message": "Explain what this project does and how it is organized"
+  },
+  "ex_code_2": {
+    "message": "Look for likely bugs in the code and suggest how to fix them"
+  },
+  "ex_code_3": {
+    "message": "Write a README.md that explains how to install and use the project"
+  },
+  "ex_docs_1": {
+    "message": "Summarize the documents in this folder in summary.md"
+  },
+  "ex_docs_2": {
+    "message": "Find the files in this folder that mention invoices and list them"
+  },
+  "ex_docs_3": {
+    "message": "Sort the files in this folder into subfolders by type"
+  },
+  "ex_empty_1": {
+    "message": "Make a shopping list for one week in shopping.md"
+  },
+  "ex_empty_2": {
+    "message": "Write a letter asking for a day off work and save it as letter.docx"
+  },
+  "ex_empty_3": {
+    "message": "Create an Excel sheet to track my monthly expenses"
+  },
+  "examples_title": {
+    "message": "For example:"
+  },
   "export_btn": {
     "message": "Export this chat"
   },
@@ -989,6 +1019,9 @@
   "files_title": {
     "message": "Files from outside the folder"
   },
+  "firstrun_example_goal": {
+    "message": "Read meeting-notes.txt and write the list of agreed tasks in to-do.md: who does each one and by when."
+  },
   "folder_contains": {
     "message": "Contains {files} and {dirs} ({size}):"
   },
@@ -1027,6 +1060,57 @@
   },
   "folder_type": {
     "message": "Type the path"
+  },
+  "fr_example_note": {
+    "message": "You will see the steps here. Before creating the file, Agent Helper asks for your approval."
+  },
+  "fr_example_text": {
+    "message": "Agent Helper creates a practice folder with some made-up meeting notes and asks the AI:"
+  },
+  "fr_example_title": {
+    "message": "Try an example task"
+  },
+  "fr_example_try": {
+    "message": "Try the example task"
+  },
+  "fr_finish": {
+    "message": "Finish without trying"
+  },
+  "fr_intro_1": {
+    "message": "Ask here for what you want done with your files, and the site’s AI does it on your computer with your approval."
+  },
+  "fr_intro_2": {
+    "message": "You will see Agent Helper’s messages in this tab; if you type on the site during a task, the task stops."
+  },
+  "fr_intro_title": {
+    "message": "Welcome to Agent Helper"
+  },
+  "fr_reopen": {
+    "message": "Show the getting started guide"
+  },
+  "fr_send_intro": {
+    "message": "Agent Helper writes each message for the AI on the site. Choose who sends it."
+  },
+  "fr_send_later": {
+    "message": "You can change it any time in Settings → Sending."
+  },
+  "fr_send_title": {
+    "message": "How messages are sent"
+  },
+  "fr_skip": {
+    "message": "Skip the guide"
+  },
+  "fr_start": {
+    "message": "Start"
+  },
+  "fr_step": {
+    "message": "Step {n} of {total}"
+  },
+  "fr_use_mode": {
+    "message": "Use {mode} and continue"
+  },
+  "fr_wait_page": {
+    "message": "Waiting for the site’s page to load…"
   },
   "global_mode_failed": {
     "message": "Could not change the mode: {error}"

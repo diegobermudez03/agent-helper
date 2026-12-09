@@ -382,6 +382,55 @@
     return null
   }
 
+  // ---- Primer uso: la tarea de ejemplo (TASK-061) ----------------------------
+
+  // El motor crea el chat de práctica con su carpeta y unos archivos de
+  // ejemplo en el idioma de la interfaz, y la tarea empieza en ese chat. Si
+  // la conversación de la página ya tiene mensajes, la tarea va a una
+  // conversación nueva del sitio: la pestaña navega y la empieza al llegar
+  // (`autostart`).
+  async function startPractice() {
+    if (tab?.runId) return t('err_wait_task')
+    const page = inspectPage()
+    if (!page.adapter || !page.variant) return t('err_unknown_site')
+    if (noticePending(page.site)) return t('blocked_notice', { site: page.adapter.label })
+    const empty = !page.variant.messages('user').length && !page.variant.messages('assistant').length
+    if (empty && page.state !== 'ready') return PAGE_WAIT()[page.state] ?? t('wait_not_ready_generic')
+    const c = await rpc('chats.practice', { provider: page.adapter.provider, language: self.AHI18n.lang })
+    recentAt = 0
+    chatInfo = c
+    chatInfoAt = Date.now()
+    chat.at = 0
+    const goal = t('firstrun_example_goal')
+    if (empty) {
+      tab = { chatId: c.id, conv: conversationKey() }
+      return startRun(goal, [], '')
+    }
+    const target = newConversationTarget()
+    const until = Date.now() + KEEP_MS
+    tab = { chatId: c.id, conv: target.key, keep: { chatId: c.id, until }, autostart: { goal, until } }
+    await saveTab()
+    location.assign(target.url)
+    return null
+  }
+
+  // La tarea de ejemplo que espera a la conversación nueva.
+  async function autostart(page) {
+    const a = tab.autostart
+    if (Date.now() > a.until) {
+      tab = { ...tab, autostart: undefined }
+      await saveTab()
+      return
+    }
+    if (conversationKey() !== tab.conv || page.state !== 'ready') return
+    tab = { ...tab, autostart: undefined }
+    const err = await startRun(a.goal, [], '')
+    if (err) {
+      runError = err
+      await saveTab()
+    }
+  }
+
   // ---- Conversación y chat -------------------------------------------------
 
   const keyAt = (v, nodes, i) => (i >= 0 && nodes[i] && v.keyOf?.(nodes[i])) || '#' + i
@@ -436,7 +485,7 @@
     // mensaje, salvo el que se abrió desde el panel.
     if (tab?.conv === conv) return
     if (tab?.keep && Date.now() < tab.keep.until) {
-      tab = { chatId: tab.keep.chatId, conv, keep: tab.keep }
+      tab = { chatId: tab.keep.chatId, conv, keep: tab.keep, autostart: tab.autostart }
       await saveTab()
       return
     }
@@ -1126,6 +1175,8 @@
         return openChat(String(m.chatId ?? ''))
       case 'newChat':
         return newChat()
+      case 'practice':
+        return startPractice()
       case 'typePath':
         typePath = !!m.value
         return null
@@ -1300,6 +1351,7 @@
         const page = inspectPage()
         await refreshRecent()
         await followConversation(page)
+        if (!tab?.runId && tab?.autostart) await autostart(page)
         if (tab?.runId) await withRun(page)
         else active = null
         await refreshChat()

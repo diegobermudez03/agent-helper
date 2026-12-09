@@ -38,6 +38,7 @@ const ALLOWED = new Set([
   'providers.list', 'chats.list', 'chats.get', 'chats.create', 'chats.update', 'chats.rename',
   'chats.set_memory', 'chats.summary', 'chats.history',
   'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import',
+  'chats.practice', 'chats.folder_kind',
   'settings.get', 'settings.update',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.approve_connector', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
@@ -66,10 +67,12 @@ const ALLOWED = new Set([
 // en el panel: la página del proveedor no lo puede cambiar.
 // Abrir un archivo de una tarea (TASK-064) lanza un programa del usuario:
 // solo el panel, tras un clic real; nunca por orden de la IA ni de la página.
-const PANEL_ONLY = new Set(['host.open_path', 'runs.files', 'runs.approve_connector', 'mcp.catalog', 'runs.stop_process', 'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import', 'host.pick_files', 'chats.check_files', 'chats.attachments', 'chats.detach', 'settings.update', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
+// Qué hay en la carpeta de un chat (TASK-061) también: la página no lo
+// necesita.
+const PANEL_ONLY = new Set(['chats.folder_kind', 'host.open_path', 'runs.files', 'runs.approve_connector', 'mcp.catalog', 'runs.stop_process', 'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import', 'host.pick_files', 'chats.check_files', 'chats.attachments', 'chats.detach', 'settings.update', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
-const IDEMPOTENT = new Set(['providers.list', 'chats.list', 'chats.get', 'chats.summary', 'chats.history', 'settings.get', 'runs.list', 'runs.get', 'runs.undo_preview', 'runs.files', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])
+const IDEMPOTENT = new Set(['chats.folder_kind', 'providers.list', 'chats.list', 'chats.get', 'chats.summary', 'chats.history', 'settings.get', 'runs.list', 'runs.get', 'runs.undo_preview', 'runs.files', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])
 
 let port = null
 importScripts('i18n.js')
@@ -249,3 +252,13 @@ self.agentHelper = { rpc }
 // Las extensiones hasta la 0.31.0 contaban mensajes por sitio en "usage"
 // para estimar un cupo (ADR-0042 lo retira): se borra lo que quedó.
 chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove('usage').catch(() => {}))
+
+// Primer uso guiado (TASK-061): una vez por instalación. Quien actualiza una
+// extensión que ya usó (aceptó el aviso de datos de un sitio) no lo vuelve a
+// ver; está en Ajustes → Ayuda.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== 'update') return
+  const { firstRun, sendPrefs } = await chrome.storage.local.get(['firstRun', 'sendPrefs'])
+  if (firstRun || !Object.values(sendPrefs ?? {}).some((p) => p?.noticeAckAt)) return
+  await chrome.storage.local.set({ firstRun: { doneAt: Date.now(), how: 'update' } })
+})

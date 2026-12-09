@@ -136,6 +136,17 @@ footer#composer{flex:none;border-top:1px solid var(--line);padding:var(--space-2
 
 /* Conversación */
 .empty{color:var(--muted);text-align:center;margin-top:var(--space-6)}
+/* Ejemplos del estado vacío (TASK-061) */
+.examples{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
+.examples button{text-align:left;padding:var(--space-2) var(--space-3);border-color:var(--line);border-radius:var(--radius-card)}
+
+/* Primer uso guiado (TASK-061): ocupa el panel entero hasta terminarlo o saltarlo. */
+body[data-firstrun=yes]>:not(#view-firstrun):not(script){display:none!important}
+#view-firstrun{display:grid;gap:var(--space-3);align-content:start;padding:var(--space-6) var(--space-4)}
+#view-firstrun h1{margin:0;font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:var(--weight-strong)}
+#view-firstrun .fr-body{display:grid;gap:var(--space-2)}
+#view-firstrun .fr-modes{display:grid;gap:var(--space-1)}
+#view-firstrun .bubble.user{margin-left:0}
 .cycle{margin:0 0 var(--space-4)}
 .bubble{padding:var(--space-2) var(--space-3);border-radius:var(--radius-card);white-space:pre-wrap;word-wrap:break-word}
 .bubble.user{background:var(--accent-soft);margin-left:var(--space-6)}

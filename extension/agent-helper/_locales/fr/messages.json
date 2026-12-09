@@ -917,6 +917,36 @@
   "err_write_path": {
     "message": "Écrivez le chemin du dossier."
   },
+  "ex_code_1": {
+    "message": "Explique ce que fait ce projet et comment il est organisé"
+  },
+  "ex_code_2": {
+    "message": "Cherche les erreurs probables dans le code et propose comment les corriger"
+  },
+  "ex_code_3": {
+    "message": "Écris un README.md qui explique comment installer et utiliser le projet"
+  },
+  "ex_docs_1": {
+    "message": "Résume les documents de ce dossier dans resume.md"
+  },
+  "ex_docs_2": {
+    "message": "Cherche dans ce dossier les fichiers qui parlent de factures et fais-en la liste"
+  },
+  "ex_docs_3": {
+    "message": "Range les fichiers de ce dossier dans des sous-dossiers par type"
+  },
+  "ex_empty_1": {
+    "message": "Fais une liste de courses pour une semaine dans courses.md"
+  },
+  "ex_empty_2": {
+    "message": "Écris une lettre pour demander un jour de congé et enregistre-la dans lettre.docx"
+  },
+  "ex_empty_3": {
+    "message": "Crée une feuille Excel pour suivre mes dépenses du mois"
+  },
+  "examples_title": {
+    "message": "Par exemple :"
+  },
   "export_btn": {
     "message": "Exporter ce chat"
   },
@@ -989,6 +1019,9 @@
   "files_title": {
     "message": "Fichiers hors du dossier"
   },
+  "firstrun_example_goal": {
+    "message": "Lis notes-reunion.txt et écris dans a-faire.md la liste des tâches décidées : qui s’en charge et pour quand."
+  },
   "folder_contains": {
     "message": "Contient {files} et {dirs} ({size}) :"
   },
@@ -1027,6 +1060,57 @@
   },
   "folder_type": {
     "message": "Écrire le chemin"
+  },
+  "fr_example_note": {
+    "message": "Les étapes s’affichent ici. Avant de créer le fichier, Agent Helper vous demande votre accord."
+  },
+  "fr_example_text": {
+    "message": "Agent Helper crée un dossier d’entraînement avec des notes de réunion inventées et demande ceci à l’IA :"
+  },
+  "fr_example_title": {
+    "message": "Essayez une tâche d’exemple"
+  },
+  "fr_example_try": {
+    "message": "Essayer la tâche d’exemple"
+  },
+  "fr_finish": {
+    "message": "Terminer sans essayer"
+  },
+  "fr_intro_1": {
+    "message": "Demandez ici ce que vous voulez faire avec vos fichiers : l’IA du site le fait sur votre ordinateur, avec votre accord."
+  },
+  "fr_intro_2": {
+    "message": "Les messages d’Agent Helper s’affichent dans cet onglet ; si vous écrivez sur le site pendant une tâche, la tâche s’arrête."
+  },
+  "fr_intro_title": {
+    "message": "Bienvenue dans Agent Helper"
+  },
+  "fr_reopen": {
+    "message": "Revoir le guide de démarrage"
+  },
+  "fr_send_intro": {
+    "message": "Agent Helper écrit chaque message pour l’IA sur le site. Choisissez qui l’envoie."
+  },
+  "fr_send_later": {
+    "message": "Vous pouvez le changer à tout moment dans Paramètres → Envoi."
+  },
+  "fr_send_title": {
+    "message": "Comment les messages sont envoyés"
+  },
+  "fr_skip": {
+    "message": "Passer le guide"
+  },
+  "fr_start": {
+    "message": "Commencer"
+  },
+  "fr_step": {
+    "message": "Étape {n} sur {total}"
+  },
+  "fr_use_mode": {
+    "message": "Utiliser {mode} et continuer"
+  },
+  "fr_wait_page": {
+    "message": "En attente du chargement de la page du site…"
   },
   "global_mode_failed": {
     "message": "Impossible de changer de mode : {error}"
