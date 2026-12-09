@@ -47,8 +47,13 @@ USAR
 1. Abre el sitio (chatgpt.com, gemini.google.com o chat.deepseek.com) en
    Chrome y pulsa el ícono de Agent Helper en la barra
    de Chrome (si no lo ves, está en el ícono de piezas de rompecabezas).
-   Se abre el panel lateral de Agent Helper.
-2. Escribe en el panel lo que quieres que haga y pulsa "Enviar". No hay
+   Se abre el panel lateral de Agent Helper. La primera vez muestra una
+   guía corta: qué hace, el aviso de datos del sitio, cómo se envían los
+   mensajes y una tarea de ejemplo que puedes probar con un clic (crea la
+   carpeta ~/Agent Helper/Práctica con unas notas inventadas). Puedes
+   saltarla y volver a verla en Ajustes > Ayuda > "Ver la guía de inicio".
+2. Escribe en el panel lo que quieres que haga y pulsa "Enviar" (o pulsa
+   uno de los ejemplos para empezar). No hay
    que crear nada antes: el primer mensaje empieza un chat, con su propia
    carpeta en ~/Agent Helper. Para que trabaje con tus archivos, antes de
    escribir pulsa el nombre del chat, arriba, y "Dar acceso a una carpeta…"

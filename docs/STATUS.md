@@ -6,7 +6,7 @@ Actualizado: 2026-12-08
 
 **Replanificación del 2026-12-07 (ADR-0045 a ADR-0049), decisión de Juan Diego.** Agent Helper pasa a ser un proyecto personal con pago único "paga lo que quieras" desde USD 3,99 en Polar, prueba gratuita de 14 días, licencia local sin vencimiento y **ninguna infraestructura propia** (sin backend, cuentas, telemetría ni verificaciones periódicas). Se distribuye gratis: extensión en la Chrome Web Store y motor en GitHub Releases, con instaladores sin firma comercial (Inno Setup en Windows; `.pkg` con firma ad hoc en macOS, solo si una prueba en un equipo limpio lo demuestra viable). La interfaz va en inglés, español, portugués de Brasil y francés. El desarrollo sigue en macOS; Windows se adapta al final, con integración continua desde ya. Nada de esto está implementado: es planificación. No había código del modelo comercial anterior que retirar (comprobado).
 
-- Decididas: D5 (precio), D6 y D7 (sin firma comercial al inicio), D10 (el primer uso pregunta el modo de envío, 2026-12-08). D2 redefinida. D9 aprobada en el presupuesto (falta abrir la cuenta). Nuevas: D12 (licencia del código fuente) y D13 (revisión legal). Siguen abiertas D8, D10 y D11.
+- Decididas: D5 (precio), D6 y D7 (sin firma comercial al inicio), D10 (el primer uso pregunta el modo de envío, 2026-12-08). D2 redefinida. D9 aprobada en el presupuesto (falta abrir la cuenta). Nuevas: D12 (licencia del código fuente) y D13 (revisión legal). Siguen abiertas D8 y D11.
 - Fichas nuevas TASK-072 a TASK-087 (fases F3-X, F3-M, F4-L, F4-D y F5 del roadmap). TASK-065 queda sustituida; TASK-046 pasa a ser el instalador de Windows; TASK-043 a TASK-045 pasan a F4-W.
 - La auditoría del 2026-12-05 conserva su texto con una nota: su recomendación de precio (USD 19–29) y la de firmar con Apple Developer quedan superadas.
 - Bloqueantes del lanzamiento (B1 a B8) en `ROADMAP.md`: Polar sin validar, condiciones de los sitios de IA, revisión de la tienda, instalación limpia en Windows, viabilidad de macOS, documentos legales, licencia del código e idiomas.
@@ -113,7 +113,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
-| TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
+| TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Hecha (con personas: TASK-017) | 070, 062, 072 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
 | TASK-063 | Texto de la interfaz (cuatro idiomas) | Hecha | 062, 072 |
 | TASK-064 | Pasos y entregables legibles para quien no programa | Hecha | 062, 072 |
@@ -143,7 +143,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-061** (primer uso guiado; D10 decidida: pregunta el modo de envío). Después, en este orden: TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+Ninguna en curso. La siguiente es **TASK-059** (web legible) y después TASK-060 (PowerPoint y fórmulas de Excel); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
+
+TASK-061 quedó hecha (extensión 0.39.0; sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA):
+
+- La primera vez que se abre el panel, una guía corta lo ocupa entero: qué es, el aviso de datos del sitio, cómo se envían los mensajes (D10: las tres opciones, "Aprobar y enviar" marcada y el riesgo del automático a la vista) y "Probar la tarea de ejemplo". Se puede saltar y volver a ver en Ajustes → Ayuda. Quien actualiza una extensión que ya usó no la ve.
+- La tarea de ejemplo crea el chat "Práctica" con su carpeta en `~/Agent Helper/Práctica` y unas notas de reunión inventadas en el idioma de la interfaz, y pide a la IA `pendientes.md` (motor: `chats.practice`).
+- Un chat sin tareas muestra tres ejemplos que se pueden pulsar, según su carpeta: vacía, de documentos o de código (motor: `chats.folder_kind`).
+- **Ya puedes actualizar**: `scripts/register-host.sh` y recargar la extensión 0.39.0. Para ver la guía en tu perfil (ya usado), Ajustes → Ayuda → "Ver la guía de inicio".
 
 TASK-064 quedó hecha (extensión 0.38.0; sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA):
 
@@ -347,7 +354,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-061 (primer uso guiado), sobre la estructura de TASK-062, el vocabulario de TASK-063 y los pasos de TASK-064.
+Para Claude, en una sesión nueva: TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda).
+
+Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.39.0 y, en ChatGPT real, Ajustes → Ayuda → "Ver la guía de inicio" y "Probar la tarea de ejemplo": debe crear `~/Agent Helper/Práctica/pendientes.md` tras enviar los mensajes y aprobar el archivo.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.38.0 y, en ChatGPT real con una carpeta de prueba, pedir "crea un archivo notas.txt con tres ideas". Mirar el panel nuevo (cabecera, Ajustes, línea de estado, la cola "te toca"), que los pasos salgan en palabras, la frase de la tarjeta, y pulsar "Abrir notas.txt" en "Archivos de esta tarea": debe abrirse con su programa.
 

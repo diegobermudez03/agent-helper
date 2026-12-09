@@ -16,7 +16,7 @@ ADR-0045, punto 7, y ADR-0046: que la persona sepa en qué estado está, qué co
 - Las condiciones se ven antes de abrir el checkout.
 - Recordatorios discretos: una línea en los últimos 3 días de prueba. Nada de ventanas emergentes, cuentas atrás en rojo ni interrupciones a mitad de una tarea.
 - Prueba vencida: el cuadro de texto muestra el estado y los dos botones; lo permitido (ADR-0046, punto 6) sigue a la vista.
-- Primer uso (TASK-061): una línea "14 días gratis; después, pago único desde USD 3,99".
+- Primer uso (TASK-061): una línea "14 días gratis; después, pago único desde USD 3,99" en la bienvenida de la guía (paso `intro` de `renderFirstRun` en `panel.js`).
 - `scripts/i18n-check.mjs` rechaza en los catálogos las expresiones prohibidas por ADR-0045 en los cuatro idiomas ("lifetime", "de por vida", "garantizad…", "à vie", "vitalíci…" y similares).
 
 ## Criterios de aceptación

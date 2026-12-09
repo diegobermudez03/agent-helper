@@ -49,7 +49,7 @@ Antes de empezar, decirle a la persona, con estas palabras o parecidas:
 - Opción A: copia el .zip al Mac de la persona (USB, AirDrop o descarga), descomprímelo y corre en Terminal `bash <carpeta del kit>/instalar.sh`. Carga la extensión siguiendo lo que imprime el instalador.
 - Opción B: perfil nuevo de Chrome, carga la extensión desde `~/AgentHelper/extension` y corre `bash instalar.sh --reiniciar-practica` para dejar los archivos de práctica limpios.
 - La persona inicia sesión en chatgpt.com. Comprueba que el panel diga "Chat listo".
-- No elijas la carpeta ni escribas nada en el panel: eso lo hace la persona.
+- No elijas la carpeta ni escribas nada en el panel: eso lo hace la persona. Tampoco abras el panel antes: la primera vez muestra la guía de primer uso (TASK-061), que es parte de la sesión. En la opción B, si el perfil ya la vio, vuelve a dejarla pendiente desde la consola del service worker de la extensión: `chrome.storage.local.remove('firstRun')`, y quita el aviso de datos aceptado (`chrome.storage.local.remove('sendPrefs')`).
 
 ## Guion (unos 45 minutos)
 
@@ -74,6 +74,14 @@ Solo esto, sin demostrar nada:
 ### 4. Tareas (25–30 min)
 
 Dar cada tarea en voz alta o en un papel, con estas palabras, sin mencionar botones. Si la persona no sabe por dónde empezar después de 2 minutos, primera pista: "mira el panel". Segunda pista: decir el botón concreto. Anotar cada pista.
+
+**Tarea 0. Primer uso (unos 5 min).**
+
+> "Abre el panel de la extensión y sigue lo que te pida."
+
+- Resultado esperado: la guía de primer uso, sin pistas: qué es (Empezar), el aviso de datos de ChatGPT (aceptar), cómo se envían los mensajes ("Aprobar y enviar" viene marcada; si elige el automático, anotar si leyó el riesgo) y "Probar la tarea de ejemplo". La tarea de ejemplo crea el chat "Práctica" con su carpeta en `~/Agent Helper/Práctica` y pide a la IA `pendientes.md` a partir de unas notas de reunión: la persona envía cada mensaje con "Enviar a ChatGPT" y aprueba crear el archivo.
+- Anotar: si leyó o saltó la guía, si entendió qué modo de envío eligió (preguntar al final: "¿quién envía los mensajes ahora?"), si la tarea de ejemplo terminó y cuánto tardó.
+- Si saltó la guía, no la reabras: sigue con la tarea 1 y anótalo.
 
 **Tarea 1. Lista de pendientes (calentamiento).**
 

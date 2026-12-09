@@ -92,7 +92,7 @@ Qué entra (hoy repartido entre `#status` y las tarjetas dentro de la conversaci
 - "¿Se ejecutó?" tras una caída del motor.
 - Confirmar una memoria más corta.
 - Seguir en otra conversación o en otro chat (límite, conversación llena, errores de formato).
-- Aceptar el aviso de datos de un sitio (hasta que TASK-061 lo lleve al primer uso).
+- Aceptar el aviso de datos de un sitio que no se aceptó en el primer uso (otro sitio, o la guía se saltó).
 
 Forma común de una tarjeta de la cola:
 
@@ -119,13 +119,27 @@ Te toca · 2                        ← el número, solo si hay más de una
 - Pasos en lenguaje llano (TASK-064): cada acción es una frase de la tabla `STEP_TEXT` de `panel.js` ("Leyó 3 archivos", "Quiere crear informe.md", "Ejecutó un programa (terminó bien)"); la herramienta, sus argumentos y el resultado técnico van plegados en la frase. Una herramienta sin entrada muestra su nombre. Mientras la tarea corre, el resumen plegado dice lo último que pasó y cuántos mensajes lleva. Con "Mostrar detalle técnico" (Ajustes → Vista) los pasos se ven como antes, en monoespaciada.
 - Archivos de esta tarea (TASK-064): al terminar, una tarjeta con lo que la tarea creó o cambió (también lo que generó un comando en su carpeta), cada uno con "Abrir <nombre>" y "Mostrar en la carpeta". Va después de la respuesta final y antes de "Deshacer".
 - Tarjetas de aprobación (TASK-064): primero una frase con lo que va a pasar (`[name=what]`: "Crear un archivo nuevo: notes.txt, 1 línea"), después el cambio o el comando. Si el comando nombra un archivo de salida (tras `>`, `-o`, `--output` o en un `.save("…")`), lo dice (`[name=will-create]`).
-- Estado vacío: qué hace el producto en una frase y el primer paso. Los ejemplos que se pueden pulsar son de TASK-061.
+- Estado vacío: qué hace el producto en una frase y el primer paso, y debajo "Por ejemplo:" con tres pedidos que se pueden pulsar (TASK-061). Pulsar uno lo escribe en el cuadro, no lo envía. Son distintos si la carpeta del chat está vacía (o el chat aún no existe), tiene documentos o es un proyecto de programación (`chats.folder_kind`). No salen en una conversación que la persona ya empezó a mano.
 
 ### 2.7 Pie
 
 Solo el cuadro de texto, adjuntar (icono) y enviar (icono con nombre accesible). Debajo, en una línea pequeña y solo cuando aplica: por qué no se puede enviar (`#send-hint`), los adjuntos como fichas y los errores de envío.
 
 El cupo de mensajes del chat no se muestra (ADR-0042: el producto no supone cupos). Si una tarea se acerca al límite, lo dice la página del sitio y llega como una tarjeta de la cola ("seguir en otra conversación").
+
+### 2.8 Primer uso
+
+Una vez por instalación (`chrome.storage.local.firstRun`), la guía ocupa el panel entero (`#view-firstrun`, sin cabecera, vistas ni cuadro de texto) hasta terminarla o saltarla. Se vuelve a ver desde Ajustes → Ayuda → "Ver la guía de inicio". Quien actualiza una extensión que ya usó no la ve.
+
+```
+Paso 2 de 3                               ← no en la bienvenida
+Cómo se envían los mensajes               ← --text-xl
+<una o dos frases>
+( ) Manual / (•) Aprobar y enviar / ( ) Automático + su riesgo
+[ Usar Aprobar y enviar y seguir ]  [ Saltar la guía ]
+```
+
+Pasos: bienvenida (qué es y qué pasa en la pestaña, en dos frases), el aviso de datos del sitio (solo si no está aceptado), el modo de envío (D10: las tres opciones con su efecto, "Aprobar y enviar" marcada, el riesgo del automático siempre a la vista y, elegido, el aviso entero con el nombre del sitio) y la tarea de ejemplo ("Probar la tarea de ejemplo": el motor crea el chat "Práctica" con su carpeta y unas notas inventadas en el idioma de la interfaz, y la tarea empieza en el chat). Cada paso tiene una sola acción principal y "Saltar la guía" (en el último, "Terminar sin probar"). La línea de la prueba gratuita y el pago (TASK-078) va en la bienvenida.
 
 ## 3. Sistema visual
 

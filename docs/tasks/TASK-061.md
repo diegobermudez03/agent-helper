@@ -1,6 +1,6 @@
 # TASK-061: Primer uso guiado
 
-- Estado: Pendiente
+- Estado: Hecha (prueba con personas: TASK-017)
 - Fase: F3-X
 - Depende de: TASK-070, TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
@@ -28,13 +28,26 @@ Que la primera tarea de una persona nueva salga bien sin leer nada, y que ningú
 
 ## Criterios de aceptación
 
-- [ ] Pruebas del servicio: `projects.create` sin carpeta se rechaza; la carpeta personal exige el reconocimiento explícito.
-- [ ] E2E (`E2E_ONLY=firstrun`): instalación nueva, los cinco pasos con clics reales, y la tarea de ejemplo termina. Los demás escenarios empiezan con el primer uso ya hecho (como hoy con `ackNotices`).
-- [ ] Capturas del primer uso en claro y oscuro revisadas contra `docs/DESIGN.md` (TASK-062).
-- [ ] `kit/LEEME.txt` y el guion de validación actualizados.
+> Con ADR-0043 no hay proyectos: el primer criterio pasa a ser el chat de práctica y el tipo de carpeta del estado vacío.
+
+- [x] Pruebas del servicio: `chats.practice` crea un chat con nombre propio y su carpeta en `Agent Helper/` ya con los archivos del idioma (otro idioma cae en inglés; otra vez, "Práctica 2"); `chats.folder_kind` distingue carpeta vacía, documentos y código, sin contar `node_modules` ni un `package.json` en una subcarpeta, y la carpeta personal como documentos sin recorrerla.
+- [x] E2E (`E2E_ONLY=firstrun`): instalación nueva, los pasos con clics reales (un clic de script no acepta el aviso), y la tarea de ejemplo termina. Los demás escenarios empiezan con el primer uso ya hecho (`firstRunDone()`, como `ackNotices`).
+- [x] Capturas del primer uso en claro y oscuro revisadas contra `docs/DESIGN.md` (TASK-062), también en francés.
+- [x] `kit/LEEME.txt` y el guion de validación actualizados.
 
 ## Evidencia
 
+2026-12-08, extensión 0.39.0, sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA.
+
+- Motor: `chats.practice` (archivos inventados en `engine/internal/practice/files/<idioma>`, dos por idioma: notas de una reunión y gastos de noviembre) y `chats.folder_kind` (dos niveles, 2000 entradas como mucho, salta `DefaultSkipDirs`). `cd engine && go test -race ./internal/service/ -run 'Practice|FolderKind'` en verde; `go test -race ./...`, `go vet ./...`, `GOOS=windows go vet ./...` y `gofmt -l .` en verde.
+- Extensión: la guía (`#view-firstrun`, `renderFirstRun` en `panel.js`): bienvenida, aviso de datos del sitio (solo si falta), modo de envío (D10) y la tarea de ejemplo, con "Saltar la guía" en cada paso; "Ver la guía de inicio" en Ajustes → Ayuda. La tarea de ejemplo es la orden `practice` del script de contenido: crea el chat de práctica y empieza la tarea en la conversación de la página si está vacía; si no, abre una conversación nueva y la empieza al llegar (`tab.autostart`). Al actualizar, quien ya aceptó el aviso de datos de un sitio no ve la guía (`onInstalled`). `chats.folder_kind` es solo del panel.
+- Estado vacío: "Por ejemplo:" con tres pedidos según la carpeta; pulsar uno lo escribe en el cuadro.
+- `E2E_ONLY=firstrun node scripts/extension-e2e.mjs`: 41 comprobaciones en verde (aviso, modo, la tarea hasta `pendientes.md` con dos envíos aprobados y la aprobación del archivo, ejemplos de carpeta vacía, documentos y código, la guía en francés sin recargar, reabrir y saltar, y la tarea de ejemplo desde una conversación con mensajes, que pasa a una conversación nueva con "Práctica 2"). Batería completa (`caffeinate -i node scripts/extension-e2e.mjs`): 1381 comprobaciones, en verde.
+- `node scripts/i18n-check.mjs` (826 claves) y `node scripts/css-check.mjs` en verde.
+- Capturas revisadas (`E2E_SHOTS`, claro y oscuro): `80-primer-uso`, `81-primer-uso-datos`, `82-primer-uso-envio`, `83-primer-uso-ejemplo`, `84-primer-uso-aprobacion`, `85-primer-uso-hecho`, `86-estado-vacio`, `87-primer-uso-envio-fr`. Corregido tras revisarlas: el riesgo del automático salía dos veces al elegirlo; ahora la línea corta se convierte en el aviso entero.
+
 ## Notas
 
-- El service worker solo acepta carpetas devueltas por el diálogo del host en la sesión (como con los adjuntos): la carpeta de práctica necesita su propia vía autorizada.
+- La nota de antes (la carpeta de práctica necesitaba una vía autorizada en el service worker) ya no aplica: la carpeta la crea el motor como carpeta propia del chat de práctica, sin que la página nombre ninguna ruta.
+- La línea de la prueba gratuita y el pago es de TASK-078: va en la bienvenida de la guía (paso `intro` de `renderFirstRun`).
+- Falta verlo con personas (TASK-017, tarea 0 del guion) y en ChatGPT real (Juan Diego): que la guía aparezca al recargar la extensión en un perfil nuevo y que la tarea de ejemplo termine.
