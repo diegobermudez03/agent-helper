@@ -14,29 +14,21 @@
 //    el motor.
 // 5. Detiene el motor y borra el perfil.
 import { spawn, execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { rmSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chromeBin, registerHost, stopEngine, testBase, unloadJob } from './e2e-platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const chromeBin = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const extDir = join(root, 'extension/host-test')
 const expectedId = 'pjblliehkdopjgodmphmpkmchkofknmd'
 
-const base = mkdtempSync('/tmp/nme2e')
+const base = testBase('nme2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
-// unloadJob descarga el trabajo de launchd del motor de prueba (etiqueta de
-// enginelink.JobLabel): matar el proceso no basta y quedaría registrado.
-const unloadJob = (dir) => {
-  const label = 'dev.agenthelper.agentd.' + createHash('sha256').update(dir).digest('hex').slice(0, 16)
-  try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }) } catch {}
-}
+const unregister = registerHost({ profile, engineDir, binDir: join(base, 'bin') })
 
-execFileSync(join(root, 'scripts/register-host.sh'), ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin')], { stdio: 'inherit' })
-
-const chrome = spawn(chromeBin, [
+const chrome = spawn(chromeBin(), [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
@@ -116,10 +108,9 @@ try {
   failed = true
 } finally {
   chrome.kill()
-  try {
-    execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${engineDir}`])
-  } catch {}
-  unloadJob(engineDir)
+  unregister()
+  stopEngine(engineDir)
+  await unloadJob(engineDir)
   await sleep(500)
   if (!process.env.E2E_KEEP) rmSync(base, { recursive: true, force: true }); else console.log("kept", base)
 }
