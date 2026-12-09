@@ -21,6 +21,8 @@ AppName=Agent Helper
 AppVersion={#AppVersion}
 AppVerName=Agent Helper {#AppVersion}
 AppPublisher=Juan Diego Bermúdez Jiménez
+; La versión del archivo tiene que ser numérica; AppVersion lleva la de
+; verdad (con el commit y la fecha).
 VersionInfoVersion=0.1.0
 DefaultDirName={localappdata}\Programs\AgentHelper
 DefaultGroupName=Agent Helper
