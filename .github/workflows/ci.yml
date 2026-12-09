@@ -93,6 +93,17 @@ jobs:
       - name: go build
         working-directory: engine
         run: go build ./...
+      - name: go vet
+        working-directory: engine
+        run: go vet ./...
+      - name: gofmt
+        shell: bash
+        working-directory: engine
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "Sin formatear:"; echo "$out"; exit 1; fi
+      # Sin -race: el detector pide un compilador de C (ADR-0052). La lista
+      # de fallos conocidos está vacía desde TASK-043.
       - name: go test (con la lista de fallos conocidos)
         shell: bash
         run: node scripts/ci-go-known-failures.mjs .github/windows-known-failures.txt
