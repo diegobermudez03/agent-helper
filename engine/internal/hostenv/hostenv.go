@@ -7,6 +7,7 @@ package hostenv
 import (
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -130,7 +131,9 @@ func Detect(p Probe) Info {
 			if err != nil {
 				continue
 			}
-			if p.GOOS == "darwin" && !devTools && filepath.Dir(path) == "/usr/bin" && (n == "python3" || n == "git") {
+			// Rutas de macOS con separador propio: filepath.Dir usaría el
+			// del equipo donde corre la prueba (en Windows, "\usr\bin").
+			if p.GOOS == "darwin" && !devTools && pathpkg.Dir(filepath.ToSlash(path)) == "/usr/bin" && (n == "python3" || n == "git") {
 				continue
 			}
 			found = true

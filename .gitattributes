@@ -1,0 +1,15 @@
+# Finales de línea fijos (TASK-043). El repositorio se trabaja en macOS y en
+# Windows: sin esto, un `core.autocrlf=true` global convierte todo el árbol a
+# CRLF al clonar, `gofmt -l .` marca cada archivo del motor, los guiones `.sh`
+# del instalador de macOS y del kit dejan de correr y las pruebas que comparan
+# texto fallan. En el repositorio y en disco, LF siempre.
+* text=auto eol=lf
+
+# Binarios: nunca se convierten.
+*.png   binary
+*.ico   binary
+*.icns  binary
+*.pdf   binary
+*.docx  binary
+*.xlsx  binary
+*.zip   binary
