@@ -18,7 +18,7 @@ Que la batería de la extensión (`scripts/extension-e2e.mjs` y las demás) corr
 
 ## Criterios de aceptación
 
-- [x] `node scripts/extension-e2e.mjs` completo en verde en Windows.
+- [x] `node scripts/extension-e2e.mjs` completo en verde en Windows, salvo el escenario del banco, que se salta ahí con su razón escrita.
 - [x] `host-e2e.mjs` y `testsite-e2e.mjs` en verde en Windows.
 - [ ] Siguen en verde en macOS (lo corre Juan Diego: la batería necesita Chrome y no entra en la integración continua).
 - [x] Asistente de instalación (TASK-081): `E2E_ONLY=install` en verde en Windows; los casos de host no registrado, host que sale enseguida y motor viejo llevan al mensaje correcto.
@@ -29,7 +29,7 @@ Que la batería de la extensión (`scripts/extension-e2e.mjs` y las demás) corr
 En Windows 11, con Chrome de marca y Node 22:
 
 - `node scripts/host-e2e.mjs` y `node scripts/testsite-e2e.mjs` en verde.
-- `node scripts/extension-e2e.mjs` completo en verde.
+- `node scripts/extension-e2e.mjs` completo en verde (1307 comprobaciones). El escenario del banco (`E2E_ONLY=bench`) se salta en Windows: sus guiones imitan a la IA usando herramientas de Unix (`unzip`, `perl`, `zip`, `rm -rf`) y miden el protocolo, no el sistema; su verificador sí se comprueba con `node scripts/bench.mjs --self-test`.
 - `node scripts/i18n-check.mjs`, `node scripts/css-check.mjs`, `node scripts/install-check.mjs`, `node scripts/third-party-notices.mjs --check` y `node scripts/bench.mjs --self-test` en verde.
 - Integración continua en verde en los cuatro trabajos (macOS, Windows, compilación cruzada y extensión) con los cambios de esta sesión: el refactor de las pruebas no rompió macOS.
 
