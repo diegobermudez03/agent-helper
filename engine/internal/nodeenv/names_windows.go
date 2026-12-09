@@ -4,8 +4,6 @@ package nodeenv
 
 import "path/filepath"
 
-// Sin probar todavía: lo cierra TASK-043 en un equipo Windows.
-
 // Rutas dentro de la carpeta de Node de nodejs.org en Windows (el .zip).
 func nodeExe(root string) string { return filepath.Join(root, "node.exe") }
 func npmCLI(root string) string {

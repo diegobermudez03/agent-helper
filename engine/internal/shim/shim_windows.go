@@ -4,8 +4,6 @@ package shim
 
 import "strings"
 
-// Sin probar todavía: lo cierra TASK-043 en un equipo Windows.
-
 // File es el nombre del archivo del programa name: los .cmd se encuentran
 // por PATHEXT desde PowerShell y cmd.
 func File(name string) string { return name + ".cmd" }

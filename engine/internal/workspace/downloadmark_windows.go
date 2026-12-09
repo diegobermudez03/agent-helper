@@ -10,7 +10,7 @@ import (
 
 // hasDownloadMark indica si el archivo tiene la marca de internet de Windows
 // (Mark of the Web): el flujo alternativo Zone.Identifier con ZoneId 3
-// (internet) o 4 (sitios restringidos). Sin probar en Windows: TASK-043.
+// (internet) o 4 (sitios restringidos).
 func hasDownloadMark(path string) bool {
 	f, err := os.Open(path + ":Zone.Identifier")
 	if err != nil {

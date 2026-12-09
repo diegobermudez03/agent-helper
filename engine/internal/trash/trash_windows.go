@@ -8,8 +8,8 @@ import (
 )
 
 // Windows: SHFileOperationW con FOF_ALLOWUNDO manda a la Papelera de
-// reciclaje sin diálogos. Sin verificar todavía en un equipo Windows
-// (TASK-046 lo cierra).
+// reciclaje sin diálogos. Comprobado en Windows 11 con
+// AGENTD_TEST_REAL_TRASH=1 (TASK-046).
 
 var (
 	shell32         = syscall.NewLazyDLL("shell32.dll")
