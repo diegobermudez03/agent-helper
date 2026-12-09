@@ -2610,7 +2610,7 @@ try {
     check(await q.until(`${cycle(ra)}?.dataset.state === 'completed' && ${ds('phase')} === 'idle'`, 20000), 'preguntar: la tarea termina tras dos aprobaciones')
     check(readFileSync(join(dir, 'copia.txt'), 'utf8') === 'hola\n', 'preguntar: el comando copió el archivo')
     const stepsA = await q.ev(`${cycle(ra)}.querySelector('details[name=steps]').textContent`)
-    check(stepsA.includes('apply_patch hola.txt (+1 −0): aprobado y aplicado') && stepsA.includes('cp hola.txt copia.txt && echo copiado: ejecutado') && !stepsA.includes('sin preguntar'),
+    check(stepsA.includes('apply_patch hola.txt (+1 −0): aprobado y aplicado') && stepsA.includes(cmds.copyHola + ': ejecutado') && !stepsA.includes('sin preguntar'),
       'preguntar: los pasos dicen aprobado y ejecutado')
 
     // Aceptar cambios de archivos: el cambio se aplica solo; el comando no.
@@ -2682,7 +2682,7 @@ try {
       stopEngine(engineDir, true)
     check(await q.until(`${ds('phase')} === 'indeterminate' && !!${Q('[name=resolve] [name=resolved-no]')}`, 30000), 'corte: tras el kill -9, el panel pregunta si el comando se ejecutó')
     const card = await q.ev(`(() => { const c = ${Q('[name=resolve]')}; return { h: c.querySelector('h2').textContent, cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent } })()`)
-    check(card.h === '¿Se ejecutó el comando?' && card.cmd.startsWith('echo empieza') && card.folder.endsWith(dir), `corte: la tarjeta muestra el comando y su carpeta (${card.folder})`)
+    check(card.h === '¿Se ejecutó el comando?' && card.cmd.startsWith(cmds.slowStart) && card.folder.endsWith(dir), `corte: la tarjeta muestra el comando y su carpeta (${card.folder})`)
     check(await p.until(`${attr('phase')} === 'indeterminate'`), 'corte: el indicador de la página avisa que hay que revisar en el panel')
     await q.shot('15-se-ejecuto')
     await q.ev(`${Q('[name=resolve] [name=resolved-no]')}.click()`)

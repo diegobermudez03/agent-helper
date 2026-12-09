@@ -1,0 +1,4 @@
+[
+  "Creo el archivo y lo copio con la terminal.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"hola.txt\", \"base_version\": \"new\", \"content\": \"hola\\n\"}}, {\"tool\": \"run_command\", \"args\": {\"command\": \"Copy-Item hola.txt copia.txt; Write-Output copiado\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: creé hola.txt y lo copié en copia.txt.\", \"memory\": \"Goal: hola.txt y su copia\\nState: creados\"}\n```"
+]

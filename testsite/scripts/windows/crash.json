@@ -1,0 +1,4 @@
+[
+  "Ejecuto un comando largo.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"[IO.File]::WriteAllText((Join-Path (Get-Location) 'inicio.txt'), \\\"empieza`n\\\"); Start-Sleep -Seconds 20; New-Item -ItemType File tarde.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Entendido: el comando no terminó.\"}\n```"
+]

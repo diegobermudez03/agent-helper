@@ -284,6 +284,11 @@ export const cmds = isWindows
     // La caché de npm del motor, tal como sale en el resultado que va al
     // chat: es JSON, así que las barras invertidas van dobles.
     npmCache: 'nodeenv\\\\npm-cache',
+    // Copia hola.txt en copia.txt y lo dice (guion permissions).
+    copyHola: 'Copy-Item hola.txt copia.txt; Write-Output copiado',
+    // Principio del comando largo del guion crash, como lo muestra la
+    // tarjeta de "¿Se ejecutó?".
+    slowStart: '[IO.File]::WriteAllText(',
   }
   : {
     mkdirPrefix: 'mkdir -p sub && cd sub',
@@ -294,6 +299,8 @@ export const cmds = isWindows
     touchNever: 'touch nunca.txt',
     serverMarker: 'while true',
     npmCache: 'nodeenv/npm-cache',
+    copyHola: 'cp hola.txt copia.txt && echo copiado',
+    slowStart: 'echo empieza',
   }
 
 // --- asistente de instalación (TASK-081) ----------------------------------
