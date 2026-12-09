@@ -29,7 +29,7 @@ Que una persona con Windows x86-64 instale, actualice y desinstale el motor con 
 
 - [x] Instalación silenciosa: binarios, registro en HKCU y manifiesto correctos; desinstalación limpia con y sin datos (`node scripts/setup-e2e.mjs`). Falta conectarlo a la integración continua (TASK-080).
 - [x] Instalar encima de una versión anterior conserva la carpeta de datos (base, licencia y prueba): el instalador no la toca y la prueba lo comprueba con el motor en marcha.
-- [ ] Instalación y desinstalación en un Windows limpio (Juan Diego), con el aviso de SmartScreen documentado (TASK-085).
+- [ ] Instalación y desinstalación en un Windows limpio (Juan Diego), con el aviso de SmartScreen documentado: guion en [docs/validacion/windows-limpio.md](../validacion/windows-limpio.md) (TASK-085).
 - [x] Criterios de Windows de TASK-031 (uv.exe y uvx.exe en el instalador, guiones `.cmd` del entorno probados en TASK-043) y de TASK-038 (`AGENTD_TEST_REAL_TRASH=1 go test -run RealTrash ./internal/trash/` en verde: `delete_path` manda a la Papelera de reciclaje). El caso de un enlace simbólico sin permiso para crearlo solo se puede ver en un equipo sin modo de desarrollador: queda para TASK-085.
 - [x] Textos del instalador en los cuatro idiomas (`[CustomMessages]` del `.iss`, con los idiomas que trae Inno Setup).
 
