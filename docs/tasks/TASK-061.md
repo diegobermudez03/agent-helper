@@ -21,7 +21,7 @@ Que la primera tarea de una persona nueva salga bien sin leer nada, y que ningú
   1. Qué es y qué va a pasar en la pestaña del chat, en dos frases.
   2. Carpeta del primer proyecto.
   3. Qué se envía al proveedor (el aviso de datos, acortado en TASK-063) y aceptar.
-  4. Cómo se envían los mensajes: las tres opciones con su efecto y su riesgo en una línea cada una (decisión D10; mientras no esté decidida, "Aprobar y enviar" viene marcada).
+  4. Cómo se envían los mensajes: las tres opciones con su efecto y su riesgo en una línea cada una (D10, decidida el 2026-12-08 por Juan Diego: se pregunta siempre, no se deja el automático escondido en Ajustes; "Aprobar y enviar" viene marcada y el automático muestra su riesgo en la misma pantalla).
   5. Una tarea de ejemplo sobre la carpeta de práctica, con un clic.
 - **Estado vacío del chat**: tres ejemplos de tareas que se pueden pulsar, distintos según el tipo de carpeta (documentos o código, con el mapa de TASK-052 si existe).
 - Sin motor conectado, el panel dice qué falta y cómo arreglarlo, no una pantalla vacía.
