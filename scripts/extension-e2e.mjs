@@ -34,6 +34,7 @@
 //   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
 //   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
 //   E2E_ONLY=i18n node scripts/extension-e2e.mjs          # idiomas: cambiar con clics reales en Ayuda, panel e indicador sin recargar, página de vuelta de un conector (~30 s)
+//   E2E_ONLY=firstrun node scripts/extension-e2e.mjs      # primer uso guiado con clics reales, la tarea de ejemplo hasta el final y los ejemplos del estado vacío (~1 min)
 //   E2E_ONLY=recover node scripts/extension-e2e.mjs       # la IA pierde el protocolo y lo recupera, tarjeta en cada mensaje, cupo de mensajes (~1 min)
 //
 // 1. Perfil de Chrome, binarios, motor, carpeta personal falsa (AGENTD_HOME)
@@ -477,6 +478,10 @@ try {
   // La batería comprueba los textos en español; E2E_ONLY=i18n cambia el idioma
   // con clics reales y lo deja otra vez en español (ADR-0048).
   await swEval(`chrome.storage.local.set({ uiLanguage: 'es' })`)
+  // El primer uso guiado (TASK-061) se da por hecho: lo prueba
+  // E2E_ONLY=firstrun.
+  const firstRunDone = () => swEval(`chrome.storage.local.set({ firstRun: { doneAt: 1, how: 'e2e' } })`)
+  await firstRunDone()
 
   // Panel sin pestaña de chat (el genérico de Chrome).
   const q0 = await open(panelURL(null), { width: 400 })
@@ -3094,6 +3099,152 @@ try {
     await q.close()
     await q.chat.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+
+  // Primer uso guiado (TASK-061): una instalación nueva (sin firstRun, sin
+  // el aviso de ChatGPT aceptado ni modo de envío) recorre la guía con clics
+  // reales y la tarea de ejemplo termina en la carpeta de práctica. Después,
+  // los ejemplos del estado vacío según la carpeta y volver a ver la guía
+  // desde Ayuda.
+  if (!only || only === 'firstrun') {
+    await swEval(`chrome.storage.local.get('sendPrefs').then(({ sendPrefs: p = {} }) => { delete p.chatgpt; return chrome.storage.local.set({ sendPrefs: p }) }).then(() => chrome.storage.local.remove('firstRun'))`)
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=practice&accept_synthetic=1&conv=fr1', 'primer uso')
+    const q = await openPanel(p.tabId, 'primer uso', { newWindow: true })
+    const fr = (name) => Q(`#view-firstrun [name=${name}]`)
+    const step = ds('firstrunStep')
+    check(await q.until(`${ds('firstrun')} === 'yes' && ${step} === 'intro' && ${Q('#view-firstrun h1')}?.textContent === 'Te damos la bienvenida a Agent Helper'`),
+      'primer uso: una instalación nueva abre el panel con la guía')
+    check(await q.ev(`${Q('nav')}.offsetParent === null && ${Q('#composer')}.offsetParent === null && !${fr('fr-count')}`), 'primer uso: la guía ocupa el panel, sin vistas ni cuadro de texto')
+    check(await q.until(`!${fr('fr-start')}.disabled`), 'primer uso: "Empezar" se activa con la página del sitio conectada')
+    await q.shot('80-primer-uso')
+    await q.click(fr('fr-start'))
+
+    check(await q.until(`${step} === 'data' && ${fr('fr-count')}?.textContent === 'Paso 1 de 3'`), 'primer uso: paso 1 de 3, el aviso de datos del sitio')
+    check(await q.ev(`${Q('#view-firstrun h1')}.textContent === 'Antes de usar ChatGPT' && ${fr('data-short')}.textContent.startsWith('OpenAI recibe')`), 'primer uso: el aviso dice qué recibe OpenAI')
+    await q.shot('81-primer-uso-datos')
+    await q.ev(`${fr('fr-ack')}.click()`)
+    await sleep(600)
+    check((await q.ev(step)) === 'data', 'primer uso: un clic de script no acepta el aviso')
+    await q.click(fr('fr-ack'))
+
+    check(await q.until(`${step} === 'send' && ${Q('#view-firstrun [data-mode=approve] input')}.checked && ${fr('fr-count')}.textContent === 'Paso 2 de 3'`),
+      'primer uso: paso 2, el modo de envío con "Aprobar y enviar" marcada')
+    const prefs = () => swEval(`chrome.storage.local.get('sendPrefs').then(({ sendPrefs: p }) => p?.chatgpt ?? {})`)
+    check((await prefs()).noticeAckAt > 1, 'primer uso: el aviso de datos de ChatGPT queda aceptado')
+    check(await q.ev(`${Q('#view-firstrun [data-mode=auto] .risk')}?.textContent.length > 0 && ${fr('fr-send')}.textContent === 'Usar Aprobar y enviar y seguir'`),
+      'primer uso: el riesgo del automático se ve sin elegirlo y el botón dice qué modo usa')
+    await q.click(Q('#view-firstrun [data-mode=auto] input'))
+    check(await q.until(`${fr('fr-auto-risk')}?.textContent.includes('ChatGPT') && ${fr('fr-send')}.textContent === 'Activar el envío automático'`),
+      'primer uso: al elegir el automático, su riesgo con el nombre del sitio y el botón para activarlo')
+    await q.shot('82-primer-uso-envio')
+    await q.click(Q('#view-firstrun [data-mode=approve] input'))
+    check(await q.until(`!${fr('fr-auto-risk')} && ${fr('fr-send')}.textContent === 'Usar Aprobar y enviar y seguir'`), 'primer uso: se puede volver a "Aprobar y enviar"')
+    await q.click(fr('fr-send'))
+
+    check(await q.until(`${step} === 'example' && ${fr('fr-count')}?.textContent === 'Paso 3 de 3'`), 'primer uso: paso 3, la tarea de ejemplo')
+    check((await prefs()).mode === 'approve', 'primer uso: el modo elegido queda guardado para ChatGPT')
+    check((await q.ev(`${fr('fr-goal')}.textContent`)).startsWith('Lee notas-reunion.txt'), 'primer uso: la guía muestra lo que se le pedirá a la IA')
+    await q.shot('83-primer-uso-ejemplo')
+    await q.click(fr('fr-try'))
+    check(await q.until(`!${ds('firstrun')} && ${ds('view')} === 'chat' && !!${ds('runId')}`), 'primer uso: la guía se cierra y la tarea de ejemplo empieza en el chat')
+    const runId = await q.ev(ds('runId'))
+    check(await q.until(`${Q('[name=chat-title]')}?.textContent === 'Práctica'`), 'primer uso: el chat se llama Práctica')
+    const practiceDir = join(fakeHome, 'Agent Helper', 'Práctica')
+    check(existsSync(join(practiceDir, 'notas-reunion.txt')) && existsSync(join(practiceDir, 'gastos-noviembre.csv')), 'primer uso: la carpeta de práctica tiene sus archivos en español')
+    const stored = await swEval(`chrome.storage.local.get('firstRun').then((x) => x.firstRun)`)
+    check(stored?.how === 'example' && stored.doneAt > 1, `primer uso: queda hecho (${J(stored)})`)
+    // "Aprobar y enviar": el primer mensaje lo envía Agent Helper (lo pidió
+    // la persona con un clic); los siguientes se aprueban en el panel, igual
+    // que crear pendientes.md.
+    let state = ''
+    let sendClicks = 0
+    let approvals = 0
+    for (let ms = 0; ms < 60000; ms += 250) {
+      state = await q.ev(`${cycle(runId)}?.dataset.state`).catch(() => '')
+      if (['completed', 'failed', 'cancelled'].includes(state)) break
+      if (await q.ev(`!!${Q('#status [name=approve-send]')} && !${Q('#status [name=approve-send]')}.disabled`).catch(() => false)) {
+        await q.click(Q('#status [name=approve-send]'))
+        sendClicks++
+        await sleep(500)
+      } else if (await q.ev(`!!${Q('[name=approval] [name=approve]')}`).catch(() => false)) {
+        if (!approvals) await q.shot('84-primer-uso-aprobacion')
+        await q.click(Q('[name=approval] [name=approve]'))
+        approvals++
+        await sleep(500)
+      } else await sleep(250)
+    }
+    check(state === 'completed', `primer uso: la tarea de ejemplo termina (${state}; ${sendClicks} envíos aprobados, ${approvals} aprobación)`)
+    const todo = existsSync(join(practiceDir, 'pendientes.md')) ? readFileSync(join(practiceDir, 'pendientes.md'), 'utf8') : ''
+    check(todo.startsWith('# Pendientes') && sendClicks === 2 && approvals === 1, 'primer uso: pendientes.md queda en la carpeta de práctica tras aprobar dos envíos y el archivo')
+    check(((await logOf())[0]?.text ?? '').includes('Lee notas-reunion.txt'), 'primer uso: el primer mensaje al sitio lleva la tarea de ejemplo')
+    await q.shot('85-primer-uso-hecho')
+
+    // Estado vacío: un chat nuevo ofrece ejemplos para una carpeta vacía;
+    // con una carpeta de documentos, otros. Pulsar uno lo escribe en el
+    // cuadro, no lo envía.
+    await q.click(Q('[name=new-chat]'))
+    check(await q.until(`${ds('connected')} === 'yes' && !${ds('chatId')} && ${Q('[name=examples]')}?.dataset.kind === 'empty' && ${Q('[name=examples]')}.querySelectorAll('[name=example]').length === 3`, 20000),
+      'estado vacío: un chat nuevo muestra tres ejemplos para una carpeta vacía')
+    await q.shot('86-estado-vacio')
+    const ex = await q.ev(`${Q('[name=examples] [name=example]')}.textContent`)
+    await q.click(Q('[name=examples] [name=example]'))
+    check(await q.until(`${Q('[name=message]')}.value === ${J(ex)} && !${ds('runId')}`), `estado vacío: pulsar un ejemplo lo escribe en el cuadro sin enviarlo (${ex})`)
+    await q.ev(setField('message', ''))
+    const docs = folder('proj-documentos')
+    writeFileSync(join(docs, 'informe.pdf'), '%PDF-1.4\n')
+    writeFileSync(join(docs, 'gastos.xlsx'), 'x')
+    await chatFolder(q, docs, 'estado vacío')
+    check(await q.until(`${Q('[name=examples]')}?.dataset.kind === 'documents'`), 'estado vacío: con una carpeta de documentos, los ejemplos son de documentos')
+    const code = folder('proj-codigo')
+    writeFileSync(join(code, 'go.mod'), 'module x\n')
+    writeFileSync(nextPick, code)
+    await chatSettings(q, true)
+    await q.click(Q('[name=pick]'))
+    check(await q.until(`${Q('[name=workdir]')}?.title.endsWith(${J(code)})`), 'estado vacío: otra carpeta con el diálogo')
+    await chatSettings(q, false)
+    check(await q.until(`${Q('[name=examples]')}?.dataset.kind === 'code'`), 'estado vacío: con un proyecto de programación, los ejemplos son de código')
+
+    // Volver a ver la guía desde Ajustes → Ayuda; saltarla la cierra.
+    await q.click(Q('[name=fr-reopen]'))
+    check(await q.until(`${ds('firstrun')} === 'yes' && ${step} === 'intro'`), 'primer uso: Ayuda vuelve a abrir la guía')
+    await q.click(fr('fr-start'))
+    check(await q.until(`${step} === 'send' && ${fr('fr-count')}?.textContent === 'Paso 1 de 2'`), 'primer uso: con el aviso ya aceptado, la guía no lo vuelve a pedir')
+    // DESIGN.md, 5: los textos largos se revisan también en francés.
+    await swEval(`chrome.storage.local.set({ uiLanguage: 'fr' })`)
+    check(await q.until(`${ds('lang')} === 'fr' && ${fr('fr-count')}?.textContent === 'Étape 1 sur 2'`), 'primer uso: la guía cambia de idioma sin recargar')
+    await q.click(Q('#view-firstrun [data-mode=auto] input'))
+    await q.until(`!!${fr('fr-auto-risk')}`)
+    await q.shot('87-primer-uso-envio-fr')
+    await q.click(Q('#view-firstrun [data-mode=approve] input'))
+    await swEval(`chrome.storage.local.set({ uiLanguage: 'es' })`)
+    await q.until(`${ds('lang')} === 'es'`)
+    await q.click(fr('fr-skip'))
+    check(await q.until(`!${ds('firstrun')} && ${ds('view')} === 'chat'`), 'primer uso: "Saltar la guía" vuelve al chat')
+    check((await swEval(`chrome.storage.local.get('firstRun').then((x) => x.firstRun?.how)`)) === 'skipped', 'primer uso: saltarla también cuenta como hecha')
+
+    // La tarea de ejemplo desde una conversación con mensajes: va a una
+    // conversación nueva del sitio, con otro chat de práctica.
+    await fetch(site + '/api/reset', { method: 'POST' })
+    await p.goto('/a/?chunk=20&script=practice&accept_synthetic=1&conv=fr1')
+    check(await q.until(`${ds('connected')} === 'yes' && ${Q('[name=chat-title]')}?.textContent === 'Práctica'`, 20000), 'primer uso: la conversación de la tarea de ejemplo vuelve a su chat')
+    await q.click(Q('[name=fr-reopen]'))
+    await q.until(`${step} === 'intro' && !${fr('fr-start')}.disabled`)
+    await q.click(fr('fr-start'))
+    await q.until(`${step} === 'send'`)
+    await q.click(fr('fr-send'))
+    await q.until(`${step} === 'example'`)
+    await q.click(fr('fr-try'))
+    check(await q.until(`!${ds('firstrun')} && ${Q('[name=chat-title]')}?.textContent === 'Práctica 2' && !!${ds('runId')}`, 20000),
+      'primer uso: desde una conversación con mensajes, la tarea de ejemplo empieza en una conversación nueva con otro chat de práctica')
+    check(!(await p.ev('location.search')).includes('conv=fr1') && ((await logOf())[0]?.text ?? '').includes('Lee notas-reunion.txt'), 'primer uso: la pestaña pasó a otra conversación y ahí envió la tarea')
+    check(existsSync(join(fakeHome, 'Agent Helper', 'Práctica 2', 'notas-reunion.txt')), 'primer uso: la segunda carpeta de práctica es otra')
+    await swEval(`self.agentHelper.rpc('runs.cancel', { run_id: ${J(await q.ev(ds('runId')))} })`)
+    await q.until(`!${ds('runId')}`)
+    await firstRunDone()
+    await ackNotices(['chatgpt', 'gemini'])
+    await q.close()
+    await p.close()
   }
 } catch (err) {
   console.error(err)

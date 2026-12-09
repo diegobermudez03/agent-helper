@@ -1,0 +1,5 @@
+[
+  "Leo las notas.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"notas-reunion.txt\"}]}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"pendientes.md\", \"base_version\": \"new\", \"content\": \"# Pendientes\\n\\n- Marta: llamar al plomero, esta semana\\n- Camilo: imprimir 2 avisos\\n- Don Hernando: cambiar el bombillo, el sábado\\n\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: escribí pendientes.md con tres tareas.\", \"memory\": \"Goal: lista de pendientes de la reunión\\nState: hecho\"}\n```"
+]
