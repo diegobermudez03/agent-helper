@@ -509,7 +509,29 @@ func (r *Runner) prune(keep string) {
 			os.Remove(filepath.Join(r.cfg.OutputDir, ids[i]+".log"))
 		}
 	}
+	r.pruneScripts(entries, keep, live)
 }
+
+// pruneScripts borra los guiones de comandos que dejó un motor muerto (en
+// Windows cada comando escribe el suyo; su dueño lo borra al terminar).
+func (r *Runner) pruneScripts(entries []os.DirEntry, keep string, live map[string]bool) {
+	if scriptExt == "" {
+		return
+	}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), scriptExt)
+		if !ok || !e.Type().IsRegular() || !outputIDPattern.MatchString(id) || id == keep || live[id] {
+			continue
+		}
+		if info, err := e.Info(); err == nil && r.cfg.Now().Sub(info.ModTime()) > staleScript {
+			os.Remove(filepath.Join(r.cfg.OutputDir, e.Name()))
+		}
+	}
+}
+
+// staleScript: un guion más viejo que esto ya no puede ser de un comando en
+// marcha (el límite de un comando es MaxTimeout).
+const staleScript = 2 * MaxTimeout
 
 // --- registro ------------------------------------------------------------------
 

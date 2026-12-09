@@ -69,3 +69,6 @@ func (r *Runner) shellArgs(command, _ string) (args []string, cleanup func(), er
 // EnvRef es cómo se escribe el valor de una variable de entorno en la shell
 // de este sistema, para decírselo a la IA.
 func EnvRef(name string) string { return "$" + name }
+
+// scriptExt: en Unix el comando no se escribe en un archivo.
+const scriptExt = ""
