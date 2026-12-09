@@ -23,6 +23,11 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync, copyFileSync,
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+if (process.platform !== 'darwin') {
+  console.log('El instalador .pkg es solo de macOS; en Windows, scripts/setup-e2e.mjs.')
+  process.exit(0)
+}
+
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const chromeBin = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const devId = 'hnpdfckddgpkleccllneojefccdpmefn'
