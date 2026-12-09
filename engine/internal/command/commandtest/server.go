@@ -16,9 +16,6 @@ import (
 const (
 	ServerEnv = "AH_TEST_HTTP_SERVER"
 	Bin       = "AH_TEST_BIN"
-	// Command es el comando de terminal que lanza el servidor (necesita
-	// Bin en el entorno).
-	Command = ServerEnv + `=1 exec "$` + Bin + `"`
 	// Body es lo que responde a cada petición.
 	Body = "hello from the server"
 )

@@ -102,21 +102,70 @@ func StartTime(pid int) (int64, bool) {
 	return creation.Nanoseconds(), true
 }
 
-// KillOrphan mata un proceso que dejó vivo un motor anterior, comprobando
-// antes que el pid sigue siendo el mismo proceso. En Windows casi nunca hay
-// nada que matar (ver arriba): queda como red de seguridad. Dice si mató
-// algo.
+// KillOrphan mata un proceso que dejó vivo un motor anterior y todo lo que
+// cuelgue de él, comprobando antes que el pid sigue siendo el mismo proceso.
+//
+// Normalmente no hay nada que matar: al morir el motor, Windows cierra el
+// descriptor de su Job Object y mata a los suyos. Queda para el caso en que
+// no se pudiera crear el trabajo. Dice si mató algo.
 func KillOrphan(pid int, start int64) bool {
 	if pid <= 0 {
 		return false
 	}
-	if now, ok := StartTime(pid); !ok || (start != 0 && now != start) {
+	now, ok := StartTime(pid)
+	if !ok || (start != 0 && now != start) {
 		return false
 	}
+	// Los descendientes primero: si muriera antes el líder, su pid podría
+	// reutilizarse y el árbol quedaría sin dueño.
+	for _, child := range descendants(pid, now) {
+		terminate(child)
+	}
+	return terminate(pid)
+}
+
+func terminate(pid int) bool {
 	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
 	if err != nil {
 		return false
 	}
 	defer windows.CloseHandle(h)
 	return windows.TerminateProcess(h, 1) == nil
+}
+
+// descendants lista los procesos que cuelgan de pid. Solo cuenta un hijo
+// creado después que su padre: Windows reutiliza los pid y un proceso sin
+// relación podría heredar el número del padre.
+func descendants(pid int, start int64) []int {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snap)
+	children := map[int][]int{}
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if e.ParentProcessID != 0 && e.ProcessID != e.ParentProcessID {
+			children[int(e.ParentProcessID)] = append(children[int(e.ParentProcessID)], int(e.ProcessID))
+		}
+	}
+	var out []int
+	var walk func(parent int, parentStart int64)
+	walk = func(parent int, parentStart int64) {
+		for _, c := range children[parent] {
+			cs, ok := StartTime(c)
+			if !ok || cs < parentStart {
+				continue
+			}
+			out = append(out, c)
+			walk(c, cs)
+		}
+	}
+	walk(pid, start)
+	// De las hojas hacia la raíz.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
 }

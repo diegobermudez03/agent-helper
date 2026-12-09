@@ -1,5 +1,3 @@
-//go:build unix
-
 package command
 
 import (
@@ -9,15 +7,28 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command/commandtest"
 )
+
+// procShellSnips son los trozos de guion que cada shell escribe distinto en
+// las pruebas de procesos en segundo plano.
+type procShellSnips struct {
+	Sleep           string
+	SpawnThenServe  func(pidFile string) string
+	EchoExit        func(s string, code int) string
+	SleepEchoExit   func(sec float64, s string, code int) string
+	SleepEcho       func(sec float64, s string) string
+	EchoThenSleep   func(s string) string
+	OwnPIDThenSleep func(pidFile string) string
+	OwnPIDSpawnWait func(pidFile, childFile string) string
+}
 
 func TestMain(m *testing.M) {
 	commandtest.MaybeServe()
@@ -62,7 +73,7 @@ func (f *fixture) background(t *testing.T, command string, wait int) (*Plan, str
 func TestBackgroundServer(t *testing.T) {
 	ps := newProcs(t)
 	f := newProcFixture(t, ps, "run1")
-	p, text, running := f.background(t, "sleep 300 & echo $! > sleep.pid; "+commandtest.Command, 2)
+	p, text, running := f.background(t, procSnips.SpawnThenServe("sleep.pid"), 2)
 	if !running || p.ExitCode != nil || !strings.Contains(text, "[running in the background as "+p.ProcessID) {
 		t.Fatalf("running=%v text=%q", running, text)
 	}
@@ -143,11 +154,11 @@ func TestBackgroundServer(t *testing.T) {
 func TestBackgroundEndsOnItsOwn(t *testing.T) {
 	ps := newProcs(t)
 	f := newProcFixture(t, ps, "run1")
-	p, text, running := f.background(t, "echo hi; exit 4", 5)
+	p, text, running := f.background(t, procSnips.EchoExit("hi", 4), 5)
 	if running || p.ExitCode == nil || *p.ExitCode != 4 || !strings.Contains(text, "[exited with code 4") || !strings.Contains(text, "1\thi") {
 		t.Fatalf("running=%v plan=%+v text=%q", running, p, text)
 	}
-	p2, text, running := f.background(t, "sleep 0.5; echo bye; exit 2", 0)
+	p2, text, running := f.background(t, procSnips.SleepEchoExit(0.5, "bye", 2), 0)
 	if !running || !strings.Contains(text, "(no output yet)") {
 		t.Fatalf("running=%v text=%q", running, text)
 	}
@@ -163,7 +174,7 @@ func TestBackgroundEndsOnItsOwn(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	n := ps.TakeNotices("run1")
-	if !strings.Contains(n, "Background process "+p2.ProcessID+" (sleep 0.5; echo bye; exit 2) is no longer running: exited with code 2") || strings.Contains(n, p.ProcessID) {
+	if !strings.Contains(n, "Background process "+p2.ProcessID+" ("+procSnips.SleepEchoExit(0.5, "bye", 2)+") is no longer running: exited with code 2") || strings.Contains(n, p.ProcessID) {
 		t.Fatalf("notice %q", n)
 	}
 	if n := ps.TakeNotices("run1"); n != "" {
@@ -175,7 +186,7 @@ func TestBackgroundEndsOnItsOwn(t *testing.T) {
 	}
 
 	// process_read con espera: vuelve en cuanto termina.
-	p3, _, _ := f.background(t, "sleep 0.3; echo done", 0)
+	p3, _, _ := f.background(t, procSnips.SleepEcho(0.3, "done"), 0)
 	start := time.Now()
 	res, err = f.r.ReadProcess(context.Background(), ProcessReadArgs{ProcessID: p3.ProcessID, WaitSeconds: 30})
 	if err != nil || res.Command.Running || time.Since(start) > 5*time.Second || !strings.Contains(res.Text, "1\tdone") {
@@ -190,7 +201,7 @@ func TestBackgroundEndsOnItsOwn(t *testing.T) {
 func TestBackgroundStoppedByUser(t *testing.T) {
 	ps := newProcs(t)
 	f := newProcFixture(t, ps, "run1")
-	p, _, _ := f.background(t, "echo $$ > leader.pid; sleep 300", 0)
+	p, _, _ := f.background(t, procSnips.OwnPIDThenSleep("leader.pid"), 0)
 	pid := readPid(t, filepath.Join(f.root, "leader.pid"))
 	if err := ps.Stop("run2", p.ProcessID); err == nil {
 		t.Fatal("stopped from another task")
@@ -211,10 +222,10 @@ func TestStopRunAndLimit(t *testing.T) {
 	f := newProcFixture(t, ps, "run1")
 	var pids []int
 	for i := range MaxProcsPerRun {
-		f.background(t, fmt.Sprintf("echo $$ > p%d.pid; exec sleep 300", i), 0)
+		f.background(t, procSnips.OwnPIDThenSleep(fmt.Sprintf("p%d.pid", i)), 0)
 		pids = append(pids, readPid(t, filepath.Join(f.root, fmt.Sprintf("p%d.pid", i))))
 	}
-	p, err := f.r.Prepare(Args{Command: "sleep 300", Background: true})
+	p, err := f.r.Prepare(Args{Command: procSnips.Sleep, Background: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +233,7 @@ func TestStopRunAndLimit(t *testing.T) {
 		t.Fatalf("sixth process: %v", err)
 	}
 	other := newProcFixture(t, ps, "run2")
-	op, _, _ := other.background(t, "echo $$ > o.pid; exec sleep 300", 0)
+	op, _, _ := other.background(t, procSnips.OwnPIDThenSleep("o.pid"), 0)
 	opid := readPid(t, filepath.Join(other.root, "o.pid"))
 
 	ps.StopRun("run1")
@@ -253,17 +264,14 @@ func TestReapAfterEngineDied(t *testing.T) {
 	old := NewProcs(dir, t.Logf)
 	old.killWait = 300 * time.Millisecond
 	f := newProcFixture(t, old, "run1")
-	p, _, _ := f.background(t, "echo $$ > a.pid; sleep 300 & echo $! > child.pid; wait", 0)
+	p, _, _ := f.background(t, procSnips.OwnPIDSpawnWait("a.pid", "child.pid"), 0)
 	leader, child := readPid(t, filepath.Join(f.root, "a.pid")), readPid(t, filepath.Join(f.root, "child.pid"))
 	g := newProcFixture(t, old, "gone")
-	g.background(t, "echo $$ > g.pid; exec sleep 300", 0)
+	g.background(t, procSnips.OwnPIDThenSleep("g.pid"), 0)
 	gpid := readPid(t, filepath.Join(g.root, "g.pid"))
 
 	// Un registro con el pid de otro programa (no es líder de su grupo).
-	stranger := exec.Command("sleep", "300")
-	if err := stranger.Start(); err != nil {
-		t.Fatal(err)
-	}
+	stranger := strangerProcess(t)
 	defer func() { stranger.Process.Kill(); stranger.Wait() }()
 	fake := record{ID: "pabcd", RunID: "run1", Command: "fake", PID: stranger.Process.Pid, ProcStart: 1, StartedAt: time.Now(), OutputPath: filepath.Join(t.TempDir(), "none.log")}
 	b, _ := json.Marshal(fake)
@@ -304,9 +312,9 @@ func TestReapAfterEngineDied(t *testing.T) {
 func TestLiveOutputIsNotPruned(t *testing.T) {
 	ps := newProcs(t)
 	f := newProcFixture(t, ps, "run1")
-	p, _, _ := f.background(t, "echo first; sleep 300", 1)
+	p, _, _ := f.background(t, procSnips.EchoThenSleep("first"), 1)
 	for i := range KeepOutputs + 3 {
-		if _, _, err := f.run(t, context.Background(), Args{Command: fmt.Sprintf("echo %d", i)}); err != nil {
+		if _, _, err := f.run(t, context.Background(), Args{Command: snips.Echo(strconv.Itoa(i))}); err != nil {
 			t.Fatal(err)
 		}
 	}
