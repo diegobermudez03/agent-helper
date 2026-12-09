@@ -1,0 +1,44 @@
+#!/bin/bash
+# Después de copiar los binarios (TASK-079, ADR-0051). El instalador lo corre
+# como el usuario que instala, con su carpeta personal como destino ($2 y
+# DSTROOT). Registra el host de Native Messaging para Google Chrome y deja que
+# el host cambie el motor por el nuevo (ADR-0030). No quita la cuarentena de
+# nada: lo que copia el instalador no la lleva.
+# scripts/build-macos-pkg.sh cambia @ORIGINS@ por las extensiones autorizadas.
+set -u
+
+NAME=io.github.diegobermudez03.agent_helper
+home=${DSTROOT:-${2:-$HOME}}
+BIN="$home/Library/Application Support/AgentHelper/bin"
+HOSTS="$home/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+
+if [ ! -x "$BIN/agentd-host" ] || [ ! -x "$BIN/agentd" ]; then
+  echo "agent-helper postinstall: binaries missing in $BIN" >&2
+  exit 1
+fi
+
+mkdir -p "$HOSTS"
+tmp="$HOSTS/.$NAME.json.new"
+cat > "$tmp" <<JSON
+{
+  "name": "$NAME",
+  "description": "Agent Helper engine bridge",
+  "path": "$BIN/agentd-host",
+  "type": "stdio",
+  "allowed_origins": [@ORIGINS@]
+}
+JSON
+mv -f "$tmp" "$HOSTS/$NAME.json"
+
+# Un host que no arranca aquí tampoco arrancaría desde Chrome: mejor que el
+# instalador lo diga.
+if ! "$BIN/agentd-host" --version >/dev/null 2>&1; then
+  echo "agent-helper postinstall: the host does not start" >&2
+  exit 1
+fi
+
+# Los hosts de la versión anterior que sigan conectados a Chrome se cierran:
+# la extensión se reconecta sola con el nuevo. El motor no se cierra aquí: el
+# host nuevo lo reinicia en cuanto no tenga una tarea en marcha (ADR-0030).
+pkill -TERM -f "^$BIN/agentd-host" 2>/dev/null || true
+exit 0

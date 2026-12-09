@@ -5,6 +5,7 @@
 #
 #   scripts/fetch-uv.sh <carpeta>               # el del Mac que lo corre
 #   scripts/fetch-uv.sh --universal <carpeta>   # Apple silicon + Intel (kit)
+#   scripts/fetch-uv.sh --arch arm64|amd64 <carpeta>   # una arquitectura (.pkg)
 #
 # Escribe también <carpeta>/uv.version con la versión. No ejecuta uv.
 set -euo pipefail
@@ -12,10 +13,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RELEASE=$ROOT/kit/uv-release.txt
 universal=0
-if [ "${1:-}" = --universal ]; then
-  universal=1
-  shift
-fi
+arch=$(uname -m)
+case ${1:-} in
+  --universal) universal=1; shift ;;
+  --arch) arch=${2:-}; shift 2 ;;
+esac
 [ $# -eq 1 ] || { sed -n '2,10p' "$0" >&2; exit 2; }
 out=$1
 
@@ -61,10 +63,10 @@ if [ $universal = 1 ]; then
   done
   src=$tmp
 else
-  case $(uname -m) in
+  case $arch in
     arm64) triple=aarch64-apple-darwin ;;
-    x86_64) triple=x86_64-apple-darwin ;;
-    *) echo "fetch-uv: unsupported machine $(uname -m)" >&2; exit 1 ;;
+    x86_64|amd64) triple=x86_64-apple-darwin ;;
+    *) echo "fetch-uv: unsupported architecture $arch" >&2; exit 1 ;;
   esac
   extract $triple
   src=$tmp/$triple
