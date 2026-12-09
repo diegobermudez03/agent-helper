@@ -277,6 +277,9 @@ export const cmds = isWindows
     touchNever: 'New-Item -ItemType File nunca.txt',
     // Trozo del comando del servidor en segundo plano, como lo muestra el panel.
     serverMarker: 'while ($true)',
+    // La caché de npm del motor, tal como sale en el resultado que va al
+    // chat: es JSON, así que las barras invertidas van dobles.
+    npmCache: 'nodeenv\\\\npm-cache',
   }
   : {
     mkdirPrefix: 'mkdir -p sub && cd sub',
@@ -286,6 +289,7 @@ export const cmds = isWindows
     count: 'wc -l juntos.txt',
     touchNever: 'touch nunca.txt',
     serverMarker: 'while true',
+    npmCache: 'nodeenv/npm-cache',
   }
 
 // --- asistente de instalación (TASK-081) ----------------------------------

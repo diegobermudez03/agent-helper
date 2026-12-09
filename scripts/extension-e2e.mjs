@@ -216,6 +216,9 @@ await new Promise((ok) => nodeMirror.listen(0, '127.0.0.1', ok))
 const fakeHome = join(base, 'home')
 mkdirSync(fakeHome)
 const nodeEnvVars = { AGENTD_NODE: 'on', AGENTD_NODE_MIRROR: `http://127.0.0.1:${nodeMirror.address().port}`, AGENTD_NODE_RELEASE: nodeRelease }
+// El uv simulado de Windows es un programa, no un guion: el archivo que
+// lo hace fallar como sin red le llega por esta variable.
+const fakeEnvVars = isWindows ? { FAKE_UV_OFFLINE: uvOffline } : {}
 
 const unregister = registerHost({ profile, engineDir, binDir: join(base, 'bin'), picker, opener, extensionIds: [expectedId] })
 
@@ -225,7 +228,7 @@ let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
 const chrome = spawn(chromeBin(), [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
-], { env: { ...process.env, AGENTD_UV: fakeUV, AGENTD_HOME: fakeHome, ...nodeEnvVars, ...(process.env.E2E_ONLY === 'license' ? { AGENTD_LICENSE: 'enforce' } : {}) }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+], { env: { ...process.env, AGENTD_UV: fakeUV, AGENTD_HOME: fakeHome, ...nodeEnvVars, ...fakeEnvVars, ...(process.env.E2E_ONLY === 'license' ? { AGENTD_LICENSE: 'enforce' } : {}) }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
 
 let buf = '', nextId = 0
 const contexts = [] // contextos de ejecución (Runtime.enable), p. ej. el del script de contenido
@@ -1531,8 +1534,8 @@ try {
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'node: el comando espera aprobación')
     await q.click(Q('[name=approval] [name=approve]'))
     const second = await userSends(p, V.a, 'node paso 2', 1)
-    check(second.includes('bundled node: -v') && second.includes('bundled npx: -y @modelcontextprotocol/server-everything') && second.includes('nodeenv/npm-cache'),
-      'node: el comando usa el node y el npx incluidos, con la caché de npm del motor')
+    check(second.includes('bundled node: -v') && second.includes('bundled npx: -y @modelcontextprotocol/server-everything') && second.includes(cmds.npmCache),
+      `node: el comando usa el node y el npx incluidos, con la caché de npm del motor (${JSON.stringify(second.split('\n').filter((l) => /bundled|cache=/.test(l)))})`)
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'node: la tarea termina')
     await q.close()
     await p.close()
