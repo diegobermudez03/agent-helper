@@ -115,6 +115,10 @@ const (
 	// Si algo cambió después de la tarea, falla con conflict salvo con
 	// Force (lo pisado va a la papelera).
 	MethodRunsUndo = "runs.undo"
+	// MethodRunsFiles lista los archivos que creó o cambió una tarea
+	// (TASK-064): el panel los muestra con "Abrir" y "Mostrar en la
+	// carpeta", y el host solo abre rutas de esta lista (host.open_path).
+	MethodRunsFiles = "runs.files"
 
 	// Servidores MCP (TASK-023, ADR-0022). Son del motor, no de un proyecto.
 	// MethodMCPList devuelve los servidores configurados con su estado.
@@ -680,6 +684,30 @@ type UndoResult struct {
 	Run      Run        `json:"run"`
 	Items    []UndoItem `json:"items"`
 	Complete bool       `json:"complete"`
+}
+
+// RunFilesResult responde a runs.files: los archivos de la tarea, en el
+// orden en que la tarea los tocó. Partial: la búsqueda de lo que crearon
+// los comandos paró por sus topes (puede haber más).
+type RunFilesResult struct {
+	RunID   string     `json:"run_id"`
+	Files   []TaskFile `json:"files"`
+	Partial bool       `json:"partial,omitempty"`
+}
+
+// TaskFile es un archivo de la tarea. Path es la ruta como la ve la IA; Abs,
+// la absoluta (ya resuelta); Root, la carpeta autorizada que la contiene.
+// Op: created, changed, moved (apply_patch o move_path; lo movido sale
+// también como deleted en su ruta anterior), deleted o command (cambió en
+// la carpeta de un comando de la tarea mientras corría). Exists: hoy hay un
+// archivo normal en Abs.
+type TaskFile struct {
+	Path   string `json:"path"`
+	Abs    string `json:"abs"`
+	Root   string `json:"root"`
+	Op     string `json:"op"`
+	Exists bool   `json:"exists"`
+	Bytes  int64  `json:"bytes,omitempty"`
 }
 
 // RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.

@@ -404,6 +404,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodRunsNewConversation:   handle(s.newConversation),
 		api.MethodRunsUndoPreview:       handle(s.undoPreview),
 		api.MethodRunsUndo:              handle(s.undo),
+		api.MethodRunsFiles:             handle(s.runFiles),
 		api.MethodMCPList:               handle(s.mcpList),
 		api.MethodMCPSave:               handle(s.mcpSave),
 		api.MethodMCPRemove:             handle(s.mcpRemove),
