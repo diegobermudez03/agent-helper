@@ -184,7 +184,9 @@ export function writeFakeOpener(dir, logFile) {
 // Windows, donde tienen que ser ejecutables de verdad. Devuelve su ruta.
 export function buildFakeTool(dir) {
   const out = join(dir, 'faketool.exe')
-  execFileSync('go', ['build', '-o', out, './cmd/faketool'], { cwd: join(root, 'engine'), stdio: 'inherit' })
+  // -s -w: el binario se copia varias veces (el "python" del entorno y el
+  // paquete de Node simulados), así que cuanto más pequeño, mejor.
+  execFileSync('go', ['build', '-ldflags', '-s -w', '-o', out, './cmd/faketool'], { cwd: join(root, 'engine'), stdio: 'inherit' })
   return out
 }
 
@@ -247,6 +249,11 @@ function crc32(buf) {
   for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
   return (c ^ -1) >>> 0
 }
+
+// untilMs es cuánto espera una comprobación del panel. En Windows todo va
+// más lento: el motor prepara los entornos simulados copiando binarios de
+// varios megas mientras corren los primeros escenarios.
+export const untilMs = isWindows ? 30000 : 15000
 
 // scriptsOverlay es la carpeta de guiones del sitio de pruebas que va antes
 // que testsite/scripts: en Windows, los guiones con comandos de PowerShell.

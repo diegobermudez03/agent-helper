@@ -117,7 +117,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
-  killStaleTestEngines, stopEngine, testBase, unloadJob, writeExitingHost, writeOldHost,
+  killStaleTestEngines, stopEngine, testBase, unloadJob, untilMs, writeExitingHost, writeOldHost,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
 
@@ -309,7 +309,7 @@ async function attach(targetId, { width } = {}) {
       for (const type of ['mousePressed', 'mouseReleased'])
         await cdp('Input.dispatchMouseEvent', { type, x: p[0], y: p[1], button: 'left', clickCount: 1 }, sessionId)
     },
-    until: async (expr, ms = 15000) => {
+    until: async (expr, ms = untilMs) => {
       for (let t = 0; t < ms; t += 100) { if (await page.ev(expr).catch(() => false)) return true; await sleep(100) }
       return false
     },
