@@ -116,7 +116,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
-  buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
+  buildFakeTool, chromeBin, cmds, envRefPrefix, exeSuffix, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
   killStaleTestEngines, setHostManifest, stopEngine, testBase, unloadJob, untilMs, writeExitingHost, writeOldHost,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
@@ -1693,7 +1693,7 @@ try {
     check(await q.until(`${chips} === '' && ${Q('#attach-error')}.classList.contains('hidden')`), 'adjuntos: al enviar, las fichas y el aviso se vacían')
     const first = await userSends(p, V.a, 'adjuntos paso 1', 0)
     check(first.includes('Attached files (chosen by the user; read them with read_files):') && first.includes('- "@attached/tesis.pdf" (PDF, ') &&
-      first.includes('$ATTACHED_') && !first.includes(outside), 'adjuntos: el mensaje lleva la referencia del adjunto, sin su ruta real')
+      first.includes(envRefPrefix) && !first.includes(outside), 'adjuntos: el mensaje lleva la referencia del adjunto, sin su ruta real')
     const second = await userSends(p, V.a, 'adjuntos paso 2', 1)
     check(second.includes('Los bosques secos guardan carbono.'), 'adjuntos: la IA lee el PDF adjunto')
     check(second.includes('@attached/vecino.txt') && second.includes('not an attached file'), 'adjuntos: el vecino del adjunto sigue fuera de alcance')
@@ -1935,7 +1935,7 @@ try {
   // Conectores MCP (TASK-023, ADR-0022). El motor de prueba guarda los
   // secretos en memoria (register-host.sh --engine-dir): nunca en el llavero.
   if (!only || only === 'mcp') {
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     const dir = folder('proj-mcp')
     await fetch(site + '/api/reset', { method: 'POST' })
@@ -2036,7 +2036,7 @@ try {
   // usuario pega la URL, pulsa Conectar, autoriza en la pestaña que se abre,
   // la redirección vuelve al puerto local del motor y la IA usa el conector.
   if (!only || only === 'mcpremote') {
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
     const mcpURL = await new Promise((ok, fail) => {
@@ -2144,7 +2144,7 @@ try {
     const cat = Object.fromEntries(['en', 'es', 'pt_BR', 'fr'].map((l) => [l,
       Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(extDir, '_locales', l, 'messages.json'), 'utf8'))).map(([k, v]) => [k, v.message]))]))
     const engineCat = JSON.parse(readFileSync(join(root, 'engine/internal/i18n/catalog.json'), 'utf8'))
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
     const mcpURL = await new Promise((ok, fail) => {
@@ -2241,7 +2241,7 @@ try {
   // apunta al servidor de prueba. Añadir desde el catálogo no pide nada más
   // que iniciar sesión; después la IA lo usa.
   if (!only || only === 'catalog') {
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
     const mcpURL = await new Promise((ok, fail) => {
@@ -2345,7 +2345,7 @@ try {
   // usuario autoriza y la IA recibe las herramientas y llama a una en el
   // paso siguiente.
   if (!only || only === 'propose') {
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     remoteMCP = spawn(bin, ['--name', 'remote-server', '--http', '127.0.0.1:0', '--oauth'], { stdio: ['ignore', 'pipe', 'ignore'] })
     const mcpURL = await new Promise((ok, fail) => {
@@ -3203,7 +3203,7 @@ try {
     const dir = '/tmp/agent-helper-e2e-banco' // fija: la nota de la tarea 7 va con ruta completa en su guion
     rmSync(dir, { recursive: true, force: true })
     execFileSync(process.execPath, [join(root, 'scripts/bench.mjs'), 'generar', dir])
-    const bin = join(base, 'bin', 'mcp-testserver')
+    const bin = join(base, 'bin', 'mcp-testserver' + exeSuffix)
     if (!existsSync(bin)) execFileSync('go', ['build', '-o', bin, './cmd/mcp-testserver'], { cwd: join(root, 'engine'), stdio: 'inherit' })
     let chatId = '', q = null
     const rows = []

@@ -255,6 +255,10 @@ function crc32(buf) {
 // varios megas mientras corren los primeros escenarios.
 export const untilMs = isWindows ? 30000 : 15000
 
+// envRefPrefix es como el motor le nombra a la IA una variable de entorno
+// (command.EnvRef): "$VAR" en Unix, "$env:VAR" en Windows.
+export const envRefPrefix = isWindows ? '$env:ATTACHED_' : '$ATTACHED_'
+
 // scriptsOverlay es la carpeta de guiones del sitio de pruebas que va antes
 // que testsite/scripts: en Windows, los guiones con comandos de PowerShell.
 export function scriptsOverlay() {
