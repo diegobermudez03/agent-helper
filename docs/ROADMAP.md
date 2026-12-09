@@ -53,7 +53,7 @@ Hito: una persona no técnica completa una tarea real desde el panel con su cuen
 - Herramientas de archivos frecuentes: leer PDF, DOCX y XLSX (TASK-029, ADR-0025; **Hecha** el 2026-12-02); buscar dentro de ellos (TASK-033; **Hecha** el 2026-12-05). Crear y editar Word y Excel lo hace la IA con scripts y el Python incluido (ADR-0027).
 - Contexto entre conversaciones escrito por la IA, historial bajo demanda y conversaciones más largas en planes de pago (TASK-034, ADR-0026; **Hecha** el 2026-12-03).
 - Entorno de trabajo incluido y descripción del equipo para la IA (TASK-042 **Hecha**; ADR-0027): `uv` y Python con bibliotecas de documentos (TASK-031 **Hecha** en macOS, ADR-0031; el motor corre bajo launchd, ADR-0032), Node para MCP de `npx` (TASK-047 **Hecha** en macOS, ADR-0035).
-- Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038, ADR-0028; **Hecha** en macOS el 2026-12-03, Windows en TASK-046), aviso de datos y defensa contra instrucciones inyectadas (TASK-039, ADR-0029; **Hecha** el 2026-12-03), actualizaciones e informe para soporte (TASK-041, ADR-0030; **Hecha** en macOS el 2026-12-03).
+- Antes de la validación con personas: deshacer cambios y borrar a la papelera (TASK-038, ADR-0028; **Hecha** en macOS el 2026-12-03 y en Windows el 2026-12-09), aviso de datos y defensa contra instrucciones inyectadas (TASK-039, ADR-0029; **Hecha** el 2026-12-03), actualizaciones e informe para soporte (TASK-041, ADR-0030; **Hecha** en macOS el 2026-12-03).
 - Seguir en otro proveedor al llegar al límite del plan gratuito y contador de mensajes (TASK-040, ADR-0034; **Hecha** el 2026-12-03); adjuntar archivos desde el panel (TASK-037, ADR-0033; **Hecha** en macOS el 2026-12-03).
 - MCP por HTTP con OAuth + PKCE (TASK-035 **Hecha**, ADR-0036; falta la prueba con un conector remoto real de Juan Diego); catálogo de conectores en el panel (TASK-036 **Hecha**, ADR-0037; falta que Juan Diego revise la lista). El cliente stdio llegó en F2 (TASK-023).
 - Exportación e importación de proyectos (TASK-032, ADR-0038; **Hecha** el 2026-12-05).
@@ -120,17 +120,17 @@ Hito: `main` en verde en la integración, con la lista de fallos de Windows escr
 - Prueba gratuita local y estado de la licencia en el motor (TASK-076, hecha el 2026-12-09; no depende de Polar).
 - El resto de la licencia (sandbox, activación, panel, escenarios con instaladores reales) depende de la respuesta de Polar y pasó a F4-P, antes del lanzamiento.
 
-## F4-W. Windows (ADR-0027, ADR-0049; validación en un equipo Windows)
+## F4-W. Windows (ADR-0027, ADR-0049, ADR-0052) — **hecha el 2026-12-09**
 
-- Núcleo del motor: procesos con Job Objects, PowerShell, rutas y secretos propios de Windows, carpeta de datos (TASK-043; parte desde macOS con la integración).
-- Canal del motor, host de Native Messaging, diálogos y Administrador de credenciales (también para la licencia) (TASK-044).
-- Pruebas de punta a punta y scripts de desarrollo portables (TASK-045).
+- Núcleo del motor: procesos con Job Objects, PowerShell, rutas y secretos propios de Windows, carpeta de datos (TASK-043). **Hecha**: el motor pasa todas sus pruebas en Windows y la lista de fallos conocidos queda vacía.
+- Canal del motor, host de Native Messaging, diálogos y Administrador de credenciales (también para la licencia) (TASK-044). **Hecha**: el canal es el mismo socket que en macOS, protegido con una lista de control de acceso propia.
+- Pruebas de punta a punta y scripts de desarrollo portables (TASK-045). **Hecha**: la batería de la extensión corre entera en Chrome real de Windows.
 
-Hito: la misma demostración de F3 y la licencia en un Windows real, y la batería de la extensión en verde en los dos sistemas.
+Hito alcanzado en lo que depende de Claude. Lo que falta es de Juan Diego: volver a correr la batería en macOS (necesita Chrome y no entra en la integración continua) y la prueba en un Windows limpio (TASK-085).
 
 ## F4-D. Distribución (ADR-0047)
 
-- Instalador de Windows con Inno Setup, por usuario, sin firma (TASK-046).
+- Instalador de Windows con Inno Setup, por usuario, sin firma (TASK-046). **Hecho en lo automático el 2026-12-09**: instala, actualiza con el motor en marcha y desinstala con y sin datos; falta la prueba en un equipo limpio con el aviso de SmartScreen (TASK-085).
 - Instalador `.pkg` de macOS con firma ad hoc y **prueba de viabilidad en un equipo limpio** (TASK-079): decide si macOS sale en el lanzamiento.
 - Releases en GitHub Actions con sumas, notas y solo plataformas validadas (TASK-080).
 - Asistente de instalación y versiones del motor en la extensión (TASK-081).
@@ -173,7 +173,7 @@ En sesiones de Claude, al ritmo de las últimas fases; no incluye las esperas de
 | F3-M (073) | 1 | — |
 | F3-P restante (059, 060) | 2 | Banco con chats reales (066) |
 | F4-L (074, 076, hechas) | 2 | — |
-| F4-W (043 a 045) | 3–4 | Sesiones en un equipo Windows |
+| F4-W (043 a 045) | 0 | **Hecha** el 2026-12-09 |
 | F4-D (046, 079 a 081, 083) | 4–5 | Prueba en limpio de macOS y Windows, decisión D12 |
 | F4-P (075, 077, 078, 082, 084 a 086) | 5–6 | Respuesta de soporte de Polar, cuenta del sandbox y de la tienda, compras de prueba, revisión de la tienda (días a semanas) |
 | F5 (086, 030, 087) | 2 | Aprobación de Polar en producción, compra real, publicar |
@@ -220,7 +220,7 @@ Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir
 | B1 | Polar admite el producto, el precio variable con claves de licencia y los pagos a Colombia | TASK-074, TASK-075, TASK-086 | Todo el lanzamiento (si falla: otro proveedor y ADR nuevo) | Documentación validada el 2026-12-09 (TASK-074: viable con condiciones); falta la política de uso (soporte de Polar), el sandbox y la cuenta de pagos desde Colombia |
 | B2 | Condiciones de uso de ChatGPT, Gemini y DeepSeek (ADR-0010) | TASK-086 | El sitio afectado, o todo | Riesgo conocido; revisión antes del lanzamiento |
 | B3 | Revisión de la Chrome Web Store | TASK-084 | Todo el lanzamiento (sin tienda, solo público técnico) | Sin probar |
-| B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Sin probar |
+| B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Instalador hecho y probado en el equipo de desarrollo; falta un Windows limpio |
 | B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Paquete y prueba automática hechos (ADR-0051, 2026-12-09); falta la prueba en un Mac limpio |
 | B6 | Privacidad, condiciones de uso, licencia y reembolsos publicados | TASK-082 | Todo el lanzamiento | Pendiente |
 | B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Cerrado (2026-12-09): sin licencia, repositorio privado al lanzar; queda D14 |

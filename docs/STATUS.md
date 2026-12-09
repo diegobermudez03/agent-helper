@@ -11,6 +11,8 @@ Actualizado: 2026-12-09
 - La auditoría del 2026-12-05 conserva su texto con una nota: su recomendación de precio (USD 19–29) y la de firmar con Apple Developer quedan superadas.
 - Bloqueantes del lanzamiento (B1 a B8) en `ROADMAP.md`: Polar sin validar, condiciones de los sitios de IA, revisión de la tienda, instalación limpia en Windows, viabilidad de macOS, documentos legales, licencia del código e idiomas.
 
+**Windows terminado (2026-12-09, ADR-0052).** El motor, el canal con Chrome, las pruebas de punta a punta y el instalador funcionan en Windows 11. `go build`, `go vet`, `gofmt` y `go test ./...` quedan en verde en los dos sistemas y `.github/windows-known-failures.txt` queda vacío (tenía trece paquetes). La batería de la extensión (`scripts/extension-e2e.mjs`) corre entera en Chrome real de Windows, y `scripts/build-windows-setup.ps1` arma un instalador de Inno Setup que `node scripts/setup-e2e.mjs` instala, actualiza con el motor en marcha y desinstala con y sin datos. Falta lo que depende de Juan Diego: volver a correr la batería en macOS (necesita Chrome y no entra en la integración continua) y la prueba en un Windows limpio (TASK-085).
+
 **Replanificación del 2026-12-05 (ADR-0039).** Juan Diego probó el protocolo v2 con cuatro combinaciones de chat y plan: los planes de pago completaron trabajo real y ChatGPT gratis no terminó (siete conversaciones y, al final, sin reconocer sus herramientas). Con eso y una auditoría del producto completo ([docs/auditoria/2026-12-05-beta-y-producto.md](auditoria/2026-12-05-beta-y-producto.md)) el plan cambia de orden: primero medir y el protocolo v3 (F3-P, TASK-048 a 060 y 066), en paralelo la experiencia del panel y el primer uso (F3-X, TASK-061 a 064), después Windows y la validación con personas. Entonces había seis decisiones abiertas de Juan Diego (D5, D6, D8 a D11); el 2026-12-07 quedaron decididas D5 y D6 (arriba).
 
 TASK-062 quedó hecha (panel alrededor de la conversación; `docs/DESIGN.md`, extensión 0.36.0): cabecera de una línea con el detalle del chat, vista Ajustes con lo que antes estaba en el pie, una línea de estado en lugar de los avisos apilados y una cola "te toca" sobre el cuadro de texto con todo lo que espera una decisión. Con una aprobación abierta, conversación y cola ocupan el 81 % del alto de un panel de 400 × 900. Colores, tamaños y radios salen solo de las variables de `DESIGN.md` (`scripts/css-check.mjs`); acento verde petróleo, contraste AA en los dos temas.
@@ -85,23 +87,23 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-028 | Borrar y mover archivos, y peticiones HTTP | Hecha | 027 |
 | TASK-029 | Leer PDF, Word y Excel (F3) | Hecha | — |
 | TASK-030 | Prueba manual de DeepSeek | Pendiente (F5, al final de todo) | 024 |
-| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | Hecha en macOS (Windows en 043/046) | 042 |
+| TASK-031 | Entorno de trabajo incluido: Python con bibliotecas y uvx para MCP (F3; antes "crear Word y Excel", ADR-0027, ADR-0031) | Hecha | 042 |
 | TASK-032 | Exportar e importar proyectos (F3, ADR-0038) | Hecha | — |
 | TASK-033 | Buscar dentro de PDF, Word y Excel (F3) | Hecha | 029 |
 | TASK-034 | Contexto entre conversaciones escrito por la IA y conversaciones más largas | Hecha | 022 |
 | TASK-035 | Conectores MCP remotos (HTTP) con inicio de sesión (F3, ADR-0036) | Hecha (prueba con un conector real: Juan Diego) | 023 |
 | TASK-036 | Catálogo de conectores en el panel (F3, ADR-0037) | Hecha (lista: revisión de Juan Diego) | 035 |
-| TASK-037 | Adjuntar archivos desde el panel (F3, ADR-0033) | Hecha en macOS (Windows en 044/045) | — |
-| TASK-038 | Deshacer los cambios de una tarea y borrar a la papelera (antes de 017) | Hecha (Windows en 046) | — |
+| TASK-037 | Adjuntar archivos desde el panel (F3, ADR-0033) | Hecha | — |
+| TASK-038 | Deshacer los cambios de una tarea y borrar a la papelera (antes de 017) | Hecha | — |
 | TASK-039 | Aviso de datos y defensa contra instrucciones inyectadas (antes de 017) | Hecha | — |
 | TASK-040 | Seguir en otro proveedor al llegar al límite y contador de mensajes (ADR-0034) | Hecha | 034 |
-| TASK-041 | Actualizaciones del motor y la extensión, e informe para soporte (antes de 017) | Hecha (Windows en 043 y 044) | — |
-| TASK-042 | Describir el equipo a la IA en el protocolo | Hecha (Windows en 043/045) | — |
-| TASK-043 | Windows: núcleo del motor (F4-W, equipo Windows) | Pendiente | 073 |
-| TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (F4-W) | Pendiente | 043 |
-| TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (F4-W) | Pendiente | 044 |
-| TASK-046 | Windows: instalador por usuario con Inno Setup (F4-D; antes "kit de prueba e instalador") | Pendiente | 045 |
-| TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha en macOS (Windows en 043/046) | 031 |
+| TASK-041 | Actualizaciones del motor y la extensión, e informe para soporte (antes de 017) | Hecha | — |
+| TASK-042 | Describir el equipo a la IA en el protocolo | Hecha | — |
+| TASK-043 | Windows: núcleo del motor (F4-W, ADR-0052) | Hecha | 073 |
+| TASK-044 | Windows: canal del motor, host de Chrome, diálogos y llavero (F4-W) | Hecha | 043 |
+| TASK-045 | Windows: pruebas de punta a punta y scripts de desarrollo (F4-W) | Hecha (macOS: Juan Diego) | 044 |
+| TASK-046 | Windows: instalador por usuario con Inno Setup (F4-D) | Hecha (equipo limpio: TASK-085) | 045 |
+| TASK-047 | Node incluido para servidores MCP de `npx` (F3, ADR-0035) | Hecha | 031 |
 | TASK-048 | Métricas por tarea y banco de pruebas del protocolo (F3-P, ADR-0040) | Hecha (línea base: Juan Diego) | — |
 | TASK-049 | Protocolo v3: formato de respuesta sin JSON para textos largos | Hecha (sitios reales y banco: Juan Diego) | 048 |
 | TASK-050 | Protocolo v3: instrucciones presentes en toda la conversación y presupuestos por plan | Hecha (banco real: Juan Diego) | 049 |
@@ -135,7 +137,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-P) | Pendiente, al final: espera a Polar | 077, 062, 072 |
 | TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047, ADR-0051) | Bloqueada: paquete y prueba automática hechos; la prueba en limpio (Juan Diego) va al final, con TASK-085 si conviene | — |
 | TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
-| TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Hecha en macOS (Windows en 045) | 072, 062 |
+| TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Hecha | 072, 062 |
 | TASK-082 | Documentación pública y documentos legales (F4-P) | Pendiente, al final: espera a Polar | 074 (046, 079) |
 | TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Hecha (D12: sin licencia, repositorio privado al lanzar) | — |
 | TASK-084 | Ficha de la Chrome Web Store (F4-P) | Pendiente, al final: espera a Polar (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
@@ -145,7 +147,18 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. TASK-079 quedó bloqueada el 2026-12-09 a la espera de la prueba en limpio de Juan Diego, que va al final (ver abajo). TASK-083 quedó hecha el mismo día: D12 decidida por Juan Diego (sin licencia; el repositorio pasa a privado al lanzar, lo que abre D14: dónde van Releases, Issues y documentación públicas) y `node scripts/third-party-notices.mjs` genera `THIRD_PARTY_NOTICES.txt` (licencias completas de Go, sus módulos, SQLite, el lector de PDF y uv, y la lista de lo que el motor descarga), lo comprueba la integración continua y viaja en el `.pkg` y en el kit. De paso se arregló el kit, que desde TASK-081 no copiaba `install.js` (el service worker no arrancaba). TASK-080 espera a 046 y 079.
+Ninguna en curso. **Sesión del 2026-12-09 en el equipo Windows: TASK-043, TASK-044, TASK-045 y TASK-046 quedaron hechas** (ADR-0052):
+
+- El motor pasa `go build`, `go vet`, `gofmt` y `go test ./...` en Windows, y `.github/windows-known-failures.txt` queda vacío. `run_command` usa PowerShell con un guion `.ps1` en UTF-8; el árbol de procesos es un Job Object; los guiones `.cmd` del Python y el Node incluidos se lanzan envueltos en `cmd.exe /s /c` para que una ruta con espacios no los rompa.
+- El canal con Chrome es el mismo socket de dominio Unix que en macOS, con una lista de control de acceso propia de la carpeta del motor; los datos viven en `%LOCALAPPDATA%\agent-helper`; los secretos, en el Administrador de credenciales; los diálogos, en PowerShell con Windows Forms.
+- Las pruebas de punta a punta corren en Chrome real de Windows (`host-e2e`, `testsite-e2e` y `extension-e2e` enteros), con lo que depende del sistema en `scripts/e2e-platform.mjs`.
+- El instalador (`scripts/build-windows-setup.ps1`, Inno Setup) instala por usuario sin permisos de administrador, registra el host en `HKCU`, actualiza con el motor en marcha y desinstala con y sin datos; lo prueba `node scripts/setup-e2e.mjs`.
+- Arreglos que valen para los dos sistemas: una ruta de fuera de la carpeta se tomaba por de dentro al comparar con `"../"`; `read_files` daba un error distinto en cada sistema al escribir bajo un archivo; el informe para soporte no borraba las rutas de la carpeta personal en Windows; el nombre de un conector sacado de un programa incluía la extensión; e `i18n-check.mjs` no saltaba los archivos de su lista en Windows.
+- El repositorio fija LF con `.gitattributes`: al clonar en Windows con `core.autocrlf=true` se estropeaban los archivos de texto **y los binarios sin bytes nulos** (el PDF del banco de pruebas, que hubo que restaurar).
+
+**Siguiente para Juan Diego**: volver a correr `node scripts/extension-e2e.mjs` y `node scripts/host-e2e.mjs` en macOS, que no entran en la integración continua (necesitan Chrome). Si salen en verde, F4-W y TASK-046 quedan cerradas del todo.
+
+TASK-079 quedó bloqueada el 2026-12-09 a la espera de la prueba en limpio de Juan Diego, que va al final (ver abajo). TASK-083 quedó hecha el mismo día: D12 decidida por Juan Diego (sin licencia; el repositorio pasa a privado al lanzar, lo que abre D14: dónde van Releases, Issues y documentación públicas) y `node scripts/third-party-notices.mjs` genera `THIRD_PARTY_NOTICES.txt` (licencias completas de Go, sus módulos, SQLite, el lector de PDF y uv, y la lista de lo que el motor descarga), lo comprueba la integración continua y viaja en el `.pkg` y en el kit. De paso se arregló el kit, que desde TASK-081 no copiaba `install.js` (el service worker no arrancaba). TASK-080 espera a 046 y 079.
 
 TASK-079, parte de Claude hecha (ADR-0051; sin cambio de motor, extensión, esquema ni `ipc.ProtocolVersion`): `scripts/build-macos-pkg.sh` arma `agent-helper-darwin-arm64.pkg` con `pkgbuild` y `productbuild` (fuentes en `installer/macos/`). Se instala solo para el usuario, sin contraseña de administrador, en `~/Library/Application Support/AgentHelper` (las rutas del kit); su `postinstall` registra el host para Chrome y el paquete deja `uninstall.sh` (`--delete-data` borra datos y llavero). Textos del Instalador en los cuatro idiomas. Sin LaunchAgent permanente (motor a pedido, ADR-0032) y sin quitar `internal/quarantine`. `node scripts/pkg-e2e.mjs` (~15 s, en verde) instala con el `installer` real en una carpeta personal falsa: lo instalado no lleva cuarentena aunque el `.pkg` sí, Chrome habla con el motor bajo launchd, una actualización con el motor en marcha lo reinicia con la versión nueva y conserva la prueba gratuita, y desinstalar y reinstalar no la reinicia. Gatekeeper rechaza el paquete sin firma (`spctl`), como se esperaba: falta ver en un Mac limpio si "Abrir igualmente" lo deja abrir y si el Python y el Node reales corren. Guion: `docs/validacion/macos-pkg-limpio.md`.
 
