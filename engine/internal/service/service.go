@@ -1319,8 +1319,10 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // os.UserHomeDir(). extract lee PDF, Word y Excel (nil = en el propio
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
 // <dataDir>/outputs/<chat>, fuera del directorio.
-func OpenEnv(dataDir string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, "", nil, nil, nil, extract, nil, bundledEnv{}, nil, nil)
+// OpenEnv prepara el entorno de una tarea. home es la carpeta personal que
+// se protege (vacío = la del usuario; "-" la apaga, ADR-0017).
+func OpenEnv(dataDir, home string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
+	return openEnv(dataDir, home, nil, nil, nil, extract, nil, bundledEnv{}, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -25,8 +24,22 @@ func cli(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errOut}
-	code := a.main(context.Background(), args)
+	code := a.main(context.Background(), withTestHome(args))
 	return result{code, out.String(), errOut.String()}
+}
+
+// withTestHome añade "--home -" a los comandos que trabajan con una carpeta:
+// la carpeta temporal de Windows cuelga de AppData, que el motor rechaza con
+// razón como carpeta de trabajo (TASK-043).
+func withTestHome(args []string) []string {
+	if len(args) == 0 {
+		return args
+	}
+	switch args[0] {
+	case "run", "resume":
+		return append([]string{args[0], "--home", "-"}, args[1:]...)
+	}
+	return args
 }
 
 func TestVersionFlag(t *testing.T) {
@@ -171,24 +184,21 @@ func TestStepLimitFails(t *testing.T) {
 // carpeta de un cd sigue en el comando siguiente. Cada comando pasa por
 // aprobación.
 func TestRunCommandFlow(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 not in PATH")
-	}
 	project, tmp := t.TempDir(), t.TempDir()
-	src := "print('hola ' + nombre)\n"
-	os.WriteFile(filepath.Join(project, "hello.py"), []byte(src), 0o644)
+	src := "hola nombre\n"
+	os.WriteFile(filepath.Join(project, "hello.txt"), []byte(src), 0o644)
 	os.Mkdir(filepath.Join(project, "sub"), 0o755)
 	cmd := func(c string) map[string]any {
 		return map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "run_command", "args": map[string]any{"command": c}}}}
 	}
 	script := writeScript(t, tmp,
-		cmd("python3 hello.py"),
+		cmd(cmdFails),
 		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
-			"path": "hello.py", "base_version": workspace.Version([]byte(src)),
-			"edits": []any{map[string]any{"old_text": "' + nombre", "new_text": "mundo'"}}}}}},
-		cmd("cd sub && python3 ../hello.py | tr a-z A-Z"),
-		cmd("pwd"), // la terminal no guarda la carpeta (TASK-051)
-		map[string]any{"type": "final", "text": "hello.py works."},
+			"path": "hello.txt", "base_version": workspace.Version([]byte(src)),
+			"edits": []any{map[string]any{"old_text": "nombre", "new_text": "mundo"}}}}}},
+		cmd(cmdUpperFromSub),
+		cmd(cmdPwd), // la terminal no guarda la carpeta (TASK-051)
+		map[string]any{"type": "final", "text": "hello.txt works."},
 	)
 	db := filepath.Join(tmp, "agentd.db")
 	r := cli(t, "", "run", "--db", db, "--project", project, "--script", script, "--approve", "yes", "run hello.py")
@@ -196,7 +206,7 @@ func TestRunCommandFlow(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	out := strings.Join(strings.Fields(r.out), " ")
-	for _, want := range []string{"proposed command in ", "$ python3 hello.py", "approved (--approve yes)", "hello.py works."} {
+	for _, want := range []string{"proposed command in ", "$ " + cmdFails, "approved (--approve yes)", "hello.txt works."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, r.out)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -34,9 +35,13 @@ func (s *syncBuffer) String() string {
 }
 
 func TestServeHelloSingleInstanceAndShutdown(t *testing.T) {
-	base, err := os.MkdirTemp("/tmp", "agentd")
+	base, err := os.MkdirTemp(shortTempDir, "agentd")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Absoluta: el motor imprime la ruta ya resuelta.
+	if abs, err := filepath.Abs(base); err == nil {
+		base = abs
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	dir := filepath.Join(base, "engine")
@@ -69,8 +74,9 @@ func TestServeHelloSingleInstanceAndShutdown(t *testing.T) {
 	if c.Hello.Engine != version.Engine || c.Hello.Protocol != protocol.Version {
 		t.Errorf("hello = %+v", c.Hello)
 	}
-	info, err := os.Lstat(sock)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	// Windows no tiene bits de permiso: el socket lo protege la lista de
+	// control de acceso de la carpeta del motor (ADR-0052).
+	if info, err := os.Lstat(sock); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("socket mode: %v %v", info, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "agentd.db")); err != nil {

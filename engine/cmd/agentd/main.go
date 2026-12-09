@@ -109,6 +109,7 @@ type common struct {
 	ollamaURL   string
 	scriptDelay time.Duration
 	approve     string
+	home        string
 }
 
 func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
@@ -116,6 +117,7 @@ func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
 	fs.SetOutput(a.stderr)
 	fs.StringVar(&c.db, "db", "", "database file (default: <user config dir>/agent-helper/agentd.db)")
 	if driving {
+		fs.StringVar(&c.home, "home", "", "home folder to protect (only for tests; \"-\" turns the protection off)")
 		fs.StringVar(&c.script, "script", "", "scripted model: JSON array of replies")
 		fs.StringVar(&c.modelSpec, "model", "", "real model: ollama:<name> (e.g. ollama:qwen3.8:27b), or manual (copy prompts to a web chat and paste replies)")
 		fs.StringVar(&c.ollamaURL, "ollama-url", model.DefaultOllamaURL, "Ollama server URL")
@@ -181,7 +183,7 @@ func (a *app) open(ctx context.Context, c *common) (*store.Store, *run.Runner, e
 		st.Close()
 		return nil, nil, err
 	}
-	cfg := run.Config{Store: st, OpenEnv: service.OpenEnv(dataDir, documentExtractor()), OnEvent: a.printEvent}
+	cfg := run.Config{Store: st, OpenEnv: service.OpenEnv(dataDir, c.home, documentExtractor()), OnEvent: a.printEvent}
 	if c.modelSpec == manualSpec {
 		cfg.Model = &model.Manual{Exchange: &terminalExchange{a: a}}
 	} else if c.modelSpec != "" {
