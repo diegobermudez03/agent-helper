@@ -114,7 +114,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Hecha en código (conexión real: Juan Diego) | 055 |
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
 | TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Hecha en código (prueba de búsqueda real: Juan Diego) | 051 |
-| TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
+| TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Hecha (con documentos reales: Juan Diego) | — |
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Hecha (con personas: TASK-017) | 070, 062, 072 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
 | TASK-063 | Texto de la interfaz (cuatro idiomas) | Hecha | 062, 072 |
@@ -145,7 +145,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-060** (PowerPoint, fórmulas de Excel y páginas sin texto); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
+Ninguna en curso. TASK-060 quedó hecha; sigue F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
+
+TASK-060 quedó hecha (ADR-0025, "Actualización 2026-12-09"; solo motor, sin cambio de extensión, de esquema ni de `ipc.ProtocolVersion`):
+
+- `read_files` y `search_files` leen `.pptx`: título, cuerpo, tablas y notas del orador por diapositiva; no leen pies, números ni texto de imágenes.
+- `read_files {formulas: true}` muestra cada celda de Excel con fórmula como `C2: =SUM(A2:B2) → 5`.
+- Una página de PDF sin texto dice que parece una imagen escaneada y la cabecera cuenta cuántas son.
+- Primer mensaje: 12539 bytes (+222). **Ya puedes actualizar** con `scripts/register-host.sh` (motor nuevo; no hace falta recargar la extensión). Pendiente opcional: probarlo con una presentación y un libro reales.
 
 TASK-061 quedó hecha (extensión 0.39.0; sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA):
 
@@ -356,7 +363,7 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-060 (PowerPoint, fórmulas de Excel y páginas sin texto).
+Para Claude, en una sesión nueva: F4-L, empezando por TASK-074 (validar Polar en su documentación y sus políticas) o TASK-076 (prueba gratuita local y estado de la licencia).
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.40.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 
