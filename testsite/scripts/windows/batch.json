@@ -1,0 +1,7 @@
+[
+  "Hago todo en un paso.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"files\": [{\"path\": \"uno.txt\", \"base_version\": \"new\", \"content\": \"uno\\n\"}, {\"path\": \"dos.txt\", \"base_version\": \"new\", \"content\": \"dos\\n\"}]}}, {\"tool\": \"run_command\", \"args\": {\"command\": \"[IO.File]::WriteAllText((Join-Path (Get-Location) 'juntos.txt'), ((@(Get-Content uno.txt) + @(Get-Content dos.txt)) -join \\\"`n\\\") + \\\"`n\\\")\"}}, {\"tool\": \"delete_path\", \"args\": {\"path\": \"viejo.txt\"}}, {\"tool\": \"run_command\", \"args\": {\"command\": \"Write-Output \\\"$(@(Get-Content juntos.txt).Count) juntos.txt\\\"\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"Write-Output \\\"$(@(Get-Content juntos.txt).Count) juntos.txt\\\"\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"Write-Output  \\\"$(@(Get-Content juntos.txt).Count) juntos.txt\\\"\"}}]}\n```",
+  "Ahora uno que falla y otro detrás.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"Get-Item no-existe.txt\"}}, {\"tool\": \"run_command\", \"args\": {\"command\": \"New-Item -ItemType File nunca.txt\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: cre\\u00e9 uno.txt y dos.txt, los junt\\u00e9, borr\\u00e9 viejo.txt y cont\\u00e9 las l\\u00edneas.\", \"memory\": \"Goal: juntar archivos\\nState: hecho\"}\n```"
+]

@@ -69,7 +69,7 @@ export function registerHost({ profile, engineDir, binDir, picker, opener, exten
 // regRead devuelve el manifiesto del host registrado, o "" si no hay.
 function regRead() {
   try {
-    const out = execFileSync('reg.exe', ['query', REG_KEY, '/ve'], { encoding: 'utf8' })
+    const out = execFileSync('reg.exe', ['query', REG_KEY, '/ve'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     const m = out.match(/REG_SZ\s+(.+)/)
     return m ? m[1].trim() : ''
   } catch {
@@ -247,3 +247,36 @@ function crc32(buf) {
   for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
   return (c ^ -1) >>> 0
 }
+
+// scriptsOverlay es la carpeta de guiones del sitio de pruebas que va antes
+// que testsite/scripts: en Windows, los guiones con comandos de PowerShell.
+export function scriptsOverlay() {
+  return isWindows ? join(root, 'testsite/scripts/windows') : ''
+}
+
+// cmds son los comandos exactos que esperan las comprobaciones de los
+// escenarios con terminal (los guiones de arriba los traen escritos).
+export const cmds = isWindows
+  ? {
+    // Primer comando de command.json: crea sub/, escribe salida.txt.
+    mkdirPrefix: 'New-Item -ItemType Directory -Force sub',
+    touch: 'New-Item -ItemType File rechazado.txt',
+    failing: 'Get-Item salida.txt; exit 3',
+    slow: 'Write-Output empieza; Start-Sleep -Seconds 30',
+    // Cuenta las líneas de juntos.txt; la regla de confianza se guarda con
+    // este texto normalizado.
+    count: 'Write-Output "$(@(Get-Content juntos.txt).Count) juntos.txt"',
+    // El comando que no llega a correr porque falla el anterior del paso.
+    touchNever: 'New-Item -ItemType File nunca.txt',
+    // Trozo del comando del servidor en segundo plano, como lo muestra el panel.
+    serverMarker: 'while ($true)',
+  }
+  : {
+    mkdirPrefix: 'mkdir -p sub && cd sub',
+    touch: 'touch rechazado.txt',
+    failing: 'ls salida.txt; exit 3',
+    slow: 'echo empieza; sleep 30',
+    count: 'wc -l juntos.txt',
+    touchNever: 'touch nunca.txt',
+    serverMarker: 'while true',
+  }

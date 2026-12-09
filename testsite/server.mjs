@@ -1,6 +1,6 @@
 // Sitio de pruebas que imita un chat de IA (TASK-014). Sin dependencias:
 //
-//   node testsite/server.mjs [--port 8787] [--script guion.json]
+//   node testsite/server.mjs [--port 8787] [--script guion.json] [--scripts <carpeta>]
 //
 // Variantes: /a/, /b/ y /c/ (interfaces válidas, selectores y estructura
 // distintos; /c/ imita la estructura de chatgpt.com de 2026-11), /g/
@@ -34,6 +34,9 @@ const args = process.argv.slice(2)
 const opt = (name, def) => (args.includes(name) ? args[args.indexOf(name) + 1] : def)
 const port = Number(opt('--port', process.env.PORT ?? 8787))
 const scriptFile = opt('--script', join(here, 'scripts/default.json'))
+// --scripts <carpeta>: se busca ahí antes que en testsite/scripts (las
+// variantes de Windows de los guiones con comandos, TASK-045).
+const scriptsFirst = opt('--scripts', '')
 
 const sendLog = []
 const loadScript = (file) => JSON.parse(readFileSync(file, 'utf8')).map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))
@@ -57,8 +60,10 @@ const server = createServer((req, res) => {
   if (p === '/api/script') {
     const name = url.searchParams.get('name')
     if (!name) return send(res, 200, 'application/json', JSON.stringify({ replies: script, states: STATES }))
-    const file = join(here, 'scripts', name + '.json')
-    if (!/^[\w-]{1,40}$/.test(name) || !existsSync(file)) return send(res, 404, 'text/plain', 'guion desconocido')
+    if (!/^[\w-]{1,40}$/.test(name)) return send(res, 404, 'text/plain', 'guion desconocido')
+    let file = join(here, 'scripts', name + '.json')
+    if (scriptsFirst && existsSync(join(scriptsFirst, name + '.json'))) file = join(scriptsFirst, name + '.json')
+    if (!existsSync(file)) return send(res, 404, 'text/plain', 'guion desconocido')
     return send(res, 200, 'application/json', JSON.stringify({ replies: loadScript(file), states: STATES }))
   }
   if (p === '/api/log' && req.method === 'GET') return send(res, 200, 'application/json', JSON.stringify(sendLog))

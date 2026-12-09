@@ -1,0 +1,7 @@
+[
+  "Voy a probar con la terminal.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"New-Item -ItemType Directory -Force sub > $null; Set-Location sub; $t = 'hola desde ' + (Split-Path -Leaf (Get-Location)); Write-Output $t; [IO.File]::WriteAllText((Join-Path (Get-Location) '..\\\\salida.txt'), $t + \\\"`n\\\")\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"New-Item -ItemType File rechazado.txt\"}}]}\n```",
+  "Pruebo un comando que falla.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"Get-Item salida.txt; exit 3\"}}]}\n```",
+  "Y otro que tarda demasiado.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"Write-Output empieza; Start-Sleep -Seconds 30\", \"timeout_seconds\": 1}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: ejecuté los comandos, no repetí el que rechazaste y vi que uno salió con código 3 y otro se pasó del tiempo.\"}\n```"
+]

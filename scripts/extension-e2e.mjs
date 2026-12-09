@@ -116,7 +116,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildFakeTool, chromeBin, isWindows, registerHost, sqlite, stopEngine, testBase, unloadJob,
+  buildFakeTool, chromeBin, cmds, isWindows, registerHost, scriptsOverlay, sqlite, stopEngine, testBase, unloadJob,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
 
@@ -217,7 +217,8 @@ const nodeEnvVars = { AGENTD_NODE: 'on', AGENTD_NODE_MIRROR: `http://127.0.0.1:$
 
 const unregister = registerHost({ profile, engineDir, binDir: join(base, 'bin'), picker, opener, extensionIds: [expectedId] })
 
-const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
+const overlay = scriptsOverlay()
+const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port), ...(overlay ? ['--scripts', overlay] : [])], { stdio: 'ignore' })
 let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
 const chrome = spawn(chromeBin(), [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
@@ -911,7 +912,7 @@ try {
     await userSends(p, V.a, 'comandos paso 1', 0)
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'comandos: el panel muestra el comando por aprobar')
     const card = await q.ev(`(() => { const c = ${Q('[name=approval]')}; return { cmd: c.querySelector('[name=command]').textContent, folder: c.querySelector('[name=folder]').textContent, caution: !!c.querySelector('[name=caution]'), approve: c.querySelector('[name=approve]').textContent } })()`)
-    check(card.cmd.startsWith('mkdir -p sub && cd sub') && card.folder.endsWith(dir) && card.caution && card.approve === 'Ejecutar el comando',
+    check(card.cmd.startsWith(cmds.mkdirPrefix) && card.folder.endsWith(dir) && card.caution && card.approve === 'Ejecutar el comando',
       `comandos: la tarjeta muestra el texto exacto, la carpeta y el aviso (${card.folder})`)
     check(await p.until(`${attr('phase')} === 'approval'`), 'comandos: el indicador de la página avisa que hay que aprobar en el panel')
     await q.shot('11-comando')
@@ -923,7 +924,7 @@ try {
     check(existsSync(join(dir, 'salida.txt')) && readFileSync(join(dir, 'salida.txt'), 'utf8') === 'hola desde sub\n', 'comandos: aprobado, el comando corre')
     check(second.includes('hola desde sub') && second.includes('"status":"ok","exit_code":0,') && second.includes('"cwd":"."') && second.includes('"output_id":"c'),
       'comandos: el resultado llega al chat con exit_code, cwd y output_id como campos')
-    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === 'touch rechazado.txt'`), 'comandos: el segundo comando espera su aprobación')
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === ${J(cmds.touch)}`), 'comandos: el segundo comando espera su aprobación')
     // TASK-051: la terminal no guarda la carpeta; cada comando empieza en la del chat.
     check((await q.ev(`${Q('[name=approval] [name=folder]')}.textContent`)).endsWith(dir), 'comandos: el segundo comando corre en la carpeta del chat, no donde terminó el primero')
     // Rechazar con motivo: el primer clic pide el motivo, el segundo rechaza.
@@ -943,7 +944,7 @@ try {
     // Cada uno en su paso: si fueran juntos, el código 3 haría que el
     // segundo no corriera (TASK-053).
     let fourth = ''
-    for (const [i, cmdText] of ['ls salida.txt; exit 3', 'echo empieza; sleep 30'].entries()) {
+    for (const [i, cmdText] of [cmds.failing, cmds.slow].entries()) {
       check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval] [name=command]')}?.textContent === ${J(cmdText)}`), `comandos: «${cmdText}» espera su aprobación`)
       await q.click(Q('[name=approval] [name=approve]'))
       fourth += await userSends(p, V.a, `comandos paso ${4 + i}`, 3 + i)
@@ -951,7 +952,7 @@ try {
     check(/"status":"ok","exit_code":3,/.test(fourth) && /"status":"ok","timed_out":true,/.test(fourth), 'comandos: código 3 y tiempo agotado llegan como status ok con exit_code y timed_out')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'comandos: la tarea termina')
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
-    check(steps.includes('run_command mkdir -p sub') && steps.includes(': ejecutado') && steps.includes('run_command touch rechazado.txt: rechazado (motivo: mejor en la carpeta docs)') &&
+    check(steps.includes('run_command ' + cmds.mkdirPrefix) && steps.includes(': ejecutado') && steps.includes(`run_command ${cmds.touch}: rechazado (motivo: mejor en la carpeta docs)`) &&
       steps.includes('terminó con código 3') && steps.includes('se pasó del tiempo y se detuvo'),
       `comandos: los pasos distinguen ejecutado, rechazado con motivo, código de salida y tiempo agotado (${steps})`)
     await q.shot('12-comandos-terminada')
@@ -1069,14 +1070,14 @@ try {
     // Un solo comando: tarjeta propia con la opción de permitirlo.
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command' && !${Q('[name=batch]')}`), 'paso: un comando solo tiene su tarjeta')
     const opts = await q.ev(`[...${Q('[name=approval] select[name=trust]')}.options].map((o) => o.value)`)
-    check(J(opts) === J(['', 'exact:run', 'exact:chat']), `paso: «wc -l» solo admite la regla exacta (${J(opts)})`)
+    check(J(opts) === J(['', 'exact:run', 'exact:chat']), `paso: «${cmds.count}» solo admite la regla exacta (${J(opts)})`)
     await q.ev(setField('trust', 'exact:chat'))
     await q.shot('16c-permitir-comando')
     await q.click(Q('[name=approval] [name=approve]'))
     await userSends(p, V.a, 'paso 3', 2)
     check(await q.until(`${Q('[name=trust-rules] li')}?.dataset.match === 'exact'`), 'paso: la regla aparece en «Comandos permitidos sin preguntar»')
     const ruleText = await q.ev(`${Q('[name=trust-rules] li')}.textContent`)
-    check(ruleText.includes('wc -l juntos.txt') && ruleText.includes('la carpeta del chat') && ruleText.includes('siempre'), `paso: la regla dice comando, carpeta y alcance (${ruleText})`)
+    check(ruleText.includes(cmds.count) && ruleText.includes('la carpeta del chat') && ruleText.includes('siempre'), `paso: la regla dice comando, carpeta y alcance (${ruleText})`)
     // La repetición (con otros espacios) corre sin preguntar.
     const fourth = await userSends(p, V.a, 'paso 4', 3)
     check(/2 juntos\.txt/.test(fourth), 'paso: el comando repetido corre sin pedir aprobación')
@@ -1087,9 +1088,9 @@ try {
     check(!existsSync(join(dir, 'nunca.txt')) && fifth.includes('Not run: '), 'paso: si una acción del paso falla, la siguiente no corre y la IA lo sabe')
     check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'paso: la tarea termina')
     const acts = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(runId)} }).then((d) => d.actions.map((a) => [a.tool, a.status, a.command?.rule ?? '']))`)
-    check(J(acts[5]) === J(['run_command', 'ok', 'wc -l juntos.txt']) && acts.length === 8, `paso: el motor registra el permiso usado (${J(acts)})`)
+    check(J(acts[5]) === J(['run_command', 'ok', cmds.count]) && acts.length === 8, `paso: el motor registra el permiso usado (${J(acts)})`)
     const steps = await q.ev(`${cycle(runId)}.querySelector('details[name=steps]').textContent`)
-    check(steps.includes('ejecutado por tu permiso para «wc -l juntos.txt»') && steps.includes('touch nunca.txt: no se hizo porque falló una acción anterior del paso'),
+    check(steps.includes(`ejecutado por tu permiso para «${cmds.count}»`) && steps.includes(`${cmds.touchNever}: no se hizo porque falló una acción anterior del paso`),
       `paso: los pasos dicen qué permiso lo ejecutó y qué no se hizo (${steps})`)
     await q.shot('16d-permisos-reglas', 'settings')
     await q.ev(`${Q('[name=trust-rules] [name=remove-rule]')}.click()`)
@@ -1123,7 +1124,7 @@ try {
     check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command' && !!${Q('[name=approval] [name=background]')}`),
       'segundo plano: la tarjeta del comando dice que queda en marcha')
     await q.click(Q('[name=approval] [name=approve]'))
-    check(await q.until(`${Q('[name=processes] li')}?.querySelector('[name=process-command]')?.textContent.includes('while true')`), 'segundo plano: el panel muestra el proceso en «En marcha»')
+    check(await q.until(`${Q('[name=processes] li')}?.querySelector('[name=process-command]')?.textContent.includes(${J(cmds.serverMarker)})`), 'segundo plano: el panel muestra el proceso en «En marcha»')
     const pidFile = join(dir, 'servidor.pid')
     for (let i = 0; i < 100 && !existsSync(pidFile); i++) await sleep(50)
     const pid = Number(readFileSync(pidFile, 'utf8').trim())
@@ -1298,12 +1299,13 @@ try {
     await sleep(800)
     check(!existsSync(openedLog), 'entregables: un clic de script no abre nada')
     await q.click(openBtn)
-    const opened = () => existsSync(openedLog) ? readFileSync(openedLog, 'utf8') : ''
+    // El abridor simulado de Windows es un .cmd: escribe con CRLF.
+    const opened = () => (existsSync(openedLog) ? readFileSync(openedLog, 'utf8').split('\r\n').join('\n') : '')
     for (let i = 0; i < 50 && !opened(); i++) await sleep(100)
-    check(/^--open \/.*\/proj-entregables\/informe\.md\n$/.test(opened()), `entregables: "Abrir" pide al host abrir informe.md (${J(opened())})`)
+    check(/^--open .*proj-entregables.informe\.md\n$/.test(opened()), `entregables: "Abrir" pide al host abrir informe.md (${J(opened())})`)
     await q.click(`${files}.querySelector('[data-op=command] [name=reveal-file]')`)
     for (let i = 0; i < 50 && opened().split('\n').length < 3; i++) await sleep(100)
-    check(/\n--reveal \/.*\/proj-entregables\/salida\.docx\n$/.test(opened()), `entregables: "Mostrar en la carpeta" pide al host mostrar salida.docx (${J(opened())})`)
+    check(/\n--reveal .*proj-entregables.salida\.docx\n$/.test(opened()), `entregables: "Mostrar en la carpeta" pide al host mostrar salida.docx (${J(opened())})`)
     // Un archivo que ya no está: el host lo rechaza y el panel lo dice.
     rmSync(join(dir, 'informe.md'))
     await q.click(openBtn)
@@ -1346,7 +1348,10 @@ try {
     const rep = await q.ev(`${Q('[name=support-report]')}.value`)
     const note = await q.ev(`${Q('[name=support-report-note]')}.textContent`)
     const clip = await q.ev(`navigator.clipboard.readText().catch((e) => 'ERR ' + e.message)`)
-    check(note.startsWith('Copiado') && clip === rep, `soporte: el informe queda en el portapapeles (${note.slice(0, 40)}; ${clip.slice(0, 40)})`)
+    // En Windows, el portapapeles devuelve los saltos de línea como CRLF.
+    const lf = (t) => t.split('\r\n').join('\n')
+    const sameText = (a, b) => lf(a) === lf(b)
+    check(note.startsWith('Copiado') && sameText(clip, rep), `soporte: el informe queda en el portapapeles (${note.slice(0, 40)}; ${clip.slice(0, 40)})`)
     // El informe va en inglés en cualquier idioma de la interfaz (ADR-0048).
     for (const want of ['Agent Helper support report', `Extension: ${extVersion} (the installation ships ${extVersion})`, 'Running engine: 0.1.0-dev+',
       'Update pending: no', 'Interface language: es (es)', 'awaiting_', '== Page ==', '"variant": "chatgpt-testid"',
