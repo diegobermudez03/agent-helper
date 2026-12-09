@@ -1,6 +1,6 @@
 # TASK-046: Windows: instalador por usuario con Inno Setup
 
-- Estado: Pendiente
+- Estado: Hecha en lo automático (2026-12-09); la instalación en un Windows limpio con el aviso de SmartScreen la hace Juan Diego (TASK-085)
 - Fase: F4-D (antes F3-W, "kit de prueba e instalador")
 - Depende de: TASK-045
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -27,13 +27,25 @@ Que una persona con Windows x86-64 instale, actualice y desinstale el motor con 
 
 ## Criterios de aceptación
 
-- [ ] Instalación silenciosa en el runner de Windows de la integración: binarios, registro en HKCU y manifiesto correctos; desinstalación limpia con y sin datos.
-- [ ] Instalar encima de una versión anterior conserva la base, la licencia y la prueba (ADR-0046).
-- [ ] Instalación y desinstalación en un Windows real (Juan Diego), con el aviso de SmartScreen documentado.
-- [ ] Criterios de Windows de TASK-031 y TASK-038.
-- [ ] Textos del instalador en los cuatro idiomas.
+- [x] Instalación silenciosa: binarios, registro en HKCU y manifiesto correctos; desinstalación limpia con y sin datos (`node scripts/setup-e2e.mjs`). Falta conectarlo a la integración continua (TASK-080).
+- [x] Instalar encima de una versión anterior conserva la carpeta de datos (base, licencia y prueba): el instalador no la toca y la prueba lo comprueba con el motor en marcha.
+- [ ] Instalación y desinstalación en un Windows limpio (Juan Diego), con el aviso de SmartScreen documentado (TASK-085).
+- [x] Criterios de Windows de TASK-031 (uv.exe y uvx.exe en el instalador, guiones `.cmd` del entorno probados en TASK-043) y de TASK-038 (`AGENTD_TEST_REAL_TRASH=1 go test -run RealTrash ./internal/trash/` en verde: `delete_path` manda a la Papelera de reciclaje). El caso de un enlace simbólico sin permiso para crearlo solo se puede ver en un equipo sin modo de desarrollador: queda para TASK-085.
+- [x] Textos del instalador en los cuatro idiomas (`[CustomMessages]` del `.iss`, con los idiomas que trae Inno Setup).
 
 ## Evidencia
+
+- `powershell -ExecutionPolicy Bypass -File scripts\build-windows-setup.ps1` deja `dist\agent-helper-windows-amd64.exe` (fuentes en `installer/windows/agent-helper.iss`).
+- `node scripts/setup-e2e.mjs` en verde: instala en silencio en una carpeta temporal con una carpeta de datos falsa, comprueba binarios, manifiesto, registro y versión, que el motor y el puente arrancan y que lo instalado no lleva marca de descarga; actualiza con el motor en marcha (el instalador lo cierra antes de reemplazar el `.exe`); desinstala conservando los datos; reinstala y desinstala con `/DELETEDATA=1` borrándolos.
+- `AGENTD_TEST_REAL_TRASH=1 go test -count=1 -run RealTrash ./internal/trash/` en verde (y se limpió lo que dejó en la Papelera).
+
+Decisiones del instalador:
+
+- Inno Setup 6, `PrivilegesRequired=lowest`: se instala en `%LOCALAPPDATA%\Programs\AgentHelper` sin permisos de administrador.
+- El manifiesto del host va en la carpeta de la aplicación y el registro de Chrome (`HKCU`) apunta a él; el desinstalador quita la clave.
+- Antes de copiar, el instalador cierra el motor y los puentes **de esa carpeta** (los de otra instalación o los de desarrollo no se tocan).
+- Si el puente no arranca después de instalar, la instalación se deshace con un mensaje: desde Chrome tampoco funcionaría.
+- Al desinstalar se pregunta si borrar los datos, con No por defecto; en silencio no se pregunta y `/DELETEDATA=1` los borra. Los secretos del Administrador de credenciales se borran solo con la carpeta de datos de siempre (con `AGENT_HELPER_DIR` el llavero es el del usuario y no se toca).
 
 ## Notas
 

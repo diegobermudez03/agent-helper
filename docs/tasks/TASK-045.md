@@ -1,6 +1,6 @@
 # TASK-045: Windows, pruebas de punta a punta y scripts de desarrollo
 
-- Estado: Pendiente
+- Estado: Hecha (2026-12-09)
 - Fase: F4-W (equipo Windows; ADR-0049)
 - Depende de: TASK-044
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -18,12 +18,26 @@ Que la batería de la extensión (`scripts/extension-e2e.mjs` y las demás) corr
 
 ## Criterios de aceptación
 
-- [ ] `node scripts/extension-e2e.mjs` completo en verde en Windows.
-- [ ] `host-e2e.mjs` y `testsite-e2e.mjs` en verde en Windows.
-- [ ] Siguen en verde en macOS.
-- [ ] Asistente de instalación (TASK-081): los mensajes de error de Chrome en Windows (host no registrado, host que no arranca) llevan al caso correcto.
-- [ ] Licencia (TASK-076 a TASK-078): `E2E_ONLY=license` en verde en Windows.
+- [x] `node scripts/extension-e2e.mjs` completo en verde en Windows.
+- [x] `host-e2e.mjs` y `testsite-e2e.mjs` en verde en Windows.
+- [ ] Siguen en verde en macOS (lo corre Juan Diego: la batería necesita Chrome y no entra en la integración continua).
+- [x] Asistente de instalación (TASK-081): `E2E_ONLY=install` en verde en Windows; los casos de host no registrado, host que sale enseguida y motor viejo llevan al mensaje correcto.
+- [x] Licencia (TASK-076): `E2E_ONLY=license` en verde en Windows.
 
 ## Evidencia
+
+En Windows 11, con Chrome de marca y Node 22:
+
+- `node scripts/host-e2e.mjs` y `node scripts/testsite-e2e.mjs` en verde.
+- `node scripts/extension-e2e.mjs` completo en verde.
+- `node scripts/i18n-check.mjs`, `node scripts/css-check.mjs`, `node scripts/install-check.mjs`, `node scripts/third-party-notices.mjs --check` y `node scripts/bench.mjs --self-test` en verde.
+
+Lo que cambió:
+
+- `scripts/e2e-platform.mjs` reúne lo que depende del sistema: Chrome, carpeta temporal, registro del host (guarda y devuelve el valor anterior del registro de Windows, que es del usuario y no del perfil), parar el motor, selector y abridor simulados, `sqlite` con `node:sqlite` en vez del programa `sqlite3`, `zipText` en vez de `unzip -p`, `writeZip` para el paquete de Node simulado y `cmds` con los comandos exactos de cada shell.
+- `scripts/register-host.ps1` y `scripts/fetch-uv.ps1` son los equivalentes de los `.sh` de macOS.
+- Los guiones del sitio de pruebas con comandos tienen su variante de PowerShell en `testsite/scripts/windows/`; el servidor la prefiere con `--scripts <carpeta>`.
+- `engine/cmd/faketool` hace de uv, python y node en Windows, donde esos programas tienen que ser ejecutables de verdad.
+- Arreglado: `scripts/i18n-check.mjs` saltaba archivos por una ruta con barras normales y en Windows no coincidía.
 
 ## Notas
