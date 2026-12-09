@@ -99,3 +99,24 @@ func shortName(t *testing.T, path string) string {
 	}
 	return filepath.Base(strings.TrimSpace(string(out)))
 }
+
+// Carpetas de trabajo propias de Windows (ADR-0052): ni el disco entero, ni
+// la carpeta que contiene a la de cada usuario, ni AppData.
+func TestCheckRootWindows(t *testing.T) {
+	home := `C:\Users\ana`
+	for dir, ok := range map[string]bool{
+		home:                             true,
+		`C:\Users\ana\Documentos`:        true,
+		`D:\trabajo`:                     true, // otro disco, fuera de la personal
+		`C:\`:                            false,
+		`C:\Users`:                       false,
+		`C:\Users\ana\AppData`:           false,
+		`C:\Users\ana\AppData\Roaming\x`: false,
+		`C:\Users\ana\.ssh`:              false,
+		`notas`:                          false, // relativa
+	} {
+		if err := CheckRoot(dir, home); (err == nil) != ok {
+			t.Errorf("CheckRoot(%s) = %v, se esperaba ok=%v", dir, err, ok)
+		}
+	}
+}
