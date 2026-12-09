@@ -1,12 +1,9 @@
 package keyring
 
 import (
-	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 )
@@ -18,29 +15,17 @@ type System struct {
 	Keychain string
 	// Tool es la ruta de security (por defecto /usr/bin/security).
 	Tool string
+	// Name es el servicio de los elementos (macOS) o el prefijo del nombre
+	// de la credencial (Windows). Vacío = Service.
+	Name string
 }
 
-func (k System) tool() (string, error) {
-	if runtime.GOOS != "darwin" {
-		return "", ErrUnsupported
+// service es el servicio (o prefijo) de los elementos de este llavero.
+func (k System) service() string {
+	if k.Name != "" {
+		return k.Name
 	}
-	if k.Tool != "" {
-		return k.Tool, nil
-	}
-	return "/usr/bin/security", nil
-}
-
-// quote escribe un argumento para el modo interactivo de security: entre
-// comillas dobles, con la barra invertida escapando el carácter siguiente.
-func quote(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
-}
-
-func (k System) args(base ...string) []string {
-	if k.Keychain != "" {
-		base = append(base, k.Keychain)
-	}
-	return base
+	return Service
 }
 
 // Get lee un secreto.
@@ -64,25 +49,6 @@ func (k System) Get(key string) (string, error) {
 		return decodeValue(b64Prefix + strings.Join(parts, "")), nil
 	}
 	return decodeValue(raw), nil
-}
-
-// getRaw lee un elemento tal cual está guardado.
-func (k System) getRaw(key string) (string, error) {
-	tool, err := k.tool()
-	if err != nil {
-		return "", err
-	}
-	var out, errOut bytes.Buffer
-	cmd := exec.Command(tool, k.args("find-generic-password", "-s", Service, "-a", key, "-w")...)
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 44 {
-			return "", ErrNotFound
-		}
-		return "", fmt.Errorf("%v (%s)", err, strings.TrimSpace(errOut.String()))
-	}
-	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // security -i lee cada orden en una línea de unos 4 KB: un valor más largo
@@ -144,7 +110,7 @@ func (k System) Set(key, value string) error {
 	if !Valid(value) || !Valid(key) {
 		return ErrInvalid
 	}
-	if _, err := k.tool(); err != nil {
+	if err := k.available(); err != nil {
 		return err
 	}
 	old := k.parts(key)
@@ -186,30 +152,6 @@ func (k System) Set(key, value string) error {
 	return nil
 }
 
-func (k System) setRaw(key, stored string) error {
-	tool, err := k.tool()
-	if err != nil {
-		return err
-	}
-	line := strings.Join([]string{"add-generic-password", "-U", "-s", quote(Service), "-a", quote(key), "-w", quote(stored)}, " ")
-	if k.Keychain != "" {
-		line += " " + quote(k.Keychain)
-	}
-	var errOut bytes.Buffer
-	cmd := exec.Command(tool, "-i")
-	cmd.Stdin = strings.NewReader(line + "\n")
-	cmd.Stdout, cmd.Stderr = &errOut, &errOut
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%v (%s)", err, strings.TrimSpace(errOut.String()))
-	}
-	if msg := strings.TrimSpace(errOut.String()); msg != "" {
-		if got, err := k.getRaw(key); err != nil || got != stored {
-			return errors.New(msg)
-		}
-	}
-	return nil
-}
-
 // Delete borra un secreto (con sus partes); si no existe, no hace nada.
 func (k System) Delete(key string) error {
 	n := k.parts(key)
@@ -218,24 +160,6 @@ func (k System) Delete(key string) error {
 	}
 	for i := 1; i < n; i++ {
 		_ = k.deleteRaw(chunkKey(key, i))
-	}
-	return nil
-}
-
-func (k System) deleteRaw(key string) error {
-	tool, err := k.tool()
-	if err != nil {
-		return err
-	}
-	var errOut bytes.Buffer
-	cmd := exec.Command(tool, k.args("delete-generic-password", "-s", Service, "-a", key)...)
-	cmd.Stdout, cmd.Stderr = &errOut, &errOut
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 44 {
-			return nil
-		}
-		return fmt.Errorf("%v (%s)", err, strings.TrimSpace(errOut.String()))
 	}
 	return nil
 }

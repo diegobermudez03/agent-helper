@@ -49,17 +49,25 @@ Todo lo que el motor lance y pueda ser un guion por lotes pasa por `shim.Command
 - **La carpeta temporal de Windows cuelga de `AppData`**, que el motor rechaza con razón como carpeta de trabajo (tiene ajustes y credenciales de programas). No es un fallo: es la misma regla de ADR-0017. Las pruebas que necesitan una carpeta de trabajo ahí usan una carpeta personal falsa (`agentd --home`, `AGENTD_HOME`, y el nuevo `agentd run --home` del CLI).
 - Las rutas que ve la persona y la IA van siempre con barras normales (`filepath.ToSlash`), incluido el destino de un enlace simbólico.
 
-### 6. Diálogos del sistema
+### 6. Llavero: el Administrador de credenciales
+
+Los secretos (claves y tokens de los servidores MCP, ADR-0022 y ADR-0036) van al **Administrador de credenciales de Windows**, como credenciales genéricas llamadas `agent-helper:<clave>`. Es el equivalente del llavero de inicio de sesión de macOS: la persona las ve y las puede borrar desde el panel de Credenciales, y el desinstalador (TASK-046) las quita. Nunca van a la base.
+
+El blob de una credencial no puede pasar de 2560 bytes, así que un valor largo (un token de OAuth) se guarda en partes con el mismo esquema que ya existía para macOS, donde el límite lo pone la línea de órdenes de `security`.
+
+No se usa DPAPI con un archivo propio: cifra igual de bien, pero el secreto dejaría de estar donde la persona espera encontrarlo y el desinstalador no podría enseñarlo ni quitarlo.
+
+### 7. Diálogos del sistema
 
 `host.pick_folder` y `host.pick_files` se abren con `powershell.exe -STA` y los cuadros de Windows Forms (`FolderBrowserDialog`, `OpenFileDialog`), con una ventana invisible `TopMost` como dueña para que salgan al frente. Siempre `powershell.exe`, no `pwsh`: PowerShell 7 necesita el tiempo de ejecución de escritorio de .NET, que puede no estar. El motor no usa cgo, así que no hay forma directa de llamar a los diálogos nativos.
 
 `host.open_path` ya usaba `explorer.exe` (con `/select,` para "Mostrar en la carpeta").
 
-### 7. Reemplazar un binario en marcha
+### 8. Reemplazar un binario en marcha
 
 Windows no deja sobrescribir un ejecutable que está corriendo, pero sí **moverlo**. Para actualizar `agentd.exe` con el motor vivo hay que apartar el viejo (`rename`) y poner el nuevo en su sitio; el host reinicia el motor en el siguiente contacto sin tarea en marcha (ADR-0030). El instalador de Windows (TASK-046) tiene que hacer lo mismo o cerrar el motor antes.
 
-### 8. Finales de línea
+### 9. Finales de línea
 
 El repositorio fija LF en disco y en el repositorio con `.gitattributes` (`* text=auto eol=lf`). Sin eso, un `core.autocrlf=true` global —el valor que pone el instalador de Git para Windows— convierte todo el árbol a CRLF al clonar: `gofmt -l .` marca cada archivo del motor, los guiones `.sh` del instalador de macOS dejan de correr y las pruebas que comparan texto fallan.
 
