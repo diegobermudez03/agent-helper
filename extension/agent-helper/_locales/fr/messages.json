@@ -86,6 +86,9 @@
   "ask_s_http": {
     "message": "Envoyer une requête à {site}"
   },
+  "ask_s_http_save": {
+    "message": "Télécharger {name} depuis {site}"
+  },
   "ask_s_mcp": {
     "message": "Utiliser le connecteur {server}"
   },
@@ -590,6 +593,9 @@
   "do_http": {
     "message": "contacter {site}"
   },
+  "do_http_save": {
+    "message": "télécharger {name} depuis {site}"
+  },
   "do_list_dir": {
     "message": "regarder le contenu de {path}"
   },
@@ -674,6 +680,15 @@
   "effect_http_caution": {
     "message": "La requête part telle quelle vers ce site. Envoyez-la seulement si vous faites confiance au site et à son contenu."
   },
+  "effect_http_save": {
+    "message": "Et enregistrer la réponse dans :"
+  },
+  "effect_http_save_replaces": {
+    "message": "Ce fichier existe déjà et sera remplacé. Vous pourrez annuler."
+  },
+  "effect_http_save_task": {
+    "message": "La réponse est enregistrée avec les fichiers de cette tâche."
+  },
   "effect_mcp": {
     "message": "L’IA veut utiliser une fonction du connecteur {server} :"
   },
@@ -739,6 +754,9 @@
   },
   "effect_yes_http": {
     "message": "Envoyer la requête"
+  },
+  "effect_yes_http_save": {
+    "message": "Télécharger {name}"
   },
   "effect_yes_mcp": {
     "message": "Utiliser le connecteur"
@@ -2206,6 +2224,9 @@
   },
   "step_http": {
     "message": "A contacté {site}"
+  },
+  "step_http_save": {
+    "message": "A téléchargé {name} depuis {site}"
   },
   "step_list_dir": {
     "message": "A regardé le contenu de {path}"

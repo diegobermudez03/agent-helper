@@ -86,6 +86,9 @@
   "ask_s_http": {
     "message": "Enviar una petición a {site}"
   },
+  "ask_s_http_save": {
+    "message": "Descargar {name} de {site}"
+  },
   "ask_s_mcp": {
     "message": "Usar el conector {server}"
   },
@@ -590,6 +593,9 @@
   "do_http": {
     "message": "consultar {site}"
   },
+  "do_http_save": {
+    "message": "descargar {name} de {site}"
+  },
   "do_list_dir": {
     "message": "mirar qué hay en {path}"
   },
@@ -674,6 +680,15 @@
   "effect_http_caution": {
     "message": "La petición sale tal cual a ese sitio. Envíala solo si confías en él y en lo que lleva."
   },
+  "effect_http_save": {
+    "message": "Y guardar la respuesta en:"
+  },
+  "effect_http_save_replaces": {
+    "message": "Ese archivo ya existe y se reemplaza. Se puede deshacer."
+  },
+  "effect_http_save_task": {
+    "message": "La respuesta se guarda entre los archivos de esta tarea."
+  },
   "effect_mcp": {
     "message": "La IA quiere usar una función del conector {server}:"
   },
@@ -739,6 +754,9 @@
   },
   "effect_yes_http": {
     "message": "Enviar la petición"
+  },
+  "effect_yes_http_save": {
+    "message": "Descargar {name}"
   },
   "effect_yes_mcp": {
     "message": "Usar el conector"
@@ -2206,6 +2224,9 @@
   },
   "step_http": {
     "message": "Consultó {site}"
+  },
+  "step_http_save": {
+    "message": "Descargó {name} de {site}"
   },
   "step_list_dir": {
     "message": "Miró qué hay en {path}"

@@ -86,6 +86,9 @@
   "ask_s_http": {
     "message": "Send a request to {site}"
   },
+  "ask_s_http_save": {
+    "message": "Download {name} from {site}"
+  },
   "ask_s_mcp": {
     "message": "Use the {server} connector"
   },
@@ -590,6 +593,9 @@
   "do_http": {
     "message": "contact {site}"
   },
+  "do_http_save": {
+    "message": "download {name} from {site}"
+  },
   "do_list_dir": {
     "message": "look inside {path}"
   },
@@ -674,6 +680,15 @@
   "effect_http_caution": {
     "message": "The request goes to that site as is. Send it only if you trust the site and what it carries."
   },
+  "effect_http_save": {
+    "message": "And save the response to:"
+  },
+  "effect_http_save_replaces": {
+    "message": "That file already exists and will be replaced. You can undo this."
+  },
+  "effect_http_save_task": {
+    "message": "The response is saved with this task's files."
+  },
   "effect_mcp": {
     "message": "The AI wants to use a function of the {server} connector:"
   },
@@ -739,6 +754,9 @@
   },
   "effect_yes_http": {
     "message": "Send the request"
+  },
+  "effect_yes_http_save": {
+    "message": "Download {name}"
   },
   "effect_yes_mcp": {
     "message": "Use the connector"
@@ -2206,6 +2224,9 @@
   },
   "step_http": {
     "message": "Contacted {site}"
+  },
+  "step_http_save": {
+    "message": "Downloaded {name} from {site}"
   },
   "step_list_dir": {
     "message": "Looked inside {path}"

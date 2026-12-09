@@ -147,7 +147,14 @@ const STEP_TEXT = () => ({
   run_command: (a) => [commandStep(a), t('do_cmd')],
   process_read: () => [t('step_proc_read'), t('do_proc_read')],
   process_stop: () => [t('step_proc_stop'), t('do_proc_stop')],
-  http_request: (a) => [t('step_http', { site: siteOf(a.effect?.url ?? a.target) }), t('do_http', { site: siteOf(a.effect?.url ?? a.target) })],
+  http_request: (a) => {
+    const site = siteOf(a.effect?.url ?? a.target)
+    if (a.effect?.save_as) {
+      const name = baseName(a.effect.save_as)
+      return [t('step_http_save', { name, site }), t('do_http_save', { name, site })]
+    }
+    return [t('step_http', { site }), t('do_http', { site })]
+  },
   mcp_list: () => [t('step_mcp_list'), t('do_mcp_list')],
   mcp_call: (a) => [t('step_mcp_call', { server: serverOf(a) }), t('do_mcp_call', { server: serverOf(a) })],
   mcp_read: (a) => [t('step_mcp_read', { server: serverOf(a) }), t('do_mcp_read', { server: serverOf(a) })],
@@ -231,7 +238,7 @@ function approvalWhat(a) {
   }
   if (e) {
     const text = { delete: () => t('ask_s_delete', { name: baseName(e.path) }), move: () => t('ask_s_move', { name: baseName(e.path), to: e.to }),
-      http: () => t('ask_s_http', { site: siteOf(e.url) }), mcp: () => t('ask_s_mcp', { server: e.server }) }[e.kind]
+      http: () => e.save_as ? t('ask_s_http_save', { name: baseName(e.save_as), site: siteOf(e.url) }) : t('ask_s_http', { site: siteOf(e.url) }), mcp: () => t('ask_s_mcp', { server: e.server }) }[e.kind]
     return text ? h('p', { name: 'what' }, text()) : null
   }
   if (!p) return null
@@ -836,6 +843,10 @@ function effectBody(e, a) {
     !!e.headers?.length && h('pre', { class: 'wrap', name: 'headers' }, e.headers.map((x) => `${x.name}: ${x.value}`).join('\n')),
     e.body && h('pre', { class: 'wrap', name: 'body' }, e.body),
     e.body_truncated && h('p', { class: 'muted small' }, t('effect_http_body_cut')),
+    e.save_as && h('p', { class: 'muted small' }, t('effect_http_save')),
+    e.save_as && h('pre', { class: 'wrap', name: 'save-as' }, e.save_as),
+    e.save_replaces && h('p', { class: 'small caution', name: 'save-replaces' }, t('effect_http_save_replaces')),
+    e.save_task && h('p', { class: 'muted small', name: 'save-task' }, t('effect_http_save_task')),
     h('p', { class: 'small caution', name: 'caution' }, t('effect_http_caution')))
 }
 
@@ -844,7 +855,7 @@ const EFFECT_BADGE = () => ({ delete: t('effect_badge_delete'), move: t('effect_
 const effectYes = (e) => ({
   delete: () => t('effect_yes_delete', { name: baseName(e.path) }),
   move: () => t('effect_yes_move', { name: baseName(e.path) }),
-  http: () => t('effect_yes_http'),
+  http: () => e.save_as ? t('effect_yes_http_save', { name: baseName(e.save_as) }) : t('effect_yes_http'),
   mcp: () => e.resource ? t('effect_yes_mcp_read') : t('effect_yes_mcp'),
   connector: () => t('effect_yes_connector'),
 })[e.kind]?.() ?? t('btn_continue')
