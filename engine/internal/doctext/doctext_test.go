@@ -15,7 +15,22 @@ import (
 
 // TestMain hace que el binario de prueba sirva también de proceso hijo, como
 // hace agentd con su subcomando oculto.
+// Variables que convierten al binario de prueba en el hijo que hace falta:
+// uno que no contesta nunca y otro que muere sin contestar. Así las pruebas
+// no dependen de guiones de shell ni de /usr/bin/false (TASK-043).
+const (
+	envHang = "AH_DOCTEXT_HANG"
+	envFail = "AH_DOCTEXT_FAIL"
+)
+
 func TestMain(m *testing.M) {
+	if os.Getenv(envHang) == "1" {
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	if os.Getenv(envFail) == "1" {
+		os.Exit(1)
+	}
 	if len(os.Args) > 1 && os.Args[1] == doctext.ChildCommand {
 		os.Exit(doctext.ServeChild(os.Args[2:], os.Stdin, os.Stdout))
 	}
@@ -211,11 +226,8 @@ func TestSubprocess(t *testing.T) {
 	wantCode(t, err, doctext.CodeDamaged)
 
 	// Un hijo que no responde se mata al vencer el plazo.
-	script := t.TempDir() + "/hang.sh"
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hang := doctext.Subprocess(script)
+	t.Setenv(envHang, "1")
+	hang := doctext.Subprocess(exe)
 	ctx2, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -232,7 +244,9 @@ func TestSubprocess(t *testing.T) {
 	wantCode(t, err, doctext.CodeTimeout)
 
 	// Un hijo que muere sin respuesta es un archivo dañado, no un pánico.
-	_, err = doctext.Subprocess("/usr/bin/false")(ctx, doctext.PDF, nil)
+	os.Unsetenv(envHang)
+	t.Setenv(envFail, "1")
+	_, err = doctext.Subprocess(exe)(ctx, doctext.PDF, nil)
 	wantCode(t, err, doctext.CodeDamaged)
 }
 

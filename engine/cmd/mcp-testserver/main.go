@@ -63,7 +63,12 @@ func main() {
 	sse := flag.Bool("sse", false, "answer with event streams")
 	legacy := flag.Bool("legacy", false, "only the old HTTP+SSE transport")
 	accessTTL := flag.Duration("access-ttl", time.Hour, "access token lifetime")
+	die := flag.String("die", "", "print this on stderr and exit: un programa que no habla MCP")
 	flag.Parse()
+	if *die != "" {
+		fmt.Fprintln(os.Stderr, *die)
+		os.Exit(1)
+	}
 	tools := &mcptest.Tools{Name: *name, EnvVar: *envVar}
 	if *httpAddr != "" {
 		serveHTTP(*httpAddr, tools, *oauth, *autoApprove, *sse, *legacy, *accessTTL)

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -27,7 +28,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	serverBin = filepath.Join(dir, "mcp-testserver")
+	serverBin = filepath.Join(dir, "mcp-testserver"+exeSuffix)
 	out, err := exec.Command("go", "build", "-o", serverBin, "github.com/diegobermudez03/agent-helper/engine/cmd/mcp-testserver").CombinedOutput()
 	if err != nil {
 		panic(string(out))
@@ -140,7 +141,7 @@ func TestStartErrors(t *testing.T) {
 		t.Fatal("expected error for missing command")
 	}
 	// Un programa que no habla MCP: termina sin responder.
-	c, err := Start(ctx, Spec{Command: "/bin/sh", Args: []string{"-c", "echo oops >&2"}}, "t")
+	c, err := Start(ctx, Spec{Command: serverBin, Args: []string{"--die", "oops"}}, "t")
 	if err == nil || c == nil || !strings.Contains(c.Stderr(), "oops") {
 		t.Fatalf("non-MCP program: %v", err)
 	}
@@ -148,7 +149,10 @@ func TestStartErrors(t *testing.T) {
 
 func TestShellLaunchKeepsArgs(t *testing.T) {
 	s := spec("with space", "--env", "MCP_TEST_SECRET")
-	s.Shell = "/bin/sh"
+	if testShell == "" {
+		t.Skip("en este sistema los servidores MCP se lanzan sin shell")
+	}
+	s.Shell = testShell
 	s.Env = append(os.Environ(), "MCP_TEST_SECRET=s3cr3t")
 	c := start(t, s)
 	if c.Info().Name != "with space" {
@@ -167,15 +171,19 @@ func TestPathFirstFindsServer(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(serverBin, filepath.Join(dir, "bundled-server")); err != nil {
-		t.Fatal(err)
+	// El nombre lleva la extensión de ejecutable del sistema (en Windows,
+	// los guiones de pyenv y nodeenv son .cmd o .exe); la IA lo escribe sin
+	// ella y lo encuentra la búsqueda del PATH.
+	if err := os.Symlink(serverBin, filepath.Join(dir, "bundled-server"+exeSuffix)); err != nil {
+		t.Skipf("no se pueden crear enlaces simbólicos: %v", err)
 	}
-	for _, shell := range []string{"/bin/sh", ""} {
+	sep := string(os.PathListSeparator)
+	for _, shell := range []string{testShell, ""} {
 		s := Spec{ID: "srv_p", Name: "p", Command: "bundled-server", Args: []string{"--name", "p", "--env", "PATH"},
-			Env: []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}, Shell: shell, PathFirst: []string{dir}}
+			Env: append(baseEnv(t), "PATH="+strings.Join(systemPathDirs(), sep)), Shell: shell, PathFirst: []string{dir}}
 		c := start(t, s)
 		res, err := c.Call(context.Background(), "echo", json.RawMessage(`{"text":"x"}`), nil)
-		if err != nil || !strings.HasPrefix(FormatResult(res), "x PATH="+dir+":") {
+		if err != nil || !strings.HasPrefix(FormatResult(res), "x PATH="+dir+sep) {
 			t.Fatalf("shell %q: echo = %q, %v", shell, FormatResult(res), err)
 		}
 	}
@@ -217,7 +225,7 @@ func TestManagerReuseRestartAndStop(t *testing.T) {
 	if st := m.Status(changed.ID); st.Running {
 		t.Fatalf("status after stop = %+v", st)
 	}
-	bad := Spec{ID: "srv_bad", Name: "bad", Command: "/bin/sh", Args: []string{"-c", "echo broken >&2"}}
+	bad := Spec{ID: "srv_bad", Name: "bad", Command: serverBin, Args: []string{"--die", "broken"}}
 	if _, err := m.Client(ctx, bad); err == nil {
 		t.Fatal("expected start error")
 	}
@@ -507,7 +515,8 @@ func checkSaved(t *testing.T, h *richHarness, out tools.Output, err error, what 
 	if err != nil || !bytes.Equal(b, mcptest.Picture()) {
 		t.Fatalf("saved bytes = %v, %v", b, err)
 	}
-	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
+	// Windows no tiene bits de permiso (ADR-0052).
+	if st, _ := os.Stat(p); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %v", st.Mode())
 	}
 	if q, err := exec.Command("xattr", "-p", "com.apple.quarantine", p).CombinedOutput(); err == nil {

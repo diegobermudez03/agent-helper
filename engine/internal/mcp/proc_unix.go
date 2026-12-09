@@ -13,6 +13,9 @@ func newProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// afterStart no hace falta en Unix: el grupo ya queda hecho al arrancar.
+func afterStart(*exec.Cmd) {}
+
 func terminateGroup(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGTERM) }
 
 // killGroup mata el grupo y al líder por su pid, para que Wait siempre vuelva.

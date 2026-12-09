@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime/debug"
 	"time"
@@ -63,7 +64,9 @@ func Subprocess(exe string) Extractor {
 	return func(ctx context.Context, kind Kind, data []byte) (*Doc, error) {
 		cmd := exec.CommandContext(ctx, exe, ChildCommand, string(kind))
 		cmd.Stdin = bytes.NewReader(data)
-		cmd.Dir = "/"
+		// Una carpeta que existe en todos los sistemas y no es la del
+		// proyecto: el hijo no abre ningún archivo.
+		cmd.Dir = os.TempDir()
 		cmd.WaitDelay = 2 * time.Second
 		out := &capped{max: 2*MaxTextBytes + 64<<10}
 		var stderr capped

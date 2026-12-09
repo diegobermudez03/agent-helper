@@ -1,6 +1,7 @@
 package command
 
 import (
+	"runtime"
 	"strings"
 )
 
@@ -63,9 +64,18 @@ func FilterEnv(env []string) []string {
 func setEnv(env []string, name, value string) []string {
 	out := env[:0:0]
 	for _, kv := range env {
-		if n, _, _ := strings.Cut(kv, "="); n != name {
+		if n, _, _ := strings.Cut(kv, "="); !envNameEqual(n, name) {
 			out = append(out, kv)
 		}
 	}
 	return append(out, name+"="+value)
+}
+
+// envNameEqual compara nombres de variables de entorno. Windows no
+// distingue mayúsculas: "Path" y "PATH" son la misma variable.
+func envNameEqual(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

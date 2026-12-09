@@ -61,6 +61,9 @@ func startStdio(spec Spec) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not start %q: %w", spec.Command, unwrapExec(err))
 	}
+	// El grupo (o el Job Object de Windows) se completa con el proceso ya
+	// creado: así mueren también sus hijos.
+	afterStart(cmd)
 	go t.read(stdout)
 	return c, nil
 }
@@ -202,7 +205,9 @@ func withPathFirst(env, dirs []string) []string {
 	out := make([]string, 0, len(env)+1)
 	path := ""
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+		// En Windows la variable se llama "Path": los nombres no distinguen
+		// mayúsculas y dejarla suelta daría dos PATH (TASK-043).
+		if n, v, ok := strings.Cut(kv, "="); ok && envNameEqual(n, "PATH") {
 			path = v
 			continue
 		}
