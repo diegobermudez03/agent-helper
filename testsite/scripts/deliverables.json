@@ -1,0 +1,7 @@
+[
+  "Primero miro la carpeta.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"list_dir\", \"args\": {\"path\": \".\"}}, {\"tool\": \"read_files\", \"args\": {\"files\": [{\"path\": \"README.md\"}, {\"path\": \"datos.csv\"}]}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"search_files\", \"args\": {\"query\": \"factura\"}}, {\"tool\": \"find_files\", \"args\": {\"pattern\": \"*.csv\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"apply_patch\", \"args\": {\"path\": \"informe.md\", \"base_version\": \"new\", \"content\": \"# Informe\\nTres facturas pendientes.\\n\"}}]}\n```",
+  "```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"run_command\", \"args\": {\"command\": \"printf 'documento' > salida.docx\"}}]}\n```",
+  "```json\n{\"type\": \"final\", \"text\": \"Listo: escribí informe.md y generé salida.docx.\", \"memory\": \"Goal: informe de facturas\\nState: hecho\"}\n```"
+]

@@ -22,6 +22,7 @@
 //   E2E_ONLY=docsearch node scripts/extension-e2e.mjs     # solo buscar una frase dentro de un PDF
 //   E2E_ONLY=convurl node scripts/extension-e2e.mjs       # solo la conversación que recibe su id al responder
 //   E2E_ONLY=undo node scripts/extension-e2e.mjs          # solo deshacer los cambios de una tarea (~1 min)
+//   E2E_ONLY=deliverables node scripts/extension-e2e.mjs  # pasos en palabras, frase en las aprobaciones y "Archivos de esta tarea" con Abrir (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
 //   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
@@ -136,6 +137,13 @@ const picker = join(base, 'pick.sh')
 writeFileSync(picker, `#!/bin/sh\n[ -f '${nextPick}' ] || exit 1\ncat '${nextPick}'\nrm -f '${nextPick}'\n`)
 chmodSync(picker, 0o755)
 
+// Abridor de archivos simulado (host.open_path, TASK-064): anota cada
+// pedido en opened.log en lugar de abrir un programa.
+const openedLog = join(base, 'opened.log')
+const opener = join(base, 'open.sh')
+writeFileSync(opener, `#!/bin/sh\nprintf '%s %s\\n' "$1" "$2" >> '${openedLog}'\n`)
+chmodSync(opener, 0o755)
+
 // uv simulado (TASK-031): prepara al instante un "Python" que responde
 // "bundled python"; con el archivo uv-offline, falla como sin red.
 const uvOffline = join(base, 'uv-offline')
@@ -191,7 +199,7 @@ mkdirSync(fakeHome)
 const nodeEnvVars = { AGENTD_NODE: 'on', AGENTD_NODE_MIRROR: `http://127.0.0.1:${nodeMirror.address().port}`, AGENTD_NODE_RELEASE: nodeRelease }
 
 execFileSync(join(root, 'scripts/register-host.sh'),
-  ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker], { stdio: 'inherit' })
+  ['--profile', profile, '--engine-dir', engineDir, '--bin-dir', join(base, 'bin'), '--extension-id', expectedId, '--picker', picker, '--opener', opener], { stdio: 'inherit' })
 
 const server = spawn('node', [join(root, 'testsite/server.mjs'), '--port', String(port)], { stdio: 'ignore' })
 let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
@@ -530,7 +538,10 @@ try {
     check(await q.until(`${ds('phase')} === 'approval' && !!${Q('[name=approval] [name=approve]')}`), `${name}: el panel muestra el cambio por aprobar`)
     check(await p.until(`${attr('phase')} === 'approval'`), `${name}: el indicador de la página avisa que hay que aprobar en el panel`)
     check((await q.ev(`${Q('[name=approval] [name=diff]')}.textContent`)).includes('+hola'), `${name}: la tarjeta muestra el diff`)
-    check(await q.ev(`${Q('details[name=steps]')}.open && ${Q('details[name=steps]')}.textContent.includes('read_files README.md: hecho')`), `${name}: los pasos del ciclo en curso se ven abiertos`)
+    // TASK-064: en curso, los pasos quedan plegados y su línea dice lo último
+    // (la IA quiere crear el archivo); el detalle técnico sigue dentro.
+    check(await q.ev(`!${Q('details[name=steps]')}.open && ${Q('[name=steps-summary]')}.textContent.startsWith('Quiere crear ') && ${Q('details[name=steps]')}.textContent.includes('read_files README.md: hecho')`),
+      `${name}: los pasos del ciclo en curso quedan plegados con lo último en su línea`)
     if (name === 'a') {
       // DESIGN.md, 2.1 (TASK-062): con una aprobación abierta, conversación
       // y cola "te toca" ocupan al menos el 65 % del alto del panel.
@@ -1172,6 +1183,96 @@ try {
     const done = await q.ev(`${cycle(runId)}.querySelector('[name=undone]').textContent`)
     check(done.includes('3 cambios revertidos') && !(await q.ev(`!!${undoBtn}`)), `deshacer: el panel lo dice y ya no ofrece deshacer (${done})`)
     await q.shot('26-deshecho')
+    await q.close()
+    await p.close()
+  }
+
+  // Pasos y entregables legibles (TASK-064): una tarea con seis acciones
+  // distintas se cuenta en palabras, sin nombres de herramientas a la vista;
+  // las aprobaciones dicen primero qué va a pasar; al terminar, "Archivos de
+  // esta tarea" lista lo creado y "Abrir" llama al host tras un clic real.
+  if (!only || only === 'deliverables') {
+    const dir = folder('proj-entregables')
+    writeFileSync(join(dir, 'datos.csv'), 'factura,importe\n1,10\n')
+    rmSync(openedLog, { force: true })
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&script=deliverables&conv=deliv1', 'entregables')
+    const q = await openPanel(p.tabId, 'entregables', { newWindow: true })
+    const summary = `${Q('[name=send-summary]')}.textContent`
+    if ((await q.ev(summary)) !== 'Envío: Manual') {
+      await q.click(Q('[data-mode=manual] input'))
+      check(await q.until(`${summary} === 'Envío: Manual'`), 'entregables: modo manual')
+    }
+    await chatFolder(q, dir, 'entregables')
+    const runId = await panelSends(q, 'Haz un informe de las facturas', 'entregables')
+    const steps = `${cycle(runId)}?.querySelector('[name=steps]')`
+    await userSends(p, V.a, 'entregables paso 1', 0)
+    // En curso, la lista de pasos queda plegada y su resumen dice qué pasa.
+    check(await q.until(`${steps}?.querySelector('[name=steps-summary]')?.textContent.includes('Leyó 2 archivos') && !${steps}.open`),
+      `entregables: en curso, una línea con lo último y los pasos plegados (${await q.ev(`${steps}?.querySelector('[name=steps-summary]')?.textContent`)})`)
+    check((await q.ev(`${steps}.querySelector('[name=steps-summary]').textContent`)).includes('mensaje'), 'entregables: el resumen cuenta los mensajes de la tarea')
+    await userSends(p, V.a, 'entregables paso 2', 1)
+    await userSends(p, V.a, 'entregables paso 3', 2)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'patch'`), 'entregables: crear informe.md espera su aprobación') ||
+      console.log(await q.ev(`JSON.stringify({ phase: ${ds('phase')}, run: ${ds('runState')}, approvals: document.querySelector('#approvals').innerText.slice(0, 300), steps: ${steps}?.textContent, status: document.querySelector('#status').innerText.slice(0, 300) })`))
+    const what = await q.ev(`${Q('[name=approval] [name=what]')}?.textContent`)
+    check(what === 'Crear un archivo nuevo: informe.md, 2 líneas', `entregables: la tarjeta dice primero qué va a pasar (${what})`)
+    check(await q.ev(`${Q('[name=approval] [name=what]')}.compareDocumentPosition(${Q('[name=approval] [name=diff]')}) === Node.DOCUMENT_POSITION_FOLLOWING`), 'entregables: la frase va antes del cambio')
+    check((await q.ev(`${steps}.querySelector('[name=steps-summary]').textContent`)).startsWith('Quiere crear informe.md'), 'entregables: el resumen dice que la IA quiere crear informe.md')
+    await q.shot('70-aprobacion-frase')
+    await q.click(Q('[name=approval] [name=approve]'))
+    await userSends(p, V.a, 'entregables paso 4', 3)
+    check(await q.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'command'`), 'entregables: el comando espera su aprobación')
+    const willCreate = await q.ev(`${Q('[name=approval] [name=will-create]')}?.textContent ?? ''`)
+    check(willCreate.includes('salida.docx'), `entregables: la tarjeta del comando nombra el archivo que va a aparecer (${willCreate})`)
+    await q.click(Q('[name=approval] [name=approve]'))
+    await userSends(p, V.a, 'entregables paso 5', 4)
+    check(await q.until(`${cycle(runId)}?.dataset.state === 'completed'`), 'entregables: la tarea termina')
+
+    // Archivos de esta tarea: el creado con apply_patch y el que hizo el comando.
+    const files = `${cycle(runId)}?.querySelector('[name=task-files]')`
+    check(await q.until(`${files}?.querySelectorAll('[name=task-file]').length === 2`), 'entregables: el panel lista los archivos de la tarea')
+    const listed = await q.ev(`[...${files}.querySelectorAll('[name=task-file]')].map((li) => li.dataset.op + ':' + li.querySelector('[name=file-name]').textContent)`)
+    check(J(listed) === J(['created:informe.md', 'command:salida.docx']), `entregables: informe.md (nuevo) y salida.docx (de un programa) (${J(listed)})`)
+    // Sin nombres de herramientas a la vista, con la lista de pasos abierta.
+    await q.click(`${steps}.querySelector('[name=steps-summary]')`)
+    check(await q.until(`${steps}.open`), 'entregables: la lista de pasos se abre con un clic')
+    const TOOLS = ['list_dir', 'read_files', 'search_files', 'find_files', 'apply_patch', 'run_command']
+    const shown = await q.ev(`document.querySelector('#chat').innerText`)
+    check(TOOLS.every((x) => !shown.includes(x)), `entregables: ningún nombre de herramienta visible por defecto (${TOOLS.filter((x) => shown.includes(x))})`)
+    const plain = await q.ev(`[...${steps}.querySelectorAll('[name=plain]')].map((x) => x.textContent)`)
+    check(J(plain) === J(['Miró qué hay en la carpeta', 'Leyó 2 archivos', 'Buscó «factura» en la carpeta', 'Buscó archivos «*.csv»', 'Creó informe.md', 'Ejecutó un programa (terminó bien)']),
+      `entregables: cada paso en palabras (${J(plain)})`)
+    // El detalle técnico de un paso sigue ahí, plegado.
+    check((await q.ev(`${steps}.querySelector('[data-tool=apply_patch] [name=tech-line]').textContent`)).startsWith('apply_patch informe.md'), 'entregables: el detalle técnico queda plegado en el paso')
+    await q.shot('71-pasos-y-archivos')
+
+    // Abrir: un clic de script no hace nada; un clic real llama al host.
+    const openBtn = `${files}.querySelector('[data-op=created] [name=open-file]')`
+    check((await q.ev(`${openBtn}.textContent`)) === 'Abrir informe.md', 'entregables: el botón dice qué abre')
+    await q.ev(`${openBtn}.click()`)
+    await sleep(800)
+    check(!existsSync(openedLog), 'entregables: un clic de script no abre nada')
+    await q.click(openBtn)
+    const opened = () => existsSync(openedLog) ? readFileSync(openedLog, 'utf8') : ''
+    for (let i = 0; i < 50 && !opened(); i++) await sleep(100)
+    check(/^--open \/.*\/proj-entregables\/informe\.md\n$/.test(opened()), `entregables: "Abrir" pide al host abrir informe.md (${J(opened())})`)
+    await q.click(`${files}.querySelector('[data-op=command] [name=reveal-file]')`)
+    for (let i = 0; i < 50 && opened().split('\n').length < 3; i++) await sleep(100)
+    check(/\n--reveal \/.*\/proj-entregables\/salida\.docx\n$/.test(opened()), `entregables: "Mostrar en la carpeta" pide al host mostrar salida.docx (${J(opened())})`)
+    // Un archivo que ya no está: el host lo rechaza y el panel lo dice.
+    rmSync(join(dir, 'informe.md'))
+    await q.click(openBtn)
+    check(await q.until(`${files}.querySelector('[data-op=created] [name=open-error]')?.textContent.includes('ya no está')`), 'entregables: abrir un archivo borrado da un error claro')
+    // Ajustes → Vista → Mostrar detalle técnico: los pasos como antes.
+    await q.click(Q('[name=tech-detail]'))
+    check(await q.until(`${ds('techDetail')} === 'yes'`), 'entregables: el ajuste de detalle técnico se activa con un clic')
+    await q.click(Q('[name=tab-chat]'))
+    check(await q.until(`${steps}?.querySelector('[data-tool=apply_patch]')?.textContent.startsWith('apply_patch informe.md') && !${steps}.querySelector('[name=plain]')`),
+      'entregables: con el detalle técnico, cada paso muestra la herramienta y su resultado')
+    await q.shot('72-detalle-tecnico')
+    await q.click(Q('[name=tech-detail]'))
+    check(await q.until(`${ds('techDetail')} === 'no'`), 'entregables: el ajuste se apaga otra vez')
     await q.close()
     await p.close()
   }
