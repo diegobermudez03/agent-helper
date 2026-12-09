@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/shim"
 )
 
 // stdioTransport habla con un proceso local por su entrada y su salida
@@ -39,7 +41,8 @@ func startStdio(spec Spec) (*Client, error) {
 		cmd = exec.Command(spec.Shell, append([]string{"-l", "-c", pathFirstScript(spec.PathFirst) + `exec "$0" "$@"`, spec.Command}, spec.Args...)...)
 	} else {
 		env = withPathFirst(env, spec.PathFirst)
-		cmd = exec.Command(lookPathIn(spec.Command, spec.PathFirst), spec.Args...)
+		// shim.Command envuelve los guiones por lotes de Windows (ADR-0052).
+		cmd = shim.Command(lookPathIn(spec.Command, spec.PathFirst), spec.Args...)
 	}
 	cmd.Env = env
 	cmd.Dir = spec.Dir

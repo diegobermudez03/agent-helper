@@ -30,7 +30,11 @@ type fakeUV struct {
 
 func (f *fakeUV) run(ctx context.Context, name string, args, env []string) ([]byte, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, filepath.Base(name)+" "+strings.Join(args, " "))
+	// Sin la extensión del ejecutable: en Windows serían uv.exe y
+	// python.exe (TASK-043).
+	base := filepath.Base(name)
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	f.calls = append(f.calls, base+" "+strings.Join(args, " "))
 	f.mu.Unlock()
 	for _, want := range []string{"UV_CACHE_DIR=", "UV_PYTHON_INSTALL_DIR=", "UV_NO_CONFIG=1", "UV_PYTHON_PREFERENCE=only-managed"} {
 		if !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, want) }) {
@@ -59,10 +63,10 @@ func (f *fakeUV) run(ctx context.Context, name string, args, env []string) ([]by
 	switch phase {
 	case PhaseVenv:
 		dir := args[len(args)-1]
-		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(venvPython(dir)), 0o755); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(venvPython(dir), []byte("#!/bin/sh\necho fakepy \"$@\"\n"), 0o755); err != nil {
+		if err := writeFakePython(venvPython(dir)); err != nil {
 			return nil, err
 		}
 	case PhasePackages:
