@@ -13,6 +13,16 @@
 /bin/
 dist/
 coverage.*
+# "go build ./..." deja los binarios de los paquetes main en la carpeta
+# desde donde se corre.
+/engine/agentd
+/engine/agentd.exe
+/engine/agentd-host
+/engine/agentd-host.exe
+/engine/mcp-testserver
+/engine/mcp-testserver.exe
+/engine/faketool
+/engine/faketool.exe
 
 # Node
 node_modules/
