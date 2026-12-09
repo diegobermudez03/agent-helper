@@ -1,6 +1,6 @@
 # Estado
 
-Actualizado: 2026-12-08
+Actualizado: 2026-12-09
 
 ## Hito actual
 
@@ -38,6 +38,8 @@ TASK-055 quedó hecha (la IA propone conectores; ADR-0041): si ningún conector 
 TASK-056 quedó hecha en el motor y la extensión (MCP completo; ADR-0022 actualizado): la IA lista y lee los recursos de un conector con `mcp_read`, las imágenes y los binarios (de conectores y de `http_request`) se guardan como archivos de la tarea y la IA recibe su ruta, el panel muestra el progreso de una llamada larga y `structuredContent` llega aparte del texto. Juan Diego lo probó con el servidor `everything` en un chat real: recursos de texto y binarios, imagen guardada y operación larga con progreso.
 
 TASK-058 quedó hecha en código (memoria por secciones y traspaso con estado del motor; ADR-0026 ampliado): la memoria se actualiza por secciones y `Decisions` no se acorta sin confirmación; el traspaso lleva el `action_id` de cada llamada, el estado que mantiene el motor y los extractos que cita la IA. Falta la medición con el banco (Juan Diego).
+
+TASK-059 quedó hecha en código (web legible; ADR-0050): una página llega a la IA como texto legible con los enlaces numerados (un artículo de Wikipedia de 213 KB de HTML pasa de 82 KB recortados a 22 KB enteros), `as: "raw"` conserva el HTML y `save_as` descarga cualquier archivo a la carpeta con aprobación y deshacer. La búsqueda se propone con la del propio chat; falta la prueba real de Juan Diego (`docs/validacion/busqueda-web.md`). El banco tiene una tarea 9 de investigación.
 
 Estado anterior, que sigue siendo cierto:
 
@@ -111,7 +113,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-056 | MCP completo: recursos, imágenes y binarios como archivos, progreso | Hecha | 055 |
 | TASK-057 | Catálogo de conectores para trabajo de oficina | Hecha en código (conexión real: Juan Diego) | 055 |
 | TASK-058 | Memoria por secciones y traspaso con estado del motor | Hecha en código (banco real: Juan Diego) | 050 |
-| TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Pendiente | 051 |
+| TASK-059 | Web legible: texto de páginas, descargas a archivo y búsqueda | Hecha en código (prueba de búsqueda real: Juan Diego) | 051 |
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Hecha (con personas: TASK-017) | 070, 062, 072 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
@@ -143,7 +145,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-059** (web legible) y después TASK-060 (PowerPoint y fórmulas de Excel); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
+Ninguna en curso. La siguiente es **TASK-060** (PowerPoint, fórmulas de Excel y páginas sin texto); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
 
 TASK-061 quedó hecha (extensión 0.39.0; sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA):
 
@@ -354,7 +356,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-059 (web legible: texto de páginas, descargas a archivo y búsqueda).
+Para Claude, en una sesión nueva: TASK-060 (PowerPoint, fórmulas de Excel y páginas sin texto).
+
+Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.40.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.39.0 y, en ChatGPT real, Ajustes → Ayuda → "Ver la guía de inicio" y "Probar la tarea de ejemplo": debe crear `~/Agent Helper/Práctica/pendientes.md` tras enviar los mensajes y aprobar el archivo.
 
