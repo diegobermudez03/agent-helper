@@ -23,6 +23,8 @@ func TestLine(t *testing.T) {
 		{`token=xyz123 rejected`, `token=<secret> rejected`},
 		{`C:\Users\maria\Desktop\nota.txt cannot be read`, `<path> cannot be read`},
 		{`~/Desktop/x.txt missing; and/or 1/2 kept`, `<path> missing; and/or 1/2 kept`},
+		// En Windows, la carpeta personal ya cambiada por "~" (TASK-043).
+		{`launch failed: open ~\Escritorio\nomina.pdf: permission denied`, `launch failed: open <path>: permission denied`},
 		{`account Maria.Perez locked`, `account <user> locked`},
 		{`hash 0123456789abcdef0123456789abcdef0123456789 bad`, `hash <secret> bad`},
 	}

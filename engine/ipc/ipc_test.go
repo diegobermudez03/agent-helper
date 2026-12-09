@@ -64,13 +64,7 @@ func TestPermissionsAndHello(t *testing.T) {
 	dir := shortDir(t)
 	srv, _ := start(t, ServerConfig{Dir: dir, Engine: "9.9.9"})
 
-	dinfo, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := dinfo.Mode().Perm(); got != 0o700 {
-		t.Errorf("dir mode = %o, want 700", got)
-	}
+	checkOnlyForUser(t, dir)
 	sinfo, err := os.Lstat(srv.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -78,9 +72,7 @@ func TestPermissionsAndHello(t *testing.T) {
 	if sinfo.Mode().Type() != os.ModeSocket {
 		t.Errorf("%s is not a socket", srv.Path())
 	}
-	if got := sinfo.Mode().Perm(); got != 0o600 {
-		t.Errorf("socket mode = %o, want 600", got)
-	}
+	checkSocketOnlyForUser(t, srv.Path())
 
 	c, err := Dial(ctx5(t), srv.Path(), 1, "test")
 	if err != nil {
@@ -108,13 +100,7 @@ func TestOpenDirIsRestricted(t *testing.T) {
 		t.Fatal(err)
 	}
 	start(t, ServerConfig{Dir: dir})
-	info, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o700 {
-		t.Errorf("dir mode = %o, want 700", got)
-	}
+	checkOnlyForUser(t, dir)
 }
 
 func TestSecondServerRefused(t *testing.T) {

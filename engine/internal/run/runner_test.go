@@ -164,7 +164,7 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 		Run: func(context.Context, json.RawMessage) (tools.Output, error) {
 			return tools.Output{Text: strings.Repeat("ñ", 6000)}, nil
 		}})
-	cmds, err := command.New(command.Config{Workdir: p.Workdir, Home: h.root, OutputDir: filepath.Join(filepath.Dir(h.dbPath), "outputs"), Shell: "/bin/sh",
+	cmds, err := command.New(command.Config{Workdir: p.Workdir, Home: h.root, OutputDir: filepath.Join(filepath.Dir(h.dbPath), "outputs"), Shell: testShell,
 		Procs: h.procs, RunID: p.ID})
 	if err != nil {
 		return nil, err

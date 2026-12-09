@@ -61,6 +61,12 @@ func script(command string, pathFirst []string) string {
 	b.WriteString("$OutputEncoding = [Console]::OutputEncoding\n")
 	// PowerShell 7 colorea la salida con secuencias ANSI.
 	b.WriteString("if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }\n")
+	// Sin esto, "comando > archivo.txt" guarda UTF-16 en PowerShell 5.1 y
+	// Set-Content usa la página de códigos del sistema: lo que escriba la IA
+	// no se podría volver a leer como texto.
+	for _, c := range []string{"Out-File", "Set-Content", "Add-Content"} {
+		b.WriteString("$PSDefaultParameterValues['" + c + ":Encoding'] = 'utf8'\n")
+	}
 	if len(pathFirst) > 0 {
 		b.WriteString("$env:PATH = ")
 		for _, d := range pathFirst {
@@ -114,3 +120,7 @@ func (r *Runner) writeScript(command, outputID string) (string, error) {
 	}
 	return path, nil
 }
+
+// EnvRef es cómo se escribe el valor de una variable de entorno en la shell
+// de este sistema, para decírselo a la IA.
+func EnvRef(name string) string { return "$env:" + name }

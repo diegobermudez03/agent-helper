@@ -316,7 +316,12 @@ func packageOf(command string, args []string) (label, link string) {
 // nameFromCommand saca un nombre del paquete o del programa.
 func nameFromCommand(command string, args []string) string {
 	label, _ := packageOf(command, args)
-	n := filepath.Base(command)
+	// Sin la extensión del ejecutable: en Windows el nombre del conector no
+	// se llama "x.exe" (TASK-043).
+	n := strings.TrimSuffix(filepath.Base(command), filepath.Ext(command))
+	if n == "" {
+		n = filepath.Base(command)
+	}
 	if label != "" {
 		_, n, _ = strings.Cut(label, " ")
 		if i := strings.LastIndex(n, "@"); i > 0 {

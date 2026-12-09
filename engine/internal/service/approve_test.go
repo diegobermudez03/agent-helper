@@ -23,18 +23,18 @@ func TestApproveStepOverSocket(t *testing.T) {
 				{"path":"main.go","base_version":%q,"edits":[{"old_text":"package main","new_text":"package principal"}]},
 				{"path":"notes.txt","base_version":"new","content":"hola\n"}
 			]}},
-			{"tool":"run_command","args":{"command":"cat notes.txt > copia.txt"}},
-			{"tool":"run_command","args":{"command":"ls -1"}}
+			{"tool":"run_command","args":{"command":%q}},
+			{"tool":"run_command","args":{"command":%q}}
 		]},
 		{"type":"final","text":"Listo."}
-	]`, workspace.Version([]byte("package main\n")))
+	]`, workspace.Version([]byte("package main\n")), cmdCopyNotes, cmdList)
 	write := func(name, body string) {
 		if err := os.WriteFile(filepath.Join(h.base, "scripts", name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	write("step.json", script)
-	write("again.json", `[{"type":"tool_calls","calls":[{"tool":"run_command","args":{"command":"ls   -1 -a"}}]},{"type":"final","text":"ok"}]`)
+	write("again.json", fmt.Sprintf(`[{"type":"tool_calls","calls":[{"tool":"run_command","args":{"command":%q}}]},{"type":"final","text":"ok"}]`, cmdListAll))
 	p, c := h.chat("script:step")
 	r := h.startRun(c.ID, "ordena")
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
@@ -51,8 +51,8 @@ func TestApproveStepOverSocket(t *testing.T) {
 		patch.Proposal.Added != 2 || patch.Proposal.Path != "2 files (main.go, notes.txt)" {
 		t.Fatalf("multi-file proposal = %+v", patch.Proposal)
 	}
-	if cat.Command == nil || cat.Command.TrustExact != "cat notes.txt > copia.txt" || cat.Command.TrustPrefix != "" ||
-		ls.Command.TrustExact != "ls -1" || ls.Command.TrustPrefix != "" {
+	if cat.Command == nil || cat.Command.TrustExact != cmdCopyNotes || cat.Command.TrustPrefix != cmdCopyNotesPrefix ||
+		ls.Command.TrustExact != cmdList || ls.Command.TrustPrefix != "" {
 		t.Fatalf("trust options = %+v / %+v", cat.Command, ls.Command)
 	}
 
@@ -87,7 +87,7 @@ func TestApproveStepOverSocket(t *testing.T) {
 
 	var rules api.RulesResult
 	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
-	if len(rules.Rules) != 1 || rules.Rules[0].Command != "ls -1" || rules.Rules[0].Match != "exact" || rules.Rules[0].ShownDir != "." || rules.Rules[0].RunID != "" {
+	if len(rules.Rules) != 1 || rules.Rules[0].Command != cmdList || rules.Rules[0].Match != "exact" || rules.Rules[0].ShownDir != "." || rules.Rules[0].RunID != "" {
 		t.Fatalf("rules = %+v", rules)
 	}
 

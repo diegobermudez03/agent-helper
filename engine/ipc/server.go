@@ -122,8 +122,8 @@ func (s *Server) Serve(ctx context.Context) error {
 			}
 			return err
 		}
-		if uid, err := peerUID(c); err != nil || uid != os.Getuid() {
-			s.cfg.Logf("ipc: rejected connection (peer uid %d, err %v)", uid, err)
+		if err := checkPeer(c); err != nil {
+			s.cfg.Logf("ipc: rejected connection (%v)", err)
 			c.Close()
 			continue
 		}

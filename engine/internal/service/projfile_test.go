@@ -68,7 +68,7 @@ func TestExportImportChat(t *testing.T) {
 	script := fmt.Sprintf(`[
 		{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"notes.txt","base_version":"new","content":"hola\n"}}]},
 		{"type":"final","text":"Listo: %s/notes.txt y %s/Downloads/x.pdf","memory":"## State\nnotes.txt creado"}
-	]`, h.project, h.home)
+	]`, jsonText(h.project), jsonText(h.home))
 	writeFile(t, filepath.Join(h.base, "scripts", "paths.json"), script)
 	p, c := h.chat("script:paths")
 	mode := api.PermissionNoAsk
@@ -120,7 +120,7 @@ func TestExportImportChat(t *testing.T) {
 	}
 	nc := im.Chats[0]
 	if nc.ID == p.ID || nc.Title != "Copia" || nc.TitleSource != "user" || nc.Memory != mem.Memory || nc.MemoryRev != mem.MemoryRev ||
-		nc.PermissionMode != "" || nc.EffectivePermissionMode != api.PermissionAsk || !strings.HasSuffix(nc.Workdir, "/otra") || nc.Runs != 1 {
+		nc.PermissionMode != "" || nc.EffectivePermissionMode != api.PermissionAsk || !strings.HasSuffix(nc.Workdir, string(filepath.Separator)+"otra") || nc.Runs != 1 {
 		t.Fatalf("imported chat = %+v", nc)
 	}
 	if err := h.call(api.MethodChatsImport, api.ImportParams{TransferID: up.TransferID}, nil); code(err) != api.CodeInvalid {
@@ -134,7 +134,7 @@ func TestExportImportChat(t *testing.T) {
 	}
 	got := copied.Runs[0]
 	if got.State != api.RunCompleted || got.Actions != 1 || got.ChangesApplied != 1 || got.Provider != "script:paths" ||
-		got.ChatID != nc.ID || got.ID == r1.ID || !strings.HasSuffix(got.Workdir, "/otra") {
+		got.ChatID != nc.ID || got.ID == r1.ID || !strings.HasSuffix(got.Workdir, string(filepath.Separator)+"otra") {
 		t.Fatalf("imported run = %+v", got)
 	}
 	if fin := got.FinalText; fin != "Listo: <chat folder>/notes.txt y ~/Downloads/x.pdf" {

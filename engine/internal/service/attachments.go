@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
@@ -183,7 +184,7 @@ func (s *Service) attachFiles(ctx context.Context, ch store.Chat, paths []string
 				created = append(created, a.ID)
 			}
 			shown = workspace.AttachedPath(a.Name)
-			detail += fmt.Sprintf(`, outside the working folder: only this file is shared. In run_command its full path is in "$%s"`, attachEnv(a.ID))
+			detail += fmt.Sprintf(`, outside the working folder: only this file is shared. In run_command its full path is in "%s"`, command.EnvRef(attachEnv(a.ID)))
 		}
 		fmt.Fprintf(&b, "\n- %q (%s)", shown, detail)
 	}

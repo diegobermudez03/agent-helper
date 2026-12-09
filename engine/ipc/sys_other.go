@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package ipc
 
@@ -8,11 +8,12 @@ import (
 	"os"
 )
 
-// En Windows el canal será un named pipe con ACL (F4); hasta entonces el
-// servidor no arranca fuera de Unix.
+// Fuera de Unix y Windows el servidor no arranca.
 
 func ownerUID(fs.FileInfo) (int, bool) { return 0, false }
 
 func lockFile(string) (*os.File, error) {
-	return nil, errors.New("ipc server is only supported on Unix for now")
+	return nil, errors.New("the engine only runs on macOS and Windows")
 }
+
+func secureDir(string, fs.FileInfo) error { return nil }

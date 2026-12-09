@@ -33,10 +33,10 @@ func TestRunFilesListsWhatTheTaskMade(t *testing.T) {
 			{"tool":"apply_patch","args":{"path":"notes.txt","base_version":"new","content":"hola\n"}},
 			{"tool":"delete_path","args":{"path":"old.txt"}},
 			{"tool":"move_path","args":{"from":"a.txt","to":"b/a.txt"}},
-			{"tool":"run_command","args":{"command":"mkdir -p salida node_modules && printf x > salida/informe.docx && printf y > node_modules/x.js && printf z > .env"}}
+			{"tool":"run_command","args":{"command":%q}}
 		]},
 		{"type":"final","text":"Listo."}
-	]`, workspace.Version([]byte("package main\n")))
+	]`, workspace.Version([]byte("package main\n")), cmdMakeOutputs)
 	if err := os.WriteFile(filepath.Join(h.base, "scripts", "files.json"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}

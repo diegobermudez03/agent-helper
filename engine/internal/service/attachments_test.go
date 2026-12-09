@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
@@ -29,9 +30,9 @@ func TestAttachmentsOverAPI(t *testing.T) {
 	writeFile(t, filepath.Join(h.base, "scripts", "attach.json"), fmt.Sprintf(`[
 		{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"@attached/notas.txt"}},{"tool":"read_file","args":{"path":"@attached/vecino.txt"}},{"tool":"list_dir","args":{"path":"@attached"}}]},
 		{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"@attached/notas.txt","base_version":%q,"edits":[{"old_text":"mundo","new_text":"todos"}]}}]},
-		{"type":"tool_calls","calls":[{"tool":"run_command","args":{"command":"cat \"$ATTACHED_1\""}}]},
+		{"type":"tool_calls","calls":[{"tool":"run_command","args":{"command":%q}}]},
 		{"type":"final","text":"Listo."}
-	]`, version))
+	]`, version, cmdCatAttached))
 	writeFile(t, filepath.Join(h.base, "scripts", "reread.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":"@attached/notas.txt"}}]},
 		{"type":"final","text":"Listo."}
@@ -76,7 +77,7 @@ func TestAttachmentsOverAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(raw.Goal, `- "@attached/notas.txt" (text file, 11 bytes, outside the working folder`) || !strings.Contains(raw.Goal, `"$ATTACHED_1"`) ||
+	if !strings.Contains(raw.Goal, `- "@attached/notas.txt" (text file, 11 bytes, outside the working folder`) || !strings.Contains(raw.Goal, `"`+command.EnvRef("ATTACHED_1")+`"`) ||
 		!strings.Contains(raw.Goal, `- "main.go" (file, 13 bytes)`) || strings.Contains(raw.Goal, h.home) {
 		t.Fatalf("goal sent to the AI:\n%s", raw.Goal)
 	}

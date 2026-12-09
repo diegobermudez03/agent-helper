@@ -45,7 +45,8 @@ type harness struct {
 }
 
 // newHarness levanta el servicio detrás de un socket real. Las rutas van en
-// /tmp: las de t.TempDir() en macOS no caben en sun_path.
+// la carpeta temporal corta del sistema (/tmp en Unix): las de t.TempDir()
+// en macOS no caben en sun_path.
 func newHarness(t *testing.T, delay time.Duration) *harness {
 	t.Helper()
 	return newHarnessWith(t, delay, nil)
@@ -54,7 +55,7 @@ func newHarness(t *testing.T, delay time.Duration) *harness {
 // newHarnessWith es newHarness con cambios en la configuración del servicio.
 func newHarnessWith(t *testing.T, delay time.Duration, tweak func(*Config)) *harness {
 	t.Helper()
-	base, err := os.MkdirTemp("/tmp", "svc")
+	base, err := os.MkdirTemp(shortTempDir, "svc")
 	if err != nil {
 		t.Fatal(err)
 	}

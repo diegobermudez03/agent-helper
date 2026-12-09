@@ -65,3 +65,7 @@ func (r *Runner) shellArgs(command, _ string) (args []string, cleanup func(), er
 	}
 	return args, func() {}, nil
 }
+
+// EnvRef es cómo se escribe el valor de una variable de entorno en la shell
+// de este sistema, para decírselo a la IA.
+func EnvRef(name string) string { return "$" + name }

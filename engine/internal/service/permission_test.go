@@ -11,7 +11,7 @@ import (
 const editAndRunScript = `[
 	{"type":"tool_calls","calls":[
 		{"tool":"apply_patch","args":{"path":"hello.txt","base_version":"new","content":"hola\n"}},
-		{"tool":"run_command","args":{"command":"cat hello.txt > copy.txt"}}
+		{"tool":"run_command","args":{"command":"` + cmdCopyHello + `"}}
 	]},
 	{"type":"final","text":"Listo."}
 ]`

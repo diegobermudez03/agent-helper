@@ -58,8 +58,9 @@ var (
 	reTokens = regexp.MustCompile(`\b(?:sk|pk|rk)-[A-Za-z0-9_-]{12,}|\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{20,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]+|[A-Za-z0-9+/_=-]{40,}`)
 	// URL: se conserva el esquema y el servidor.
 	reURL = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'<>]+)([^\s"'<>]*)`)
-	// Rutas absolutas (Unix, ~ y Windows, incluidas las UNC).
-	rePath = regexp.MustCompile(`(?:~|\B)/[^\s:;,'"()<>\[\]{}]*[^\s:;,.'"()<>\[\]{}]|\b[A-Za-z]:\\[^\s:;,'"()<>\[\]{}]*|\\\\[^\s\\]+\\[^\s:;,'"()<>\[\]{}]*`)
+	// Rutas absolutas (Unix, ~ y Windows, incluidas las UNC). La carpeta
+	// personal ya se cambió por "~": en Windows queda "~\…" (TASK-043).
+	rePath = regexp.MustCompile(`(?:~|\B)/[^\s:;,'"()<>\[\]{}]*[^\s:;,.'"()<>\[\]{}]|~\\[^\s:;,'"()<>\[\]{}]*|\b[A-Za-z]:\\[^\s:;,'"()<>\[\]{}]*|\\\\[^\s\\]+\\[^\s:;,'"()<>\[\]{}]*`)
 )
 
 // Line limpia una línea del registro.

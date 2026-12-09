@@ -16,8 +16,8 @@ const (
 	HostLogName = "agentd-host.log"
 )
 
-// maxSocketPath es el límite de sun_path en macOS (104 bytes con el NUL).
-const maxSocketPath = 103
+// maxSocketPath es el límite de sun_path: 104 bytes con el NUL en macOS,
+// 108 en Windows.
 
 // DefaultDir es el directorio del motor: <config del usuario>/agent-helper.
 // En macOS, ~/Library/Application Support/agent-helper. Es el mismo directorio
@@ -57,12 +57,7 @@ func prepareDir(dir string) error {
 	if uid, ok := ownerUID(info); ok && uid != os.Getuid() {
 		return fmt.Errorf("%s belongs to uid %d, not to the current user", dir, uid)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return fmt.Errorf("restrict %s to the current user: %w", dir, err)
-		}
-	}
-	return nil
+	return secureDir(dir, info)
 }
 
 // ErrAlreadyRunning: otro motor ya tiene el candado del directorio.

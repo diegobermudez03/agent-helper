@@ -21,11 +21,14 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// En Windows una carpeta abierta no se puede borrar: sin esto falla la
+	// limpieza de t.TempDir() (TASK-043).
+	t.Cleanup(func() { ws.Close() })
 	reg := tools.NewRegistry()
 	if err := ws.Register(reg); err != nil {
 		t.Fatal(err)
 	}
-	cmds, err := command.New(command.Config{Workdir: root, OutputDir: filepath.Join(t.TempDir(), "o"), Shell: "/bin/sh"})
+	cmds, err := command.New(command.Config{Workdir: root, OutputDir: filepath.Join(t.TempDir(), "o"), Shell: testShell})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,12 +4,25 @@ package ipc
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 )
+
+// secureDir cierra la carpeta al usuario actual si tuviera permisos más
+// abiertos.
+func secureDir(dir string, info fs.FileInfo) error {
+	if info.Mode().Perm()&0o077 == 0 {
+		return nil
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("restrict %s to the current user: %w", dir, err)
+	}
+	return nil
+}
 
 func ownerUID(info fs.FileInfo) (int, bool) {
 	st, ok := info.Sys().(*syscall.Stat_t)

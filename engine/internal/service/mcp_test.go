@@ -29,7 +29,7 @@ func testServer(t *testing.T) string {
 			mcpBinErr = err
 			return
 		}
-		mcpBin = filepath.Join(dir, "mcp-testserver")
+		mcpBin = filepath.Join(dir, "mcp-testserver"+exeSuffix)
 		if out, err := exec.Command("go", "build", "-o", mcpBin, "github.com/diegobermudez03/agent-helper/engine/cmd/mcp-testserver").CombinedOutput(); err != nil {
 			mcpBinErr = fmt.Errorf("%v: %s", err, out)
 		}
@@ -106,7 +106,7 @@ func TestMCPOverAPI(t *testing.T) {
 		t.Fatalf("after the first decision: %s %s", d.Actions[2].State, d.Actions[3].State)
 	}
 	e = d.Actions[3].Effect
-	if e == nil || e.Tool != "write_note" || e.ReadOnly || e.Destructive || !strings.Contains(e.Arguments, note) {
+	if e == nil || e.Tool != "write_note" || e.ReadOnly || e.Destructive || !strings.Contains(e.Arguments, jsonText(note)) {
 		t.Fatalf("write view %+v", d.Actions[3])
 	}
 	if _, err := os.Stat(note); err == nil {
@@ -207,7 +207,7 @@ func TestMCPSaveValidation(t *testing.T) {
 		t.Fatalf("%+v", list.Servers[0])
 	}
 	// Un servidor que no arranca: la prueba explica por qué.
-	h.must(api.MethodMCPSave, api.SaveMCPParams{Name: "broken", Command: "/bin/sh", Args: []string{"-c", "echo nope >&2"}}, &srv)
+	h.must(api.MethodMCPSave, api.SaveMCPParams{Name: "broken", Command: testServer(t), Args: []string{"--die", "nope"}}, &srv)
 	var test api.MCPTestResult
 	h.must(api.MethodMCPTest, api.MCPServerParams{ID: srv.ID}, &test)
 	if test.OK || test.Error == "" || !strings.Contains(test.Stderr, "nope") {
