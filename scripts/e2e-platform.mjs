@@ -8,7 +8,7 @@
 // En Windows, Chrome solo busca los hosts en el registro, que es del usuario
 // y no del perfil: la prueba guarda lo que hubiera y lo devuelve al terminar.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { inflateRawSync } from 'node:zlib'
@@ -366,4 +366,29 @@ export function killStaleTestEngines(prefixes = ['exte2e', 'nme2e', 'setupe2e'])
   try {
     execFileSync('powershell.exe', ['-NoLogo', '-NonInteractive', '-NoProfile', '-Command', ps], { stdio: 'ignore' })
   } catch {}
+}
+
+// setHostManifest pone (o quita) el manifiesto del host que verá Chrome.
+// json null = no hay host.
+//
+// En Windows no se reescribe el mismo archivo: Chrome se queda con el primer
+// resultado de la búsqueda y seguiría diciendo que no hay host. Se escribe un
+// manifiesto nuevo cada vez y se apunta el registro a él, que es como cambia
+// de verdad una instalación.
+let manifestSeq = 0
+export function setHostManifest(profile, binDir, json) {
+  if (!isWindows) {
+    const p = join(profile, 'NativeMessagingHosts', `${HOST_NAME}.json`)
+    if (json === null) rmSync(p, { force: true })
+    else writeFileSync(p, json)
+    return p
+  }
+  if (json === null) {
+    try { execFileSync('reg.exe', ['delete', REG_KEY, '/f'], { stdio: 'ignore' }) } catch {}
+    return ''
+  }
+  const p = join(binDir, `${HOST_NAME}.${++manifestSeq}.json`)
+  writeFileSync(p, json)
+  execFileSync('reg.exe', ['add', REG_KEY, '/ve', '/d', p, '/f'], { stdio: 'ignore' })
+  return p
 }

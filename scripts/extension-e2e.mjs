@@ -117,7 +117,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
-  killStaleTestEngines, stopEngine, testBase, unloadJob, untilMs, writeExitingHost, writeOldHost,
+  killStaleTestEngines, setHostManifest, stopEngine, testBase, unloadJob, untilMs, writeExitingHost, writeOldHost,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
 
@@ -1383,8 +1383,11 @@ try {
   // host que sale enseguida, con un motor más viejo que el mínimo y, al
   // registrar el host de verdad, el panel vuelve solo a la experiencia normal.
   if (!only || only === 'install') {
-    const nm = hostManifest(profile, join(base, 'bin'))
-    const real = readFileSync(nm, 'utf8')
+    const binDir = join(base, 'bin')
+    const real = readFileSync(hostManifest(profile, binDir), 'utf8')
+    // Cambiar el host: en Windows se apunta el registro a un manifiesto
+    // nuevo, no se reescribe el mismo archivo.
+    const setHost = (json) => setHostManifest(profile, binDir, json)
     const withPath = (path) => JSON.stringify({ ...JSON.parse(real), path })
     // El puerto del service worker sigue abierto con el host real: se suelta
     // para que la siguiente llamada vuelva a buscar el host.
@@ -1396,7 +1399,7 @@ try {
     let q
     try {
       // 1. Sin host registrado.
-      rmSync(nm)
+      setHost(null)
       await dropPort()
       q = await open(panelURL(), { width: 400, newWindow: true })
       check(await q.until(state('not_installed')), 'instalación: sin host registrado, el asistente dice que Agent Helper no está instalado')
@@ -1411,31 +1414,31 @@ try {
       await q.shot('95-instalacion-no-instalado')
 
       // 2. El host está pero sale enseguida: el asistente se actualiza solo.
-      writeFileSync(nm, withPath(exits))
+      setHost(withPath(exits))
       check(await q.until(state('host_exited'), 20000), 'instalación: un host que sale enseguida da "no arranca" (el panel comprobó solo)')
       await q.shot('96-instalacion-no-arranca')
 
       // 3. Motor más viejo que el mínimo: pide actualizar.
-      writeFileSync(nm, withPath(oldHost))
+      setHost(withPath(oldHost))
       check(await q.until(state('update_required'), 20000), 'instalación: un motor con versión menor a la mínima pide actualizar')
       check((await q.ev(`${Q('[name=install-title]')}.textContent`)).includes('muy viejo'), 'instalación: el título dice que hay que actualizar')
 
       // 4. Registrar el host de verdad: el panel pasa solo a lo normal.
       // (Instalar cierra el host viejo: el puerto del service worker se cae.)
-      writeFileSync(nm, real)
+      setHost(real)
       await dropPort()
       check(await q.until(`!${ds('install')} && ${Q('#view-install')}.classList.contains('hidden')`, 20000), 'instalación: al registrar el host, el panel deja el asistente sin pulsar nada')
       check(await q.until(`/motor 0\\.1\\.0/.test(${Q('#versions')}.textContent)`), `instalación: Versiones vuelve a mostrar el motor (${await q.ev(`${Q('#versions')}.textContent`)})`)
       // "Comprobar de nuevo" con un clic real.
-      rmSync(nm)
+      setHost(null)
       await dropPort()
       await q.goto(panelURL())
       check(await q.until(state('not_installed')), 'instalación: de nuevo sin host')
-      writeFileSync(nm, real)
+      setHost(real)
       await q.click(Q('[name=install-check]'))
       check(await q.until(`!${ds('install')}`, 20000), '"Comprobar de nuevo" encuentra el host y cierra el asistente')
     } finally {
-      writeFileSync(nm, real)
+      setHost(real)
       await dropPort()
       await q?.close()
     }
