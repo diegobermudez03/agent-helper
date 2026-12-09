@@ -31,6 +31,13 @@ En Windows 11, con Chrome de marca y Node 22:
 - `node scripts/host-e2e.mjs` y `node scripts/testsite-e2e.mjs` en verde.
 - `node scripts/extension-e2e.mjs` completo en verde.
 - `node scripts/i18n-check.mjs`, `node scripts/css-check.mjs`, `node scripts/install-check.mjs`, `node scripts/third-party-notices.mjs --check` y `node scripts/bench.mjs --self-test` en verde.
+- Integración continua en verde en los cuatro trabajos (macOS, Windows, compilación cruzada y extensión) con los cambios de esta sesión: el refactor de las pruebas no rompió macOS.
+
+Lo que hubo que resolver, propio de Windows:
+
+- El asistente de instalación cambia el host por el **registro**, no reescribiendo el mismo manifiesto: Chrome se queda con el primer resultado de la búsqueda y seguía diciendo que no había host para el resto de la batería.
+- El uv y el Node simulados tienen que ser ejecutables de verdad (`engine/cmd/faketool`), y el archivo que hace fallar a uv "como sin red" le llega por una variable de entorno.
+- Un motor que deja vivo una prueba cortada le roba tiempo a la siguiente y provoca fallos de plazos sueltos: la batería los mata al empezar (`killStaleTestEngines`) y espera más en Windows (`untilMs`).
 
 Lo que cambió:
 
