@@ -3441,7 +3441,8 @@ try {
   stopEngine(engineDir)
   await unloadJob(engineDir)
   await sleep(500)
-  rmSync(base, { recursive: true, force: true })
+  if (!process.env.E2E_KEEP) rmSync(base, { recursive: true, force: true })
+  else console.log('se conserva', base)
 }
 console.log(failed ? 'extension e2e: FAILED' : 'extension e2e: passed')
 process.exit(failed ? 1 : 0)

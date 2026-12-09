@@ -135,7 +135,11 @@ window.FakeChat = function FakeChat(ui) {
   // ?var=<texto> y ?var2=<texto>: reemplazan {{VAR}} y {{VAR2}} en el guion
   // (p. ej. la URL o la ruta de un servidor de prueba, que cambian en cada
   // ejecución).
-  const vars = [['{{VAR}}', q.get('var') ?? ''], ['{{VAR2}}', q.get('var2') ?? '']]
+  // El valor cae dentro del bloque JSON de la respuesta, así que se escapa
+  // como una cadena JSON: una ruta de Windows lleva barras invertidas y
+  // "\bin" se leería como un carácter de control.
+  const jsonEsc = (v) => JSON.stringify(v).slice(1, -1)
+  const vars = [['{{VAR}}', jsonEsc(q.get('var') ?? '')], ['{{VAR2}}', jsonEsc(q.get('var2') ?? '')]]
   fetch('/api/script' + (script ? '?name=' + encodeURIComponent(script) : '')).then((r) => r.json()).then((d) => {
     replies = d.replies.map((r) => vars.reduce((acc, [k, v]) => acc.replaceAll(k, v), r))
     ui.mount(state, submit)
