@@ -280,3 +280,63 @@ export const cmds = isWindows
     touchNever: 'touch nunca.txt',
     serverMarker: 'while true',
   }
+
+// --- asistente de instalación (TASK-081) ----------------------------------
+
+// hostManifest es el archivo del manifiesto del host que usa Chrome: en
+// macOS, dentro del perfil; en Windows, el que señala el registro (lo deja
+// register-host.ps1 junto a los binarios).
+export function hostManifest(profile, binDir) {
+  return isWindows
+    ? join(binDir, `${HOST_NAME}.json`)
+    : join(profile, 'NativeMessagingHosts', `${HOST_NAME}.json`)
+}
+
+// installAsset es el archivo que el asistente ofrece descargar en este
+// sistema (install.js lo arma con getPlatformInfo).
+export const installAsset = isWindows
+  ? /\/releases\/download\/v[\d.]+\/agent-helper-windows-amd64-setup\.exe$/
+  : /\/releases\/download\/v[\d.]+\/agent-helper-darwin-(arm64|amd64)\.pkg$/
+
+// writeExitingHost escribe un host que sale enseguida sin contestar.
+export function writeExitingHost(dir) {
+  if (!isWindows) {
+    const p = join(dir, 'host-exits.sh')
+    writeFileSync(p, '#!/bin/sh\nexit 0\n')
+    chmodSync(p, 0o755)
+    return p
+  }
+  const p = join(dir, 'host-exits.cmd')
+  writeFileSync(p, ['@echo off', 'exit /b 0', ''].join('\r\n'))
+  return p
+}
+
+// writeOldHost escribe un host que contesta a todo con la versión 0.0.5 (la
+// mínima que pide la extensión es otra).
+export function writeOldHost(dir) {
+  const js = join(dir, 'host-old.mjs')
+  writeFileSync(js, `let buf = Buffer.alloc(0)
+process.stdin.on('data', (d) => {
+  buf = Buffer.concat([buf, d])
+  while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+    const n = buf.readUInt32LE(0)
+    const req = JSON.parse(buf.subarray(4, 4 + n))
+    buf = buf.subarray(4 + n)
+    const out = Buffer.from(JSON.stringify({ id: req.id, result: { engine: '0.0.5', protocol: 4, host: '0.0.5' } }))
+    const head = Buffer.alloc(4); head.writeUInt32LE(out.length)
+    process.stdout.write(Buffer.concat([head, out]))
+  }
+})
+`)
+  if (!isWindows) {
+    // En Unix basta el guion con su línea de intérprete.
+    const p = join(dir, 'host-old.sh')
+    writeFileSync(p, `#!${process.execPath}\n${readFileSync(js, 'utf8')}`)
+    chmodSync(p, 0o755)
+    return p
+  }
+  // En Windows, Chrome solo lanza un .exe o un .bat/.cmd.
+  const p = join(dir, 'host-old.cmd')
+  writeFileSync(p, ['@echo off', `"${process.execPath}" "${js}" %*`, ''].join('\r\n'))
+  return p
+}

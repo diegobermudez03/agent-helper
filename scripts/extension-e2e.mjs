@@ -116,7 +116,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  buildFakeTool, chromeBin, cmds, isWindows, registerHost, scriptsOverlay, sqlite, stopEngine, testBase, unloadJob,
+  buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
+  stopEngine, testBase, unloadJob, writeExitingHost, writeOldHost,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
 
@@ -1381,33 +1382,16 @@ try {
   // host que sale enseguida, con un motor más viejo que el mínimo y, al
   // registrar el host de verdad, el panel vuelve solo a la experiencia normal.
   if (!only || only === 'install') {
-    const nm = join(profile, 'NativeMessagingHosts', 'io.github.diegobermudez03.agent_helper.json')
+    const nm = hostManifest(profile, join(base, 'bin'))
     const real = readFileSync(nm, 'utf8')
     const withPath = (path) => JSON.stringify({ ...JSON.parse(real), path })
     // El puerto del service worker sigue abierto con el host real: se suelta
     // para que la siguiente llamada vuelva a buscar el host.
     const dropPort = () => swEval(`(() => { port?.disconnect(); port = null; ready = null })()`)
     const state = (s) => `${ds('installState')} === ${J(s)}`
-    const exits = join(base, 'host-exits.sh')
-    writeFileSync(exits, '#!/bin/sh\nexit 0\n')
-    chmodSync(exits, 0o755)
+    const exits = writeExitingHost(base)
     // Un motor "viejo": responde a todo con la versión 0.0.5 (la mínima es otra).
-    const oldHost = join(base, 'host-old.mjs')
-    writeFileSync(oldHost, `#!${process.execPath}
-let buf = Buffer.alloc(0)
-process.stdin.on('data', (d) => {
-  buf = Buffer.concat([buf, d])
-  while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
-    const n = buf.readUInt32LE(0)
-    const req = JSON.parse(buf.subarray(4, 4 + n))
-    buf = buf.subarray(4 + n)
-    const out = Buffer.from(JSON.stringify({ id: req.id, result: { engine: '0.0.5', protocol: 4, host: '0.0.5' } }))
-    const head = Buffer.alloc(4); head.writeUInt32LE(out.length)
-    process.stdout.write(Buffer.concat([head, out]))
-  }
-})
-`)
-    chmodSync(oldHost, 0o755)
+    const oldHost = writeOldHost(base)
     let q
     try {
       // 1. Sin host registrado.
@@ -1416,9 +1400,11 @@ process.stdin.on('data', (d) => {
       q = await open(panelURL(), { width: 400, newWindow: true })
       check(await q.until(state('not_installed')), 'instalación: sin host registrado, el asistente dice que Agent Helper no está instalado')
       const href = await q.ev(`${Q('[name=install-download]')}?.href ?? ''`)
-      check(/\/releases\/download\/v[\d.]+\/agent-helper-darwin-(arm64|amd64)\.pkg$/.test(href) && href.startsWith('https://github.com/'), `instalación: el enlace es el de esta plataforma en GitHub Releases (${href})`)
+      check(installAsset.test(href) && href.startsWith('https://github.com/'), `instalación: el enlace es el de esta plataforma en GitHub Releases (${href})`)
       check((await q.ev(`${Q('[name=install-title]')}.textContent`)) === 'Agent Helper aún no está instalado en este equipo', 'instalación: título del caso')
-      check((await q.ev(`${Q('[name=install-steps]')}.textContent`)).includes('Abrir igualmente') && !(await q.ev(`document.body.innerText`)).match(/desactiva/i), 'instalación: explica el aviso de macOS sin pedir desactivar nada')
+      const steps = await q.ev(`${Q('[name=install-steps]')}.textContent`)
+      check((isWindows ? steps.includes('Más información') || steps.includes('Ejecutar de todas formas') : steps.includes('Abrir igualmente')) &&
+        !(await q.ev(`document.body.innerText`)).match(/desactiva/i), `instalación: explica el aviso del sistema sin pedir desactivar nada (${steps.slice(0, 120)})`)
       check(await q.ev(`${Q('#view-chat')}.offsetParent === null && !${Q('#view-install')}.classList.contains('hidden')`), 'instalación: el asistente tapa el resto del panel')
       check((await q.ev(`${Q('[name=install-report]')}.href`)).startsWith('https://github.com/diegobermudez03/agent-helper/issues'), 'instalación: "Reportar un problema" abre GitHub Issues')
       await q.shot('95-instalacion-no-instalado')

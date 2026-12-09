@@ -4,8 +4,8 @@
 #   scripts\build-windows-setup.ps1 [-Arch amd64|arm64] [-Version <versión>]
 #                                   [-ExtensionId <id>]... [-Out <carpeta>]
 #
-# Deja <carpeta>\agent-helper-windows-<arch>.exe (por defecto en dist\), el
-# nombre que enlaza el asistente de la extensión (TASK-081). Se instala solo
+# Deja <carpeta>\agent-helper-windows-<arch>-setup.exe (por defecto en dist\),
+# el nombre que enlaza el asistente de la extensión (TASK-081). Se instala solo
 # para el usuario, en %LOCALAPPDATA%\Programs\AgentHelper:
 #   bin\         agentd.exe, agentd-host.exe, uv.exe, uvx.exe
 #   licenses\    licencias de lo que se distribuye (uv)
@@ -80,7 +80,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'THIRD_PARTY_NOTICES.txt no está al día (scripts/third-party-notices.mjs)' }
 
     New-Item -ItemType Directory -Force -Path $Out | Out-Null
-    $base = "agent-helper-windows-$Arch"
+    $base = "agent-helper-windows-$Arch-setup"
     $targetArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'x64compatible' }
     & $iscc `
         "/DAppVersion=$Version" `

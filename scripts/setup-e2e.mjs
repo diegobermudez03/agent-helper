@@ -66,7 +66,7 @@ try {
   console.log('armando el instalador…')
   const out = execFileSync('powershell.exe', ['-NoLogo', '-NonInteractive', '-NoProfile', '-ExecutionPolicy', 'Bypass',
     '-File', join(root, 'scripts/build-windows-setup.ps1'), '-Out', join(base, 'dist')], { encoding: 'utf8' })
-  const setup = join(base, 'dist', 'agent-helper-windows-amd64.exe')
+  const setup = join(base, 'dist', 'agent-helper-windows-amd64-setup.exe')
   check(existsSync(setup), `el instalador se armó (${out.trim()})`)
 
   // 1. Instalar.
