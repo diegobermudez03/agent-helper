@@ -138,11 +138,11 @@ func (s *Service) exportChat(ctx context.Context, p api.ChatParams) (api.ExportR
 // que los ve la IA) y la carpeta personal.
 func (s *Service) pathReplacer(ctx context.Context, c store.Chat) (*projfile.Replacer, error) {
 	rep := &projfile.Replacer{}
+	// Una misma carpeta puede estar escrita de varias formas (en macOS con
+	// /private, en Windows con el nombre corto de 8.3): se quitan todas.
 	add := func(path, with string) {
-		rep.Add(path, with)
-		// En macOS /tmp es /private/tmp: la ruta puede salir de las dos formas.
-		if rest, ok := strings.CutPrefix(path, "/private/"); ok {
-			rep.Add("/"+rest, with)
+		for _, form := range pathForms(path) {
+			rep.Add(form, with)
 		}
 	}
 	atts, err := s.cfg.Store.ListAttachments(ctx, c.ID)

@@ -47,6 +47,10 @@ type Server struct {
 	conns  map[net.Conn]struct{}
 	closed bool
 	wg     sync.WaitGroup
+
+	closeOnce sync.Once
+	closeDone chan struct{}
+	closeErr  error
 }
 
 // Listen prepara el directorio, toma el candado y abre el socket. Devuelve
@@ -96,7 +100,7 @@ func Listen(cfg ServerConfig) (*Server, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	return &Server{cfg: cfg, path: path, ln: ln, lock: lock, conns: map[net.Conn]struct{}{}}, nil
+	return &Server{cfg: cfg, path: path, ln: ln, lock: lock, conns: map[net.Conn]struct{}{}, closeDone: make(chan struct{})}, nil
 }
 
 // Path es la ruta del socket.
@@ -142,23 +146,27 @@ func (s *Server) Serve(ctx context.Context) error {
 
 // Close deja de aceptar, cierra las conexiones, borra el socket y suelta el
 // candado. Es idempotente.
+// Close cierra el socket y suelta el candado. Quien lo llama mientras otra
+// goroutine ya está cerrando espera a que termine: si no, Serve podría
+// volver con el candado todavía tomado y el motor siguiente no arrancaría
+// (TASK-043).
 func (s *Server) Close() error {
-	s.mu.Lock()
-	if s.closed {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		for c := range s.conns {
+			c.Close()
+		}
 		s.mu.Unlock()
-		return nil
-	}
-	s.closed = true
-	for c := range s.conns {
-		c.Close()
-	}
-	s.mu.Unlock()
-	err := s.ln.Close()
-	// Se suelta el candado después de borrar el socket, para que un motor nuevo
-	// no encuentre el socket viejo con el candado libre y lo borre mientras
-	// este todavía lo usa.
-	s.lock.Close()
-	return err
+		s.closeErr = s.ln.Close()
+		// Se suelta el candado después de borrar el socket, para que un motor
+		// nuevo no encuentre el socket viejo con el candado libre y lo borre
+		// mientras este todavía lo usa.
+		s.lock.Close()
+		close(s.closeDone)
+	})
+	<-s.closeDone
+	return s.closeErr
 }
 
 func (s *Server) track(c net.Conn) bool {
