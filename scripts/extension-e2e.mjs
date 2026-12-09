@@ -114,7 +114,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, chmodSync, copyFileSync, appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
   killStaleTestEngines, setHostManifest, stopEngine, testBase, unloadJob, untilMs, writeExitingHost, writeOldHost,
@@ -1589,7 +1589,7 @@ try {
 
     // PowerPoint y fórmulas de Excel (TASK-060): la IA lee una presentación
     // con notas y un libro con `formulas: true`.
-    const { zip } = await import(join(root, 'scripts/bench.mjs'))
+    const { zip } = await import(pathToFileURL(join(root, 'scripts/bench.mjs')).href)
     const ns = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
     const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
     const para = (t) => `<a:p><a:r><a:t>${t}</a:t></a:r></a:p>`
@@ -3199,7 +3199,7 @@ try {
   // Node reales: el motor de prueba tiene unos simulados) y que las métricas
   // copiadas del panel traen una fila por tarea, sin rutas ni pedidos.
   if (!only || only === 'bench') {
-    const { TASKS, verify } = await import(join(root, 'scripts/bench.mjs'))
+    const { TASKS, verify } = await import(pathToFileURL(join(root, 'scripts/bench.mjs')).href)
     const dir = '/tmp/agent-helper-e2e-banco' // fija: la nota de la tarea 7 va con ruta completa en su guion
     rmSync(dir, { recursive: true, force: true })
     execFileSync(process.execPath, [join(root, 'scripts/bench.mjs'), 'generar', dir])
