@@ -11,6 +11,7 @@
 package httpreq
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
+	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
 
 // Tool es el nombre de la herramienta.
@@ -54,6 +56,13 @@ var Methods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS
 // safeMethods no cambian nada en el servidor: tras un corte se pueden repetir.
 var safeMethods = []string{"GET", "HEAD", "OPTIONS"}
 
+// Formas de devolver la respuesta (TASK-059).
+const (
+	AsText = "text" // una página HTML, como texto legible (por defecto con HTML)
+	AsRaw  = "raw"  // el cuerpo tal cual
+	AsFile = "file" // el cuerpo a un archivo: save_as, o los archivos de la tarea
+)
+
 // Args son los argumentos de http_request.
 type Args struct {
 	Method         string            `json:"method"`
@@ -61,6 +70,8 @@ type Args struct {
 	Headers        map[string]string `json:"headers"`
 	Body           *string           `json:"body"`
 	TimeoutSeconds int               `json:"timeout_seconds"`
+	As             string            `json:"as"`
+	SaveAs         string            `json:"save_as"`
 }
 
 // Header es una cabecera de la petición, en orden para mostrarla.
@@ -77,6 +88,10 @@ type Plan struct {
 	Body           string   `json:"body,omitempty"`
 	HasBody        bool     `json:"has_body,omitempty"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	As             string   `json:"as,omitempty"`
+	// SaveAs es el archivo de la carpeta donde se guarda el cuerpo (con
+	// As "file"); sin él, As "file" guarda en los archivos de la tarea.
+	SaveAs *workspace.SavePlan `json:"save_as,omitempty"`
 }
 
 // Error es un error de la herramienta, en inglés para el modelo.
@@ -96,6 +111,17 @@ type Config struct {
 	// Files guarda los cuerpos binarios como archivos de la tarea
 	// (TASK-056). nil = se describen sin guardarlos.
 	Files *files.Store
+	// Saver guarda el cuerpo en un archivo de la carpeta (save_as, TASK-059).
+	// nil = save_as no está disponible.
+	Saver Saver
+}
+
+// Saver escribe en la carpeta de la tarea como un cambio de archivo, con
+// deshacer (lo hace *workspace.Workspace).
+type Saver interface {
+	PlanSave(ctx context.Context, path string) (*workspace.SavePlan, error)
+	SaveData(ctx context.Context, sp *workspace.SavePlan, data []byte) (string, error)
+	SaveStatus(ctx context.Context, sp *workspace.SavePlan) (tools.EffectState, error)
 }
 
 // Client hace las peticiones.
@@ -123,15 +149,19 @@ func New(cfg Config) *Client {
 func (c *Client) Register(reg *tools.Registry) error {
 	return reg.Register(tools.Definition{
 		Name: Tool,
-		Description: "Make an HTTP request (an API call, a web page, a local server) and get the status, headers and body as text. " +
+		Description: "Make an HTTP request (an API call, a web page, a local server) and get the status, headers and body. " +
 			"The user sees the method, URL, headers and body before it is sent. Nothing is added for you: no cookies or credentials. " +
-			"Redirects to another site are not followed: you get the Location and can request it in a new call. Long bodies are cut; binary bodies (images, PDFs, archives) are saved as files and you get their path.",
+			"Redirects to another site are not followed: you get the Location and can request it in a new call. " +
+			"A web page comes back as readable text with numbered links (JavaScript is not run). Binary bodies are saved as files and you get their path. " +
+			"Not for web searches: search engines block it; use your chat's own web search if you have one.",
 		Params: &tools.Schema{Type: "object", Required: []string{"method", "url"}, Properties: map[string]*tools.Schema{
 			"method":          {Type: "string", Description: "HTTP method.", Enum: Methods},
 			"url":             {Type: "string", Description: "Full http:// or https:// URL, query string included.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxURLChars)},
 			"headers":         {Type: "object", Description: "Request headers, name to value. Optional.", MaxItems: tools.Ptr(MaxHeaders), Values: &tools.Schema{Type: "string", MaxLength: tools.Ptr(MaxHeaderChars)}},
 			"body":            {Type: "string", Description: "Request body (for example JSON; set Content-Type in headers). Optional.", MaxLength: tools.Ptr(MaxRequestBody)},
 			"timeout_seconds": {Type: "integer", Description: "Default 30.", Minimum: tools.Ptr(1.0), Maximum: tools.Ptr(float64(MaxTimeout / time.Second))},
+			"as":              {Type: "string", Description: `"text" (default for web pages): readable text and links. "raw": the body as it comes (HTML included). "file": save the body as a file of the task and get its path.`, Enum: []string{AsText, AsRaw, AsFile}},
+			"save_as":         {Type: "string", Description: "Save the body to this file in the folder (any type, binary included) instead of showing it. Optional.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(4096)},
 		}},
 		Effect: tools.TypedEffect(c.Prepare, c.Do, c.Status),
 		Class:  tools.ClassNetwork,
@@ -139,7 +169,7 @@ func (c *Client) Register(reg *tools.Registry) error {
 }
 
 // Prepare valida la petición sin enviarla.
-func (c *Client) Prepare(_ context.Context, a Args) (*Plan, error) {
+func (c *Client) Prepare(ctx context.Context, a Args) (*Plan, error) {
 	method := strings.ToUpper(strings.TrimSpace(a.Method))
 	if !slices.Contains(Methods, method) {
 		return nil, errf("method %q is not supported; use one of %s", a.Method, strings.Join(Methods, ", "))
@@ -186,6 +216,29 @@ func (c *Client) Prepare(_ context.Context, a Args) (*Plan, error) {
 		}
 		p.Body, p.HasBody = *a.Body, true
 	}
+	p.As = strings.ToLower(strings.TrimSpace(a.As))
+	switch p.As {
+	case "", AsText, AsRaw, AsFile:
+	default:
+		return nil, errf(`as must be "text", "raw" or "file"`)
+	}
+	if save := strings.TrimSpace(a.SaveAs); save != "" {
+		switch {
+		case p.As != "" && p.As != AsFile:
+			return nil, errf(`save_as saves the body to a file; leave "as" out`)
+		case method == "HEAD":
+			return nil, errf("HEAD responses have no body to save")
+		case c.cfg.Saver == nil:
+			return nil, errf("save_as is not available in this task; use \"as\": \"file\" or run_command with curl -o")
+		}
+		sp, err := c.cfg.Saver.PlanSave(ctx, save)
+		if err != nil {
+			return nil, err
+		}
+		p.As, p.SaveAs = AsFile, sp
+	} else if p.As == AsFile && c.cfg.Files == nil {
+		return nil, errf(`files cannot be saved in this task; use save_as or run_command with curl -o`)
+	}
 	return p, nil
 }
 
@@ -201,7 +254,10 @@ func validHeaderName(s string) bool {
 	return true
 }
 
-// Do envía la petición aprobada y devuelve la respuesta como texto acotado.
+// Do envía la petición aprobada y devuelve la respuesta como texto acotado:
+// una página HTML como texto legible (salvo As "raw"), un cuerpo de texto tal
+// cual, uno binario guardado como archivo de la tarea, y con As "file" el
+// cuerpo guardado en save_as o en los archivos de la tarea.
 func (c *Client) Do(ctx context.Context, p *Plan) (tools.Output, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -230,45 +286,151 @@ func (c *Client) Do(ctx context.Context, p *Plan) (tools.Output, error) {
 		return tools.Output{}, c.sendErr(ctx, p, err)
 	}
 	defer resp.Body.Close()
-	shown, err := io.ReadAll(io.LimitReader(resp.Body, MaxShownBody))
-	var saved string
-	var total int64
-	complete := true
-	if err == nil && len(shown) > 0 && c.cfg.Files != nil && !isText(resp.Header.Get("Content-Type"), shown) {
-		// Binario: se lee entero (hasta el tope de archivos) y se guarda.
-		var rest []byte
-		rest, err = io.ReadAll(io.LimitReader(resp.Body, files.MaxBytes-MaxShownBody+1))
-		all := append(shown, rest...)
-		total = int64(len(all))
-		if err == nil {
-			saved = c.save(ctx, resp, all)
-			if total > files.MaxBytes {
-				var n int64
-				n, err = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxCountedBody))
-				total += n
-				complete = false
-			}
-		}
-	} else if err == nil {
-		var n int64
-		total = int64(len(shown))
-		n, err = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxCountedBody-MaxShownBody+1))
-		total += n
-		complete = total <= MaxCountedBody
+	r := &response{plan: p, resp: resp}
+	switch {
+	case p.As == AsFile && resp.StatusCode >= 200 && resp.StatusCode < 300:
+		err = c.readToFile(ctx, r)
+	case p.As == AsFile:
+		r.note = fmt.Sprintf("[not saved: the server answered %s]", resp.Status)
+		fallthrough
+	default:
+		err = c.readShown(ctx, r)
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		if ctx.Err() != nil {
 			return tools.Output{}, c.sendErr(ctx, p, ctx.Err())
 		}
+		var we *workspace.Error
+		if errors.As(err, &we) {
+			return tools.Output{}, err
+		}
 		return tools.Output{}, errf("the response body could not be read completely: %v", err)
 	}
-	return format(p, resp, shown, total, complete, c.cfg.Now().Sub(start), saved), nil
+	r.took = c.cfg.Now().Sub(start)
+	return r.format(), nil
 }
 
-// save guarda un cuerpo binario y devuelve la línea para la IA ("" si no
-// se guardó: format lo describe sin más).
-func (c *Client) save(ctx context.Context, resp *http.Response, body []byte) string {
-	if len(body) > files.MaxBytes {
+// response es lo leído de una respuesta, para format.
+type response struct {
+	plan     *Plan
+	resp     *http.Response
+	took     time.Duration
+	shown    []byte // cuerpo mostrado (texto)
+	total    int64  // bytes del cuerpo
+	complete bool   // total es el tamaño exacto
+	saved    string // línea que describe el archivo guardado
+	page     *page  // la página como texto legible
+	htmlCut  bool   // el HTML pasó de MaxHTMLBytes
+	note     string // aviso para la IA
+}
+
+// readShown lee el cuerpo para mostrarlo: una página como texto legible, un
+// texto tal cual (recortado) y un binario guardado como archivo de la tarea.
+func (c *Client) readShown(ctx context.Context, r *response) error {
+	resp := r.resp
+	ctype := resp.Header.Get("Content-Type")
+	sniff, err := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if err != nil {
+		return err
+	}
+	if r.plan.As != AsRaw && len(sniff) > 0 && looksHTML(ctype, sniff) {
+		rest, err := io.ReadAll(io.LimitReader(resp.Body, MaxHTMLBytes-int64(len(sniff))+1))
+		if err != nil {
+			return err
+		}
+		all := append(sniff, rest...)
+		r.total, r.complete = int64(len(all)), true
+		if r.total > MaxHTMLBytes {
+			all, r.htmlCut = all[:MaxHTMLBytes], true
+			n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxCountedBody))
+			r.total += n
+			r.complete = r.total <= MaxCountedBody
+			if err != nil {
+				return err
+			}
+		}
+		src, cs := decode(ctype, all)
+		pg := readable(src, resp.Request.URL)
+		pg.Charset = cs
+		r.page = &pg
+		return nil
+	}
+	body := io.MultiReader(bytes.NewReader(sniff), resp.Body)
+	shown, err := io.ReadAll(io.LimitReader(body, MaxShownBody))
+	r.shown, r.complete = shown, true
+	if err == nil && len(shown) > 0 && c.cfg.Files != nil && !isText(ctype, shown) {
+		// Binario: se lee entero (hasta el tope de archivos) y se guarda.
+		var rest []byte
+		rest, err = io.ReadAll(io.LimitReader(body, files.MaxBytes-MaxShownBody+1))
+		all := append(shown, rest...)
+		r.total = int64(len(all))
+		if err == nil {
+			r.saved = c.saveTask(ctx, resp, all, "binary body")
+			if r.total > files.MaxBytes {
+				var n int64
+				n, err = io.Copy(io.Discard, io.LimitReader(body, MaxCountedBody))
+				r.total += n
+				r.complete = false
+			}
+		}
+	} else if err == nil {
+		var n int64
+		r.total = int64(len(shown))
+		n, err = io.Copy(io.Discard, io.LimitReader(body, MaxCountedBody-MaxShownBody+1))
+		r.total += n
+		r.complete = r.total <= MaxCountedBody
+	}
+	return err
+}
+
+// readToFile lee el cuerpo entero y lo guarda en save_as o en los archivos de
+// la tarea. Si pasa del tope, no guarda nada.
+func (c *Client) readToFile(ctx context.Context, r *response) error {
+	limit := int64(files.MaxBytes)
+	if r.plan.SaveAs != nil {
+		limit = workspace.MaxSaveBytes
+	}
+	all, err := io.ReadAll(io.LimitReader(r.resp.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	r.total, r.complete = int64(len(all)), true
+	if r.total > limit {
+		n, err := io.Copy(io.Discard, io.LimitReader(r.resp.Body, MaxCountedBody))
+		r.total += n
+		r.complete = r.total <= MaxCountedBody
+		r.note = fmt.Sprintf("[not saved: the body is larger than %d MB. To download it, use run_command with curl -o <file>]", limit>>20)
+		return err
+	}
+	if sp := r.plan.SaveAs; sp != nil {
+		if _, err := c.cfg.Saver.SaveData(ctx, sp, all); err != nil {
+			return err
+		}
+		what := "created"
+		if sp.Exists {
+			what = "replaced"
+		}
+		mt, _, _ := mime.ParseMediaType(r.resp.Header.Get("Content-Type"))
+		r.saved = fmt.Sprintf("[body saved to %s (%s, %d bytes%s)]", sp.Path, what, len(all), typeSuffix(mt))
+		return nil
+	}
+	if r.saved = c.saveTask(ctx, r.resp, all, "body"); r.saved == "" {
+		r.note = "[the body could not be saved as a file]"
+	}
+	return nil
+}
+
+func typeSuffix(mt string) string {
+	if mt == "" {
+		return ""
+	}
+	return ", " + mt
+}
+
+// saveTask guarda un cuerpo como archivo de la tarea y devuelve la línea para
+// la IA ("" si no se guardó: format lo describe sin más).
+func (c *Client) saveTask(ctx context.Context, resp *http.Response, body []byte, what string) string {
+	if c.cfg.Files == nil || len(body) > files.MaxBytes {
 		return ""
 	}
 	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -283,7 +445,7 @@ func (c *Client) save(ctx context.Context, resp *http.Response, body []byte) str
 	if err != nil {
 		return ""
 	}
-	return f.Describe("binary body")
+	return f.Describe(what)
 }
 
 func (c *Client) sendErr(ctx context.Context, p *Plan, err error) error {
@@ -308,61 +470,86 @@ func (c *Client) sendErr(ctx context.Context, p *Plan, err error) error {
 }
 
 // Status dice, tras un corte, si se puede repetir la petición: los métodos
-// que no cambian nada sí; los demás quedan para el usuario.
-func (c *Client) Status(_ context.Context, p *Plan) (tools.EffectState, error) {
-	if slices.Contains(safeMethods, p.Method) {
-		return tools.EffectNotApplied, nil
+// que no cambian nada sí (si guardan en save_as, solo si el archivo no
+// cambió); los demás quedan para el usuario.
+func (c *Client) Status(ctx context.Context, p *Plan) (tools.EffectState, error) {
+	if !slices.Contains(safeMethods, p.Method) {
+		return tools.EffectUnknown, nil
 	}
-	return tools.EffectUnknown, nil
+	if p.SaveAs != nil {
+		// Repetir solo si el archivo sigue como al proponer.
+		if c.cfg.Saver == nil {
+			return tools.EffectUnknown, nil
+		}
+		return c.cfg.Saver.SaveStatus(ctx, p.SaveAs)
+	}
+	return tools.EffectNotApplied, nil
 }
 
-func format(p *Plan, resp *http.Response, body []byte, total int64, complete bool, took time.Duration, saved string) tools.Output {
+// pageHeaders son las cabeceras que se muestran con una página como texto o
+// un cuerpo guardado: el resto (cookies, políticas, caché) solo gasta el
+// mensaje. "as": "raw" las muestra todas.
+var pageHeaders = []string{"Content-Type", "Content-Language", "Last-Modified", "Location"}
+
+func (r *response) format() tools.Output {
+	p, resp := r.plan, r.resp
 	var out strings.Builder
-	fmt.Fprintf(&out, "HTTP %s (%s %s, %d ms)\n", resp.Status, p.Method, resp.Request.URL, took.Milliseconds())
+	fmt.Fprintf(&out, "HTTP %s (%s %s, %d ms)\n", resp.Status, p.Method, resp.Request.URL, r.took.Milliseconds())
 	if final := resp.Request.URL.String(); final != p.URL {
 		fmt.Fprintf(&out, "(redirected from %s)\n", p.URL)
 	}
-	names := make([]string, 0, len(resp.Header))
-	for name := range resp.Header {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for i, name := range names {
-		if i == MaxShownHeaders {
-			fmt.Fprintf(&out, "[%d more headers]\n", len(names)-i)
-			break
+	if r.page != nil || p.As == AsFile {
+		for _, name := range pageHeaders {
+			if v := strings.Join(resp.Header.Values(name), ", "); v != "" {
+				fmt.Fprintf(&out, "%s: %s\n", strings.ToLower(name), clipRunes(v, MaxShownHeaderVal))
+			}
 		}
-		v := strings.Join(resp.Header.Values(name), ", ")
-		if len(v) > MaxShownHeaderVal {
-			v = clip(v, MaxShownHeaderVal) + "…"
+	} else {
+		names := make([]string, 0, len(resp.Header))
+		for name := range resp.Header {
+			names = append(names, name)
 		}
-		fmt.Fprintf(&out, "%s: %s\n", strings.ToLower(name), v)
+		slices.Sort(names)
+		for i, name := range names {
+			if i == MaxShownHeaders {
+				fmt.Fprintf(&out, "[%d more headers]\n", len(names)-i)
+				break
+			}
+			fmt.Fprintf(&out, "%s: %s\n", strings.ToLower(name), clipRunes(strings.Join(resp.Header.Values(name), ", "), MaxShownHeaderVal))
+		}
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		if loc := resp.Header.Get("Location"); loc != "" {
 			out.WriteString("[redirect to another site not followed: request the Location URL in a new call if you need it]\n")
 		}
 	}
+	if r.note != "" {
+		out.WriteString(r.note + "\n")
+	}
 	out.WriteByte('\n')
-	truncated := false
-	ctype := resp.Header.Get("Content-Type")
-	size := fmt.Sprintf("%d bytes", total)
-	if !complete {
+	size := fmt.Sprintf("%d bytes", r.total)
+	if !r.complete {
 		size = fmt.Sprintf("more than %d bytes", MaxCountedBody)
 	}
+	ctype := resp.Header.Get("Content-Type")
+	truncated := false
 	switch {
-	case total == 0:
+	case r.saved != "":
+		out.WriteString(r.saved + "\n")
+	case r.page != nil:
+		truncated = r.writePage(&out, size)
+	case r.total == 0:
 		out.WriteString("[empty body]\n")
-	case saved != "":
-		out.WriteString(saved + "\n")
-	case !isText(ctype, body):
+	case p.As == AsFile:
+		// Sin guardar (ya lo dice la nota).
+	case !isText(ctype, r.shown):
 		if ctype == "" {
 			ctype = "unknown type"
 		}
-		fmt.Fprintf(&out, "[binary body: %s, %s; not shown. To save it, use run_command with curl -o <file>]\n", size, ctype)
+		fmt.Fprintf(&out, `[binary body: %s, %s; not shown. To save it, use "save_as" or "as": "file"]`+"\n", size, ctype)
 	default:
-		text := strings.ToValidUTF8(string(body), "�")
-		if int64(len(body)) < total {
+		text := strings.ToValidUTF8(string(r.shown), "�")
+		if int64(len(r.shown)) < r.total {
 			text = clip(text, MaxShownBody-bodyCutNoticeBytes)
 			truncated = true
 		}
@@ -371,11 +558,61 @@ func format(p *Plan, resp *http.Response, body []byte, total int64, complete boo
 			out.WriteByte('\n')
 		}
 		if truncated {
-			fmt.Fprintf(&out, "[body truncated: showing the first %d of %s. Ask for less (a Range header or API paging), or save it with curl via run_command]\n", len(text), size)
+			fmt.Fprintf(&out, `[body truncated: showing the first %d of %s. Ask for less (a Range header or API paging), or save it with "save_as"]`+"\n", len(text), size)
 		}
 	}
 	// La respuesta de un sitio es contenido externo (ADR-0029).
 	return tools.Output{Text: out.String(), Truncated: truncated, External: p.URL}
+}
+
+// writePage escribe una página como texto legible. Devuelve si algo quedó
+// fuera.
+func (r *response) writePage(out *strings.Builder, size string) bool {
+	pg := r.page
+	scope := "the whole page without menus and footers"
+	if pg.Main {
+		scope = "its main content"
+	}
+	fmt.Fprintf(out, `[web page (%s of HTML) as readable text: %s, without scripts, styles or tags. "as": "raw" gives the HTML]`+"\n", size, scope)
+	if r.htmlCut {
+		fmt.Fprintf(out, "[only the first %d MB of HTML were read]\n", MaxHTMLBytes>>20)
+	}
+	if pg.Flat {
+		out.WriteString("[the page is nested too deeply to keep its layout: plain text only, without links]\n")
+	}
+	if pg.Charset != "" {
+		fmt.Fprintf(out, "[the page uses the %q character set, which is not supported: some letters may be wrong]\n", pg.Charset)
+	}
+	if pg.Title != "" {
+		fmt.Fprintf(out, "Title: %s\n", pg.Title)
+	}
+	if pg.Description != "" {
+		fmt.Fprintf(out, "Description: %s\n", pg.Description)
+	}
+	out.WriteByte('\n')
+	if pg.Text != "" {
+		out.WriteString(pg.Text + "\n")
+	}
+	if len(pg.Text) < littleText {
+		why := ""
+		if pg.Scripts > 0 {
+			why = " It probably builds its content with JavaScript, which is not run here."
+		}
+		fmt.Fprintf(out, "[the page has little or no text.%s Try another source (an API, a feed, another site) or your chat's own web search]\n", why)
+	}
+	if pg.Cut {
+		fmt.Fprintf(out, "[text cut at %d KB]\n", MaxPageText>>10)
+	}
+	if len(pg.Links) > 0 {
+		out.WriteString("\nLinks:\n")
+		for i, l := range pg.Links {
+			fmt.Fprintf(out, "[%d] %s\n", i+1, l)
+		}
+	}
+	if pg.MoreLinks > 0 {
+		fmt.Fprintf(out, "[%d more links not numbered]\n", pg.MoreLinks)
+	}
+	return r.htmlCut || pg.Cut
 }
 
 // isText decide si el cuerpo se puede mostrar como texto.

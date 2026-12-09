@@ -935,6 +935,12 @@ type Effect struct {
 	Body           string   `json:"body,omitempty"`
 	BodyTruncated  bool     `json:"body_truncated,omitempty"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	// SaveAs: el archivo de la carpeta donde se guarda la respuesta
+	// (TASK-059); SaveReplaces, si ya existe y se reemplaza. SaveTask: se
+	// guarda entre los archivos de la tarea.
+	SaveAs       string `json:"save_as,omitempty"`
+	SaveReplaces bool   `json:"save_replaces,omitempty"`
+	SaveTask     bool   `json:"save_task,omitempty"`
 
 	// MCP: el servidor (su nombre), la herramienta, su descripción y los
 	// argumentos (JSON con sangría, quizá recortado). ReadOnly y Destructive

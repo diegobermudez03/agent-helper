@@ -36,11 +36,13 @@ import (
 // que cambian, Decisions solo crece y el tope de cada una); solo chats
 // (TASK-068): 11837 (+2: chat_history en vez de project_history y la
 // memoria "del chat"); chats híbridos (TASK-071): 12150 (+313: las
-// reglas valen solo para los mensajes con marca; lo demás es contexto).
+// reglas valen solo para los mensajes con marca; lo demás es contexto);
+// web legible (TASK-059): 12317 (+167: "as" y "save_as" en http_request y
+// la frase de que no sirve para buscar en la web).
 // La petición del nombre del chat (@title, TASK-069) suma 224 bytes solo al
 // primer mensaje de un chat nuevo del panel: la prueba usa un chat ya
 // nombrado y no los cuenta.
-const firstMessageBytes = 12150
+const firstMessageBytes = 12317
 
 // fixedHostEnv es la descripción del equipo de la prueba: la de un Mac con
 // el kit instalado, sin depender del equipo que corre la prueba.

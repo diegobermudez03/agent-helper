@@ -1148,6 +1148,11 @@ func EffectView(a store.Action) *api.Effect {
 		}
 		e := &api.Effect{Kind: "http", Method: p.Method, URL: p.URL, TimeoutSeconds: p.TimeoutSeconds,
 			Body: clip(p.Body, maxViewBody, "\n[…]"), BodyTruncated: len(p.Body) > maxViewBody}
+		if p.SaveAs != nil {
+			e.SaveAs, e.SaveReplaces = p.SaveAs.Path, p.SaveAs.Exists
+		} else if p.As == httpreq.AsFile {
+			e.SaveTask = true
+		}
 		for _, h := range p.Headers {
 			e.Headers = append(e.Headers, api.Header{Name: h.Name, Value: h.Value})
 		}
@@ -1370,7 +1375,7 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 			err = cmds.Register(reg)
 		}
 		if err == nil {
-			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine, Files: fs}).Register(reg)
+			err = httpreq.New(httpreq.Config{UserAgent: "agent-helper/" + version.Engine, Files: fs, Saver: ws}).Register(reg)
 		}
 		if err == nil && m != nil {
 			err = m.Register(reg)

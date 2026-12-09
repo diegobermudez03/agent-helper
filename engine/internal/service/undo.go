@@ -98,7 +98,13 @@ func (s *Service) undoSteps(ctx context.Context, runID string) (steps []workspac
 			steps = append(steps, st)
 		case run.CommandTool:
 			commands++
-		case httpreq.Tool, mcp.CallTool:
+		case httpreq.Tool:
+			// Con save_as, el archivo guardado se deshace (TASK-059).
+			if e := EffectView(a); e != nil && e.SaveAs != "" {
+				steps = append(steps, workspace.UndoStep{ActionID: a.ID, Tool: a.Tool, Path: e.SaveAs})
+			}
+			external++
+		case mcp.CallTool:
 			external++
 		}
 	}

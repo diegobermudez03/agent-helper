@@ -282,6 +282,15 @@ export interface Effect {
     "timeout_seconds"?: number;
 
     /**
+     * SaveAs: el archivo de la carpeta donde se guarda la respuesta
+     * (TASK-059); SaveReplaces, si ya existe y se reemplaza. SaveTask: se
+     * guarda entre los archivos de la tarea.
+     */
+    "save_as"?: string;
+    "save_replaces"?: boolean;
+    "save_task"?: boolean;
+
+    /**
      * MCP: el servidor (su nombre), la herramienta, su descripción y los
      * argumentos (JSON con sangría, quizá recortado). ReadOnly y Destructive
      * son las pistas que declara el servidor (no garantías).
