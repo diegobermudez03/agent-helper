@@ -340,3 +340,23 @@ process.stdin.on('data', (d) => {
   writeFileSync(p, ['@echo off', `"${process.execPath}" "${js}" %*`, ''].join('\r\n'))
   return p
 }
+
+// killStaleTestEngines mata los motores que dejó viva una prueba anterior
+// (su carpeta lleva uno de estos prefijos y ya no existe). Una prueba que
+// se corta deja el motor corriendo y le quita tiempo de CPU a la siguiente,
+// que empieza a fallar por los plazos.
+export function killStaleTestEngines(prefixes = ['exte2e', 'nme2e', 'setupe2e']) {
+  const pats = prefixes.map((p) => join(isWindows ? tmpdir() : '/tmp', p))
+  if (!isWindows) {
+    for (const pat of pats) {
+      try { execFileSync('pkill', ['-TERM', '-f', `agentd serve --dir ${pat}`], { stdio: 'ignore' }) } catch {}
+    }
+    return
+  }
+  const where = pats.map((p) => `$_.CommandLine -like '*${p.replace(/'/g, "''")}*'`).join(' -or ')
+  const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'agentd.exe' -and (${where}) }` +
+    ` | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+  try {
+    execFileSync('powershell.exe', ['-NoLogo', '-NonInteractive', '-NoProfile', '-Command', ps], { stdio: 'ignore' })
+  } catch {}
+}

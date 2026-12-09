@@ -117,7 +117,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   buildFakeTool, chromeBin, cmds, hostManifest, installAsset, isWindows, registerHost, scriptsOverlay, sqlite,
-  stopEngine, testBase, unloadJob, writeExitingHost, writeOldHost,
+  killStaleTestEngines, stopEngine, testBase, unloadJob, writeExitingHost, writeOldHost,
   writeFakeOpener, writeFakePicker, writeZip, zipText,
 } from './e2e-platform.mjs'
 
@@ -128,6 +128,7 @@ const port = 18000 + Math.floor(Math.random() * 1000)
 const site = `http://127.0.0.1:${port}`
 const panelURL = (tabId) => `chrome-extension://${expectedId}/sidepanel/panel.html` + (tabId ? `?tab=${tabId}` : '')
 
+killStaleTestEngines()
 const base = testBase('exte2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')

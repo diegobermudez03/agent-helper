@@ -17,12 +17,13 @@ import { spawn, execFileSync } from 'node:child_process'
 import { rmSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromeBin, registerHost, stopEngine, testBase, unloadJob } from './e2e-platform.mjs'
+import { chromeBin, killStaleTestEngines, registerHost, stopEngine, testBase, unloadJob } from './e2e-platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const extDir = join(root, 'extension/host-test')
 const expectedId = 'pjblliehkdopjgodmphmpkmchkofknmd'
 
+killStaleTestEngines()
 const base = testBase('nme2e')
 const profile = join(base, 'profile')
 const engineDir = join(base, 'engine')
