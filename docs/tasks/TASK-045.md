@@ -29,7 +29,7 @@ Que la batería de la extensión (`scripts/extension-e2e.mjs` y las demás) corr
 En Windows 11, con Chrome de marca y Node 22:
 
 - `node scripts/host-e2e.mjs` y `node scripts/testsite-e2e.mjs` en verde.
-- `node scripts/extension-e2e.mjs` completo en verde (1307 comprobaciones). El escenario del banco (`E2E_ONLY=bench`) se salta en Windows: sus guiones imitan a la IA usando herramientas de Unix (`unzip`, `perl`, `zip`, `rm -rf`) y miden el protocolo, no el sistema; su verificador sí se comprueba con `node scripts/bench.mjs --self-test`.
+- `node scripts/extension-e2e.mjs` completo en verde (salida 0, `extension e2e: passed`). El escenario del banco (`E2E_ONLY=bench`) se salta en Windows: sus guiones imitan a la IA usando herramientas de Unix (`unzip`, `perl`, `zip`, `rm -rf`) y miden el protocolo, no el sistema; su verificador sí se comprueba con `node scripts/bench.mjs --self-test`.
 - `node scripts/i18n-check.mjs`, `node scripts/css-check.mjs`, `node scripts/install-check.mjs`, `node scripts/third-party-notices.mjs --check` y `node scripts/bench.mjs --self-test` en verde.
 - Integración continua en verde en los cuatro trabajos (macOS, Windows, compilación cruzada y extensión) con los cambios de esta sesión: el refactor de las pruebas no rompió macOS.
 
