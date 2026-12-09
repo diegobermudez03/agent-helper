@@ -75,7 +75,7 @@ const PANEL_ONLY = new Set(['license.status', 'chats.folder_kind', 'host.open_pa
 const IDEMPOTENT = new Set(['chats.folder_kind', 'providers.list', 'chats.list', 'chats.get', 'chats.summary', 'chats.history', 'settings.get', 'runs.list', 'runs.get', 'runs.undo_preview', 'runs.files', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])
 
 let port = null
-importScripts('i18n.js')
+importScripts('i18n.js', 'install.js')
 
 let ready = null // Promise del hello del puerto actual
 let nextId = 0
@@ -112,6 +112,7 @@ function post(method, params) {
 function connect() {
   port = chrome.runtime.connectNative(HOST)
   const p = port
+  let helloAnswered = false
   p.onMessage.addListener((msg) => {
     const waiter = pending.get(msg.id)
     if (!waiter) return
@@ -126,13 +127,25 @@ function connect() {
       port = null
       ready = null
     }
+    // Un puerto que se cierra antes del saludo es un host que no está, no es
+    // para esta extensión o no arranca (asistente de instalación, TASK-081).
+    const reason = helloAnswered ? undefined : self.AHInstall.reasonFromChrome(why)
     for (const [id, w] of pending) {
       clearTimeout(w.timer)
-      w.reject(rpcError('engine_unavailable', why))
+      w.reject(rpcError('engine_unavailable', why, reason))
       pending.delete(id)
     }
   })
-  ready = post('hello', { protocol: PROTOCOL, client: 'agent-helper/' + chrome.runtime.getManifest().version })
+  ready = post('hello', { protocol: PROTOCOL, client: 'agent-helper/' + chrome.runtime.getManifest().version }).then(
+    (r) => {
+      helloAnswered = true
+      return r
+    },
+    (err) => {
+      // El host respondió pero no pudo lanzar el motor.
+      if (err.code === 'engine_unavailable' && !err.reason) err.reason = 'engine_down'
+      throw err
+    })
   ready.catch(() => {
     if (port === p) {
       p.disconnect()

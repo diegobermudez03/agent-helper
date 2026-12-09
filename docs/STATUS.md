@@ -135,7 +135,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-P) | Pendiente, al final: espera a Polar | 077, 062, 072 |
 | TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047) | Pendiente (se puede adelantar) | — |
 | TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
-| TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Pendiente | 072, 062 |
+| TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Hecha en macOS (Windows en 045) | 072, 062 |
 | TASK-082 | Documentación pública y documentos legales (F4-P) | Pendiente, al final: espera a Polar | 074 (046, 079) |
 | TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Pendiente (D12) | — |
 | TASK-084 | Ficha de la Chrome Web Store (F4-P) | Pendiente, al final: espera a Polar (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
@@ -145,7 +145,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. TASK-074 quedó hecha el 2026-12-09 (ver abajo).
+Ninguna en curso. TASK-081 quedó hecha el 2026-12-09 (ver abajo); sigue F4-D: TASK-079 (viabilidad de macOS) y TASK-083 (licencia, D12) se pueden adelantar; TASK-080 espera a 046 y 079.
+
+TASK-081 quedó hecha en macOS (extensión 0.42.0; solo extensión, sin cambio de motor, esquema ni `ipc.ProtocolVersion`): si no hay conexión con el motor, el panel lo cubre con un asistente que distingue host no registrado, host de otra extensión, host que no arranca, motor que no responde, versión incompatible o menor que la mínima y sistema o arquitectura sin instalador; da el enlace directo de GitHub Releases de la plataforma (`getPlatformInfo`), explica el aviso de Gatekeeper o SmartScreen sin pedir desactivar nada y comprueba solo cada 4 s. Con el motor más viejo que el recomendado, una línea con el enlace. Ayuda → "Reportar un problema". Las versiones y los nombres de artefactos viven en `extension/agent-helper/install.js` (TASK-080 los fija). Pendiente: mensajes de Chrome en Windows (TASK-045). **Ya puedes actualizar**: recargar la extensión 0.42.0 (no cambia el motor).
 
 TASK-074 quedó hecha (solo documentación; sin código): [docs/research/polar.md](research/polar.md) responde las once preguntas con fuentes y fecha. **Veredicto: viable con condiciones.** Precio mínimo de 3,99 USD y claves sin vencimiento ni límite de activaciones encajan; la API de validación es pública y sin token. Cambia ADR-0046: el beneficio no se activa (Polar da 403 sin límite de activaciones), solo se valida con la organización y el beneficio. Comisión Starter 5 % + 0,50 USD (de 3,99 llegan ~3,29). Riesgo abierto: la política de uso de Polar podría leerse contra un producto que opera sitios de IA de terceros. **Siguiente para Juan Diego**: enviar a soporte de Polar las preguntas del informe (sin datos personales) y, con la respuesta, TASK-075 (cuenta y sandbox).
 

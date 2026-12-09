@@ -2575,5 +2575,110 @@
   },
   "wait_ui_unrecognized": {
     "message": "Esta página do site não é reconhecida, então o Agent Helper não vai escrever nada nela."
+  },
+  "install_not_installed": {
+    "message": "O Agent Helper ainda não está instalado neste computador"
+  },
+  "install_not_installed_body": {
+    "message": "Baixe o instalador, execute-o e volte ao Chrome. Esta tela percebe sozinha."
+  },
+  "install_forbidden": {
+    "message": "A instalação foi preparada para outra cópia do Agent Helper"
+  },
+  "install_forbidden_body": {
+    "message": "Execute o instalador novamente para que ele aceite esta cópia do complemento do Chrome."
+  },
+  "install_host_exited": {
+    "message": "O Chrome não conseguiu iniciar o programa do Agent Helper"
+  },
+  "install_host_exited_body": {
+    "message": "O sistema pode tê-lo bloqueado ou a instalação está danificada. Execute o instalador novamente."
+  },
+  "install_engine_down": {
+    "message": "O Agent Helper está instalado, mas não responde"
+  },
+  "install_engine_down_body": {
+    "message": "Tente novamente em instantes. Se continuar, execute o instalador novamente para reparar."
+  },
+  "install_incompatible": {
+    "message": "Esta versão do Agent Helper não corresponde ao programa instalado"
+  },
+  "install_incompatible_body": {
+    "message": "Baixe o instalador mais recente e execute-o. Seus chats e ajustes são mantidos."
+  },
+  "install_update_required": {
+    "message": "O programa instalado é muito antigo e precisa ser atualizado"
+  },
+  "install_update_required_body": {
+    "message": "Baixe o instalador mais recente e execute-o. Seus chats, ajustes e licença são mantidos."
+  },
+  "install_unsupported_os": {
+    "message": "O Agent Helper ainda não está disponível para este sistema"
+  },
+  "install_unsupported_os_body": {
+    "message": "Funciona no Windows e no macOS. Seu sistema é {system}."
+  },
+  "install_unsupported_arch": {
+    "message": "O Agent Helper ainda não está disponível para este processador"
+  },
+  "install_unsupported_arch_body": {
+    "message": "Seu sistema é {system} com um processador {arch}, que ainda não tem instalador."
+  },
+  "install_download": {
+    "message": "Baixar para {system}"
+  },
+  "install_steps_windows": {
+    "message": "Abra o arquivo baixado. Se o Windows mostrar “O Windows protegeu seu PC”, escolha “Mais informações” e depois “Executar assim mesmo”. Siga os passos e volte ao Chrome."
+  },
+  "install_steps_windows_detail": {
+    "message": "O instalador não tem a assinatura de um certificado pago, por isso o Windows pede sua confirmação. Nunca é preciso desativar nenhuma proteção."
+  },
+  "install_steps_mac": {
+    "message": "Abra o arquivo baixado. Se o macOS disser que não abre, vá em Ajustes do Sistema → Privacidade e Segurança e escolha “Abrir Mesmo Assim”. Depois volte ao Chrome."
+  },
+  "install_steps_mac_detail": {
+    "message": "A Apple não notarizou o instalador, por isso o macOS pede sua confirmação uma vez. Nunca é preciso desativar o Gatekeeper nem outra proteção."
+  },
+  "install_check_again": {
+    "message": "Verificar novamente"
+  },
+  "install_checking": {
+    "message": "Verificando…"
+  },
+  "install_auto": {
+    "message": "Também verifica sozinha a cada poucos segundos."
+  },
+  "install_error": {
+    "message": "O Chrome disse: {error}"
+  },
+  "install_report": {
+    "message": "Relatar um problema"
+  },
+  "install_update_line": {
+    "message": "Há uma versão nova do Agent Helper para instalar ({want})."
+  },
+  "install_update_link": {
+    "message": "Baixe"
+  },
+  "help_report": {
+    "message": "Relatar um problema"
+  },
+  "help_report_note": {
+    "message": "Abre o GitHub. Se quiser, cole o relatório de suporte."
+  },
+  "system_windows": {
+    "message": "Windows"
+  },
+  "system_mac": {
+    "message": "macOS"
+  },
+  "system_linux": {
+    "message": "Linux"
+  },
+  "system_cros": {
+    "message": "ChromeOS"
+  },
+  "system_unknown": {
+    "message": "um sistema desconhecido"
   }
 }

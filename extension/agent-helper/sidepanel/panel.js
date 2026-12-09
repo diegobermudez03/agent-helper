@@ -2159,6 +2159,7 @@ function renderHelpStatic() {
   }), t('diag_note')))
   $('#firstrun-box').replaceChildren(h('div', { class: 'row' }, btn('fr-reopen', t('fr_reopen'), openFirstRun, 'link')))
   $('#support-box').replaceChildren(
+    h('p', { class: 'small' }, h('a', { name: 'help-report', href: AHInstall.ISSUES, target: '_blank', rel: 'noopener noreferrer' }, t('help_report')), ' · ', t('help_report_note')),
     copyBlock('support-report', t('support_copy'), supportReport,
       t('support_note')),
     copyBlock('metrics', t('metrics_copy'), metricsReport,
@@ -2172,15 +2173,7 @@ let hostInfo = null
 let hostInfoError = null
 
 // Compara versiones x.y.z (lo que siga a un guion o un + no cuenta).
-function cmpVersion(a, b) {
-  const parts = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => Number(n) || 0)
-  const [x, y] = [parts(a), parts(b)]
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0)
-    if (d) return Math.sign(d)
-  }
-  return 0
-}
+const cmpVersion = AHInstall.cmpVersion
 
 // Aviso de versiones: [clave para pruebas, texto]. La instalación (kit o
 // register-host.sh) dice qué extensión trae; si la cargada en Chrome es otra,
@@ -2200,7 +2193,14 @@ function versionWarning() {
 function renderVersions() {
   const [key, text] = versionWarning()
   body.dataset.versionWarning = key
-  setStatusItem('version', text ? { tone: 'bad', short: text, detail: [h('p', {}, text)] } : null)
+  const art = AHInstall.artifactFor(installPlatform)
+  if (!text && installState === 'update_recommended' && art) {
+    // Motor más viejo que el recomendado: una línea con el enlace (TASK-081).
+    const line = t('install_update_line', { want: AHInstall.RECOMMENDED_ENGINE })
+    body.dataset.versionWarning = 'update-recommended'
+    setStatusItem('version', { tone: 'warn', short: line, detail: [h('p', {}, line + ' ',
+      h('a', { name: 'update-link', href: art.url, target: '_blank', rel: 'noopener noreferrer' }, t('install_update_link')))] })
+  } else setStatusItem('version', text ? { tone: 'bad', short: text, detail: [h('p', {}, text)] } : null)
   const i = hostInfo
   const parts = [t('ver_extension', { v: EXT_VERSION })]
   if (i) {
@@ -2216,10 +2216,89 @@ async function refreshInfo() {
     hostInfo = await rpc('host.info')
     hostInfoError = null
   } catch (err) {
-    hostInfoError = { code: err.code, message: err.message }
+    hostInfoError = { code: err.code, reason: err.reason, message: err.message }
   }
+  installPlatform ??= await chrome.runtime.getPlatformInfo().catch(() => null)
+  installState = AHInstall.classify({ error: hostInfoError, info: hostInfo, platform: installPlatform })
   renderVersions()
+  renderInstall()
 }
+
+// ---- Asistente de instalación (TASK-081, ADR-0047) ---------------------------
+// Si no hay conexión con el motor, o es muy viejo, el asistente ocupa el panel
+// con lo que falta, el enlace de descarga de esta plataforma y "Comprobar de
+// nuevo"; mientras está abierto, comprueba solo cada pocos segundos. Nunca
+// descarga ni ejecuta nada: la persona lo hace.
+
+const INSTALL_POLL_MS = 4000
+let installState = ''
+let installPlatform = null
+let installChecking = false
+let installTimer = null
+let lastInstallKey = ''
+
+const SYSTEM_NAME = () => ({ windows: t('system_windows'), mac: t('system_mac'), win: t('system_windows'), linux: t('system_linux'), cros: t('system_cros') })
+// Textos por caso, con las claves escritas literales (i18n-check.mjs no ve las armadas).
+const INSTALL_TEXT = (p) => ({
+  not_installed: [t('install_not_installed'), t('install_not_installed_body')],
+  forbidden: [t('install_forbidden'), t('install_forbidden_body')],
+  host_exited: [t('install_host_exited'), t('install_host_exited_body')],
+  engine_down: [t('install_engine_down'), t('install_engine_down_body')],
+  incompatible: [t('install_incompatible'), t('install_incompatible_body')],
+  update_required: [t('install_update_required'), t('install_update_required_body')],
+  unsupported_os: [t('install_unsupported_os'), t('install_unsupported_os_body', p)],
+  unsupported_arch: [t('install_unsupported_arch'), t('install_unsupported_arch_body', p)],
+})
+const INSTALL_STEPS = () => ({
+  windows: [t('install_steps_windows'), t('install_steps_windows_detail')],
+  mac: [t('install_steps_mac'), t('install_steps_mac_detail')],
+})
+
+function renderInstall() {
+  const el = $('#view-install')
+  if (!AHInstall.BLOCKING.has(installState)) {
+    delete body.dataset.install
+    delete body.dataset.installState
+    el.classList.add('hidden')
+    el.replaceChildren()
+    lastInstallKey = ''
+    clearInterval(installTimer)
+    installTimer = null
+    return
+  }
+  body.dataset.install = 'yes'
+  body.dataset.installState = installState
+  el.classList.remove('hidden')
+  installTimer ??= setInterval(refreshInfo, INSTALL_POLL_MS)
+  const key = JSON.stringify([installState, installChecking, hostInfoError?.message, AHI18n.lang])
+  if (key === lastInstallKey) return
+  lastInstallKey = key
+  const art = AHInstall.artifactFor(installPlatform)
+  const unsupported = installState.startsWith('unsupported')
+  const system = SYSTEM_NAME()[installPlatform?.os] ?? t('system_unknown')
+  const arch = installPlatform?.arch ?? '?'
+  const [title, text] = INSTALL_TEXT({ system, arch })[installState]
+  const steps = art && INSTALL_STEPS()[art.system]
+  el.replaceChildren(...kids(
+    h('h1', { name: 'install-title' }, title),
+    h('p', { name: 'install-body' }, text),
+    !unsupported && art && h('div', { class: 'row' },
+      h('a', { class: 'as-button', name: 'install-download', href: art.url, target: '_blank', rel: 'noopener noreferrer' }, t('install_download', { system: SYSTEM_NAME()[art.system] }))),
+    !unsupported && steps && h('p', { class: 'small', name: 'install-steps' }, steps[0]),
+    !unsupported && steps && moreDetail(steps[1]),
+    !unsupported && h('div', { class: 'row' },
+      Object.assign(btn('install-check', installChecking ? t('install_checking') : t('install_check_again'), async () => {
+        installChecking = true
+        renderInstall()
+        await refreshInfo()
+        installChecking = false
+        renderInstall()
+      }), { disabled: installChecking })),
+    !unsupported && h('p', { class: 'muted small' }, t('install_auto')),
+    hostInfoError?.message && installState !== 'incompatible' && h('p', { class: 'muted small', name: 'install-error' }, t('install_error', { error: hostInfoError.message })),
+    h('div', { class: 'row' }, h('a', { name: 'install-report', href: AHInstall.ISSUES, target: '_blank', rel: 'noopener noreferrer' }, t('install_report')))))
+}
+
 setInterval(refreshInfo, 5 * 60_000)
 
 
@@ -3308,6 +3387,8 @@ AHI18n.onChange(() => {
   memoryShown = null
   mcpCatalog.open = false
   renderVersions()
+  lastInstallKey = ''
+  renderInstall()
   renderViewBox()
   renderPyenv()
   renderNodeenv()

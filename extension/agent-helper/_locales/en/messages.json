@@ -2575,5 +2575,110 @@
   },
   "wait_ui_unrecognized": {
     "message": "This site page is not recognized, so Agent Helper will not write anything on it."
+  },
+  "install_not_installed": {
+    "message": "Agent Helper is not installed on this computer yet"
+  },
+  "install_not_installed_body": {
+    "message": "Download the installer, run it and come back to Chrome. This page notices on its own."
+  },
+  "install_forbidden": {
+    "message": "The installation is set up for another copy of Agent Helper"
+  },
+  "install_forbidden_body": {
+    "message": "Run the installer again so it accepts this copy of Chrome’s add-on."
+  },
+  "install_host_exited": {
+    "message": "Chrome could not start the Agent Helper program"
+  },
+  "install_host_exited_body": {
+    "message": "Your system may have blocked it, or the installation is damaged. Run the installer again."
+  },
+  "install_engine_down": {
+    "message": "Agent Helper is installed but not responding"
+  },
+  "install_engine_down_body": {
+    "message": "Try again in a moment. If it persists, run the installer again to repair it."
+  },
+  "install_incompatible": {
+    "message": "This version of Agent Helper does not match the installed program"
+  },
+  "install_incompatible_body": {
+    "message": "Download the latest installer and run it. Your chats and settings are kept."
+  },
+  "install_update_required": {
+    "message": "The installed program is too old and needs an update"
+  },
+  "install_update_required_body": {
+    "message": "Download the latest installer and run it. Your chats, settings and license are kept."
+  },
+  "install_unsupported_os": {
+    "message": "Agent Helper is not available for this system yet"
+  },
+  "install_unsupported_os_body": {
+    "message": "It works on Windows and macOS. Your system is {system}."
+  },
+  "install_unsupported_arch": {
+    "message": "Agent Helper is not available for this processor yet"
+  },
+  "install_unsupported_arch_body": {
+    "message": "Your system is {system} on a {arch} processor, which has no installer yet."
+  },
+  "install_download": {
+    "message": "Download for {system}"
+  },
+  "install_steps_windows": {
+    "message": "Open the downloaded file. If Windows shows “Windows protected your PC”, choose “More info”, then “Run anyway”. Follow the steps and come back to Chrome."
+  },
+  "install_steps_windows_detail": {
+    "message": "The installer is not signed with a paid certificate, so Windows asks for your confirmation. You never need to turn off any protection."
+  },
+  "install_steps_mac": {
+    "message": "Open the downloaded file. If macOS says it cannot be opened, go to System Settings → Privacy & Security and choose “Open Anyway”. Then come back to Chrome."
+  },
+  "install_steps_mac_detail": {
+    "message": "The installer is not notarized by Apple, so macOS asks for your confirmation once. You never need to turn off Gatekeeper or any other protection."
+  },
+  "install_check_again": {
+    "message": "Check again"
+  },
+  "install_checking": {
+    "message": "Checking…"
+  },
+  "install_auto": {
+    "message": "It also checks on its own every few seconds."
+  },
+  "install_error": {
+    "message": "Chrome said: {error}"
+  },
+  "install_report": {
+    "message": "Report a problem"
+  },
+  "install_update_line": {
+    "message": "There is a newer version of Agent Helper to install ({want})."
+  },
+  "install_update_link": {
+    "message": "Download it"
+  },
+  "help_report": {
+    "message": "Report a problem"
+  },
+  "help_report_note": {
+    "message": "Opens GitHub. You can paste the support report if you want."
+  },
+  "system_windows": {
+    "message": "Windows"
+  },
+  "system_mac": {
+    "message": "macOS"
+  },
+  "system_linux": {
+    "message": "Linux"
+  },
+  "system_cros": {
+    "message": "ChromeOS"
+  },
+  "system_unknown": {
+    "message": "an unknown system"
   }
 }

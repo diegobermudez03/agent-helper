@@ -141,7 +141,14 @@ footer#composer{flex:none;border-top:1px solid var(--line);padding:var(--space-2
 .examples button{text-align:left;padding:var(--space-2) var(--space-3);border-color:var(--line);border-radius:var(--radius-card)}
 
 /* Primer uso guiado (TASK-061): ocupa el panel entero hasta terminarlo o saltarlo. */
-body[data-firstrun=yes]>:not(#view-firstrun):not(script){display:none!important}
+body[data-firstrun=yes]:not([data-install=yes])>:not(#view-firstrun):not(script){display:none!important}
+/* Asistente de instalación (TASK-081): tapa todo hasta que haya motor. */
+body[data-install=yes]>:not(#view-install):not(script){display:none!important}
+#view-install{display:grid;gap:var(--space-3);align-content:start;padding:var(--space-6) var(--space-4)}
+#view-install h1{margin:0;font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:var(--weight-strong)}
+#view-install .row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+a.as-button{display:inline-flex;align-items:center;min-height:var(--target);padding:var(--space-1) var(--space-3);border-radius:var(--radius-control);background:var(--accent);color:var(--on-accent);font-weight:var(--weight-strong);text-decoration:none}
+a.as-button:hover{background:var(--accent-hover)}
 #view-firstrun{display:grid;gap:var(--space-3);align-content:start;padding:var(--space-6) var(--space-4)}
 #view-firstrun h1{margin:0;font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:var(--weight-strong)}
 #view-firstrun .fr-body{display:grid;gap:var(--space-2)}

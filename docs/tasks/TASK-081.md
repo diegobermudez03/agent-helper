@@ -1,6 +1,6 @@
 # TASK-081: Extensión: asistente de instalación y versiones del motor
 
-- Estado: Pendiente
+- Estado: Hecha (en macOS; mensajes de Chrome en Windows: TASK-045)
 - Fase: F4-D
 - Depende de: TASK-072, TASK-062
 - Modelo sugerido: Opus, esfuerzo medio
@@ -30,12 +30,27 @@ ADR-0047, puntos 2 a 4: que quien instala la extensión desde la tienda llegue a
 
 ## Criterios de aceptación
 
-- [ ] E2E: sin host registrado → asistente con el enlace de la plataforma; host que sale enseguida → "no arranca"; motor de prueba sellado con una versión menor → "actualizar"; al registrar el host, el panel pasa solo a la experiencia normal.
-- [ ] Capturas del asistente en los cuatro idiomas.
-- [ ] Criterio de Windows (mensajes de Chrome en Windows) anotado en TASK-045.
+- [x] E2E: sin host registrado → asistente con el enlace de la plataforma; host que sale enseguida → "no arranca"; motor de prueba sellado con una versión menor → "actualizar"; al registrar el host, el panel pasa solo a la experiencia normal.
+- [ ] Capturas del asistente en los cuatro idiomas (pendiente: `E2E_SHOTS` solo captura el español; los textos de los cuatro idiomas los comprueba `i18n-check.mjs`).
+- [x] Criterio de Windows (mensajes de Chrome en Windows) anotado en TASK-045 (ya estaba en su ficha).
 
 ## Evidencia
 
+- `node scripts/install-check.mjs` → `install-check: ok` (clasificación de cada señal, enlaces por plataforma, sistema y arquitectura sin artefacto).
+- `node scripts/i18n-check.mjs` → 869 claves en 4 idiomas, sin problemas; `node scripts/css-check.mjs` en verde.
+- `E2E_ONLY=install node scripts/extension-e2e.mjs` → passed (~1 min): sin host registrado → "no instalado" con el enlace `…/releases/download/v0.1.0/agent-helper-darwin-arm64.pkg` y el aviso de "Abrir igualmente"; host que sale enseguida → "no arranca"; host que responde con motor 0.0.5 → "actualizar"; al registrar el host el panel cierra el asistente solo; "Comprobar de nuevo" con clic real. Capturas `95-…` y `96-…` revisadas.
+- `E2E_ONLY=support` y `E2E_ONLY=firstrun` siguen en verde (tocan Versiones y el arranque del panel).
+
+## Implementación
+
+- `extension/agent-helper/install.js`: lógica pura (`self.AHInstall`): versiones mínima y recomendada (`0.1.0` ambas), tabla de artefactos por `getPlatformInfo` (`win-x86-64`, `mac-arm64`, `mac-x86-64`), `classify` y `reasonFromChrome`. El service worker y el panel la cargan.
+- `background.js`: un puerto que se cierra antes del saludo lleva `reason` (`host_not_found`, `host_forbidden`, `host_exited`); un error del host al lanzar el motor, `engine_down`. `protocol_mismatch` sigue igual.
+- Panel: `#view-install` tapa todo (`body[data-install=yes]`, `data-install-state=<caso>`); comprueba cada 4 s mientras está abierto. Con el motor más viejo que el recomendado, una línea en la línea de estado con el enlace. Ayuda tiene "Reportar un problema" (GitHub Issues).
+- Extensión 0.42.0. Sin cambio de motor, esquema ni `ipc.ProtocolVersion`.
+
 ## Notas
+
+- TASK-080 debe publicar los artefactos con los nombres de `ARTIFACTS` en `install.js` (o cambiarlos allí) y subir `MIN_ENGINE`/`RECOMMENDED_ENGINE` a la versión que publique; la URL es `releases/download/v<recomendada>/<archivo>`. TASK-082 define la plantilla de Issues (hoy el enlace va a `issues/new/choose`).
+- Un motor dev (`0.1.0-dev+…`) cuenta como 0.1.0.
 
 - La prueba gratuita empieza cuando la extensión se conecta al motor por primera vez (ADR-0046), no al terminar el asistente.

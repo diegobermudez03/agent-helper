@@ -25,6 +25,7 @@
 //   E2E_ONLY=deliverables node scripts/extension-e2e.mjs  # pasos en palabras, frase en las aprobaciones y "Archivos de esta tarea" con Abrir (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
+//   E2E_ONLY=install node scripts/extension-e2e.mjs       # asistente de instalación: sin host, host que sale enseguida, motor viejo y registro del host (~1 min)
 //   E2E_ONLY=license node scripts/extension-e2e.mjs       # prueba gratuita vencida: el panel lo dice y no se envía nada al chat (~30 s)
 //   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
@@ -1358,6 +1359,83 @@ try {
   // aplicada (AGENTD_LICENSE=enforce, solo en esta prueba). La prueba empieza
   // con el primer saludo de la extensión; el reloj no se puede falsear desde
   // fuera, así que se vence escribiendo su inicio en la base del motor.
+  // Asistente de instalación (TASK-081, ADR-0047): sin host registrado, con un
+  // host que sale enseguida, con un motor más viejo que el mínimo y, al
+  // registrar el host de verdad, el panel vuelve solo a la experiencia normal.
+  if (!only || only === 'install') {
+    const nm = join(profile, 'NativeMessagingHosts', 'io.github.diegobermudez03.agent_helper.json')
+    const real = readFileSync(nm, 'utf8')
+    const withPath = (path) => JSON.stringify({ ...JSON.parse(real), path })
+    // El puerto del service worker sigue abierto con el host real: se suelta
+    // para que la siguiente llamada vuelva a buscar el host.
+    const dropPort = () => swEval(`(() => { port?.disconnect(); port = null; ready = null })()`)
+    const state = (s) => `${ds('installState')} === ${J(s)}`
+    const exits = join(base, 'host-exits.sh')
+    writeFileSync(exits, '#!/bin/sh\nexit 0\n')
+    chmodSync(exits, 0o755)
+    // Un motor "viejo": responde a todo con la versión 0.0.5 (la mínima es otra).
+    const oldHost = join(base, 'host-old.mjs')
+    writeFileSync(oldHost, `#!${process.execPath}
+let buf = Buffer.alloc(0)
+process.stdin.on('data', (d) => {
+  buf = Buffer.concat([buf, d])
+  while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+    const n = buf.readUInt32LE(0)
+    const req = JSON.parse(buf.subarray(4, 4 + n))
+    buf = buf.subarray(4 + n)
+    const out = Buffer.from(JSON.stringify({ id: req.id, result: { engine: '0.0.5', protocol: 4, host: '0.0.5' } }))
+    const head = Buffer.alloc(4); head.writeUInt32LE(out.length)
+    process.stdout.write(Buffer.concat([head, out]))
+  }
+})
+`)
+    chmodSync(oldHost, 0o755)
+    let q
+    try {
+      // 1. Sin host registrado.
+      rmSync(nm)
+      await dropPort()
+      q = await open(panelURL(), { width: 400, newWindow: true })
+      check(await q.until(state('not_installed')), 'instalación: sin host registrado, el asistente dice que Agent Helper no está instalado')
+      const href = await q.ev(`${Q('[name=install-download]')}?.href ?? ''`)
+      check(/\/releases\/download\/v[\d.]+\/agent-helper-darwin-(arm64|amd64)\.pkg$/.test(href) && href.startsWith('https://github.com/'), `instalación: el enlace es el de esta plataforma en GitHub Releases (${href})`)
+      check((await q.ev(`${Q('[name=install-title]')}.textContent`)) === 'Agent Helper aún no está instalado en este equipo', 'instalación: título del caso')
+      check((await q.ev(`${Q('[name=install-steps]')}.textContent`)).includes('Abrir igualmente') && !(await q.ev(`document.body.innerText`)).match(/desactiva/i), 'instalación: explica el aviso de macOS sin pedir desactivar nada')
+      check(await q.ev(`${Q('#view-chat')}.offsetParent === null && !${Q('#view-install')}.classList.contains('hidden')`), 'instalación: el asistente tapa el resto del panel')
+      check((await q.ev(`${Q('[name=install-report]')}.href`)).startsWith('https://github.com/diegobermudez03/agent-helper/issues'), 'instalación: "Reportar un problema" abre GitHub Issues')
+      await q.shot('95-instalacion-no-instalado')
+
+      // 2. El host está pero sale enseguida: el asistente se actualiza solo.
+      writeFileSync(nm, withPath(exits))
+      check(await q.until(state('host_exited'), 20000), 'instalación: un host que sale enseguida da "no arranca" (el panel comprobó solo)')
+      await q.shot('96-instalacion-no-arranca')
+
+      // 3. Motor más viejo que el mínimo: pide actualizar.
+      writeFileSync(nm, withPath(oldHost))
+      check(await q.until(state('update_required'), 20000), 'instalación: un motor con versión menor a la mínima pide actualizar')
+      check((await q.ev(`${Q('[name=install-title]')}.textContent`)).includes('muy viejo'), 'instalación: el título dice que hay que actualizar')
+
+      // 4. Registrar el host de verdad: el panel pasa solo a lo normal.
+      // (Instalar cierra el host viejo: el puerto del service worker se cae.)
+      writeFileSync(nm, real)
+      await dropPort()
+      check(await q.until(`!${ds('install')} && ${Q('#view-install')}.classList.contains('hidden')`, 20000), 'instalación: al registrar el host, el panel deja el asistente sin pulsar nada')
+      check(await q.until(`/motor 0\\.1\\.0/.test(${Q('#versions')}.textContent)`), `instalación: Versiones vuelve a mostrar el motor (${await q.ev(`${Q('#versions')}.textContent`)})`)
+      // "Comprobar de nuevo" con un clic real.
+      rmSync(nm)
+      await dropPort()
+      await q.goto(panelURL())
+      check(await q.until(state('not_installed')), 'instalación: de nuevo sin host')
+      writeFileSync(nm, real)
+      await q.click(Q('[name=install-check]'))
+      check(await q.until(`!${ds('install')}`, 20000), '"Comprobar de nuevo" encuentra el host y cierra el asistente')
+    } finally {
+      writeFileSync(nm, real)
+      await dropPort()
+      await q?.close()
+    }
+  }
+
   if (only === 'license') {
     const db = join(engineDir, 'agentd.db')
     const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, q], { encoding: 'utf8' }).trim()

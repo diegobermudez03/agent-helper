@@ -2575,5 +2575,110 @@
   },
   "wait_ui_unrecognized": {
     "message": "Cette page du site n’est pas reconnue ; Agent Helper n’y écrira donc rien."
+  },
+  "install_not_installed": {
+    "message": "Agent Helper n’est pas encore installé sur cet ordinateur"
+  },
+  "install_not_installed_body": {
+    "message": "Téléchargez l’installateur, lancez-le et revenez dans Chrome. Cet écran s’en aperçoit tout seul."
+  },
+  "install_forbidden": {
+    "message": "L’installation est prévue pour une autre copie d’Agent Helper"
+  },
+  "install_forbidden_body": {
+    "message": "Relancez l’installateur pour qu’il accepte cette copie du module de Chrome."
+  },
+  "install_host_exited": {
+    "message": "Chrome n’a pas pu démarrer le programme d’Agent Helper"
+  },
+  "install_host_exited_body": {
+    "message": "Le système l’a peut-être bloqué ou l’installation est abîmée. Relancez l’installateur."
+  },
+  "install_engine_down": {
+    "message": "Agent Helper est installé mais ne répond pas"
+  },
+  "install_engine_down_body": {
+    "message": "Réessayez dans un instant. Si cela persiste, relancez l’installateur pour le réparer."
+  },
+  "install_incompatible": {
+    "message": "Cette version d’Agent Helper ne correspond pas au programme installé"
+  },
+  "install_incompatible_body": {
+    "message": "Téléchargez le dernier installateur et lancez-le. Vos chats et réglages sont conservés."
+  },
+  "install_update_required": {
+    "message": "Le programme installé est trop ancien et doit être mis à jour"
+  },
+  "install_update_required_body": {
+    "message": "Téléchargez le dernier installateur et lancez-le. Vos chats, réglages et licence sont conservés."
+  },
+  "install_unsupported_os": {
+    "message": "Agent Helper n’est pas encore disponible pour ce système"
+  },
+  "install_unsupported_os_body": {
+    "message": "Il fonctionne sous Windows et macOS. Votre système est {system}."
+  },
+  "install_unsupported_arch": {
+    "message": "Agent Helper n’est pas encore disponible pour ce processeur"
+  },
+  "install_unsupported_arch_body": {
+    "message": "Votre système est {system} avec un processeur {arch}, qui n’a pas encore d’installateur."
+  },
+  "install_download": {
+    "message": "Télécharger pour {system}"
+  },
+  "install_steps_windows": {
+    "message": "Ouvrez le fichier téléchargé. Si Windows affiche « Windows a protégé votre ordinateur », choisissez « Informations complémentaires » puis « Exécuter quand même ». Suivez les étapes et revenez dans Chrome."
+  },
+  "install_steps_windows_detail": {
+    "message": "L’installateur n’a pas la signature d’un certificat payant, c’est pourquoi Windows demande votre confirmation. Il ne faut jamais désactiver une protection."
+  },
+  "install_steps_mac": {
+    "message": "Ouvrez le fichier téléchargé. Si macOS refuse de l’ouvrir, allez dans Réglages Système → Confidentialité et sécurité et choisissez « Ouvrir quand même ». Puis revenez dans Chrome."
+  },
+  "install_steps_mac_detail": {
+    "message": "Apple n’a pas notarisé l’installateur, c’est pourquoi macOS demande votre confirmation une fois. Il ne faut jamais désactiver Gatekeeper ni une autre protection."
+  },
+  "install_check_again": {
+    "message": "Vérifier à nouveau"
+  },
+  "install_checking": {
+    "message": "Vérification…"
+  },
+  "install_auto": {
+    "message": "Elle vérifie aussi toute seule toutes les quelques secondes."
+  },
+  "install_error": {
+    "message": "Chrome a indiqué : {error}"
+  },
+  "install_report": {
+    "message": "Signaler un problème"
+  },
+  "install_update_line": {
+    "message": "Une nouvelle version d’Agent Helper est disponible ({want})."
+  },
+  "install_update_link": {
+    "message": "Téléchargez-la"
+  },
+  "help_report": {
+    "message": "Signaler un problème"
+  },
+  "help_report_note": {
+    "message": "Ouvre GitHub. Si vous le souhaitez, collez le rapport de support."
+  },
+  "system_windows": {
+    "message": "Windows"
+  },
+  "system_mac": {
+    "message": "macOS"
+  },
+  "system_linux": {
+    "message": "Linux"
+  },
+  "system_cros": {
+    "message": "ChromeOS"
+  },
+  "system_unknown": {
+    "message": "un système inconnu"
   }
 }
