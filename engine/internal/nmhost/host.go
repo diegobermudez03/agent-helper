@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,6 +49,41 @@ const MethodPickFiles = "host.pick_files"
 // del motor, del host y de la instalación) con el estado actual. También
 // vuelve a comparar la versión del motor con la instalada (TASK-041).
 const MethodInfo = "host.info"
+
+// MethodOpenPath lo atiende el host: abre con su programa un archivo que
+// creó o cambió una tarea, o lo muestra en su carpeta (TASK-064). Solo
+// abre rutas que el motor lista en runs.files para esa tarea, dentro de su
+// carpeta autorizada, sin enlaces simbólicos en el camino y que hoy sean un
+// archivo normal. La extensión solo lo pide desde el panel, tras un clic.
+const MethodOpenPath = "host.open_path"
+
+// OpenPathParams son los parámetros de host.open_path. Path es la ruta
+// absoluta que devolvió runs.files (TaskFile.Abs). Reveal: mostrarlo en su
+// carpeta en vez de abrirlo.
+type OpenPathParams struct {
+	RunID  string `json:"run_id"`
+	Path   string `json:"path"`
+	Reveal bool   `json:"reveal,omitempty"`
+}
+
+// OpenPathResult responde a host.open_path.
+type OpenPathResult struct {
+	Opened bool `json:"opened"`
+}
+
+// Motivos (ipc.Error.Reason) de un host.open_path rechazado; el panel los
+// traduce (ADR-0048).
+const (
+	ReasonOpenNotInTask = "open_not_in_task" // la tarea no tocó esa ruta, o está fuera de su carpeta
+	ReasonOpenMissing   = "open_missing"     // ya no hay un archivo ahí
+	ReasonOpenLink      = "open_link"        // hay un enlace simbólico en el camino
+	ReasonOpenFailed    = "open_failed"      // el sistema no lo pudo abrir
+)
+
+// Opener abre path con el programa que el sistema asocia a su tipo, o con
+// reveal lo muestra en su carpeta. Debe volver enseguida (no espera a que
+// se cierre el programa).
+type Opener func(ctx context.Context, path string, reveal bool) error
 
 // PickFolderParams son los parámetros de host.pick_folder. Prompt es el
 // texto del diálogo.
@@ -105,6 +142,8 @@ type Host struct {
 	PickFolder FolderPicker
 	// PickFiles atiende host.pick_files (nil: unsupported).
 	PickFiles FilesPicker
+	// OpenPath atiende host.open_path (nil: unsupported).
+	OpenPath Opener
 	// PickTimeout cierra el diálogo si el usuario no responde (10 min por
 	// defecto).
 	PickTimeout time.Duration
@@ -325,11 +364,86 @@ func (h *Host) handle(ctx context.Context, msg []byte) ipc.Response {
 			return errResp(req.ID, CodeEngineUnavailable, "the engine is restarting; try again")
 		}
 		return okResp(req.ID, h.info())
+	case MethodOpenPath:
+		return h.openPath(ctx, req)
 	case api.MethodEngineShutdown:
 		// Cerrar el motor lo decide el host, no una página.
 		return errResp(req.ID, CodeNotAllowed, req.Method+" is not available through the host")
 	}
 	return h.forward(ctx, req)
+}
+
+// openPath atiende host.open_path: pide al motor los archivos de la tarea y
+// solo abre uno de ellos (TASK-064).
+func (h *Host) openPath(ctx context.Context, req ipc.Request) ipc.Response {
+	var p OpenPathParams
+	if err := json.Unmarshal(req.Params, &p); err != nil || p.RunID == "" || p.Path == "" {
+		return errResp(req.ID, ipc.CodeBadRequest, "host.open_path takes {run_id, path, reveal?}")
+	}
+	if h.OpenPath == nil {
+		return errResp(req.ID, CodeUnsupported, "this system has no way to open files the host knows")
+	}
+	params, _ := json.Marshal(api.RunParams{RunID: p.RunID})
+	resp := h.forward(ctx, ipc.Request{ID: req.ID, Method: api.MethodRunsFiles, Params: params})
+	if resp.Error != nil {
+		return resp
+	}
+	var list api.RunFilesResult
+	if err := json.Unmarshal(resp.Result, &list); err != nil {
+		return errResp(req.ID, ipc.CodeInternal, "runs.files: "+err.Error())
+	}
+	path, rerr := CheckOpenPath(list.Files, p.Path)
+	if rerr != nil {
+		return ipc.Response{ID: req.ID, Error: rerr}
+	}
+	octx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := h.OpenPath(octx, path, p.Reveal); err != nil {
+		h.logf("open path: %v", err)
+		return ipc.Response{ID: req.ID, Error: &ipc.Error{Code: ipc.CodeInternal, Message: "could not open the file: " + err.Error(), Reason: ReasonOpenFailed}}
+	}
+	return okResp(req.ID, OpenPathResult{Opened: true})
+}
+
+// CheckOpenPath decide si se puede abrir p: debe ser una ruta absoluta de
+// files que la tarea no borró, dentro de su carpeta autorizada, sin enlaces
+// simbólicos en el camino (la ruta real es la misma) y hoy un archivo
+// normal. Devuelve la ruta limpia.
+func CheckOpenPath(files []api.TaskFile, p string) (string, *ipc.Error) {
+	denied := func(reason, msg string) *ipc.Error {
+		return &ipc.Error{Code: CodeNotAllowed, Message: msg, Reason: reason}
+	}
+	if !filepath.IsAbs(p) {
+		return "", denied(ReasonOpenNotInTask, "the path must be absolute")
+	}
+	p = filepath.Clean(p)
+	var f *api.TaskFile
+	for i := range files {
+		if files[i].Abs == p && files[i].Op != "deleted" {
+			f = &files[i]
+		}
+	}
+	if f == nil {
+		return "", denied(ReasonOpenNotInTask, "the task did not create or change that file")
+	}
+	rel, err := filepath.Rel(f.Root, p)
+	if f.Root == "" || !filepath.IsAbs(f.Root) || err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", denied(ReasonOpenNotInTask, "the file is outside the task's folder")
+	}
+	info, err := os.Lstat(p)
+	if err != nil {
+		return "", denied(ReasonOpenMissing, "the file is no longer there")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", denied(ReasonOpenLink, "the file is a symbolic link")
+	}
+	if real, err := filepath.EvalSymlinks(p); err != nil || real != p {
+		return "", denied(ReasonOpenLink, "the path goes through a symbolic link")
+	}
+	if !info.Mode().IsRegular() {
+		return "", denied(ReasonOpenMissing, "it is not a regular file")
+	}
+	return p, nil
 }
 
 func (h *Host) info() HelloResult {

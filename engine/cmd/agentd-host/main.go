@@ -5,12 +5,15 @@
 // enginelink), y el motor sigue vivo cuando Chrome cierra el host.
 //
 // Además atiende host.pick_folder: abre el diálogo de carpetas del sistema
-// (osascript en macOS; zenity o kdialog en Linux) y devuelve la ruta.
+// (osascript en macOS; zenity o kdialog en Linux) y devuelve la ruta; y
+// host.open_path: abre un archivo que creó una tarea (open en macOS,
+// explorer en Windows, xdg-open en Linux).
 //
 // Variables de entorno (desarrollo): AGENT_HELPER_DIR cambia el directorio
 // del motor y AGENTD_PATH el binario del motor; por defecto se usa el agentd
 // que esté junto a este ejecutable. AGENT_HELPER_PICKER reemplaza el diálogo
-// por un comando (pruebas). El registro va a <dir>/agentd-host.log.
+// por un comando (pruebas) y AGENT_HELPER_OPENER, el programa que abre los
+// archivos de una tarea (host.open_path). El registro va a <dir>/agentd-host.log.
 package main
 
 import (
@@ -72,6 +75,7 @@ func main() {
 		Logf:       logger.Printf,
 		PickFolder: pickFolder,
 		PickFiles:  pickFiles,
+		OpenPath:   openPath,
 		Extension:  version.Extension,
 		// El motor instalado es el que el host lanzaría (TASK-041).
 		Installed: func() (string, error) {

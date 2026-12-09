@@ -14,7 +14,7 @@
 #                            [--engine-dir <dir del motor>]
 #                            [--bin-dir <carpeta de los binarios>]
 #                            [--extension-id <id>]...
-#                            [--picker <comando>]
+#                            [--picker <comando>] [--opener <comando>]
 #   scripts/register-host.sh --unregister [--profile <carpeta>]
 #
 # Sin --extension-id se autorizan las dos extensiones de desarrollo:
@@ -24,7 +24,9 @@
 # AGENTD_NODE=off),
 # para no tocar el motor, la base, el llavero ni la papelera reales. Con --picker el
 # envoltorio fija AGENT_HELPER_PICKER: el host usa ese comando en lugar del
-# diálogo de carpetas del sistema (pruebas).
+# diálogo de carpetas del sistema (pruebas). Con --opener fija
+# AGENT_HELPER_OPENER: el comando que abre los archivos de una tarea
+# (host.open_path, TASK-064) recibe --open o --reveal y la ruta.
 #
 # Junto a los binarios deja uv y uvx (kit/uv-release.txt, con scripts/fetch-uv.sh):
 # el motor prepara con ellos el Python incluido en su carpeta de datos la
@@ -49,6 +51,7 @@ OUT="$HOME/Library/Application Support/agent-helper-dev/bin"
 profile=""
 engine_dir=""
 picker=""
+opener=""
 ids=()
 unregister=0
 while [ $# -gt 0 ]; do
@@ -58,8 +61,9 @@ while [ $# -gt 0 ]; do
     --bin-dir) OUT=$2; shift 2 ;;
     --extension-id) ids+=("$2"); shift 2 ;;
     --picker) picker=$2; shift 2 ;;
+    --opener) opener=$2; shift 2 ;;
     --unregister) unregister=1; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -107,10 +111,10 @@ if [ -z "$engine_dir" ] && { [ ! -x "$OUT/uv" ] || [ "$(cat "$OUT/uv.version" 2>
 fi
 
 path=$OUT/agentd-host
-if [ -n "$engine_dir$picker" ]; then
+if [ -n "$engine_dir$picker$opener" ]; then
   # El nombre del envoltorio lleva un resumen de sus variables para que dos
   # registros de prueba no se pisen.
-  tag=$(printf '%s\n%s' "$engine_dir" "$picker" | shasum | cut -c1-8)
+  tag=$(printf '%s\n%s\n%s' "$engine_dir" "$picker" "$opener" | shasum | cut -c1-8)
   path=$OUT/agentd-host-$tag.sh
   {
     printf '#!/bin/sh\n'
@@ -119,6 +123,7 @@ if [ -n "$engine_dir$picker" ]; then
     # el Node incluidos.
     [ -n "$engine_dir" ] && printf 'export AGENT_HELPER_DIR=%q\nexport AGENTD_KEYRING=memory\nexport AGENTD_TRASH=off\nexport AGENTD_UV="${AGENTD_UV:-off}"\nexport AGENTD_NODE="${AGENTD_NODE:-off}"\n' "$engine_dir"
     [ -n "$picker" ] && printf 'export AGENT_HELPER_PICKER=%q\n' "$picker"
+    [ -n "$opener" ] && printf 'export AGENT_HELPER_OPENER=%q\n' "$opener"
     printf 'exec %q "$@"\n' "$OUT/agentd-host"
   } > "$path"
   chmod 0755 "$path"

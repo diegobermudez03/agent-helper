@@ -141,6 +141,14 @@ func TestHostLaunchesEngineAndSurvivesChrome(t *testing.T) {
 	if e := h1.call(nmhost.MethodPickFolder, nmhost.PickFolderParams{Prompt: "x"}, &picked); e != nil || picked.Path != base {
 		t.Errorf("pick_folder = %+v, %v", picked, e)
 	}
+	// host.open_path pregunta al motor real por los archivos de la tarea: una
+	// tarea que no existe no abre nada (TASK-064).
+	if e := h1.call(nmhost.MethodOpenPath, nmhost.OpenPathParams{RunID: "run_nope", Path: picker}, nil); e == nil || e.Code != "not_found" {
+		t.Errorf("open_path of an unknown task: %+v", e)
+	}
+	if e := h1.call(nmhost.MethodOpenPath, map[string]string{"path": picker}, nil); e == nil || e.Code != ipc.CodeBadRequest {
+		t.Errorf("open_path without a task: %+v", e)
+	}
 	h1.close()
 
 	// El motor sigue vivo tras cerrarse el host, y otro host lo reutiliza.

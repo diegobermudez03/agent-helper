@@ -33,19 +33,25 @@ func engineDir(t *testing.T) string {
 	return filepath.Join(base, "engine")
 }
 
-func startEngine(t *testing.T, dir string, protocol int) *engine {
+func startEngine(t *testing.T, dir string, protocol int, extra ...map[string]ipc.Handler) *engine {
 	t.Helper()
+	methods := map[string]ipc.Handler{
+		"echo": func(_ context.Context, p json.RawMessage) (any, error) { return p, nil },
+		"big": func(context.Context, json.RawMessage) (any, error) {
+			return strings.Repeat("x", MaxToChrome), nil
+		},
+		"fail": func(context.Context, json.RawMessage) (any, error) {
+			return nil, &ipc.Error{Code: "not_found", Message: "no such run"}
+		},
+	}
+	for _, m := range extra {
+		for k, v := range m {
+			methods[k] = v
+		}
+	}
 	srv, err := ipc.Listen(ipc.ServerConfig{
 		Dir: dir, Protocol: protocol, Engine: "test",
-		Methods: map[string]ipc.Handler{
-			"echo": func(_ context.Context, p json.RawMessage) (any, error) { return p, nil },
-			"big": func(context.Context, json.RawMessage) (any, error) {
-				return strings.Repeat("x", MaxToChrome), nil
-			},
-			"fail": func(context.Context, json.RawMessage) (any, error) {
-				return nil, &ipc.Error{Code: "not_found", Message: "no such run"}
-			},
-		},
+		Methods: methods,
 	})
 	if err != nil {
 		t.Fatal(err)
