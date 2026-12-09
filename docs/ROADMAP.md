@@ -124,7 +124,7 @@ Hito: `main` en verde en la integración, con la lista de fallos de Windows escr
 
 - Núcleo del motor: procesos con Job Objects, PowerShell, rutas y secretos propios de Windows, carpeta de datos (TASK-043). **Hecha**: el motor pasa todas sus pruebas en Windows y la lista de fallos conocidos queda vacía.
 - Canal del motor, host de Native Messaging, diálogos y Administrador de credenciales (también para la licencia) (TASK-044). **Hecha**: el canal es el mismo socket que en macOS, protegido con una lista de control de acceso propia.
-- Pruebas de punta a punta y scripts de desarrollo portables (TASK-045). **Hecha**: la batería de la extensión corre entera en Chrome real de Windows.
+- Pruebas de punta a punta y scripts de desarrollo portables (TASK-045). **Hecha**: la batería de la extensión corre entera en Chrome real de Windows, salvo el escenario del banco, que mide el protocolo con guiones de Unix y se salta ahí.
 
 Hito alcanzado en lo que depende de Claude. Lo que falta es de Juan Diego: volver a correr la batería en macOS (necesita Chrome y no entra en la integración continua) y la prueba en un Windows limpio (TASK-085).
 
