@@ -43,7 +43,7 @@ ADR-0047, puntos 6 y 7: saber si macOS sale en el lanzamiento sin pagar Develope
 - `scripts/build-macos-pkg.sh --arch amd64 --version 1.0.0 --extension-id <id>`: el paquete Intel se arma con binarios x86_64 (`lipo -info`), `hostArchitectures="x86_64"` y solo el id dado en el manifiesto. Sin probar en un Intel.
 - Experimento previo con un paquete de juguete: `installer` respeta `HOME`/`CFFIXED_USER_HOME` en el dominio del usuario, el `postinstall` corre como el usuario con el destino en `$2` y `DSTROOT`, y lo instalado desde un `.pkg` con cuarentena no la lleva.
 - Decisiones de alcance: sin LaunchAgent permanente (motor a pedido, ADR-0032); `internal/quarantine` y `pyenv.clearQuarantine` se quedan (respaldo directo y entornos viejos). Ver ADR-0051, puntos 6 y 7.
-- Pendiente (Juan Diego): la prueba en limpio con `docs/validacion/macos-pkg-limpio.md` (Gatekeeper con el Instalador gráfico, "Abrir igualmente", idioma de los textos, Python y Node reales, permisos de carpetas a nombre de `agentd` y tras actualizar, aviso de elementos en segundo plano).
+- Pendiente (Juan Diego, al final por decisión suya del 2026-12-09; se puede hacer con TASK-085): la prueba en limpio con `docs/validacion/macos-pkg-limpio.md` (Gatekeeper con el Instalador gráfico, "Abrir igualmente", idioma de los textos, Python y Node reales, permisos de carpetas a nombre de `agentd` y tras actualizar, aviso de elementos en segundo plano).
 
 ## Notas
 
