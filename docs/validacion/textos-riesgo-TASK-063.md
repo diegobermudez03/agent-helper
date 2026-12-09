@@ -106,4 +106,4 @@ La regla, en Ajustes → Permisos y en Ayuda. **Antes** (57 palabras):
 
 ## Resultado de la revisión
 
-Pendiente de Juan Diego. Si algún texto cambia de sentido, dime cuál y cómo debe quedar; lo corrijo en los cuatro idiomas.
+Aceptados por Juan Diego el 2026-12-08, sin cambios.

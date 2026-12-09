@@ -1,6 +1,6 @@
 # TASK-063: Texto de la interfaz
 
-- Estado: Hecha en código (revisión de los textos con riesgo: Juan Diego)
+- Estado: Hecha
 - Fase: F3-X
 - Depende de: TASK-062, TASK-072
 - Modelo sugerido: Opus, esfuerzo medio
@@ -23,7 +23,7 @@ Que cada texto del panel se lea de un vistazo y diga qué hacer. Hoy los avisos 
 
 - [x] Tabla de vocabulario en `DESIGN.md` y ninguna cadena del panel que la contradiga (búsqueda por las palabras descartadas).
 - [x] Ningún aviso visible sin desplegar pasa de 30 palabras, en ninguno de los cuatro idiomas.
-- [ ] Juan Diego revisa los textos con riesgo (datos, automático, sin preguntar) antes de cerrar: el sentido no puede cambiar.
+- [x] Juan Diego revisa los textos con riesgo (datos, automático, sin preguntar) antes de cerrar: el sentido no puede cambiar.
 - [x] Batería E2E en verde (las pruebas que buscan textos se actualizan).
 
 ## Evidencia
@@ -40,7 +40,7 @@ Que cada texto del panel se lea de un vistazo y diga qué hacer. Hoy los avisos 
 - `node scripts/css-check.mjs`: en verde (clases nuevas `.desc`, `.desc.risk` y `details.more` solo con variables).
 - E2E: la batería completa con `E2E_SHOTS` dio 5 fallos, todos por textos que buscaban las pruebas (estado vacío, regla de contenido externo, aviso del automático con el nombre del sitio, recuperación). Corregidos, y corregido también el aviso del automático ("sus términos" era ambiguo: ahora "los términos de uso de {site}"). `E2E_ONLY=hybrid|injection|sites|recover|permissions|modes|batch|effects|commands`: todos en verde. Segunda batería completa (`caffeinate -i node scripts/extension-e2e.mjs`): `extension e2e: passed`, 1302 comprobaciones y 0 fallos.
 - Capturas revisadas: aviso de datos, paso con cuatro acciones, guarda de contenido externo, Envío y Datos en francés.
-- Revisión de los textos con riesgo: `docs/validacion/textos-riesgo-TASK-063.md` (antes y después). **Pendiente de Juan Diego**: si algún texto cambia de sentido, se corrige en los cuatro idiomas.
+- Revisión de los textos con riesgo: `docs/validacion/textos-riesgo-TASK-063.md` (antes y después). Juan Diego los aceptó el 2026-12-08 sin cambios.
 
 ## Notas
 

@@ -96,7 +96,7 @@ Se pueden adelantar sin romper el orden, porque no cambian código del producto 
 - **Interfaz en cuatro idiomas, base (TASK-072, ADR-0048)** (hecha el 2026-12-07): primera de lo que queda de la fase, para que las tareas de interfaz siguientes escriban claves y no cadenas.
 - La IA le pone nombre al chat (TASK-069, hecha el 2026-12-07).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062, hecha el 2026-12-08).
-- Texto de la interfaz, en los cuatro idiomas (TASK-063, hecha en código el 2026-12-08; falta la revisión de los textos con riesgo por Juan Diego).
+- Texto de la interfaz, en los cuatro idiomas (TASK-063, hecha el 2026-12-08).
 - Pasos y entregables legibles para quien no programa (TASK-064).
 - Primer uso guiado (TASK-061, tras TASK-062; el caso "sin motor" pasa a TASK-081).
 

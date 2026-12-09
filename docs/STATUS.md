@@ -115,7 +115,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-060 | Leer PowerPoint, fórmulas de Excel y avisar de páginas sin texto | Pendiente | — |
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
-| TASK-063 | Texto de la interfaz (cuatro idiomas) | Hecha en código (textos con riesgo: Juan Diego) | 062, 072 |
+| TASK-063 | Texto de la interfaz (cuatro idiomas) | Hecha | 062, 072 |
 | TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062, 072 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
@@ -145,7 +145,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 Ninguna en curso. La siguiente es **TASK-064**. Después, en este orden: TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
 
-TASK-063 quedó hecha en código (extensión 0.37.0): vocabulario fijo en los cuatro idiomas (`docs/DESIGN.md`, sección 10: "la IA" propone, "Agent Helper" actúa, "el sitio" es la página de ChatGPT o Gemini), avisos de 30 palabras como mucho con el resto detrás de "Ver detalle", botones con verbo ("Enviar a ChatGPT", "Crear notes.txt", "Ejecutar el comando"), errores sin primera persona y modos en tres líneas. `i18n-check.mjs` comprueba el largo y las palabras descartadas. Falta que Juan Diego revise los textos con riesgo en `docs/validacion/textos-riesgo-TASK-063.md`.
+TASK-063 quedó hecha (extensión 0.37.0): vocabulario fijo en los cuatro idiomas (`docs/DESIGN.md`, sección 10: "la IA" propone, "Agent Helper" actúa, "el sitio" es la página de ChatGPT o Gemini), avisos de 30 palabras como mucho con el resto detrás de "Ver detalle", botones con verbo ("Enviar a ChatGPT", "Crear notes.txt", "Ejecutar el comando"), errores sin primera persona y modos en tres líneas. `i18n-check.mjs` comprueba el largo y las palabras descartadas. Juan Diego aceptó los textos con riesgo el 2026-12-08 (`docs/validacion/textos-riesgo-TASK-063.md`).
 
 TASK-073 quedó hecha (ADR-0049): GitHub Actions corre en cada push el motor en macOS, la compilación cruzada a macOS y Windows, `go test` en Windows contra una lista de fallos conocidos por paquete (`.github/windows-known-failures.txt`, 13 paquetes que TASK-043 a TASK-045 irán vaciando) y la extensión (`node --check` e idiomas). El motor ya compila y pasa `go vet` para Windows. `main` no debe quedar en rojo.
 
@@ -341,8 +341,6 @@ Ninguno.
 ## Próxima acción
 
 Para Claude, en una sesión nueva: TASK-064 (pasos y entregables legibles), sobre la estructura de TASK-062 y el vocabulario de TASK-063 (`docs/DESIGN.md`, sección 10). Todo texto visible nuevo entra en los cuatro catálogos y pasa `i18n-check.mjs` (30 palabras, vocabulario).
-
-Para Juan Diego, ahora: revisar `docs/validacion/textos-riesgo-TASK-063.md` (aviso de datos, automático, Sin preguntar, contenido externo) y decir si alguno cambió de sentido.
 
 Para Juan Diego, cuando pueda: recargar la extensión 0.37.0 y mirar el panel nuevo en ChatGPT real (cabecera, Ajustes, línea de estado y la cola "te toca" al aprobar algo).
 
