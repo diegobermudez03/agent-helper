@@ -128,7 +128,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-067 | Quitar los cupos de mensajes supuestos y reaccionar al aviso de la página (ADR-0042) | Hecha | 040, 050 |
 | TASK-072 | Interfaz en cuatro idiomas: base (F3-X, ADR-0048) | Hecha | — |
 | TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Hecha | — |
-| TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Pendiente (se puede adelantar) | — |
+| TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Hecha (viable con condiciones; sandbox y soporte: Juan Diego) | — |
 | TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
 | TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Pendiente | — |
 | TASK-077 | Motor: activación con la API pública de Polar (F4-L) | Pendiente | 074, 076 (075) |
@@ -145,7 +145,11 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. TASK-060 quedó hecha; sigue F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
+Ninguna en curso. TASK-074 quedó hecha el 2026-12-09 (ver abajo).
+
+TASK-074 quedó hecha (solo documentación; sin código): [docs/research/polar.md](research/polar.md) responde las once preguntas con fuentes y fecha. **Veredicto: viable con condiciones.** Precio mínimo de 3,99 USD y claves sin vencimiento ni límite de activaciones encajan; la API de validación es pública y sin token. Cambia ADR-0046: el beneficio no se activa (Polar da 403 sin límite de activaciones), solo se valida con la organización y el beneficio. Comisión Starter 5 % + 0,50 USD (de 3,99 llegan ~3,29). Riesgo abierto: la política de uso de Polar podría leerse contra un producto que opera sitios de IA de terceros. **Siguiente para Juan Diego**: enviar a soporte de Polar las preguntas del informe (sin datos personales) y, con la respuesta, TASK-075 (cuenta y sandbox).
+
+Tarea anterior: TASK-060 quedó hecha; sigue F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
 
 TASK-060 quedó hecha (ADR-0025, "Actualización 2026-12-09"; solo motor, sin cambio de extensión, de esquema ni de `ipc.ProtocolVersion`):
 

@@ -1,7 +1,7 @@
 # ADR-0046: Licencia local en el motor: prueba de 14 días y activación única con Polar
 
 - Fecha: 2026-12-07
-- Estado: Aceptada (decisión de Juan Diego del 2026-12-07; diseño de Claude). Redefine D2 ("licencia verificada offline"): ya no hay licencia firmada por un backend propio ni verificación en cada sesión. Depende de ADR-0045 (modelo comercial). Lo que dependa de la API de Polar es hipótesis hasta TASK-074.
+- Estado: Aceptada (decisión de Juan Diego del 2026-12-07; diseño de Claude). Redefine D2 ("licencia verificada offline"): ya no hay licencia firmada por un backend propio ni verificación en cada sesión. Depende de ADR-0045 (modelo comercial). Actualizada el 2026-12-09 con TASK-074 ([docs/research/polar.md](../research/polar.md)): la API de Polar se comprobó en su documentación (no con llamadas reales; el sandbox es TASK-075). Cambia el punto 3: no se activa, solo se valida.
 
 ## Contexto
 
@@ -37,16 +37,16 @@ Flujo:
 6. Polar genera la clave y se la entrega.
 7. La persona la pega en "Ya tengo una licencia".
 8. El motor la valida con la API pública de Polar.
-9. Si es válida **y es del producto Agent Helper**, el motor registra la activación en el equipo.
+9. Si es válida **y es del beneficio de Agent Helper**, el motor registra la activación en el equipo (un estado local; no hay una "activación" en Polar).
 10. La instalación queda desbloqueada, sin vencimiento.
 
 Detalle:
 
-- **Validación**: una llamada HTTPS del motor a la API pública de Polar para validar claves de licencia, sin token del vendedor. Hipótesis por confirmar en TASK-074: un endpoint del portal del cliente que recibe la clave y el id de la organización, sin autenticación, y devuelve el estado de la clave y el beneficio al que pertenece. El motor exige que la organización y el beneficio sean los de Agent Helper y que la clave esté concedida (no revocada ni desactivada). Una clave de otro producto de la misma organización no activa.
+- **Validación** (confirmado en la documentación el 2026-12-09): una llamada HTTPS `POST /v1/customer-portal/license-keys/validate` a la API pública de Polar, sin autenticación ("can be safely used on a public client") y sin token del vendedor, con `key`, `organization_id` y `benefit_id`. Devuelve 200 con `status: granted` y, para cualquier otro caso (no existe, revocada, desactivada, vencida o de otro beneficio), 404. El motor exige 200 y que `benefit_id` y `organization_id` de la respuesta sean los de Agent Helper. Una clave de otro beneficio de la misma organización da 404: por eso Agent Helper tiene su propio beneficio de claves. Límite de Polar: 3 solicitudes por segundo en ese endpoint; una activación puntual no se acerca.
 - **Lo que va dentro del motor**: el id de la organización, el id del beneficio, la URL del checkout, la URL para recuperar licencias y la URL base de la API (producción en las versiones publicadas, sandbox en las de desarrollo). Son identificadores públicos. **Nunca** un token de acceso, una clave de API administrativa ni otro secreto del vendedor, ni en el motor ni en la extensión.
-- **Qué se envía**: solo la clave y los identificadores públicos. Nada del equipo (ni huella, ni nombre, ni sistema). Si Polar exige crear una "activación" con una etiqueta, la etiqueta es fija ("Agent Helper"); sin límite de activaciones no hace falta (se decide en TASK-074).
+- **Qué se envía**: solo la clave y los identificadores públicos. Nada del equipo (ni huella, ni nombre, ni sistema). **No se crea una activación en Polar**: el beneficio no tiene límite de activaciones y Polar responde 403 si se activa una clave sin ese límite. Así que tampoco se manda ninguna etiqueta ni se guarda un `activation_id`.
 - **Dónde se guarda**: la clave en el llavero del sistema (`internal/keyring`: Llavero de macOS, Administrador de credenciales de Windows), y en la base el estado `active`, la fecha, los últimos caracteres y el id público de la clave. Si el llavero no está disponible, la clave va a la base (archivo 0600). Nada más elaborado.
-- **Errores**: clave inválida, de otro producto, revocada, sin red, Polar caído o respuesta inesperada se distinguen y se dicen en el idioma del panel. Un fallo de activación no toca la prueba: si quedan días, se sigue usando.
+- **Errores**: "clave no válida" (404: no existe, de otro beneficio, revocada, desactivada o vencida; Polar no las distingue), sin red, Polar caído (5xx), demasiadas solicitudes (429, con `Retry-After`) y respuesta inesperada se distinguen y se dicen en el idioma del panel. Un fallo de activación no toca la prueba: si quedan días, se sigue usando.
 
 ### 4. Después de activar
 
@@ -58,7 +58,7 @@ Detalle:
 ### 5. Otro equipo o instalación perdida
 
 - Se vuelve a introducir la clave mientras Polar siga validando. Como no hay límite de activaciones, no hace falta desactivar el equipo anterior.
-- La persona recupera su clave con el mecanismo de Polar (portal del cliente o correo de la compra; se confirma en TASK-074). El panel y la documentación enlazan a él.
+- La persona recupera su clave en el portal del cliente de Polar (`https://polar.sh/<organización>/portal`): escribe el correo de la compra, recibe un código de 6 dígitos válido 30 minutos y ve su clave (confirmado en la documentación el 2026-12-09; un flujo de soporte para quien perdió el correo no está documentado). El panel y la documentación enlazan a él.
 - **Conservar una activación y recuperarla son cosas distintas**: la primera no depende de nadie; la segunda depende de que Polar siga operando. No se promete que la recuperación vaya a existir siempre.
 
 ### 6. Prueba vencida sin licencia

@@ -189,7 +189,7 @@ Mismo motor y chats por IPC, contexto del editor, diffs nativos, Workspace Trust
 | D2 | Licencia verificada offline, sin consultar al backend en cada sesión | Claude | F4-L | Redefinida por ADR-0046: sin backend; validación con Polar una sola vez al activar y nunca después |
 | D3 | Vía para conectar la cuenta gratuita del usuario | Juan Diego con ADR-0010 (TASK-011) | Alcance de F2 | Decidida: modo asistido en el chat del proveedor (ADR-0011, ADR-0016) |
 | D4 | Modelo para el desarrollo: Ollama local o API oficial | Juan Diego | TASK-006 | Decidida: Ollama local, solo para pruebas (ADR-0004, ADR-0009) |
-| D5 | Precio y proveedor de pagos | Juan Diego | F4-L | **Decidida** (ADR-0045): pago único "paga lo que quieras" desde USD 3,99 en Polar, pendiente de validar Polar (TASK-074). Supera la recomendación de la auditoría (USD 19–29) |
+| D5 | Precio y proveedor de pagos | Juan Diego | F4-L | **Decidida** (ADR-0045): pago único "paga lo que quieras" desde USD 3,99 en Polar, documentación de Polar validada el 2026-12-09 (TASK-074), falta sandbox y revisión de la organización. Supera la recomendación de la auditoría (USD 19–29) |
 | D6 | Apple Developer Program (USD 99/año) | Juan Diego | Instalador de macOS | **Decidida** (ADR-0047): no al inicio; `.pkg` con firma ad hoc si TASK-079 lo da por viable |
 | D7 | Certificado de firma de código para Windows (Authenticode) | Juan Diego | Instalador de Windows | **Decidida** (ADR-0047): no al inicio; avisos de SmartScreen documentados |
 | D8 | A quién se dirige primero el lanzamiento: quien ya paga un plan de chat, o público no técnico con cuenta gratuita | Juan Diego | Texto del lanzamiento y de la ficha de la tienda (TASK-084, TASK-087) | Abierta; ya no afecta al precio ni bloquea código. Recomendación: decidirla con el resultado de TASK-066. Dato de TASK-057: correo, calendario, Drive y mensajería de empresa no se pueden conectar hoy con un inicio de sesión sencillo |
@@ -205,7 +205,7 @@ Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir
 
 | # | Bloqueante | Tarea | Bloquea | Estado |
 |---|---|---|---|---|
-| B1 | Polar admite el producto, el precio variable con claves de licencia y los pagos a Colombia | TASK-074, TASK-075, TASK-086 | Todo el lanzamiento (si falla: otro proveedor y ADR nuevo) | Sin validar |
+| B1 | Polar admite el producto, el precio variable con claves de licencia y los pagos a Colombia | TASK-074, TASK-075, TASK-086 | Todo el lanzamiento (si falla: otro proveedor y ADR nuevo) | Documentación validada el 2026-12-09 (TASK-074: viable con condiciones); falta la política de uso (soporte de Polar), el sandbox y la cuenta de pagos desde Colombia |
 | B2 | Condiciones de uso de ChatGPT, Gemini y DeepSeek (ADR-0010) | TASK-086 | El sitio afectado, o todo | Riesgo conocido; revisión antes del lanzamiento |
 | B3 | Revisión de la Chrome Web Store | TASK-084 | Todo el lanzamiento (sin tienda, solo público técnico) | Sin probar |
 | B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Sin probar |

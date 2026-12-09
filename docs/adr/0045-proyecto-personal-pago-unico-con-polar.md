@@ -61,7 +61,7 @@ El proyecto recibirá actualizaciones cuando el desarrollador tenga tiempo e int
 - **Permitido**: que la licencia no vence y que no hay pagos recurrentes.
 - Las condiciones se muestran **antes del pago** (panel, página del producto en Polar y documentación pública), respetando las obligaciones legales y de protección al consumidor aplicables. No ofrecer mantenimiento garantizado no elimina las responsabilidades legales de vender software.
 
-### 4. Proveedor de pagos: Polar (preferido, pendiente de validación)
+### 4. Proveedor de pagos: Polar (preferido; documentación validada el 2026-12-09, pendiente el sandbox y la revisión de Polar)
 
 [Polar](https://polar.sh/) es el proveedor preferido porque, según lo que anuncia, gestiona pagos, productos con precio variable y claves de licencia sin infraestructura propia. Configuración objetivo:
 
@@ -71,7 +71,9 @@ El proyecto recibirá actualizaciones cuando el desarrollador tenga tiempo e int
 
 Se delega en Polar, en la medida en que lo permita: procesamiento de pagos, checkout, generación, entrega y recuperación de licencias, validación inicial de la clave, gestión comercial de las compras, impuestos como comerciante de registro (Merchant of Record), reembolsos y demás operaciones comerciales.
 
-**Nada de esto está verificado.** Antes de implementar la activación (TASK-077) hay que comprobar en la documentación vigente de Polar (TASK-074) y en su sandbox (TASK-075):
+**Actualización 2026-12-09 (TASK-074, [docs/research/polar.md](../research/polar.md)): veredicto "viable con condiciones".** Lo de abajo se comprobó en la documentación pública de Polar, no con una cuenta ni con llamadas reales; lo que la documentación no dice queda como inferencia o pregunta abierta en ese informe. La condición principal es la política de uso de Polar, que decide "en su absoluta discreción" y tiene artículos que un revisor podría leer contra este producto (operar los sitios de IA de terceros): se pregunta a soporte antes de TASK-077.
+
+**Lo que había que comprobar** antes de implementar la activación (TASK-077) hay que comprobar en la documentación vigente de Polar (TASK-074) y en su sandbox (TASK-075):
 
 - Que "Pay What You Want" y License Keys funcionan juntos, con mínimo de USD 3,99 y sin máximo.
 - Que Polar acepta comercializar Agent Helper tal como es (una extensión que opera chats web de terceros con la cuenta del usuario y un motor local que ejecuta comandos), y que sus políticas permiten el modelo.
@@ -129,13 +131,13 @@ El panel informa: días que quedan de prueba, estado de activación, precio mín
 | **Total fijo objetivo** | **USD 5** | **USD 0** |
 
 - Son objetivos de planificación: cada importe se verifica con el proveedor antes de usarlo (la tarifa de la tienda en TASK-084, Polar en TASK-074). No se dan por garantizados los límites gratuitos de GitHub ni de nadie.
-- Comisiones por transacción, impuestos, reembolsos y costos de recibir el dinero en Colombia van aparte y se miden en TASK-074.
+- Comisiones por transacción, impuestos, reembolsos y costos de recibir el dinero en Colombia van aparte. Medidos en TASK-074 (2026-12-09, plan Starter): 5 % + 0,50 USD por venta (+1,5 % con tarjeta de fuera de EE. UU.), de modo que de 3,99 llegan ~3,29 USD, de 5 llegan ~4,25 y de 10 llegan ~9,00; retirar cuesta 0,25 % + 0,25 USD (más 2 USD si no hubo retiros en 30 días) con mínimo de 10 USD, y una sola disputa cuesta 15 USD. Sin contar el impuesto sobre la renta ni lo que cobre el banco. Polar cambia sus tarifas: volver a mirarlas antes de lanzar.
 - Ya no hay reserva por comprador: no hay infraestructura que sostener.
 - Aunque no haya ninguna venta, mantener el proyecto publicado no cuesta nada recurrente.
 
 ### 9. Si el proyecto se deja de mantener
 
-La arquitectura permite dejarlo sin obligaciones indefinidas. Idealmente se podrá: desactivar las compras nuevas en Polar, conservar los artefactos publicados, dejar que las instalaciones activadas sigan funcionando mientras sus dependencias externas lo permitan, y dejar de operar sin apagar servidores (no los hay). Publicar una última versión sin restricciones comerciales queda como posibilidad futura, no como compromiso ni como función obligatoria.
+La arquitectura permite dejarlo sin obligaciones indefinidas. Idealmente se podrá (archivar el producto está documentado; que las claves ya emitidas sigan validando no lo dice la documentación y se prueba en TASK-075): desactivar las compras nuevas en Polar, conservar los artefactos publicados, dejar que las instalaciones activadas sigan funcionando mientras sus dependencias externas lo permitan, y dejar de operar sin apagar servidores (no los hay). Publicar una última versión sin restricciones comerciales queda como posibilidad futura, no como compromiso ni como función obligatoria.
 
 ### 10. Telemetría
 
@@ -147,8 +149,12 @@ No hay telemetría remota ni receptor, tampoco opcional. Las métricas de ADR-00
 |---|---|
 | No hay código de pagos, cuentas, licencias ni telemetría que retirar | Verificado (2026-12-07, búsqueda en el repositorio) |
 | El repositorio es público y no tiene licencia en la raíz | Verificado (2026-12-07) |
-| Polar admite "Pay What You Want" con License Keys, validación pública por producto, pagos a Colombia y este tipo de producto | **Hipótesis**: TASK-074 y TASK-075 |
-| Comisiones de Polar y costo de recibir el dinero | **Por medir**: TASK-074 |
+| Polar tiene "Pay What You Want" (mínimo desde 0,50 USD, máximo opcional) y License Keys sin vencimiento ni límite de activaciones | Verificado en la documentación (2026-12-09). Que funcionen juntos: **inferencia**, TASK-075 |
+| Validación pública de claves sin token, comprobando organización y beneficio (no producto) | Verificado en la documentación (2026-12-09); ADR-0046 ajustado |
+| Polar paga a Colombia (Stripe Connect Express, cuenta bancaria colombiana en pesos) | Verificado en la documentación (2026-12-09). Persona natural: **por confirmar** al abrir la cuenta |
+| Polar acepta este tipo de producto | **Abierto**: sin categoría que lo nombre; artículos 5, 6 y 18 de su política y la categoría restringida de IA podrían invocarse. Pregunta a soporte y revisión de la organización (TASK-075, TASK-086) |
+| Comisiones de Polar | Verificado (2026-12-09): plan Starter 5 % + 0,50 USD por venta, +1,5 % con tarjeta de fuera de EE. UU.; de 3,99 llegan ~3,29; retiro 0,25 % + 0,25 USD y mínimo 10 USD; disputa 15 USD |
+| Archivar el producto deja las claves validando | **Inferencia**: probar en el sandbox |
 | La cuenta de la Chrome Web Store cuesta USD 5 una sola vez | **Hipótesis** (dato de Juan Diego): TASK-084 |
 | GitHub Releases, Actions y Pages gratis para un repositorio público | **Hipótesis** razonable, no garantizada: TASK-073 y TASK-080 |
 

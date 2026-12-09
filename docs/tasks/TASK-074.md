@@ -1,6 +1,6 @@
 # TASK-074: Validar Polar en su documentación y sus políticas
 
-- Estado: Pendiente
+- Estado: Hecha (2026-12-09)
 - Fase: F4-L (se puede adelantar: no cambia código)
 - Depende de: —
 - Modelo sugerido: Opus, esfuerzo medio
@@ -33,11 +33,18 @@ Resultado:
 
 ## Criterios de aceptación
 
-- [ ] `docs/research/polar.md` con las once preguntas respondidas o marcadas como abiertas, con fuentes y fecha.
-- [ ] Veredicto escrito y ADR-0046 ajustado si cambia el endpoint o hace falta "activar".
-- [ ] Las preguntas que solo puede responder el soporte de Polar, redactadas para que Juan Diego las envíe (sin datos personales).
+- [x] `docs/research/polar.md` con las once preguntas respondidas o marcadas como abiertas, con fuentes y fecha.
+- [x] Veredicto escrito y ADR-0046 ajustado (no se activa; solo se valida).
+- [x] Las preguntas que solo puede responder el soporte de Polar, redactadas para que Juan Diego las envíe (sin datos personales).
 
 ## Evidencia
+
+- Informe: [docs/research/polar.md](../research/polar.md). Las once preguntas respondidas con fuente, enlace y fecha (2026-12-09); lo no encontrado, como pregunta abierta. Veredicto: **viable con condiciones**.
+- Método: lectura de la documentación pública y los textos legales de Polar (3 subagentes de lectura, sin cuentas ni llamadas a la API). Las citas son fragmentos cortos y no se recotejaron una por una contra la página: el informe lo avisa.
+- Hallazgos que cambian el diseño: el beneficio sin límite de activaciones **no se activa** (403), solo se valida con `organization_id` y `benefit_id`; todos los fallos de clave son un 404 indistinguible; la recuperación es el portal del cliente con código al correo; la comisión del plan Starter es 5 % + 0,50 USD (de 3,99 llegan ~3,29).
+- Riesgo sin resolver: la política de uso de Polar (artículos 5, 6 y 18 y la categoría restringida de IA) la interpreta Polar a su discreción; la revisión es por organización y previa a los pagos.
+- ADR-0045 y ADR-0046 actualizados. Preguntas para soporte de Polar redactadas en el informe, sin datos personales.
+- No se evaluaron Lemon Squeezy ni Gumroad: el veredicto no es "no viable".
 
 ## Notas
 
