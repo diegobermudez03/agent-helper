@@ -385,6 +385,8 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodChatsExportChunk:      handle(s.exportChunk),
 		api.MethodChatsUpload:           handle(s.uploadChat),
 		api.MethodChatsImport:           handle(s.importChats),
+		api.MethodChatsPractice:         handle(s.createPractice),
+		api.MethodChatsFolderKind:       handle(s.folderKind),
 		api.MethodSettingsGet:           handle(s.settings),
 		api.MethodSettingsUpdate:        handle(s.updateSettings),
 		api.MethodRunsList:              handle(s.runs),

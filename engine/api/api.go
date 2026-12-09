@@ -77,6 +77,14 @@ const (
 	MethodChatsUpload = "chats.upload"
 	// MethodChatsImport crea los chats de un archivo subido.
 	MethodChatsImport = "chats.import"
+	// MethodChatsPractice crea el chat de práctica del primer uso (TASK-061):
+	// con nombre propio y su carpeta en "Agent Helper", ya con unos archivos
+	// de ejemplo en el idioma de la interfaz.
+	MethodChatsPractice = "chats.practice"
+	// MethodChatsFolderKind dice qué hay en la carpeta de un chat (vacía,
+	// documentos o código), para los ejemplos del estado vacío del panel
+	// (TASK-061).
+	MethodChatsFolderKind = "chats.folder_kind"
 	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los ajustes
 	// globales del motor (el modo de permisos por defecto).
 	MethodSettingsGet    = "settings.get"
@@ -325,6 +333,25 @@ type CreateChatParams struct {
 	Provider       string `json:"provider"`
 	Workdir        string `json:"workdir,omitempty"`
 	PermissionMode string `json:"permission_mode,omitempty"`
+}
+
+// PracticeParams son los parámetros de chats.practice. Language es el
+// idioma de los archivos (en, es, pt_BR o fr; otro valor = en).
+type PracticeParams struct {
+	Provider string `json:"provider"`
+	Language string `json:"language"`
+}
+
+// Tipos de carpeta de chats.folder_kind.
+const (
+	FolderEmpty     = "empty"     // sin archivos, o el chat aún no tiene carpeta
+	FolderDocuments = "documents" // documentos, hojas de cálculo, textos…
+	FolderCode      = "code"      // un proyecto de programación
+)
+
+// FolderKindResult responde a chats.folder_kind.
+type FolderKindResult struct {
+	Kind string `json:"kind"`
 }
 
 // UpdateChatParams son los parámetros de chats.update. Los campos ausentes
