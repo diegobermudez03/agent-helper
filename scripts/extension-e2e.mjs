@@ -3198,7 +3198,13 @@ try {
   // verificador del banco (salvo la 3 y la 6, que necesitan el Python y el
   // Node reales: el motor de prueba tiene unos simulados) y que las métricas
   // copiadas del panel traen una fila por tarea, sin rutas ni pedidos.
-  if (!only || only === 'bench') {
+  // El banco no corre en Windows: sus guiones imitan lo que respondería la
+  // IA con herramientas de Unix (unzip, perl, zip, rm -rf) y miden el
+  // protocolo, no el sistema. El verificador sí se comprueba aquí con
+  // "node scripts/bench.mjs --self-test" (TASK-045).
+  if ((!only || only === 'bench') && isWindows) {
+    console.log('(banco: se salta en Windows; sus guiones usan herramientas de Unix)')
+  } else if (!only || only === 'bench') {
     const { TASKS, verify } = await import(pathToFileURL(join(root, 'scripts/bench.mjs')).href)
     const dir = '/tmp/agent-helper-e2e-banco' // fija: la nota de la tarea 7 va con ruta completa en su guion
     rmSync(dir, { recursive: true, force: true })
