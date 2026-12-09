@@ -369,3 +369,31 @@ func TestCallHonoursContext(t *testing.T) {
 		t.Errorf("err = %v, want deadline exceeded", err)
 	}
 }
+
+// OnHello recibe el nombre del cliente de cada saludo aceptado y no los
+// rechazados (TASK-076: la prueba gratuita empieza con la extensión).
+func TestOnHelloGetsAcceptedClients(t *testing.T) {
+	got := make(chan string, 4)
+	srv, _ := start(t, ServerConfig{Dir: shortDir(t), Protocol: 3, OnHello: func(c string) { got <- c }})
+	if _, err := Dial(ctx5(t), srv.Path(), 2, "old-client"); err == nil {
+		t.Fatal("a mismatched hello was accepted")
+	}
+	select {
+	case c := <-got:
+		t.Fatalf("OnHello called for a rejected hello: %q", c)
+	default:
+	}
+	c, err := Dial(ctx5(t), srv.Path(), 3, "ext/1 via agentd-host/1 chrome-extension://abc/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	select {
+	case name := <-got:
+		if name != "ext/1 via agentd-host/1 chrome-extension://abc/" {
+			t.Fatalf("OnHello client = %q", name)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnHello was not called")
+	}
+}

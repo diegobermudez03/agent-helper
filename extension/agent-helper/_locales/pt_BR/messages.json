@@ -872,6 +872,9 @@
   "err_not_waiting_message": {
     "message": "A tarefa não está mais aguardando essa mensagem; tente de novo daqui a pouco."
   },
+  "err_license_required": {
+    "message": "O teste gratuito acabou. Desbloqueie o Agent Helper com uma licença para iniciar novas tarefas. Seus chats, o histórico e seus arquivos continuam disponíveis."
+  },
   "err_nothing_to_approve": {
     "message": "Não há nada para aprovar."
   },

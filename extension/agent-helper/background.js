@@ -39,7 +39,7 @@ const ALLOWED = new Set([
   'chats.set_memory', 'chats.summary', 'chats.history',
   'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import',
   'chats.practice', 'chats.folder_kind',
-  'settings.get', 'settings.update',
+  'settings.get', 'settings.update', 'license.status',
   'runs.list', 'runs.start', 'runs.get', 'runs.decide', 'runs.decide_all', 'runs.approve_connector', 'runs.resolve',
   'runs.cancel', 'runs.resume', 'runs.reply', 'runs.message_too_long', 'runs.new_conversation',
   'runs.undo_preview', 'runs.undo', 'runs.stop_process', 'runs.files', 'host.open_path',
@@ -69,7 +69,7 @@ const ALLOWED = new Set([
 // solo el panel, tras un clic real; nunca por orden de la IA ni de la página.
 // Qué hay en la carpeta de un chat (TASK-061) también: la página no lo
 // necesita.
-const PANEL_ONLY = new Set(['chats.folder_kind', 'host.open_path', 'runs.files', 'runs.approve_connector', 'mcp.catalog', 'runs.stop_process', 'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import', 'host.pick_files', 'chats.check_files', 'chats.attachments', 'chats.detach', 'settings.update', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
+const PANEL_ONLY = new Set(['license.status', 'chats.folder_kind', 'host.open_path', 'runs.files', 'runs.approve_connector', 'mcp.catalog', 'runs.stop_process', 'chats.export', 'chats.export_chunk', 'chats.upload', 'chats.import', 'host.pick_files', 'chats.check_files', 'chats.attachments', 'chats.detach', 'settings.update', 'mcp.save', 'mcp.remove', 'mcp.test', 'mcp.connect', 'mcp.disconnect', 'runs.undo_preview', 'runs.undo', 'host.info', 'support.report', 'metrics.get', 'env.status', 'env.repair', 'permissions.rules', 'permissions.remove_rule'])
 // Se pueden repetir sin efecto si el motor se cayó a mitad (ADR-0013: el host
 // no reintenta; la extensión sí, solo con estas).
 const IDEMPOTENT = new Set(['chats.folder_kind', 'providers.list', 'chats.list', 'chats.get', 'chats.summary', 'chats.history', 'settings.get', 'runs.list', 'runs.get', 'runs.undo_preview', 'runs.files', 'mcp.list', 'host.info', 'support.report', 'metrics.get', 'env.status'])

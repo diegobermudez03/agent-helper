@@ -2277,6 +2277,7 @@ async function supportReport() {
       `Chats: ${rep.chats}`,
       `Runs: ${Object.entries(rep.runs).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}; active now: ${rep.active}`,
       `Restart pending: ${yesNo(rep.restart_pending)}`,
+      `License: ${rep.license || '?'}`,
       `Connectors: ${rep.mcp_servers} (${rep.mcp_enabled} on, ${rep.mcp_running} running)`,
       `Keychain: ${rep.keyring}; trash: ${yesNo(rep.trash)}; shell: ${rep.shell || '?'}`,
       `Bundled Python: ${rep.python?.state ?? '?'}${rep.python?.version ? ' ' + rep.python.version : ''}${rep.python?.error ? ` (${rep.python.error})` : ''}`,

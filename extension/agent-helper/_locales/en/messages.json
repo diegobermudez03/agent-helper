@@ -872,6 +872,9 @@
   "err_not_waiting_message": {
     "message": "The task is no longer waiting for that message; try again in a moment."
   },
+  "err_license_required": {
+    "message": "The free trial is over. Unlock Agent Helper with a license to start new tasks. Your chats, history and files stay available."
+  },
   "err_nothing_to_approve": {
     "message": "There's nothing to approve."
   },

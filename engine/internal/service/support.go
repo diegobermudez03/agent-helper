@@ -111,7 +111,8 @@ func (s *Service) activeDrivers() int {
 // y últimas líneas de error de los registros, sin datos personales.
 func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportReport, error) {
 	rep := api.SupportReport{
-		Engine: version.Engine, Protocol: protocol.Version, Extension: version.Extension,
+		License: s.licenseSummary(ctx),
+		Engine:  version.Engine, Protocol: protocol.Version, Extension: version.Extension,
 		Go: runtime.Version(), OS: runtime.GOOS, OSVersion: osVersion(), Arch: runtime.GOARCH,
 		UptimeSec: int64(time.Since(s.started) / time.Second),
 		Keyring:   s.cfg.KeyringName, Trash: s.cfg.Trash != nil, Shell: filepath.Base(s.cfg.MCPShell),

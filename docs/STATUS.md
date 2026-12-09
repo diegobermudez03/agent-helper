@@ -130,7 +130,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-073 | Integración continua multiplataforma en GitHub Actions (F3-M, ADR-0049) | Hecha | — |
 | TASK-074 | Validar Polar en su documentación y sus políticas (F4-L, ADR-0045) | Hecha (viable con condiciones; sandbox y soporte: Juan Diego) | — |
 | TASK-075 | Producto de Agent Helper en el sandbox de Polar (F4-L) | Pendiente (necesita a Juan Diego) | 074 |
-| TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Pendiente | — |
+| TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Hecha | — |
 | TASK-077 | Motor: activación con la API pública de Polar (F4-L) | Pendiente | 074, 076 (075) |
 | TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-L) | Pendiente | 077, 062, 072 |
 | TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047) | Pendiente (se puede adelantar) | — |
@@ -148,6 +148,8 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 Ninguna en curso. TASK-074 quedó hecha el 2026-12-09 (ver abajo).
 
 TASK-074 quedó hecha (solo documentación; sin código): [docs/research/polar.md](research/polar.md) responde las once preguntas con fuentes y fecha. **Veredicto: viable con condiciones.** Precio mínimo de 3,99 USD y claves sin vencimiento ni límite de activaciones encajan; la API de validación es pública y sin token. Cambia ADR-0046: el beneficio no se activa (Polar da 403 sin límite de activaciones), solo se valida con la organización y el beneficio. Comisión Starter 5 % + 0,50 USD (de 3,99 llegan ~3,29). Riesgo abierto: la política de uso de Polar podría leerse contra un producto que opera sitios de IA de terceros. **Siguiente para Juan Diego**: enviar a soporte de Polar las preguntas del informe (sin datos personales) y, con la respuesta, TASK-075 (cuenta y sandbox).
+
+TASK-076 quedó hecha (ADR-0046; extensión 0.41.0, sin cambio de esquema ni de `ipc.ProtocolVersion`): el motor lleva la prueba de 14 días, empieza con el primer saludo de la extensión por el host, sobrevive a reinicios y, con la prueba vencida y sin licencia, `runs.start` responde `license_required` (una tarea empezada antes sigue; ver chats, memoria, deshacer, exportar, ajustes y soporte sigue igual). `license.status` da el estado sin la clave. Solo aplica con `--license enforce` (o `AGENTD_LICENSE`); el valor por defecto es `off` hasta que TASK-080 compile las versiones publicadas con `enforce`. El panel solo muestra un mensaje al intentar enviar; la interfaz completa es TASK-078. **Ya puedes actualizar** con `scripts/register-host.sh` y recargar la extensión 0.41.0: tu motor queda en `off`, no cambia nada para ti.
 
 Tarea anterior: TASK-060 quedó hecha; sigue F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar. Con TASK-061 a TASK-064 hechas, la validación con personas (TASK-017) ya solo espera a TASK-066 (banco real).
 
@@ -367,9 +369,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: F4-L, empezando por TASK-074 (validar Polar en su documentación y sus políticas) o TASK-076 (prueba gratuita local y estado de la licencia).
+Para Claude, en una sesión nueva: TASK-077 (activación con Polar) solo tras la respuesta de soporte de Polar y TASK-075 (sandbox); mientras, TASK-079 (viabilidad del instalador de macOS), TASK-083 (licencia del código) o TASK-078 (panel de licencia, que ya puede hacerse contra `license.status`).
 
-Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.40.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
+Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.41.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.39.0 y, en ChatGPT real, Ajustes → Ayuda → "Ver la guía de inicio" y "Probar la tarea de ejemplo": debe crear `~/Agent Helper/Práctica/pendientes.md` tras enviar los mensajes y aprobar el archivo.
 

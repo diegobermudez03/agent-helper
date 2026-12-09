@@ -87,6 +87,8 @@ const (
 	MethodChatsFolderKind = "chats.folder_kind"
 	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los ajustes
 	// globales del motor (el modo de permisos por defecto).
+	// MethodLicenseStatus devuelve el estado de la licencia (TASK-076).
+	MethodLicenseStatus  = "license.status"
 	MethodSettingsGet    = "settings.get"
 	MethodSettingsUpdate = "settings.update"
 	MethodRunsList       = "runs.list"
@@ -185,10 +187,13 @@ const (
 
 // Códigos de error de estos métodos (además de los de ipc).
 const (
-	CodeNotFound   = "not_found"
-	CodeInvalid    = "invalid"     // parámetros inválidos
-	CodeChatBusy   = "chat_busy"   // el chat ya tiene una ejecución sin terminar
-	CodeWrongState = "wrong_state" // la operación no corresponde al estado actual
+	CodeNotFound = "not_found"
+	CodeInvalid  = "invalid" // parámetros inválidos
+	// CodeLicenseRequired: la prueba gratuita terminó y no hay licencia
+	// (runs.start, TASK-076, ADR-0046).
+	CodeLicenseRequired = "license_required"
+	CodeChatBusy        = "chat_busy"   // el chat ya tiene una ejecución sin terminar
+	CodeWrongState      = "wrong_state" // la operación no corresponde al estado actual
 	// CodeConflict: el dato cambió desde que el cliente lo leyó (p. ej. la
 	// memoria del chat). Hay que volver a leerlo.
 	CodeConflict = "conflict"
@@ -379,6 +384,30 @@ type RenameChatParams struct {
 type Settings struct {
 	PermissionMode string `json:"permission_mode"`
 	UILanguage     string `json:"ui_language"`
+}
+
+// Estados de la licencia (ADR-0046).
+const (
+	LicenseTrial        = "trial"
+	LicenseTrialExpired = "trial_expired"
+	LicenseActive       = "active"
+)
+
+// LicenseStatus es el resultado de license.status. Nunca lleva la clave:
+// solo sus últimos caracteres.
+type LicenseStatus struct {
+	State string `json:"state"`
+	// Enforced es falso en los motores de desarrollo y de prueba: nada se
+	// restringe aunque la prueba haya vencido.
+	Enforced  bool `json:"enforced"`
+	TrialDays int  `json:"trial_days"`
+	DaysLeft  int  `json:"days_left"`
+	// TrialStartedAt y ActivatedAt son unix ms; 0 = no ocurrió.
+	TrialStartedAt int64  `json:"trial_started_at"`
+	ActivatedAt    int64  `json:"activated_at"`
+	KeyTail        string `json:"key_tail,omitempty"`
+	CheckoutURL    string `json:"checkout_url,omitempty"`
+	RecoveryURL    string `json:"recovery_url,omitempty"`
 }
 
 // UpdateSettingsParams son los parámetros de settings.update. Los campos
@@ -1408,6 +1437,8 @@ type MetricsTotal struct {
 // texto de conversaciones, contenido de archivos, rutas personales ni
 // secretos: los registros pasan por la limpieza de internal/support.
 type SupportReport struct {
+	// License es el estado de la licencia, sin la clave (TASK-076).
+	License  string `json:"license,omitempty"`
 	Engine   string `json:"engine"`
 	Protocol int    `json:"protocol"`
 	// Extension es la versión de la extensión que trae la instalación del

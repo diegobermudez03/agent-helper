@@ -25,6 +25,7 @@
 //   E2E_ONLY=deliverables node scripts/extension-e2e.mjs  # pasos en palabras, frase en las aprobaciones y "Archivos de esta tarea" con Abrir (~1 min)
 //   E2E_ONLY=injection node scripts/extension-e2e.mjs     # solo el aviso de datos y un PDF con instrucciones inyectadas (~1 min)
 //   E2E_ONLY=support node scripts/extension-e2e.mjs       # solo las versiones y el informe para soporte (~30 s)
+//   E2E_ONLY=license node scripts/extension-e2e.mjs       # prueba gratuita vencida: el panel lo dice y no se envía nada al chat (~30 s)
 //   E2E_ONLY=attach node scripts/extension-e2e.mjs        # solo adjuntar un PDF de fuera de la carpeta (~30 s)
 //   E2E_ONLY=pyenv node scripts/extension-e2e.mjs         # solo el Python incluido con un uv simulado (~30 s)
 //   E2E_ONLY=nodeenv node scripts/extension-e2e.mjs       # solo el Node incluido con un espejo de nodejs.org simulado (~30 s)
@@ -207,7 +208,7 @@ let remoteMCP = null // servidor MCP remoto de prueba (E2E_ONLY=mcpremote)
 const chrome = spawn(chromeBin, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
   '--window-size=1280,900', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank',
-], { env: { ...process.env, AGENTD_UV: fakeUV, AGENTD_HOME: fakeHome, ...nodeEnvVars }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+], { env: { ...process.env, AGENTD_UV: fakeUV, AGENTD_HOME: fakeHome, ...nodeEnvVars, ...(process.env.E2E_ONLY === 'license' ? { AGENTD_LICENSE: 'enforce' } : {}) }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
 
 let buf = '', nextId = 0
 const contexts = [] // contextos de ejecución (Runtime.enable), p. ej. el del script de contenido
@@ -1349,6 +1350,34 @@ try {
       `soporte: las métricas traen la tarea del chat (${met.split('\n').find((l) => l.startsWith('| chatgpt'))})`)
     for (const leak of [goal, 'Rosa', homedir(), base, dir, 'Proyecto de prueba', 'Soporte'])
       check(!met.includes(leak), `soporte: las métricas no traen ${J(leak)}`)
+    await q.close()
+    await p.close()
+  }
+
+  // Prueba gratuita (TASK-076, ADR-0046): el motor corre con la licencia
+  // aplicada (AGENTD_LICENSE=enforce, solo en esta prueba). La prueba empieza
+  // con el primer saludo de la extensión; el reloj no se puede falsear desde
+  // fuera, así que se vence escribiendo su inicio en la base del motor.
+  if (only === 'license') {
+    const db = join(engineDir, 'agentd.db')
+    const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, q], { encoding: 'utf8' }).trim()
+    const started = `SELECT value FROM settings WHERE key = 'license_trial_started_ms'`
+    const dir = folder('proj-license')
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const p = await openChat('/a/?chunk=20&conv=lic1', 'licencia')
+    const q = await openPanel(p.tabId, 'licencia', { newWindow: true })
+    check(Number(sql(started)) > 0, `licencia: el primer saludo de la extensión empezó la prueba (${sql(started)})`)
+    await chatFolder(q, dir, 'licencia')
+    // Se vence la prueba: empezó hace 15 días.
+    sql(`UPDATE settings SET value = '${Date.now() - 15 * 24 * 3600 * 1000}' WHERE key = 'license_trial_started_ms'`)
+    await q.ev(setField('message', 'Responde con una palabra'))
+    check(await q.until(`!${Q('[name=send]')}.disabled`), 'licencia: se puede pulsar Enviar')
+    await q.click(Q('[name=send]'))
+    check(await q.until(`!${Q('#send-error')}.classList.contains('hidden') && ${Q('#send-error')}.textContent.startsWith('La prueba gratuita terminó')`),
+      `licencia: con la prueba vencida el panel lo dice (${await q.ev(`${Q('#send-error')}.textContent`)})`)
+    check((await q.ev(`${Q('[name=message]')}.value`)) === 'Responde con una palabra' && !(await q.ev(ds('runId'))), 'licencia: no se abrió ninguna tarea y el mensaje queda en el cuadro')
+    check((await fetch(site + '/api/log').then((r) => r.json())).length === 0, 'licencia: no se envió nada al chat')
+    await q.shot('90-licencia-vencida')
     await q.close()
     await p.close()
   }

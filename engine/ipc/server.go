@@ -28,6 +28,10 @@ type ServerConfig struct {
 	Engine string
 	// Methods son los métodos adicionales a hello y ping.
 	Methods map[string]Handler
+	// OnHello, si no es nil, se llama con el nombre del cliente cada vez que
+	// un saludo es aceptado (TASK-076: la prueba gratuita empieza con el
+	// primer saludo de la extensión).
+	OnHello func(client string)
 	// Logf recibe avisos de conexiones rechazadas; puede ser nil.
 	Logf func(format string, args ...any)
 }
@@ -222,6 +226,9 @@ func (s *Server) hello(params json.RawMessage) (HelloResult, *Error) {
 	if p.Protocol != s.cfg.Protocol {
 		return HelloResult{}, &Error{Code: CodeProtocolMismatch,
 			Message: fmt.Sprintf("engine speaks protocol %d, client speaks %d", s.cfg.Protocol, p.Protocol)}
+	}
+	if s.cfg.OnHello != nil {
+		s.cfg.OnHello(p.Client)
 	}
 	return HelloResult{Protocol: s.cfg.Protocol, Engine: s.cfg.Engine, PID: os.Getpid()}, nil
 }

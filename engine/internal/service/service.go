@@ -124,7 +124,12 @@ type Config struct {
 	// motor).
 	MCPRegistry string
 	MCPCatalog  []connectors.Entry
-	Logf        func(format string, args ...any)
+	// License es "enforce" u "off" (vacío = DefaultLicenseMode): si el motor
+	// restringe tareas nuevas al vencer la prueba (TASK-076). Now reemplaza el
+	// reloj (pruebas).
+	License string
+	Now     func() time.Time
+	Logf    func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -194,6 +199,9 @@ func New(cfg Config) *Service {
 	}
 	if cfg.DrainEvery <= 0 {
 		cfg.DrainEvery = 5 * time.Second
+	}
+	if cfg.License == "" {
+		cfg.License = DefaultLicenseMode
 	}
 	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring, started: time.Now()}
 	s.auth = newAuthState()
@@ -388,6 +396,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodChatsPractice:         handle(s.createPractice),
 		api.MethodChatsFolderKind:       handle(s.folderKind),
 		api.MethodSettingsGet:           handle(s.settings),
+		api.MethodLicenseStatus:         handle(s.licenseStatus),
 		api.MethodSettingsUpdate:        handle(s.updateSettings),
 		api.MethodRunsList:              handle(s.runs),
 		api.MethodRunsStart:             handle(s.startRun),
@@ -843,6 +852,9 @@ func (s *Service) runs(ctx context.Context, p api.RunsParams) (api.RunsResult, e
 }
 
 func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run, err error) {
+	if err := s.checkLicenseToStart(ctx); err != nil {
+		return api.Run{}, err
+	}
 	goal := strings.TrimSpace(p.Goal)
 	if goal == "" {
 		return api.Run{}, invalid("the message is empty")

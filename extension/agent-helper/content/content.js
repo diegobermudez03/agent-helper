@@ -566,6 +566,8 @@
     try {
       run = await rpc('runs.start', chatId ? { chat_id: chatId, ...params } : params)
     } catch (err) {
+      // La prueba gratuita terminó y no hay licencia (TASK-076, ADR-0046).
+      if (err.code === 'license_required') return t('err_license_required')
       // El chat ya no existe o tiene una tarea en otra pestaña: chat nuevo.
       if (!chatId || (err.code !== 'chat_busy' && err.code !== 'not_found')) throw err
       run = await rpc('runs.start', { ...params, with_summary: false })

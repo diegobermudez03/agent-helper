@@ -39,6 +39,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	nodeMode := fs.String("node", envOr("AGENTD_NODE", "auto"), "bundled Node.js (node, npm, npx for MCP servers and commands), downloaded from nodejs.org the first time: auto (on when the installation brings uv next to agentd), on or off; default $AGENTD_NODE or auto")
 	mcpRegistry := fs.String("mcp-registry", envOr("AGENTD_MCP_REGISTRY", ""), "MCP registry where mcp_search looks for connectors: empty (the official one), another URL with the same API, or off; default $AGENTD_MCP_REGISTRY or the official one")
 	home := fs.String("home", os.Getenv("AGENTD_HOME"), "development only: folder taken as the home folder (where chats get their own folders under \"Agent Helper\", and whose sensitive paths are protected); default $AGENTD_HOME or the user's")
+	licenseMode := fs.String("license", os.Getenv("AGENTD_LICENSE"), "free trial and license enforcement: enforce (new tasks are refused when the 14-day trial is over and there is no license) or off (nothing is restricted); default $AGENTD_LICENSE or what the build fixed (published builds: enforce; development: off)")
 	nodeMirror := fs.String("node-mirror", envOr("AGENTD_NODE_MIRROR", nodeenv.DefaultBaseURL), "where the bundled Node.js is downloaded from (a mirror of nodejs.org/dist with the same files); default $AGENTD_NODE_MIRROR or nodejs.org")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -110,6 +111,12 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		fmt.Fprintf(a.stderr, "agentd serve: --node must be auto, on or off (got %q)\n", *nodeMode)
 		return exitUsage
 	}
+	switch *licenseMode {
+	case "", service.LicenseEnforce, service.LicenseOff:
+	default:
+		fmt.Fprintf(a.stderr, "agentd serve: --license must be enforce or off (got %q)\n", *licenseMode)
+		return exitUsage
+	}
 	// engine.shutdown (TASK-041) cierra el motor como una señal.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -129,7 +136,13 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		Protocol: protocol.Version,
 		Engine:   version.Engine,
 		Methods:  methods,
-		Logf:     logger.Printf,
+		// La prueba gratuita empieza con el primer saludo de la extensión.
+		OnHello: func(client string) {
+			if svc != nil {
+				svc.LicenseHello(client)
+			}
+		},
+		Logf: logger.Printf,
 	})
 	if errors.Is(err, ipc.ErrAlreadyRunning) {
 		fmt.Fprintf(a.stderr, "agentd: %v (%s)\n", err, *dir)
@@ -178,6 +191,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		DataDir:   dataDir,
 		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay, ConversationOverride: *convBytes},
 		Keyring:   kr,
+		License:   *licenseMode,
 		Home:      *home,
 		MCPShell:  command.UserShell(os.Environ()),
 		Extract:   documentExtractor(),
