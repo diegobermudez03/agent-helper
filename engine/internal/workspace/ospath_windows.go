@@ -63,7 +63,14 @@ func longRel(abs, rel string) string {
 	if err != nil {
 		return rel
 	}
-	out, err := filepath.Rel(abs, long)
+	// La raíz también puede venir con nombres cortos (la carpeta temporal de
+	// algunos equipos es `C:\Users\RUNNER~1\…`): sin pasarla a la forma
+	// larga, la ruta relativa saldría con "..".
+	longAbs, err := longPathName(abs)
+	if err != nil {
+		longAbs = abs
+	}
+	out, err := filepath.Rel(longAbs, long)
 	if err != nil || out == ".." || strings.HasPrefix(out, ".."+string(filepath.Separator)) {
 		return rel
 	}
