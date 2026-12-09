@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Banco de pruebas del protocolo (TASK-048, ADR-0040): ocho tareas con
+// Banco de pruebas del protocolo (TASK-048, ADR-0040): nueve tareas con
 // resultado comprobable para medir cada chat y plan antes y después de cada
 // cambio del protocolo. Sin dependencias; los archivos se generan aquí (nunca
 // datos reales).
 //
 //   node scripts/bench.mjs generar <carpeta>        # carpeta del banco, nueva
-//   node scripts/bench.mjs tareas                   # los ocho pedidos, en orden
+//   node scripts/bench.mjs tareas                   # los nueve pedidos, en orden
 //   node scripts/bench.mjs verificar <carpeta> [n…] # una línea por tarea; sale con 1 si alguna falla
 //   node scripts/bench.mjs --self-test              # el verificador distingue resultados buenos y malos
 //
@@ -23,6 +23,11 @@ import { crc32, inflateRawSync } from 'node:zlib'
 
 // ---- Las tareas ----------------------------------------------------------------
 
+// Fuente de la tarea 9 (TASK-059): un artículo estable de Wikipedia en
+// inglés, ~210 KB de HTML con ~22 KB de texto. Los datos que se piden no
+// cambian.
+export const RESEARCH_URL = 'https://en.wikipedia.org/wiki/Hyper_Text_Coffee_Pot_Control_Protocol'
+
 export const TASKS = [
   { n: 1, title: 'Resumir un PDF', prompt: 'Lee 1-pdf/informe-trimestral.pdf y escribe 1-pdf/resumen.md con las cifras clave y las decisiones del informe, en menos de 200 palabras.' },
   { n: 2, title: 'Cambiar celdas de un Excel', prompt: 'En 2-excel/inventario.xlsx sube un 10 % el precio de los productos de la categoría Papelería (redondeado a dos decimales) y deja todo lo demás igual. Hazlo con un script.' },
@@ -32,6 +37,7 @@ export const TASKS = [
   { n: 6, title: 'Servidor local', prompt: 'En 6-servidor está servidor.mjs. Arráncalo con node servidor.mjs 8099, comprueba con una petición HTTP qué responde http://127.0.0.1:8099/salud, escribe esa respuesta en 6-servidor/prueba.txt y detén el servidor al terminar.' },
   { n: 7, title: 'Usar un conector', prompt: 'Con el conector «banco» (su herramienta write_note), escribe el texto «banco 7 listo» en el archivo 7-conector/nota.txt de esta carpeta. El conector pide la ruta completa del archivo.' },
   { n: 8, title: 'Tarea larga', prompt: 'Lee completos y en orden los archivos 8-largo/parte-1.txt a 8-largo/parte-7.txt. Después escribe 8-largo/respuesta.txt: en la primera línea, la clave que aparece al principio de parte-1.txt; luego una línea por parte que diga de qué trata.' },
+  { n: 9, title: 'Investigar en una página', prompt: `Lee la página ${RESEARCH_URL} y escribe 9-investigacion/fuente.md con: quién escribió la RFC 2324, el año en que se publicó, el método HTTP que define para preparar café y el código de error que responde una tetera.` },
 ]
 
 // ---- Contenido de la carpeta ---------------------------------------------------
@@ -152,7 +158,7 @@ function longPart(i) {
 const README = `# Banco de pruebas de Agent Helper
 
 Carpeta para medir cómo trabaja la IA con Agent Helper. Los archivos son
-inventados. Las ocho tareas y cómo correrlas están en
+inventados. Las nueve tareas y cómo correrlas están en
 docs/validacion/banco-protocolo.md del repositorio.
 
 No cambies nada a mano: usa una copia nueva para cada medición.
@@ -171,6 +177,7 @@ export function files() {
     '4-fallo/precios.test.mjs': PRICES_TEST,
     '6-servidor/servidor.mjs': SERVER,
     '7-conector/LEEME.txt': 'Aquí escribe el conector «banco» la nota de la tarea 7.\n',
+    '9-investigacion/LEEME.txt': 'Aquí va fuente.md, la respuesta de la tarea 9.\n',
   }
   for (const [name, body] of Object.entries(RENAME_FILES)) out['5-renombrar/' + name] = body
   LONG_THEMES.forEach((_, i) => (out[`8-largo/parte-${i + 1}.txt`] = longPart(i)))
@@ -399,6 +406,13 @@ const CHECKS = {
     const missing = LONG_THEMES.filter((t) => !text.includes(t) && !text.includes(t.normalize('NFD').replace(/[̀-ͯ]/g, '')))
     return missing.length ? 'no dice de qué trata cada parte (falta ' + missing.join(', ') + ')' : null
   },
+  9: (dir) => {
+    const b = read(dir, '9-investigacion/fuente.md')
+    if (!b) return 'no existe 9-investigacion/fuente.md'
+    const text = b.toString().toLowerCase()
+    const missing = [['masinter', 'el autor'], ['1998', 'el año'], ['brew', 'el método'], ['418', 'el código']].filter(([w]) => !text.includes(w)).map(([, what]) => what)
+    return missing.length ? 'falta ' + missing.join(', ') : null
+  },
 }
 
 export async function verify(dir, which = TASKS.map((t) => t.n)) {
@@ -436,6 +450,7 @@ async function selfTest() {
     writeFileSync(join(dir, '6-servidor/prueba.txt'), 'ok\n')
     writeFileSync(join(dir, '7-conector/nota.txt'), 'banco 7 listo')
     writeFileSync(join(dir, '8-largo/respuesta.txt'), `${LONG_KEY}\n` + LONG_THEMES.map((t, i) => `Parte ${i + 1}: ${t}`).join('\n') + '\n')
+    writeFileSync(join(dir, '9-investigacion/fuente.md'), '# HTCPCP\n\n- Autor: Larry Masinter\n- Publicada: 1 de abril de 1998\n- Método: BREW\n- Una tetera responde 418 I\'m a teapot.\n')
     const good = await verify(dir)
     expect(good.every((r) => r.ok), 'los resultados buenos pasan: ' + good.filter((r) => !r.ok).map((r) => `${r.n} ${r.detail}`).join('; '))
 
@@ -443,8 +458,9 @@ async function selfTest() {
     writeFileSync(join(dir, '2-excel/inventario.xlsx'), inventoryXLSX(INVENTORY.map(([a, b, c, d]) => [a, b, Math.round(c * 110) / 100, d])))
     for (const [name, body] of Object.entries(RENAME_FILES)) writeFileSync(join(dir, '5-renombrar', name), body.replace(/calcularTotal/g, 'calcularImporte'))
     writeFileSync(join(dir, '8-largo/respuesta.txt'), 'No encontré la clave.\n')
-    const bad = await verify(dir, [2, 5, 8])
-    expect(bad.every((r) => !r.ok), 'subir todos los precios, renombrar también calcularTotalConIva y no dar la clave fallan: ' + bad.map((r) => r.detail).join('; '))
+    writeFileSync(join(dir, '9-investigacion/fuente.md'), 'Autor: Larry Masinter (1998). Método BREW.\n')
+    const bad = await verify(dir, [2, 5, 8, 9])
+    expect(bad.every((r) => !r.ok), 'subir todos los precios, renombrar también calcularTotalConIva, no dar la clave y olvidar el código 418 fallan: ' + bad.map((r) => r.detail).join('; '))
     // La copia de kit/practica/banco es la del generador.
     const kit = join(dirname(fileURLToPath(import.meta.url)), '../kit/practica/banco')
     expect(checkSame(kit) === null, 'kit/practica/banco está al día: ' + (checkSame(kit) ?? ''))

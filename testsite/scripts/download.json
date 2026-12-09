@@ -1,0 +1,4 @@
+[
+  "Lo descargo.\n\n```json\n{\"type\": \"tool_calls\", \"calls\": [{\"tool\": \"http_request\", \"args\": {\"method\": \"GET\", \"url\": \"{{VAR}}\", \"save_as\": \"descargas/pagina.html\"}}]}\n```",
+  "~~~~\n@final\nGuardé la página en descargas/pagina.html.\n~~~~\n\n~~~~\n@memory\n## State\npagina.html descargada\n~~~~"
+]

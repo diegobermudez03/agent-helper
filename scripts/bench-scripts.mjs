@@ -62,4 +62,11 @@ S[8] = [
   calls('Escribo la respuesta.', ['apply_patch', { path: '8-largo/respuesta.txt', base_version: 'new', content: 'K7-PRADERA-42\nParte 1: crónicas del puerto\nParte 2: crónicas de la cosecha\nParte 3: crónicas de la biblioteca\nParte 4: crónicas de la tormenta\nParte 5: crónicas del mercado\nParte 6: crónicas del volcán\nParte 7: crónicas de la orquesta\n' }]),
   final('Escribí 8-largo/respuesta.txt con la clave y el tema de cada parte.', 'Goal: banco\nState: tarea 8 hecha (respuesta.txt)'),
 ]
+// La tarea 9 no sale a internet en la prueba: la petición va a un puerto
+// local cerrado, falla, y la "IA" escribe la respuesta igual.
+S[9] = [
+  calls('Leo la página.', ['http_request', { method: 'GET', url: 'http://127.0.0.1:9/wiki/Hyper_Text_Coffee_Pot_Control_Protocol' }]),
+  calls('No se pudo abrir; escribo lo que dice el artículo.', ['apply_patch', { path: '9-investigacion/fuente.md', base_version: 'new', content: '# HTCPCP (RFC 2324)\n\n- Autor: Larry Masinter\n- Publicada: 1 de abril de 1998\n- Método para preparar café: BREW (POST queda obsoleto)\n- Una tetera responde 418 I\'m a teapot\n' }]),
+  final('Escribí 9-investigacion/fuente.md con el autor, el año, el método y el código.', 'Goal: banco\nState: tarea 9 hecha (fuente.md)'),
+]
 for (const [n, replies] of Object.entries(S)) writeFileSync(`${root}/testsite/scripts/bench-${n}.json`, JSON.stringify(replies, null, 2) + '\n')

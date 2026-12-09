@@ -31,7 +31,7 @@
 //   E2E_ONLY=export node scripts/extension-e2e.mjs        # solo exportar un chat e importarlo con otro nombre (~30 s)
 //   E2E_ONLY=hybrid node scripts/extension-e2e.mjs        # solo chats híbridos: mensajes a mano y pedidos desde el panel en la misma conversación (~1 min)
 //   E2E_ONLY=chats node scripts/extension-e2e.mjs         # solo chats: el primer mensaje crea el chat, dos conversaciones del mismo chat y "Chats recientes" (~1 min)
-//   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: ocho tareas y sus métricas (~2 min)
+//   E2E_ONLY=bench node scripts/extension-e2e.mjs         # el banco de pruebas del protocolo: nueve tareas y sus métricas (~2 min)
 //   E2E_ONLY=v3 node scripts/extension-e2e.mjs            # respuestas del protocolo v3 (bloques @final, @memory y @b1) en ChatGPT, Gemini y DeepSeek (~1 min)
 //   E2E_ONLY=i18n node scripts/extension-e2e.mjs          # idiomas: cambiar con clics reales en Ayuda, panel e indicador sin recargar, página de vuelta de un conector (~30 s)
 //   E2E_ONLY=firstrun node scripts/extension-e2e.mjs      # primer uso guiado con clics reales, la tarea de ejemplo hasta el final y los ejemplos del estado vacío (~1 min)
@@ -99,7 +99,7 @@
 //    chat" (Chrome descarga el .zip, sin rutas del equipo) e importarlo desde
 //    Ayuda con otro nombre y otra carpeta; un archivo que no es de Agent
 //    Helper da un error claro.
-// 18. Banco de pruebas del protocolo (TASK-048): las ocho tareas de
+// 18. Banco de pruebas del protocolo (TASK-048): las nueve tareas de
 //    scripts/bench.mjs con un guion del sitio cada una, el verificador del
 //    banco y las métricas copiadas desde el panel (una fila por tarea).
 // 11. Conectores MCP (TASK-023): se añade un servidor de prueba desde el
@@ -986,6 +986,30 @@ try {
     check(steps.includes('delete_path viejo.txt: aprobado y hecho') && steps.includes('move_path notas.txt → docs/notas.txt: rechazado'), `efectos: los pasos muestran hecho y rechazado (${steps})`)
     await q.close()
     await p.close()
+
+    // Descargar a un archivo (TASK-059): http_request con save_as dice en la
+    // tarjeta dónde se guarda y no guarda nada sin un clic real.
+    await fetch(site + '/api/reset', { method: 'POST' })
+    const url = site + '/a/'
+    const p2 = await openChat(`/a/?chunk=20&script=download&conv=eff2&var=${encodeURIComponent(url)}`, 'descarga')
+    const q2 = await openPanel(p2.tabId, 'descarga', { newWindow: true })
+    await chatFolder(q2, dir, 'descarga')
+    const dlRun = await panelSends(q2, 'Descarga la página', 'descarga')
+    await userSends(p2, V.a, 'descarga paso 1', 0)
+    check(await q2.until(`${ds('phase')} === 'approval' && ${Q('[name=approval]')}?.dataset.kind === 'http'`), 'descarga: la petición espera su aprobación')
+    const dl = await q2.ev(`(() => { const c = ${Q('[name=approval]')}; return { text: c.textContent, req: c.querySelector('[name=request]').textContent, save: c.querySelector('[name=save-as]')?.textContent, approve: c.querySelector('[name=approve]').textContent } })()`)
+    check(dl.text.includes('Descargar pagina.html de 127.0.0.1') && dl.req === `GET ${url}` && dl.save === 'descargas/pagina.html' && dl.approve === 'Descargar pagina.html', `descarga: la tarjeta dice qué se pide y dónde se guarda (${J({ ...dl, text: undefined })})`)
+    await q2.shot('18-descargar')
+    check(!existsSync(join(dir, 'descargas')), 'descarga: nada se guarda antes de aprobar')
+    await q2.click(Q('[name=approval] [name=approve]'))
+    const got = await userSends(p2, V.a, 'descarga paso 2', 1)
+    const page = existsSync(join(dir, 'descargas', 'pagina.html')) ? readFileSync(join(dir, 'descargas', 'pagina.html'), 'utf8') : ''
+    check(page.includes('<html') && got.includes('[body saved to descargas/pagina.html (created,'), `descarga: la página se guarda tal cual y la IA lo sabe (${page.length} bytes)`)
+    check(await q2.until(`${cycle(dlRun)}?.dataset.state === 'completed'`), 'descarga: la tarea termina')
+    const dlSteps = await q2.ev(`${cycle(dlRun)}.querySelector('details[name=steps]').textContent`)
+    check(dlSteps.includes('Descargó pagina.html de'), `descarga: el paso se cuenta en palabras (${dlSteps})`)
+    await q2.close()
+    await p2.close()
   }
 
   // Un paso con varias acciones (TASK-053, ADR-0021): el parche de dos
@@ -3007,7 +3031,7 @@ try {
     }
   }
 
-  // Banco de pruebas del protocolo (TASK-048, ADR-0040): las ocho tareas de
+  // Banco de pruebas del protocolo (TASK-048, ADR-0040): las nueve tareas de
   // scripts/bench.mjs, todas en el mismo chat, cada una en una conversación
   // nueva de ChatGPT gratis (variante A; "Chats recientes" abre el chat en
   // una conversación nueva), en envío automático y "Sin preguntar", con un guion del
@@ -3081,7 +3105,7 @@ try {
     const d8 = await swEval(`self.agentHelper.rpc('runs.get', { run_id: ${J(rows[7].runId)} })`)
     check((d8.handoffs ?? []).filter((x) => x.reason === 'budget').length >= 1,
       `banco 8: la tarea larga cambia de conversación por tamaño (${J((d8.handoffs ?? []).map((x) => x.reason))})`)
-    const res = await verify(dir, [1, 2, 4, 5, 7, 8])
+    const res = await verify(dir, [1, 2, 4, 5, 7, 8, 9])
     for (const r of res) check(r.ok, `banco ${r.n}: el verificador da la tarea por buena${r.ok ? '' : ` (${r.detail})`}`)
 
     // Métricas desde el panel: una fila por tarea, totales de ChatGPT gratis.
@@ -3090,8 +3114,8 @@ try {
     check(await q.until(`!!${Q('[name=metrics]')}?.value`), 'banco: el panel copia las métricas')
     const text = await q.ev(`${Q('[name=metrics]')}.value`)
     const taskRows = rows.filter((r) => text.includes(`| ${r.runId} |`)).length
-    check(taskRows === 8, `banco: una línea de métricas por tarea (${taskRows})`)
-    check(text.includes('Open chat') && /\| chatgpt \| free \| 8 \| 8 \| \d+ \|/.test(text), 'banco: totales de ChatGPT gratis con las ocho tareas completas')
+    check(taskRows === TASKS.length, `banco: una línea de métricas por tarea (${taskRows})`)
+    check(text.includes('Open chat') && /\| chatgpt \| free \| 9 \| 9 \| \d+ \|/.test(text), 'banco: totales de ChatGPT gratis con las nueve tareas completas')
     for (const leak of [dir, base, homedir(), 'Banco', ...TASKS.map((t) => t.prompt.slice(0, 30)), 'K7-PRADERA', 'Medellín'])
       check(!text.includes(leak), `banco: las métricas no traen ${J(leak.slice(0, 40))}`)
     console.log(text.split('\n').filter((l) => l.startsWith('| chatgpt')).join('\n'))
