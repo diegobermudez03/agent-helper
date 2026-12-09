@@ -65,6 +65,7 @@ Chat, Historial, Conectores y Ajustes, como pestañas de texto. Ajustes reúne l
 | Envío | Modo de envío del sitio, intervalo, plan de pago (`#send-settings`) |
 | Datos | Avisos de datos de cada sitio (`#help-data`) |
 | Entorno | Python, Node.js (`#pyenv-box`, `#nodeenv-box`) |
+| Vista | "Mostrar detalle técnico": los pasos con herramienta, argumentos y resultado (`#view-box`, TASK-064) |
 | Idioma | `#language-box` |
 | Licencia | Vacía hasta TASK-078 |
 | Ayuda | Texto de ayuda, versiones, informe para soporte, diagnóstico, importar un chat (`#help`) |
@@ -115,7 +116,9 @@ Te toca · 2                        ← el número, solo si hay más de una
 
 - Cada tarea: el pedido de la persona (burbuja, a la derecha), los pasos plegados en una línea ("3 pasos · 2 mensajes del chat"), la línea "trabajando" mientras corre y la respuesta final (burbuja, a la izquierda, con formato de `markdown.js`).
 - Deshacer, procesos en marcha y memoria guardada siguen al final de su tarea, en tamaño pequeño.
-- El texto de los pasos en lenguaje llano es de TASK-064; aquí solo se fija su sitio y su tamaño.
+- Pasos en lenguaje llano (TASK-064): cada acción es una frase de la tabla `STEP_TEXT` de `panel.js` ("Leyó 3 archivos", "Quiere crear informe.md", "Ejecutó un programa (terminó bien)"); la herramienta, sus argumentos y el resultado técnico van plegados en la frase. Una herramienta sin entrada muestra su nombre. Mientras la tarea corre, el resumen plegado dice lo último que pasó y cuántos mensajes lleva. Con "Mostrar detalle técnico" (Ajustes → Vista) los pasos se ven como antes, en monoespaciada.
+- Archivos de esta tarea (TASK-064): al terminar, una tarjeta con lo que la tarea creó o cambió (también lo que generó un comando en su carpeta), cada uno con "Abrir <nombre>" y "Mostrar en la carpeta". Va después de la respuesta final y antes de "Deshacer".
+- Tarjetas de aprobación (TASK-064): primero una frase con lo que va a pasar (`[name=what]`: "Crear un archivo nuevo: notes.txt, 1 línea"), después el cambio o el comando. Si el comando nombra un archivo de salida (tras `>`, `-o`, `--output` o en un `.save("…")`), lo dice (`[name=will-create]`).
 - Estado vacío: qué hace el producto en una frase y el primer paso. Los ejemplos que se pueden pulsar son de TASK-061.
 
 ### 2.7 Pie

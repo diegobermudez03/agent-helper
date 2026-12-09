@@ -97,7 +97,7 @@ Se pueden adelantar sin romper el orden, porque no cambian código del producto 
 - La IA le pone nombre al chat (TASK-069, hecha el 2026-12-07).
 - Panel reorganizado alrededor de la conversación, con `docs/DESIGN.md` (TASK-062, hecha el 2026-12-08).
 - Texto de la interfaz, en los cuatro idiomas (TASK-063, hecha el 2026-12-08).
-- Pasos y entregables legibles para quien no programa (TASK-064).
+- Pasos y entregables legibles para quien no programa (TASK-064, hecha el 2026-12-08).
 - Primer uso guiado (TASK-061, tras TASK-062; el caso "sin motor" pasa a TASK-081).
 
 Hito: una persona que no vio el producto completa el primer uso y la tarea de ejemplo sin ayuda, en cualquiera de los cuatro idiomas; después, la validación con 3 a 5 personas (TASK-017), que depende de TASK-061 a 064 y de TASK-066.

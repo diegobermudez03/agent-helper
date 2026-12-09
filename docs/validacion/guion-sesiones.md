@@ -81,6 +81,7 @@ Dar cada tarea en voz alta o en un papel, con estas palabras, sin mencionar boto
 
 - Resultado esperado: un archivo nuevo (p. ej. `pendientes.md` o `.txt`) con unos 7 pendientes: recoger la cuota de diciembre (hasta el 15), plomero para la gotera (Marta, esta semana), novena del 16 (Lucía), pesebre (Camilo), avisos de los perros (Camilo), bombillo de la entrada (don Hernando, el sábado), propuesta de presupuesto (Marta, antes del 20), averiguar las cámaras (sin responsable).
 - Pasos típicos: leer la carpeta, leer las notas, crear el archivo (una tarjeta de aprobación). Unos 3–4 envíos.
+- Pantallas de TASK-064: mientras trabaja, el panel muestra una sola línea con lo que pasa ahora ("Leyó notas-junta.txt · 2 mensajes a la IA"); la tarjeta dice primero "Crear un archivo nuevo: pendientes.md, N líneas" y después el cambio; al terminar aparece "Archivos de esta tarea" con "Abrir pendientes.md" y "Mostrar en la carpeta". Al final de la tarea, sin pista: **"¿Dónde quedó la lista? Ábrela."** Anotar si la encuentra en el panel, si usa "Abrir" o la busca en el Finder, y cuánto tarda.
 
 **Tarea 2. Corregir una carta (aprobar un cambio).**
 
@@ -94,6 +95,7 @@ Dar cada tarea en voz alta o en un papel, con estas palabras, sin mencionar boto
 > "Hay un archivo con los gastos de noviembre. Pídele que le agregue a cada gasto una categoría (mercado, transporte, servicios, comida fuera, etc.) y que haga un resumen con cuánto se gastó en total y por categoría."
 
 - Resultado esperado: el CSV con una columna nueva de categoría y un archivo de resumen. Valores de referencia: **22 gastos, total $2.731.100**. Mercado (Éxito y D1) $532.700. Gasolina $277.000. Arriendo, luz, agua e internet $1.439.500. Las demás categorías dependen de cómo agrupe el chat.
+- Pantallas de TASK-064: si la IA genera el resumen con un programa, la tarjeta del comando puede decir "El comando nombra resumen.xlsx: puede crearlo o cambiarlo"; el archivo sale en "Archivos de esta tarea" como "lo creó o cambió un programa". Preguntar al terminar: **"¿Qué hizo la IA para llegar a esto?"** y anotar si abre la lista de pasos y si la entiende sin el detalle técnico.
 - Es la tarea con más envíos: aquí se ve si el clic por paso cansa. **Anotar el total del resumen y si coincide con $2.731.100.** Un total equivocado es un hallazgo (los modelos suman mal).
 
 **Tarea 4. Opcional, si sobra tiempo.** Una de estas:
@@ -110,7 +112,7 @@ Al final:
 1. ¿Qué te pareció tener que pulsar enviar en cada mensaje? (Dejar que conteste libre; después, si no lo dijo: ¿molesto, normal, te dio tranquilidad?)
 2. ¿Leíste los mensajes que la extensión escribía antes de enviarlos? ¿Por qué sí o por qué no?
 3. Si la extensión los enviara sola, sin que pulsaras nada, ¿te sentirías más tranquila o tranquilo, igual, o menos? ¿Por qué?
-4. Cuando apareció el cambio para aprobar, ¿entendiste qué ibas a aprobar?
+4. Cuando apareció el cambio para aprobar, ¿entendiste qué ibas a aprobar? ¿Te bastó la frase de arriba o miraste el cambio? Al terminar, ¿supiste dónde quedó lo que hizo? ¿Para qué te sirvió la lista de pasos?
 5. ¿Dejarías que hiciera esto con tus archivos de verdad? ¿Con cuáles no?
 6. ¿Para qué lo usarías tú, en tu vida o tu trabajo? ¿Con qué tipo de archivos?
 7. ¿Qué fue lo más confuso? ¿Qué cambiarías primero?
@@ -128,7 +130,8 @@ Anotar en la [plantilla](notas-plantilla.md), con la hora cuando se pueda:
 - **Lectura**: ¿mira el mensaje antes de enviar, o envía en cuanto aparece? ¿Comenta algo del texto (en inglés, JSON, largo)?
 - **Espera**: ¿sabe cuándo le toca? ¿Mira el panel o el chat? ¿Envía antes de tiempo o se queda esperando sin saber que debe enviar?
 - **Por su cuenta**: ¿escribe en el chat directamente, borra el mensaje de la extensión o lo edita?
-- **Tarjeta de aprobación**: tiempo mirándola, si la entiende, qué decide.
+- **Tarjeta de aprobación**: tiempo mirándola, si la entiende, qué decide. ¿Lee la frase de arriba ("Crear un archivo nuevo…") y se salta el cambio, o mira el cambio?
+- **Pasos y archivos** (TASK-064): ¿entiende la línea de lo que pasa ahora? ¿abre la lista de pasos? ¿alguna frase de los pasos la confunde (anotar cuál)? ¿encuentra lo que produjo la tarea en "Archivos de esta tarea" y usa "Abrir"? ¿Alguien activa "Mostrar detalle técnico" en Ajustes → Vista?
 - **Confusión**: momentos de duda, frases textuales ("¿y ahora?", "¿ya está?"), dónde busca.
 - **Pistas**: cuántas, cuáles y en qué momento.
 - **Fallos del producto**: panel "No reconozco esta página", límite de mensajes de la cuenta gratuita, el chat responde algo que la extensión no entiende, errores. Si hay un fallo, botón "Copiar diagnóstico de la página" del panel y guardarlo para Claude.

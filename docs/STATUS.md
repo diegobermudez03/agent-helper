@@ -116,7 +116,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-061 | Primer uso guiado (F3-X; sin proyectos, ADR-0043) | Pendiente | 070, 062, 072 |
 | TASK-062 | Panel: estructura alrededor de la conversación y sistema visual | Hecha | 072 |
 | TASK-063 | Texto de la interfaz (cuatro idiomas) | Hecha | 062, 072 |
-| TASK-064 | Pasos y entregables legibles para quien no programa | Pendiente | 062, 072 |
+| TASK-064 | Pasos y entregables legibles para quien no programa | Hecha | 062, 072 |
 | TASK-065 | Distribución: Chrome Web Store e instalador firmado (F4) | Sustituida por 079, 080, 081 y 084 (ADR-0047) | — |
 | TASK-066 | Segunda beta del protocolo con el banco de pruebas | Pendiente | 049 a 051, 053 |
 | TASK-068 | Motor: el chat como única unidad (ADR-0043) | Hecha | — |
@@ -143,7 +143,14 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. La siguiente es **TASK-064**. Después, en este orden: TASK-061 (experiencia), TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+Ninguna en curso. La siguiente es **TASK-061** (primer uso guiado; antes, Juan Diego decide D10). Después, en este orden: TASK-059 y TASK-060 (capacidades); luego F4-L (licencia), F4-W (Windows), F4-D (distribución) y F5 (lanzamiento). TASK-074 (validar Polar), TASK-079 (viabilidad de macOS) y TASK-083 (licencia del código) se pueden adelantar.
+
+TASK-064 quedó hecha (extensión 0.38.0; sin cambio de esquema, de `ipc.ProtocolVersion` ni del texto que ve la IA):
+
+- Los pasos se cuentan en palabras ("Leyó 2 archivos", "Quiere crear informe.md", "Ejecutó un programa (terminó bien)"); la herramienta, los argumentos y el resultado técnico quedan plegados en cada paso. Mientras la tarea corre, la lista está plegada y su línea dice lo último que pasó y cuántos mensajes lleva. Ajustes → Vista → "Mostrar detalle técnico" deja los pasos como antes.
+- Al terminar, "Archivos de esta tarea" lista lo que la tarea creó o cambió, también lo que generó un comando en su carpeta, con "Abrir <nombre>" y "Mostrar en la carpeta". El motor dice qué archivos son (`runs.files`) y el host solo abre esos (`host.open_path`: dentro de la carpeta, sin enlaces, archivo normal), tras un clic real en el panel.
+- Cada tarjeta de aprobación empieza con una frase ("Crear un archivo nuevo: notes.txt, 1 línea") y, si el comando nombra el archivo que va a escribir, lo dice.
+- **Ya puedes actualizar**: `scripts/register-host.sh` (el host nuevo abre archivos) y recargar la extensión 0.38.0.
 
 TASK-063 quedó hecha (extensión 0.37.0): vocabulario fijo en los cuatro idiomas (`docs/DESIGN.md`, sección 10: "la IA" propone, "Agent Helper" actúa, "el sitio" es la página de ChatGPT o Gemini), avisos de 30 palabras como mucho con el resto detrás de "Ver detalle", botones con verbo ("Enviar a ChatGPT", "Crear notes.txt", "Ejecutar el comando"), errores sin primera persona y modos en tres líneas. `i18n-check.mjs` comprueba el largo y las palabras descartadas. Juan Diego aceptó los textos con riesgo el 2026-12-08 (`docs/validacion/textos-riesgo-TASK-063.md`).
 
@@ -340,9 +347,11 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva: TASK-064 (pasos y entregables legibles), sobre la estructura de TASK-062 y el vocabulario de TASK-063 (`docs/DESIGN.md`, sección 10). Todo texto visible nuevo entra en los cuatro catálogos y pasa `i18n-check.mjs` (30 palabras, vocabulario).
+Para Juan Diego, ahora: decidir D10 (modo de envío en el primer uso; opciones y recomendación en `ROADMAP.md`). TASK-061 (primer uso guiado) la necesita.
 
-Para Juan Diego, cuando pueda: recargar la extensión 0.37.0 y mirar el panel nuevo en ChatGPT real (cabecera, Ajustes, línea de estado y la cola "te toca" al aprobar algo).
+Para Claude, en una sesión nueva tras D10: TASK-061 (primer uso guiado), sobre la estructura de TASK-062, el vocabulario de TASK-063 y los pasos de TASK-064.
+
+Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.38.0 y, en ChatGPT real con una carpeta de prueba, pedir "crea un archivo notas.txt con tres ideas". Mirar el panel nuevo (cabecera, Ajustes, línea de estado, la cola "te toca"), que los pasos salgan en palabras, la frase de la tarjeta, y pulsar "Abrir notas.txt" en "Archivos de esta tarea": debe abrirse con su programa.
 
 Para Juan Diego, ahora: en una conversación ya empezada de ChatGPT gratis, pedir desde el panel que cree un archivo, seguir hablando a mano y comprobar que la IA responde normal, y volver a pedir algo desde el panel (debe funcionar sin errores de formato). Ese chat no debe salir en "Chats recientes" (prueba pendiente de TASK-071).
 
