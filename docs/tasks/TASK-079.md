@@ -1,6 +1,6 @@
 # TASK-079: Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad
 
-- Estado: Pendiente
+- Estado: Bloqueada (2026-12-09): paquete y prueba automática hechos; falta la prueba en limpio de Juan Diego (`docs/validacion/macos-pkg-limpio.md`) para el veredicto
 - Fase: F4-D (se puede adelantar como prueba de viabilidad)
 - Depende de: — (la versión final conserva la licencia: TASK-076)
 - Modelo sugerido: Opus, esfuerzo medio
@@ -29,12 +29,21 @@ ADR-0047, puntos 6 y 7: saber si macOS sale en el lanzamiento sin pagar Develope
 
 ## Criterios de aceptación
 
-- [ ] Prueba en limpio con el guion: instala, Chrome habla con el motor, una tarea que usa el Python incluido termina; sin desactivar protecciones y sin Terminal.
-- [ ] Veredicto: macOS en el lanzamiento o no, con los pasos que vería una persona.
-- [ ] Prueba automática del `.pkg` (instalar, actualizar, desinstalar) en verde.
-- [ ] Notas de limitaciones conocidas para la documentación (TASK-082).
+- [ ] Prueba en limpio con el guion: instala, Chrome habla con el motor, una tarea que usa el Python incluido termina; sin desactivar protecciones y sin Terminal. (Guion escrito: `docs/validacion/macos-pkg-limpio.md`; espera a Juan Diego.)
+- [ ] Veredicto: macOS en el lanzamiento o no, con los pasos que vería una persona. (Depende de la prueba en limpio; va en ADR-0051.)
+- [x] Prueba automática del `.pkg` (instalar, actualizar, desinstalar) en verde.
+- [x] Notas de limitaciones conocidas para la documentación (TASK-082): ADR-0051, sección "Limitaciones conocidas".
 
 ## Evidencia
+
+2026-12-09 (Claude):
+
+- Fuentes: `scripts/build-macos-pkg.sh` y `installer/macos/` (plantilla `distribution.xml`, `scripts/postinstall`, `uninstall.sh`, textos en `resources/<idioma>.lproj`). `scripts/fetch-uv.sh --arch arm64|amd64` baja el `uv` de una arquitectura. Decisiones en ADR-0051.
+- `node scripts/pkg-e2e.mjs` (~15 s): **passed**, 30 comprobaciones. Arma dos versiones, les pone la cuarentena de una descarga de Chrome, `spctl` las rechaza (`source=no usable signature`), las instala con `installer -target CurrentUserHomeDirectory` en una carpeta personal falsa (sin contraseña; recibos y manifiesto reales intactos), lo instalado no lleva atributos y tiene firma ad hoc válida, Chrome headless carga la extensión de desarrollo y el host instalado lanza el motor bajo launchd sin marca, la prueba gratuita empieza; la versión 2 se instala con el motor en marcha y el host lo reinicia (`restarted: true`) conservando la fecha de la prueba; desinstalar deja los datos, quita el recibo y el trabajo de launchd; reinstalar conserva la prueba; `--delete-data` borra los datos. Después, `launchctl list | grep agenthelper` solo muestra el motor de Juan Diego.
+- `scripts/build-macos-pkg.sh --arch amd64 --version 1.0.0 --extension-id <id>`: el paquete Intel se arma con binarios x86_64 (`lipo -info`), `hostArchitectures="x86_64"` y solo el id dado en el manifiesto. Sin probar en un Intel.
+- Experimento previo con un paquete de juguete: `installer` respeta `HOME`/`CFFIXED_USER_HOME` en el dominio del usuario, el `postinstall` corre como el usuario con el destino en `$2` y `DSTROOT`, y lo instalado desde un `.pkg` con cuarentena no la lleva.
+- Decisiones de alcance: sin LaunchAgent permanente (motor a pedido, ADR-0032); `internal/quarantine` y `pyenv.clearQuarantine` se quedan (respaldo directo y entornos viejos). Ver ADR-0051, puntos 6 y 7.
+- Pendiente (Juan Diego): la prueba en limpio con `docs/validacion/macos-pkg-limpio.md` (Gatekeeper con el Instalador gráfico, "Abrir igualmente", idioma de los textos, Python y Node reales, permisos de carpetas a nombre de `agentd` y tras actualizar, aviso de elementos en segundo plano).
 
 ## Notas
 

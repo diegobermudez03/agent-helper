@@ -85,8 +85,8 @@ Agent Helper lee archivos y ejecuta comandos, así que la documentación públic
 | Afirmación | Estado |
 |---|---|
 | Go firma ad hoc al enlazar en darwin/arm64; el kit actual firma con `codesign -s -` | Verificado (kit de TASK-017) |
-| Un `.pkg` sin firma se abre con "Abrir igualmente" en Privacidad y seguridad, y lo que instala no lleva cuarentena | **Hipótesis**: TASK-079 en un entorno limpio |
-| Un `.pkg` puede instalar solo para el usuario actual y registrar el host sin contraseña de administrador | **Hipótesis**: TASK-079 |
+| Un `.pkg` sin firma se abre con "Abrir igualmente" en Privacidad y seguridad, y lo que instala no lleva cuarentena | Sin cuarentena: **verificado** con `installer` (ADR-0051). "Abrir igualmente" con el Instalador gráfico: **hipótesis** hasta la prueba en limpio de TASK-079 |
+| Un `.pkg` puede instalar solo para el usuario actual y registrar el host sin contraseña de administrador | **Verificado** con `installer -target CurrentUserHomeDirectory` (ADR-0051, `scripts/pkg-e2e.mjs`) |
 | Inno Setup instala por usuario sin administrador y trae traducciones de inglés, español, portugués de Brasil y francés | **Hipótesis** razonable: TASK-046 |
 | La extensión puede distinguir "host no registrado" de "host que no arranca" por el mensaje de error de Chrome | **Hipótesis**: TASK-081 |
 | Chrome Web Store acepta una extensión que opera chats de terceros y necesita un programa nativo | **Riesgo abierto**: TASK-084 y TASK-086 |

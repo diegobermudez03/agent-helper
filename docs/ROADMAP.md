@@ -220,7 +220,7 @@ Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir
 | B2 | Condiciones de uso de ChatGPT, Gemini y DeepSeek (ADR-0010) | TASK-086 | El sitio afectado, o todo | Riesgo conocido; revisión antes del lanzamiento |
 | B3 | Revisión de la Chrome Web Store | TASK-084 | Todo el lanzamiento (sin tienda, solo público técnico) | Sin probar |
 | B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Sin probar |
-| B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Sin probar |
+| B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Paquete y prueba automática hechos (ADR-0051, 2026-12-09); falta la prueba en un Mac limpio |
 | B6 | Privacidad, condiciones de uso, licencia y reembolsos publicados | TASK-082 | Todo el lanzamiento | Pendiente |
 | B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Pendiente |
 | B8 | Interfaz completa en los cuatro idiomas | TASK-072 y siguientes | Todo el lanzamiento | En curso (base hecha en TASK-072) |

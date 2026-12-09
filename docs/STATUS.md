@@ -133,7 +133,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-076 | Motor: prueba gratuita local y estado de la licencia (F4-L, ADR-0046) | Hecha | — |
 | TASK-077 | Motor: activación con la API pública de Polar (F4-P) | Pendiente, al final: espera a Polar | 074, 076 (075) |
 | TASK-078 | Panel: licencia, apoyo y desbloqueo (F4-P) | Pendiente, al final: espera a Polar | 077, 062, 072 |
-| TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047) | Pendiente (se puede adelantar) | — |
+| TASK-079 | Instalador de macOS (.pkg con firma ad hoc) y prueba de viabilidad (F4-D, ADR-0047, ADR-0051) | Bloqueada: paquete y prueba automática hechos; falta la prueba en limpio (Juan Diego) | — |
 | TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
 | TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Hecha en macOS (Windows en 045) | 072, 062 |
 | TASK-082 | Documentación pública y documentos legales (F4-P) | Pendiente, al final: espera a Polar | 074 (046, 079) |
@@ -145,7 +145,9 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. TASK-081 quedó hecha el 2026-12-09 (ver abajo); sigue F4-D: TASK-079 (viabilidad de macOS) y TASK-083 (licencia, D12) se pueden adelantar; TASK-080 espera a 046 y 079.
+Ninguna en curso. TASK-079 quedó bloqueada el 2026-12-09 a la espera de la prueba en limpio de Juan Diego (ver abajo); sigue TASK-083 (licencia del código, D12). TASK-080 espera a 046 y 079.
+
+TASK-079, parte de Claude hecha (ADR-0051; sin cambio de motor, extensión, esquema ni `ipc.ProtocolVersion`): `scripts/build-macos-pkg.sh` arma `agent-helper-darwin-arm64.pkg` con `pkgbuild` y `productbuild` (fuentes en `installer/macos/`). Se instala solo para el usuario, sin contraseña de administrador, en `~/Library/Application Support/AgentHelper` (las rutas del kit); su `postinstall` registra el host para Chrome y el paquete deja `uninstall.sh` (`--delete-data` borra datos y llavero). Textos del Instalador en los cuatro idiomas. Sin LaunchAgent permanente (motor a pedido, ADR-0032) y sin quitar `internal/quarantine`. `node scripts/pkg-e2e.mjs` (~15 s, en verde) instala con el `installer` real en una carpeta personal falsa: lo instalado no lleva cuarentena aunque el `.pkg` sí, Chrome habla con el motor bajo launchd, una actualización con el motor en marcha lo reinicia con la versión nueva y conserva la prueba gratuita, y desinstalar y reinstalar no la reinicia. Gatekeeper rechaza el paquete sin firma (`spctl`), como se esperaba: falta ver en un Mac limpio si "Abrir igualmente" lo deja abrir y si el Python y el Node reales corren. Guion: `docs/validacion/macos-pkg-limpio.md`.
 
 TASK-081 quedó hecha en macOS (extensión 0.42.0; solo extensión, sin cambio de motor, esquema ni `ipc.ProtocolVersion`): si no hay conexión con el motor, el panel lo cubre con un asistente que distingue host no registrado, host de otra extensión, host que no arranca, motor que no responde, versión incompatible o menor que la mínima y sistema o arquitectura sin instalador; da el enlace directo de GitHub Releases de la plataforma (`getPlatformInfo`), explica el aviso de Gatekeeper o SmartScreen sin pedir desactivar nada y comprueba solo cada 4 s. Con el motor más viejo que el recomendado, una línea con el enlace. Ayuda → "Reportar un problema". Las versiones y los nombres de artefactos viven en `extension/agent-helper/install.js` (TASK-080 los fija). Pendiente: mensajes de Chrome en Windows (TASK-045). **Ya puedes actualizar**: recargar la extensión 0.42.0 (no cambia el motor).
 
@@ -371,7 +373,9 @@ Ninguno.
 
 ## Próxima acción
 
-Para Claude, en una sesión nueva, en este orden (lo que depende de Polar quedó al final, ROADMAP F4-P): TASK-079 (viabilidad del instalador de macOS; el `.pkg` y la prueba en un equipo limpio) → TASK-083 (licencia del código, con la decisión D12 de Juan Diego) → TASK-081 (asistente de instalación y versiones del motor en la extensión) → TASK-066 (segunda beta, Juan Diego) → Windows (TASK-043 a 046, desde un equipo Windows) → TASK-080 (releases) → F4-P cuando Polar responda.
+Para Juan Diego (bloquea el veredicto de macOS, TASK-079): la prueba en limpio del instalador con `docs/validacion/macos-pkg-limpio.md` (~45 min más preparar una máquina virtual o un usuario nuevo en un Mac personal, nunca el del trabajo). Al terminar, deja la tabla de resultados en `docs/validacion/resultados/` y Claude escribe el veredicto en ADR-0051.
+
+Para Claude, en una sesión nueva, en este orden (lo que depende de Polar quedó al final, ROADMAP F4-P): TASK-083 (licencia del código, con la decisión D12 de Juan Diego) → cierre de TASK-079 con los resultados de la prueba en limpio → TASK-066 (segunda beta, Juan Diego) → Windows (TASK-043 a 046, desde un equipo Windows) → TASK-080 (releases) → F4-P cuando Polar responda.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.41.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 
