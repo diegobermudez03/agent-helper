@@ -211,7 +211,7 @@ func (r *Runner) runBackground(ctx context.Context, p *Plan) (tools.Output, erro
 	if err != nil {
 		return tools.Output{}, err
 	}
-	cmd, pr, err := r.start(p)
+	cmd, pr, cleanup, err := r.start(p, outID)
 	if err != nil {
 		f.Close()
 		os.Remove(f.Name())
@@ -237,6 +237,7 @@ func (r *Runner) runBackground(ctx context.Context, p *Plan) (tools.Output, erro
 	}()
 	go func() {
 		defer ps.wg.Done()
+		defer cleanup()
 		_ = cmd.Wait()
 		// El líder terminó: lo que quede del grupo muere con él.
 		killGroup(cmd)

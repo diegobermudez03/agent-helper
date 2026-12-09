@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
 	"github.com/diegobermudez03/agent-helper/engine/internal/metrics"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -115,11 +116,8 @@ func (s *Service) supportReport(ctx context.Context, _ struct{}) (api.SupportRep
 		Engine:  version.Engine, Protocol: protocol.Version, Extension: version.Extension,
 		Go: runtime.Version(), OS: runtime.GOOS, OSVersion: osVersion(), Arch: runtime.GOARCH,
 		UptimeSec: int64(time.Since(s.started) / time.Second),
-		Keyring:   s.cfg.KeyringName, Trash: s.cfg.Trash != nil, Shell: filepath.Base(s.cfg.MCPShell),
+		Keyring:   s.cfg.KeyringName, Trash: s.cfg.Trash != nil, Shell: filepath.Base(command.UserShell(os.Environ())),
 		Active: s.activeDrivers(), Runs: map[string]int{},
-	}
-	if s.cfg.MCPShell == "" {
-		rep.Shell = ""
 	}
 	py := s.cfg.PyEnv.Status()
 	rep.Python = api.PythonEnvSummary{State: string(py.State), Version: py.Version, Error: py.Error}

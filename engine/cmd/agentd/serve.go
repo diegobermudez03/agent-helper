@@ -193,7 +193,7 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 		Keyring:   kr,
 		License:   *licenseMode,
 		Home:      *home,
-		MCPShell:  command.UserShell(os.Environ()),
+		MCPShell:  command.ServerShell(os.Environ()),
 		Extract:   documentExtractor(),
 		Trash:     bin,
 		Shutdown:  stop,

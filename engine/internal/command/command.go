@@ -171,31 +171,13 @@ func resolved(p string) string {
 	return filepath.Clean(p)
 }
 
-// posixShells admiten la sintaxis del envoltorio (trap … EXIT).
-var posixShells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
-
-// UserShell es la shell POSIX del usuario según el entorno ($SHELL si es una
-// shell POSIX ejecutable; si no, zsh, bash o sh).
+// UserShell es la shell con la que ejecuta run_command: la shell POSIX del
+// usuario en macOS y Linux, PowerShell en Windows (ADR-0052).
 func UserShell(env []string) string { return pickShell(env) }
 
-func pickShell(env []string) string {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "SHELL="); ok && filepath.IsAbs(v) && posixShells[filepath.Base(v)] && isExec(v) {
-			return v
-		}
-	}
-	for _, s := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
-		if isExec(s) {
-			return s
-		}
-	}
-	return "/bin/sh"
-}
-
-func isExec(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0
-}
+// ServerShell es la shell con la que se lanzan los servidores MCP; vacía si
+// en ese sistema se lanzan directamente, sin shell (Windows).
+func ServerShell(env []string) string { return serverShell(env) }
 
 // Args son los argumentos de run_command.
 type Args struct {
@@ -314,7 +296,9 @@ func (r *Runner) Shown(dir string) string {
 			continue
 		}
 		rel, err := filepath.Rel(base.path, dir)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		// En Windows el separador es "\\": comparar con "../" dejaría pasar
+		// una carpeta de fuera (TASK-043).
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 			continue
 		}
 		switch {
@@ -347,7 +331,7 @@ func (r *Runner) Run(ctx context.Context, p *Plan) (tools.Output, error) {
 		return tools.Output{}, err
 	}
 	c := newCapture(f, r.maxStored)
-	res, runErr := r.execute(ctx, p, c)
+	res, runErr := r.execute(ctx, p, c, id)
 	closeErr := f.Close()
 	r.prune(id)
 	if runErr != nil {
@@ -376,59 +360,46 @@ type result struct {
 	duration    time.Duration
 }
 
-// script envuelve el comando: antepone pathFirst al PATH.
-func script(command string, pathFirst []string) string {
-	var b strings.Builder
-	if len(pathFirst) > 0 {
-		b.WriteString("PATH=")
-		for i, d := range pathFirst {
-			if i > 0 {
-				b.WriteString(":")
-			}
-			b.WriteString(shQuote(d))
-		}
-		b.WriteString("\"${PATH:+:$PATH}\"; export PATH\n")
-	}
-	b.WriteString(command + "\n")
-	return b.String()
-}
-
-// shQuote cita para sh entre comillas simples.
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
 // start lanza el plan en un grupo de procesos propio, con la salida (y los
 // errores) en una tubería. Quien llama lee pr y espera a cmd.
-func (r *Runner) start(p *Plan) (*exec.Cmd, *os.File, error) {
+func (r *Runner) start(p *Plan, outputID string) (*exec.Cmd, *os.File, func(), error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return nil, nil, errf(KindIO, "could not start the command")
+		return nil, nil, nil, errf(KindIO, "could not start the command")
 	}
-	args := []string{"-c", script(p.Command, r.cfg.PathFirst)}
-	if r.cfg.Login {
-		args = append([]string{"-l"}, args...)
+	args, cleanup, err := r.shellArgs(p.Command, outputID)
+	if err != nil {
+		pr.Close()
+		pw.Close()
+		return nil, nil, nil, err
 	}
 	cmd := exec.Command(r.shell, args...)
 	cmd.Dir = p.Dir
 	cmd.Env = setEnv(r.env, "PWD", p.Dir)
 	cmd.Stdout = pw // *os.File: el hijo escribe directo, sin goroutines de exec
 	cmd.Stderr = pw
-	// Stdin queda en /dev/null: un comando que pida datos recibe fin de archivo.
+	// Stdin queda vacío: un comando que pida datos recibe fin de archivo.
 	newProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		pr.Close()
 		pw.Close()
-		return nil, nil, errf(KindIO, "could not start the shell: %s", sanitizeStartErr(err))
+		cleanup()
+		return nil, nil, nil, errf(KindIO, "could not start the shell: %s", sanitizeStartErr(err))
 	}
+	// El grupo (o el Job Object de Windows) se completa con el proceso ya
+	// creado: así mueren también sus hijos.
+	afterStart(cmd)
 	pw.Close()
-	return cmd, pr, nil
+	return cmd, pr, cleanup, nil
 }
 
-func (r *Runner) execute(ctx context.Context, p *Plan, c *capture) (result, error) {
+func (r *Runner) execute(ctx context.Context, p *Plan, c *capture, outputID string) (result, error) {
 	start := r.cfg.Now()
-	cmd, pr, err := r.start(p)
+	cmd, pr, cleanup, err := r.start(p, outputID)
 	if err != nil {
 		return result{}, err
 	}
+	defer cleanup()
 
 	readDone := make(chan struct{})
 	go func() {

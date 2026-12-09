@@ -13,6 +13,9 @@ func newProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// afterStart no hace falta en Unix: el grupo ya queda hecho al arrancar.
+func afterStart(*exec.Cmd) {}
+
 // interruptGroup pide al grupo que termine (como Ctrl-C en una terminal).
 func interruptGroup(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGINT) }
 

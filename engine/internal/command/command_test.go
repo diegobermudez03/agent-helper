@@ -1,5 +1,3 @@
-//go:build unix
-
 package command
 
 import (
@@ -8,23 +6,41 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
+// shellSnips son los trozos de guion que cada shell escribe distinto; cada
+// sistema llena snips en su archivo snips_<sistema>_test.go (TASK-043).
+type shellSnips struct {
+	True          string
+	Pwd           string
+	CdPwd         func(dir string) string
+	Env           string
+	ReadStdin     string
+	TopWords      func(data, out string) string
+	Lines         func(n int) string
+	LinesThenFail func(n int) string
+	TwoLines      string
+	LongLine      string
+	Echo          func(s string) string
+	SpawnThenWait func(pidFile string) string
+	EchoSpawnWait func(pidFile string) string
+	SpawnThenExit func(pidFile string) string
+}
+
 type fixture struct {
 	root, home, outDir string
 	r                  *Runner
 }
 
-// newFixture usa /bin/sh sin perfil para no depender de la shell del equipo.
+// newFixture usa la shell mínima del sistema, sin perfil, para no depender
+// de la del equipo.
 func newFixture(t *testing.T, env []string) *fixture {
 	t.Helper()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -33,7 +49,7 @@ func newFixture(t *testing.T, env []string) *fixture {
 	if env == nil {
 		env = os.Environ()
 	}
-	r, err := New(Config{Workdir: root, Home: home, OutputDir: outDir, Shell: "/bin/sh", Env: env})
+	r, err := New(Config{Workdir: root, Home: home, OutputDir: outDir, Shell: defaultShell, Env: env})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +78,6 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
-
 func readPid(t *testing.T, path string) int {
 	t.Helper()
 	for range 150 {
@@ -81,27 +95,10 @@ func readPid(t *testing.T, path string) int {
 	return 0
 }
 
-// waitGone espera a que el proceso desaparezca (puede quedar zombi unos ms
-// hasta que launchd/init lo recoja).
-func waitGone(t *testing.T, pid int) {
-	t.Helper()
-	for range 100 {
-		if !alive(pid) {
-			return
-		}
-		out, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-		if strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("process %d is still alive", pid)
-}
-
 func TestPipesRedirectionsAndExitCode(t *testing.T) {
 	f := newFixture(t, nil)
 	write(t, filepath.Join(f.root, "data.txt"), "b\na\nc\na\n")
-	p, err := f.r.Prepare(Args{Command: "sort data.txt | uniq -c | sort -rn | head -1 > top.txt && cat top.txt; echo to-stderr >&2; exit 3"})
+	p, err := f.r.Prepare(Args{Command: snips.TopWords("data.txt", "top.txt")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,11 +131,11 @@ func TestEveryCommandStartsInTheProjectFolder(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, out, err := f.run(t, context.Background(), Args{Command: "cd app/src && pwd"})
+	_, out, err := f.run(t, context.Background(), Args{Command: snips.CdPwd("app/src")})
 	if err != nil || out != sub+"\n" {
 		t.Fatalf("%v %q", err, out)
 	}
-	p2, out, err := f.run(t, context.Background(), Args{Command: "pwd"})
+	p2, out, err := f.run(t, context.Background(), Args{Command: snips.Pwd})
 	if err != nil || p2.Dir != f.root || p2.ShownDir != "." || out != f.root+"\n" {
 		t.Fatalf("second command: %+v %q %v", p2, out, err)
 	}
@@ -150,16 +147,16 @@ func TestEveryCommandStartsInTheProjectFolder(t *testing.T) {
 		{f.root, f.root, "."},
 		{"", f.root, "."},
 	} {
-		pl, err := f.r.Prepare(Args{Command: "true", Cwd: c.cwd})
+		pl, err := f.r.Prepare(Args{Command: snips.True, Cwd: c.cwd})
 		if err != nil || pl.Dir != c.want || pl.ShownDir != c.shown {
 			t.Errorf("cwd %q: %+v %v", c.cwd, pl, err)
 		}
 	}
-	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "nope"}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if _, err := f.r.Prepare(Args{Command: snips.True, Cwd: "nope"}); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("missing folder: %v", err)
 	}
 	write(t, filepath.Join(f.root, "file"), "x")
-	if _, err := f.r.Prepare(Args{Command: "true", Cwd: "file"}); err == nil {
+	if _, err := f.r.Prepare(Args{Command: snips.True, Cwd: "file"}); err == nil {
 		t.Error("a file was accepted as cwd")
 	}
 }
@@ -170,8 +167,8 @@ func TestArgumentValidation(t *testing.T) {
 		{Command: "  "},
 		{Command: "echo \x00"},
 		{Command: strings.Repeat("x", MaxCommandBytes+1)},
-		{Command: "true", TimeoutSeconds: -1},
-		{Command: "true", TimeoutSeconds: 601},
+		{Command: snips.True, TimeoutSeconds: -1},
+		{Command: snips.True, TimeoutSeconds: 601},
 	} {
 		if _, err := f.r.Prepare(a); err == nil {
 			t.Errorf("%.40q: no error", a.Command)
@@ -182,7 +179,7 @@ func TestArgumentValidation(t *testing.T) {
 func TestSecretsAreNotInTheEnvironment(t *testing.T) {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=/home/x", "LANG=C", "GITHUB_TOKEN=secret1", "OPENAI_API_KEY=secret2", "AWS_SECRET_ACCESS_KEY=secret3", "PAGER=less"}
 	f := newFixture(t, env)
-	_, out, err := f.run(t, context.Background(), Args{Command: "env"})
+	_, out, err := f.run(t, context.Background(), Args{Command: snips.Env})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,77 +195,9 @@ func TestSecretsAreNotInTheEnvironment(t *testing.T) {
 
 func TestStdinIsEmpty(t *testing.T) {
 	f := newFixture(t, nil)
-	_, out, err := f.run(t, context.Background(), Args{Command: "read x; echo \"got=[$x] status=$?\"", TimeoutSeconds: 5})
+	_, out, err := f.run(t, context.Background(), Args{Command: snips.ReadStdin, TimeoutSeconds: 5})
 	if err != nil || !strings.Contains(out, "got=[] status=") {
 		t.Fatalf("%v\n%s", err, out)
-	}
-}
-
-func TestShellChoice(t *testing.T) {
-	if got := pickShell([]string{"SHELL=/bin/sh"}); got != "/bin/sh" {
-		t.Errorf("SHELL=/bin/sh → %s", got)
-	}
-	// Una shell que no es POSIX (fish) o relativa no se usa.
-	for _, s := range []string{"SHELL=/usr/local/bin/fish", "SHELL=zsh", ""} {
-		if got := pickShell([]string{s}); got == "/usr/local/bin/fish" || got == "zsh" || !filepath.IsAbs(got) {
-			t.Errorf("%q → %s", s, got)
-		}
-	}
-}
-
-// La shell real del usuario, con perfil (como la usa el motor).
-func TestLoginZsh(t *testing.T) {
-	if !isExec("/bin/zsh") {
-		t.Skip("no zsh")
-	}
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	home := t.TempDir() // perfil vacío: no lee el del equipo
-	r, err := New(Config{Workdir: root, Home: home, OutputDir: filepath.Join(t.TempDir(), "o"), Shell: "/bin/zsh", Login: true,
-		Env: []string{"PATH=/usr/bin:/bin", "HOME=" + home, "ZDOTDIR=" + home}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.Prepare(Args{Command: "cd d && echo $ZSH_NAME; [[ -o login ]] && echo login"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.Run(context.Background(), p)
-	if err != nil || !strings.Contains(out.Text, "zsh") || !strings.Contains(out.Text, "login") {
-		t.Fatalf("%v %+v\n%s", err, p, out.Text)
-	}
-}
-
-// PathFirst gana aunque el perfil reescriba el PATH (como path_helper en
-// macOS), y una ruta con espacios y comillas no rompe el guion (ADR-0031).
-func TestPathFirstAfterProfile(t *testing.T) {
-	if !isExec("/bin/zsh") {
-		t.Skip("no zsh")
-	}
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	home := t.TempDir()
-	write(t, filepath.Join(home, ".zprofile"), "PATH=/usr/bin:/bin; export PATH\n")
-	bin := filepath.Join(t.TempDir(), "Application Support", "it's", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte("#!/bin/sh\necho bundled \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	r, err := New(Config{Workdir: root, Home: home, OutputDir: filepath.Join(t.TempDir(), "o"), Shell: "/bin/zsh", Login: true,
-		Env: []string{"PATH=/opt/elsewhere:/usr/bin:/bin", "HOME=" + home, "ZDOTDIR=" + home}, PathFirst: []string{bin}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := r.Prepare(Args{Command: `python3 -c x; echo "PATH=$PATH"`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.Run(context.Background(), p)
-	if err != nil || !strings.Contains(out.Text, "bundled -c x") || !strings.Contains(out.Text, "PATH="+bin+":/usr/bin:/bin") {
-		t.Fatalf("%v\n%s", err, out.Text)
 	}
 }
 
@@ -279,7 +208,7 @@ func TestTimeoutKillsProcessTree(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// El hijo ignora SIGINT: hace falta el SIGKILL.
 	start := time.Now()
-	p, out, err := f.run(t, context.Background(), Args{Command: `trap '' INT; (trap '' INT; sleep 300) & echo $! > ` + pidFile + `; echo started; wait`, TimeoutSeconds: 1})
+	p, out, err := f.run(t, context.Background(), Args{Command: snips.SpawnThenWait(pidFile), TimeoutSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +230,7 @@ func TestCancelKillsProcessTree(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	_, out, err := f.run(t, ctx, Args{Command: `echo partial; sleep 300 & echo $! > ` + pidFile + `; wait`})
+	_, out, err := f.run(t, ctx, Args{Command: snips.EchoSpawnWait(pidFile)})
 	if !errors.Is(err, ErrInterrupted) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -319,7 +248,7 @@ func TestBackgroundChildDoesNotHang(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// Sale enseguida dejando un nieto con la tubería abierta.
 	start := time.Now()
-	p, out, err := f.run(t, context.Background(), Args{Command: `sleep 300 & echo $! > ` + pidFile + `; echo done`})
+	p, out, err := f.run(t, context.Background(), Args{Command: snips.SpawnThenExit(pidFile)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +265,7 @@ func TestBackgroundChildDoesNotHang(t *testing.T) {
 
 func TestLargeOutputKeepsHeadAndTail(t *testing.T) {
 	f := newFixture(t, nil)
-	p, err := f.r.Prepare(Args{Command: `i=1; while [ $i -le 3000 ]; do echo "line $i"; i=$((i+1)); done; echo boom >&2; exit 1`})
+	p, err := f.r.Prepare(Args{Command: snips.LinesThenFail(3000)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +320,7 @@ func TestShortOutputIsComplete(t *testing.T) {
 	if err != nil || out != "a\nb\n" {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	_, out, _ = f.run(t, context.Background(), Args{Command: "true"})
+	_, out, _ = f.run(t, context.Background(), Args{Command: snips.True})
 	if !strings.Contains(out, "(no output)") {
 		t.Fatalf("%s", out)
 	}
@@ -400,7 +329,7 @@ func TestShortOutputIsComplete(t *testing.T) {
 func TestStoredOutputCap(t *testing.T) {
 	f := newFixture(t, nil)
 	f.r.maxStored = 1000
-	p, out, err := f.run(t, context.Background(), Args{Command: `i=1; while [ $i -le 500 ]; do echo "line $i"; i=$((i+1)); done`})
+	p, out, err := f.run(t, context.Background(), Args{Command: snips.Lines(500)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +347,7 @@ func TestStoredOutputCap(t *testing.T) {
 
 func TestLongLinesAreCut(t *testing.T) {
 	f := newFixture(t, nil)
-	p, out, err := f.run(t, context.Background(), Args{Command: `printf 'é%.0s' $(seq 1 3000); echo; printf 'no newline at end'`})
+	p, out, err := f.run(t, context.Background(), Args{Command: snips.LongLine})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +369,7 @@ func TestOldOutputsArePruned(t *testing.T) {
 	f.r.cfg.Now = func() time.Time { now = now.Add(time.Second); return now }
 	var ids []string
 	for range KeepOutputs + 3 {
-		p, _, err := f.run(t, context.Background(), Args{Command: "echo x"})
+		p, _, err := f.run(t, context.Background(), Args{Command: snips.Echo("x")})
 		if err != nil {
 			t.Fatal(err)
 		}
