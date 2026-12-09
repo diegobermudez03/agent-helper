@@ -137,7 +137,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 | TASK-080 | Releases en GitHub Actions (F4-D) | Pendiente | 073, 046, 079 |
 | TASK-081 | Extensión: asistente de instalación y versiones del motor (F4-D) | Hecha en macOS (Windows en 045) | 072, 062 |
 | TASK-082 | Documentación pública y documentos legales (F4-P) | Pendiente, al final: espera a Polar | 074 (046, 079) |
-| TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Bloqueada: avisos de terceros hechos; falta la decisión D12 (Juan Diego) | — |
+| TASK-083 | Licencia del código fuente y avisos de terceros (F4-D) | Hecha (D12: sin licencia, repositorio privado al lanzar) | — |
 | TASK-084 | Ficha de la Chrome Web Store (F4-P) | Pendiente, al final: espera a Polar (cuenta: Juan Diego) | 081, 082, 080, D9, D11 |
 | TASK-085 | Validación en equipos limpios: instalar, activar, actualizar y desinstalar (F4-P) | Pendiente, al final: espera a Polar | 046, 079, 080, 078, 084 |
 | TASK-086 | Condiciones antes del lanzamiento: sitios de IA, tienda, Polar y privacidad (F4-P) | Pendiente, al final: espera a Polar | 074, 082, 084 |
@@ -145,7 +145,7 @@ Replanificación del 2026-12-03 (análisis del producto y decisiones de Juan Die
 
 ## Tarea activa
 
-Ninguna en curso. TASK-079 quedó bloqueada el 2026-12-09 a la espera de la prueba en limpio de Juan Diego, que va al final (ver abajo). TASK-083 quedó bloqueada el mismo día a la espera de D12; su parte independiente está hecha: `node scripts/third-party-notices.mjs` genera `THIRD_PARTY_NOTICES.txt` (licencias completas de Go, sus módulos, SQLite, el lector de PDF y uv, y la lista de lo que el motor descarga), lo comprueba la integración continua y viaja en el `.pkg` y en el kit. De paso se arregló el kit, que desde TASK-081 no copiaba `install.js` (el service worker no arrancaba). TASK-080 espera a 046 y 079.
+Ninguna en curso. TASK-079 quedó bloqueada el 2026-12-09 a la espera de la prueba en limpio de Juan Diego, que va al final (ver abajo). TASK-083 quedó hecha el mismo día: D12 decidida por Juan Diego (sin licencia; el repositorio pasa a privado al lanzar, lo que abre D14: dónde van Releases, Issues y documentación públicas) y `node scripts/third-party-notices.mjs` genera `THIRD_PARTY_NOTICES.txt` (licencias completas de Go, sus módulos, SQLite, el lector de PDF y uv, y la lista de lo que el motor descarga), lo comprueba la integración continua y viaja en el `.pkg` y en el kit. De paso se arregló el kit, que desde TASK-081 no copiaba `install.js` (el service worker no arrancaba). TASK-080 espera a 046 y 079.
 
 TASK-079, parte de Claude hecha (ADR-0051; sin cambio de motor, extensión, esquema ni `ipc.ProtocolVersion`): `scripts/build-macos-pkg.sh` arma `agent-helper-darwin-arm64.pkg` con `pkgbuild` y `productbuild` (fuentes en `installer/macos/`). Se instala solo para el usuario, sin contraseña de administrador, en `~/Library/Application Support/AgentHelper` (las rutas del kit); su `postinstall` registra el host para Chrome y el paquete deja `uninstall.sh` (`--delete-data` borra datos y llavero). Textos del Instalador en los cuatro idiomas. Sin LaunchAgent permanente (motor a pedido, ADR-0032) y sin quitar `internal/quarantine`. `node scripts/pkg-e2e.mjs` (~15 s, en verde) instala con el `installer` real en una carpeta personal falsa: lo instalado no lleva cuarentena aunque el `.pkg` sí, Chrome habla con el motor bajo launchd, una actualización con el motor en marcha lo reinicia con la versión nueva y conserva la prueba gratuita, y desinstalar y reinstalar no la reinicia. Gatekeeper rechaza el paquete sin firma (`spctl`), como se esperaba: falta ver en un Mac limpio si "Abrir igualmente" lo deja abrir y si el Python y el Node reales corren. Guion: `docs/validacion/macos-pkg-limpio.md`.
 
@@ -375,9 +375,9 @@ Ninguno.
 
 Para Juan Diego, al final (decisión del 2026-12-09: pide bastante preparación): la prueba en limpio del instalador de macOS con `docs/validacion/macos-pkg-limpio.md` (~45 min más preparar una máquina virtual o un usuario nuevo en un Mac personal, nunca el del trabajo). Se puede hacer junto con TASK-085 en el mismo equipo limpio. Al terminar, deja la tabla de resultados en `docs/validacion/resultados/` y Claude escribe el veredicto en ADR-0051 y cierra TASK-079.
 
-Para Juan Diego (decisión, bloquea TASK-083 y B7): D12, la licencia del código. Opciones, efecto y recomendación en `docs/tasks/TASK-083.md`, "Opciones para D12" (Claude recomienda FSL-1.1 con Apache-2.0 como licencia futura).
+Para Juan Diego (decisión, antes de TASK-080): D14, dónde quedan Releases, Issues y documentación cuando el repositorio del código sea privado. Opciones y recomendación en `ROADMAP.md` (D14).
 
-Para Claude, en una sesión nueva, en este orden (lo que depende de Polar quedó al final, ROADMAP F4-P): cerrar TASK-083 con la decisión D12 (`LICENSE` y su mención en la documentación) → TASK-066 (segunda beta, Juan Diego) → Windows (TASK-043 a 046, desde un equipo Windows) → TASK-080 (releases) → F4-P cuando Polar responda.
+Para Claude, en una sesión nueva, en este orden (lo que depende de Polar quedó al final, ROADMAP F4-P): TASK-066 (segunda beta, Juan Diego) → Windows (TASK-043 a 046, desde un equipo Windows) → TASK-080 (releases) → F4-P cuando Polar responda.
 
 Para Juan Diego, cuando pueda: `scripts/register-host.sh`, recargar la extensión 0.41.0 y correr la prueba de búsqueda de `docs/validacion/busqueda-web.md` en ChatGPT y Gemini gratis (~15 min por sitio): decide si la búsqueda queda con la del chat (ADR-0050). En la segunda beta (TASK-066), correr también la tarea 9 del banco.
 

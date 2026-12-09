@@ -15,7 +15,7 @@ Hoy se instala con un kit de prueba (`scripts/build-tester-kit.sh`): Terminal, `
 |---|---|
 | Extensión y sus actualizaciones | Chrome Web Store |
 | Motor (Windows y macOS) y sus actualizaciones | GitHub Releases |
-| Código fuente | Repositorio de GitHub (su licencia es la decisión D12, TASK-083) |
+| Código fuente | Repositorio de GitHub sin licencia, privado desde el lanzamiento (D12, 2026-12-09) |
 | Documentación pública | GitHub Pages (o el propio repositorio) |
 | Checkout y licencias | Polar (ADR-0045) |
 | Reportes de errores | GitHub Issues |
@@ -107,3 +107,10 @@ Agent Helper lee archivos y ejecuta comandos, así que la documentación públic
 - El aviso de ADR-0030 "vuelve a ejecutar el instalador" pasa al asistente de TASK-081, con enlace a la versión de GitHub Releases.
 - El motor quita la cuarentena de lo que él mismo descarga y verifica (`internal/quarantine`, ADR-0031, ADR-0032). No es una eliminación general ni algo que haga la persona; TASK-079 comprueba si con el instalador y launchd sigue haciendo falta.
 - El manifiesto publicado no lleva los `matches` del sitio de pruebas ni la `key` de desarrollo; el host acepta el id de la tienda (TASK-084).
+
+## Actualización 2026-12-09: código sin licencia y repositorio privado (D12)
+
+Juan Diego decide no poner licencia al código (todos los derechos reservados) y pasar el repositorio a privado al lanzar; no busca proteger el código más allá de eso. `THIRD_PARTY_NOTICES.txt` sigue (TASK-083): lo exigen las licencias de lo que va dentro de los binarios.
+
+Con el repositorio del código privado, las Releases, los Issues y GitHub Pages de este repositorio dejarían de ser públicos, y el asistente de la extensión (TASK-081) enlaza a ellos. Dónde van queda como D14 (ROADMAP); la recomendación es un repositorio público aparte, solo de distribución. Hasta decidirlo, `install.js` sigue apuntando a este repositorio y TASK-080 y TASK-082 no deben suponer que la documentación y las descargas viven junto al código.
+

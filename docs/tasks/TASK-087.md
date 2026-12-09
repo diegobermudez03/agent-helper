@@ -17,6 +17,7 @@ ADR-0047, punto 7: publicar Agent Helper para Windows y, si superó la prueba de
   - Ficha pública de la tienda.
   - Documentación publicada y plantillas de Issues.
   - Todos los bloqueantes de `ROADMAP.md` cerrados.
+  - Repositorio del código pasado a privado (D12), después de comprobar que descargas, Issues y documentación siguen públicas donde decidió D14.
 - Una compra real de USD 3,99 (Juan Diego) → clave → activación en un equipo limpio.
 - Texto corto para la promoción orgánica, en los idiomas que elija Juan Diego, sin expresiones prohibidas por ADR-0045.
 - Después del lanzamiento no hay nada obligatorio (ADR-0045).

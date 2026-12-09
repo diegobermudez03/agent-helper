@@ -106,7 +106,7 @@ Comandos de verificación por componente (se completan a medida que existan):
 
 Reglas descubiertas durante el proyecto. Añadir aquí con fecha.
 
-- 2026-11-29: El repo de GitHub es público por decisión de Juan Diego. No subir nada que no deba ser público: claves, datos reales en fixtures, información personal.
+- 2026-11-29: El repo de GitHub es público por decisión de Juan Diego. No subir nada que no deba ser público: claves, datos reales en fixtures, información personal. (2026-12-09, D12: sin licencia y privado desde el lanzamiento; hasta entonces sigue público y la regla vale igual. No añadas `LICENSE` ni hables de código abierto en textos públicos.)
 - 2026-11-29: Nunca usar cuentas, llaves ni modelos de Sezzle (incluida la cuenta de Claude de la empresa como API) dentro de la app. Para desarrollo se usa Ollama local (ADR-0004).
 - 2026-11-29: Las pruebas de `internal/command` (antes `internal/testrun`) lanzan procesos y comprueban que el árbol muere. Si tocas `proc_unix.go` o la ejecución de comandos, corre `go test -count=1 -timeout 120s ./internal/command/ ./internal/run/` y verifica que no queden `sleep` huérfanos (`pgrep -f 'sleep 300'`). En mutaciones manuales usa siempre `go test -timeout` y restaura el archivo en un paso aparte: una mutación del grupo de procesos cuelga la prueba (y en macOS no existe el comando `timeout`).
 - 2026-11-29: Desde la sesión no se puede capturar la pantalla ni controlar ventanas con `osascript` (macOS pide permisos y el comando se cuelga). La verificación de la app se hace por procesos, socket y registro; la revisión visual queda para Juan Diego.

@@ -109,7 +109,7 @@ ADR-0045 y ADR-0046.
 
 ADR-0047.
 
-- Extensión en la Chrome Web Store (punto de entrada; la ficha dice que hace falta un componente local). Motor en GitHub Releases. Código en GitHub (licencia del código: D12). Documentación en GitHub Pages. Errores en GitHub Issues.
+- Extensión en la Chrome Web Store (punto de entrada; la ficha dice que hace falta un componente local). Motor en GitHub Releases. Código en GitHub, sin licencia y privado desde el lanzamiento (D12); Releases, Issues y documentación públicas, dónde: D14. Documentación en GitHub Pages. Errores en GitHub Issues.
 - La extensión detecta si falta el motor y muestra un asistente con el enlace directo al instalador de esa plataforma; nunca descarga ni ejecuta software nativo por su cuenta. Detecta versiones incompatibles y avisa de actualizaciones con la versión recomendada que trae ella misma.
 - Windows: instalador de Inno Setup por usuario, sin administrador, host en HKCU, sin firma comercial (avisos de SmartScreen documentados; nunca pedir desactivar protecciones).
 - macOS: `.pkg` con firma ad hoc, sin Apple Developer Program ni notarización; solo autorizaciones oficiales individuales ("Abrir igualmente"). Sale en el lanzamiento solo si una prueba en un equipo limpio lo demuestra viable; si no, el lanzamiento es solo para Windows.

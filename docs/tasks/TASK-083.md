@@ -1,6 +1,6 @@
 # TASK-083: Licencia del código fuente y avisos de terceros (D12)
 
-- Estado: Bloqueada (2026-12-09): avisos de terceros hechos; falta la decisión D12 de Juan Diego para `LICENSE`
+- Estado: Hecha (2026-12-09): D12 decidida (sin licencia, repositorio privado al lanzar) y avisos de terceros en los instaladores
 - Fase: F4-D (se puede hacer en cualquier momento)
 - Depende de: decisión D12
 - Modelo sugerido: Sonnet, esfuerzo bajo
@@ -21,8 +21,8 @@ El repositorio es público y no tiene licencia en la raíz (verificado el 2026-1
 
 ## Criterios de aceptación
 
-- [ ] Opciones presentadas y D12 decidida. (Opciones abajo, en "Opciones para D12"; falta la decisión.)
-- [ ] `LICENSE` en la raíz.
+- [x] Opciones presentadas y D12 decidida: (a) sin licencia, y el repositorio pasa a privado al lanzar (Juan Diego, 2026-12-09).
+- [x] `LICENSE` en la raíz: no lleva, por la decisión (sin licencia, todos los derechos reservados).
 - [x] Avisos de terceros generados (con un script o una lista revisable) e incluidos en los instaladores. (En el `.pkg` y el kit; el instalador de Windows, TASK-046, debe copiarlo también.)
 
 ## Evidencia
@@ -33,7 +33,9 @@ El repositorio es público y no tiene licencia en la raíz (verificado el 2026-1
 - Todas las licencias de terceros son permisivas (BSD, MIT, Apache-2.0, PSF, MIT-CMU): cualquiera de las opciones de D12 es compatible con ellas.
 - `node scripts/pkg-e2e.mjs`: passed (el paquete lleva `THIRD_PARTY_NOTICES.txt`). `node scripts/kit-e2e.mjs`: passed (el kit lo lleva). De paso, se arregló el kit: desde TASK-081 no copiaba `install.js` y el service worker no arrancaba; la prueba del kit comprueba ahora `install.js` y `background.js`.
 
-## Opciones para D12
+Decisión de Juan Diego (2026-12-09): no le interesa proteger el código; queda sin licencia y el repositorio será privado al lanzar. Efecto que abre D14 (ROADMAP): Releases, Issues y documentación públicas necesitan otro sitio. Registrado en ADR-0047 ("Actualización 2026-12-09"), `PROJECT.md` y ROADMAP (D12, D14, B7).
+
+## Opciones para D12 (presentadas el 2026-12-09)
 
 Todas parten de que Juan Diego es el único autor: puede cambiar de licencia más adelante para las versiones nuevas, pero lo ya publicado con una licencia abierta queda abierto para siempre.
 

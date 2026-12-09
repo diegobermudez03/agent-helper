@@ -84,7 +84,7 @@ Orden de aquí en adelante (reordenado el 2026-12-09: lo que espera la respuesta
 1. **Desarrollo principal en macOS**: terminar F3-X (experiencia, empezando por los idiomas) y lo que queda de F3-P; la integración continua (F3-M) en paralelo para no añadir acoplamientos con macOS.
 2. **Licencia, lo que no depende de Polar** (F4-L): validación documental (TASK-074) y prueba local (TASK-076), hechas.
 3. **Adaptación a Windows** (F4-W).
-4. **Distribución sin Polar** (F4-D): instaladores, releases y asistente de instalación (TASK-046, 079, 080, 081, más TASK-083 cuando Juan Diego decida D12).
+4. **Distribución sin Polar** (F4-D): instaladores, releases y asistente de instalación (TASK-046, 079, 080, 081 y 083; D14 decide el repositorio público de distribución).
 5. **Lo que depende de Polar** (F4-P, nueva): sandbox, activación, panel de licencia, documentos legales, tienda, validación en equipos limpios y condiciones antes del lanzamiento (TASK-075, 077, 078, 082, 084, 085, 086). Empieza cuando soporte de Polar responda las preguntas de `docs/research/polar.md`.
 6. **Lanzamiento** (F5).
 
@@ -207,7 +207,8 @@ Mismo motor y chats por IPC, contexto del editor, diffs nativos, Workspace Trust
 | D9 | Cuenta de la Chrome Web Store (USD 5) y ficha no listada de prueba | Juan Diego | TASK-084 | Aprobada en el presupuesto (ADR-0045); falta abrir la cuenta. Recomendación: abrirla cuando exista el asistente (TASK-081) y probar la revisión con una ficha no listada |
 | D10 | Preguntar el modo de envío en el primer uso, con su riesgo, en vez de dejar el automático escondido | Juan Diego | TASK-061 | Decidida el 2026-12-08: el primer uso lo pregunta, con las tres opciones y su riesgo a la vista; "Aprobar y enviar" viene marcada |
 | D11 | Nombre y marca del producto | Juan Diego | TASK-084, producto de Polar, `docs/DESIGN.md` | Abierta. El plan usa "Agent Helper" (y "Agent Helper License" en Polar); si cambia, debe ser antes de la ficha de la tienda y del producto de producción en Polar |
-| D12 | Licencia del código fuente del repositorio | Juan Diego | TASK-083, TASK-087 | Abierta. Hoy no hay licencia (todos los derechos reservados por defecto). Opciones y efecto en TASK-083; recomendación preliminar: una licencia de código disponible que pase a abierta con el tiempo (p. ej. Functional Source License), coherente con una posible versión final libre |
+| D12 | Licencia del código fuente del repositorio | Juan Diego | TASK-083, TASK-087 | **Decidida** el 2026-12-09: sin licencia (todos los derechos reservados, sin `LICENSE`) y el repositorio pasa a privado al lanzar. Proteger el código no le interesa; solo no quiere más que eso. Los avisos de terceros siguen (`THIRD_PARTY_NOTICES.txt`) |
+| D14 | Dónde quedan Releases, Issues y documentación si el repositorio del código es privado | Juan Diego | TASK-080, TASK-081, TASK-082, TASK-087 | Abierta (surge de D12). Hoy el asistente enlaza las Releases y los Issues de este repositorio y la documentación iba en su GitHub Pages; con el repositorio privado no los vería nadie, Pages pediría un plan de pago y Actions tendría minutos limitados (los de macOS cuentan diez veces). Recomendación de Claude: un repositorio público aparte, solo para distribución (Releases, Issues y Pages, sin código), y compilar en el privado o en local |
 | D13 | Revisión legal profesional de condiciones, privacidad y riesgos de los sitios de IA antes del lanzamiento | Juan Diego | TASK-086 | Abierta. No está presupuestada (ADR-0045). Recomendación: decidirla con el informe de TASK-086 |
 
 ## Bloqueantes del lanzamiento
@@ -222,5 +223,5 @@ Hechos que pueden impedir el lanzamiento público y no dependen solo de escribir
 | B4 | Instalación limpia en Windows sin firma | TASK-046, TASK-085 | Todo el lanzamiento | Sin probar |
 | B5 | Distribución gratuita de macOS viable | TASK-079 | Solo macOS (si falla, el lanzamiento es solo Windows) | Paquete y prueba automática hechos (ADR-0051, 2026-12-09); falta la prueba en un Mac limpio |
 | B6 | Privacidad, condiciones de uso, licencia y reembolsos publicados | TASK-082 | Todo el lanzamiento | Pendiente |
-| B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Pendiente |
+| B7 | Licencia del código fuente decidida | TASK-083 (D12) | Todo el lanzamiento | Cerrado (2026-12-09): sin licencia, repositorio privado al lanzar; queda D14 |
 | B8 | Interfaz completa en los cuatro idiomas | TASK-072 y siguientes | Todo el lanzamiento | En curso (base hecha en TASK-072) |
