@@ -12,6 +12,7 @@
 #   bin/          agentd, agentd-host, uv y uvx (firma ad hoc)
 #   licenses/     licencias de lo que se distribuye (uv)
 #   uninstall.sh  el desinstalador (un .pkg no trae uno)
+#   THIRD_PARTY_NOTICES.txt
 #   VERSION
 # y su postinstall registra el host para Google Chrome.
 #
@@ -89,6 +90,9 @@ for b in agentd agentd-host uv uvx; do
   chmod 0755 "$app/bin/$b"
 done
 cp "$ROOT/kit/licencias/"* "$app/licenses/"
+# Avisos de terceros (TASK-083): se comprueba que estén al día con lo que se compila.
+node "$ROOT/scripts/third-party-notices.mjs" --check >/dev/null
+cp "$ROOT/THIRD_PARTY_NOTICES.txt" "$app/"
 cp "$SRC/uninstall.sh" "$app/uninstall.sh"
 chmod 0755 "$app/uninstall.sh"
 printf '%s\n' "$version" > "$app/VERSION"

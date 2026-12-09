@@ -58,6 +58,8 @@ jq '.content_scripts |= map(.matches |= map(select(startswith("http://127.0.0.1"
 
 cp -R "$ROOT/kit/practica" "$kit/practica"
 cp -R "$ROOT/kit/licencias" "$kit/licencias"
+node "$ROOT/scripts/third-party-notices.mjs" --check >/dev/null
+cp "$ROOT/THIRD_PARTY_NOTICES.txt" "$kit/"
 cp "$ROOT/kit/instalar.sh" "$ROOT/kit/desinstalar.sh" "$ROOT/kit/LEEME.txt" "$kit/"
 chmod 0755 "$kit/instalar.sh" "$kit/desinstalar.sh" "$kit/bin/agentd" "$kit/bin/agentd-host" "$kit/bin/uv" "$kit/bin/uvx"
 printf '%s\n' "$version" > "$kit/VERSION"

@@ -79,8 +79,8 @@ let assess = ''
 try { assess = execFileSync('spctl', ['--assess', '--type', 'install', '-vv', pkgs[1].file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { assess = `${e.stdout}${e.stderr}` }
 check(/rejected/.test(assess), `Gatekeeper does not accept the unsigned pkg by itself: the person uses "Open Anyway" (${assess.trim().split('\n').pop()})`)
 const files = execFileSync('pkgutil', ['--payload-files', pkgs[1].file], { encoding: 'utf8' })
-check(['agentd', 'agentd-host', 'uv', 'uvx'].every((b) => files.includes(`./Library/Application Support/AgentHelper/bin/${b}`)) && files.includes('AgentHelper/uninstall.sh'),
-  'payload carries engine, host, uv, uvx and the uninstaller')
+check(['agentd', 'agentd-host', 'uv', 'uvx'].every((b) => files.includes(`./Library/Application Support/AgentHelper/bin/${b}`)) && files.includes('AgentHelper/uninstall.sh') && files.includes('AgentHelper/THIRD_PARTY_NOTICES.txt'),
+  'payload carries engine, host, uv, uvx, the uninstaller and the third-party notices')
 const receiptBefore = realReceipt()
 const manifestBefore = fingerprint(realManifest)
 

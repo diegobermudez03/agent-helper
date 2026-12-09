@@ -117,3 +117,5 @@ matplotlib, pandas, NumPy y sus dependencias; licencias MIT, BSD, Apache 2.0,
 PSF o equivalentes) vienen de python.org/PyPI con sus propias licencias.
 Node.js (licencia MIT; npm y las demás partes que trae, con licencias
 permisivas listadas en su archivo LICENSE) se descarga de nodejs.org.
+Las licencias completas de todo lo incluido (Go, sus módulos, SQLite, uv y
+el lector de PDF) están en THIRD_PARTY_NOTICES.txt.

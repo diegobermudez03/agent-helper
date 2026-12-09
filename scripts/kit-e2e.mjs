@@ -67,6 +67,7 @@ try {
   check(JSON.stringify(manifest.allowed_origins) === JSON.stringify([`chrome-extension://${expectedId}/`]), 'only the Agent Helper extension may use the host')
   check(!quarantined(join(binDir, 'agentd-host')) && !quarantined(join(binDir, 'agentd')), 'installed binaries are not quarantined')
   check(['uv', 'uvx'].every((b) => existsSync(join(binDir, b)) && !quarantined(join(binDir, b))), 'uv and uvx installed next to the engine, not quarantined')
+  check(existsSync(join(kit, 'THIRD_PARTY_NOTICES.txt')), 'kit carries the third-party notices')
   check(existsSync(join(kit, 'licencias/uv-LICENSE-MIT')) && existsSync(join(kit, 'licencias/uv-LICENSE-APACHE')), 'kit carries the uv licenses')
   check(!quarantined(join(work, 'extension/manifest.json')), 'installed extension is not quarantined')
   check(existsSync(join(work, 'practica/gastos-noviembre.csv')), 'practice files copied')
