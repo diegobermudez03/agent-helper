@@ -23,6 +23,7 @@ Ninguno. Todo el trabajo de F7 es local y no depende de nadie.
 ## Evidencia reciente
 
 - TASK-089, Windows 11, 2026-12-11: `cd engine && go build ./...`, `go vet ./...` y `gofmt -l .` sin salida; `go test ./...` con 23 paquetes en verde y salida 0. `node --check` de todo el JS y `node scripts/css-check.mjs` en verde. 227 archivos tocados, ~20 700 líneas menos.
+- TASK-089, integración continua: los dos trabajos del flujo nuevo (`motor (Windows amd64)` y `extensión`) en verde sobre `65a572c`.
 - TASK-088: documentación. No hay comando de prueba.
 
 ## Próxima acción

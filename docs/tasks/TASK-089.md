@@ -65,7 +65,7 @@ cd engine && gofmt -l .         sin salida
 cd engine && go test ./...      23 paquetes ok, exit 0
 ```
 
-225 archivos tocados, ~20 700 líneas menos.
+232 archivos tocados, ~20 800 líneas menos. La integración continua (ya solo Windows y extensión) quedó en verde sobre `65a572c`.
 
 Dos pruebas hubo que tocarlas por lo borrado: `TestStats` (la orden `agentd stats` ya no existe) se fue con ella, y `TestRemoteMCPSignIn` ahora espera la página de vuelta en español. `TestConversationHandoffOverSocket` falló una vez por contención de CPU (había tres `go test` a la vez) y pasa en aislamiento: no tocarla.
 
