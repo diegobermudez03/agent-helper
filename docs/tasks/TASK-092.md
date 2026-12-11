@@ -27,6 +27,8 @@ Convertir la extensión en lo que dice ADR-0053: un botón junto al cuadro de te
 
 **Carpeta por conversación**: `chrome.storage.local` guarda la última carpeta de cada conversación (clave: sitio + id de conversación) y la usa al encender el botón ahí. Sin registro, la carpeta por defecto de los ajustes.
 
+**Idiomas**: se borran `extension/agent-helper/_locales/` (los cuatro), `i18n.js`, `install.js` y el primer uso guiado. Todo el texto del panel y del botón se escribe en español donde se usa.
+
 **Manifiesto**: `manifest.json` pierde `_locales`, `default_locale` y los permisos que ya no se usen.
 
 ## Criterios de aceptación

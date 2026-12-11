@@ -78,13 +78,6 @@ func TestApproveStepOverSocket(t *testing.T) {
 		t.Fatalf("copia.txt = %q", b)
 	}
 
-	// Tres aprobaciones, una sola pausa (métrica del banco, tarea 5).
-	var m api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: p.ID}, &m)
-	if len(m.Tasks) != 1 || m.Tasks[0].ApprovalsAsked != 3 || m.Tasks[0].ApprovalStops != 1 {
-		t.Fatalf("metrics = %+v", m.Tasks)
-	}
-
 	var rules api.RulesResult
 	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
 	if len(rules.Rules) != 1 || rules.Rules[0].Command != cmdList || rules.Rules[0].Match != "exact" || rules.Rules[0].ShownDir != "." || rules.Rules[0].RunID != "" {

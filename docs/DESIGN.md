@@ -4,6 +4,8 @@ Reglas de la interfaz de Agent Helper: el panel lateral (`extension/agent-helper
 
 Estado: **aprobado por Juan Diego el 2026-12-08**, con los tres puntos que estaban por revisar tal como se proponían (nombre fuera de la cabecera, fuente del sistema, acento verde petróleo).
 
+> **Nota del 2026-12-11 (ADR-0053).** El reenfoque cambia para quién y para qué es el panel: lo usa Juan Diego, que programa, y la conversación ya no pasa por aquí. Las secciones **1** (para quién), **2.3** (vistas), **2.6** (conversación) y **2.8** (primer uso) quedan superadas y se reescriben en TASK-092; el resto (sistema visual, componentes, textos, el botón nuevo del cuadro de texto del chat) sigue valiendo y lo comprueba `scripts/css-check.mjs`.
+
 ## 1. Para quién y para qué
 
 - Quien usa el panel es una persona común con una cuenta de ChatGPT o Gemini, no alguien que programa (ADR-0043). No sabe qué es un `apply_patch`, una ruta absoluta ni un MCP, y no tiene por qué.

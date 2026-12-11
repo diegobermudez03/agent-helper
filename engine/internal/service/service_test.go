@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
-	"github.com/diegobermudez03/agent-helper/engine/internal/connectors"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -94,8 +93,7 @@ func (h *harness) start(delay time.Duration) {
 		Keyring:   h.keys,
 		Providers: &Providers{OllamaURL: "http://127.0.0.1:1", ScriptsDir: filepath.Join(h.base, "scripts"), ScriptDelay: delay},
 		// mcp_search no sale a internet en las pruebas.
-		MCPRegistry: connectors.RegistryOff,
-		Logf:        t.Logf,
+		Logf: t.Logf,
 	}
 	if h.tweak != nil {
 		h.tweak(&cfg)

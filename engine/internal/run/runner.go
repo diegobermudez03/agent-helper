@@ -501,14 +501,10 @@ func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (in
 	return next, nil
 }
 
-// saveTooLong guarda run y registra, en la misma transacción, el mensaje que
-// el sitio rechazó por largo (rejected, la ejecución con ese texto pendiente)
-// para las métricas (ADR-0040).
+// saveTooLong guarda run tras un mensaje que el sitio rechazó por largo.
 func (r *Runner) saveTooLong(ctx context.Context, rejected store.Run, run *store.Run, expect store.RunState) error {
+	_ = rejected
 	return r.cfg.Store.Update(ctx, func(tx *store.Tx) error {
-		if err := tx.AddTooLong(ctx, rejected); err != nil {
-			return err
-		}
 		return tx.SaveRun(ctx, run, expect)
 	})
 }

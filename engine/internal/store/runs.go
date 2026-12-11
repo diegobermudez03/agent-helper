@@ -785,9 +785,6 @@ func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) e
 	}
 	n := len(r.PendingPrompt) + replyBytes
 	if !r.NewConversation() {
-		if err := tx.addExchange(ctx, r, transport, replyBytes, ExchangeReply); err != nil {
-			return err
-		}
 		_, err = tx.q.ExecContext(ctx, `UPDATE chats SET conversation_bytes = conversation_bytes + ? WHERE id = ?`, n, r.ChatID)
 		return err
 	}
@@ -799,9 +796,6 @@ func (tx *Tx) countExchange(ctx context.Context, runID string, replyBytes int) e
 	if to != "" {
 		from = transport
 		transport = to
-	}
-	if err := tx.addExchange(ctx, r, transport, replyBytes, ExchangeReply); err != nil {
-		return err
 	}
 	if _, err := tx.q.ExecContext(ctx, `UPDATE chats SET conversation = ?, conversation_bytes = ?, transport = ? WHERE id = ?`, conv+1, n, transport, r.ChatID); err != nil {
 		return err

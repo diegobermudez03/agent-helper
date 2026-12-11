@@ -79,7 +79,7 @@ func TestHostRestartsOutdatedEngine(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
 	dir := filepath.Join(base, "engine")
-	// El motor corre como trabajo de launchd: al terminar se descarga, si no
+	// El motor se descarga al terminar, si no
 	// queda registrado con un binario que ya no existe.
 	t.Cleanup(func() { enginelink.UnloadJob(dir) })
 	project := filepath.Join(base, "proj")

@@ -1,5 +1,4 @@
 # SO y editores
-.DS_Store
 .idea/
 .vscode/*
 !.vscode/extensions.json
@@ -28,10 +27,6 @@ coverage.*
 node_modules/
 .pnpm-store/
 *.tsbuildinfo
-
-# Builds de escritorio
-desktop/build/bin/
-desktop/frontend/dist/
 
 # Datos locales y secretos
 *.db

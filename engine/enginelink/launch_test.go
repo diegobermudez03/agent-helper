@@ -1,5 +1,3 @@
-//go:build !darwin
-
 package enginelink
 
 import "testing"

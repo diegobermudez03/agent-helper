@@ -1,8 +1,8 @@
 name: ci
 
-# TASK-073 / ADR-0049: ver desde ya lo que rompe macOS y Windows.
-# Sin secretos, sin artefactos publicados. El repositorio es público: ninguna
-# prueba debe imprimir datos del equipo.
+# ADR-0053: el proyecto es solo de Windows. Sin secretos, sin artefactos
+# publicados. El repositorio es público: ninguna prueba debe imprimir datos
+# del equipo.
 on:
   push:
     branches: ["**"]
@@ -12,7 +12,6 @@ permissions:
   contents: read
 
 env:
-  # El módulo del motor es autónomo: la integración no necesita el de escritorio.
   GOWORK: "off"
 
 concurrency:
@@ -20,64 +19,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos:
-    name: motor (macOS arm64)
-    runs-on: macos-latest
-    env:
-      # Sin sesión de launchd ni Chrome en la integración (ver launch_darwin_test.go).
-      AGENTD_CI: "1"
-      AGENTD_LAUNCHER: direct
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: engine/go.mod
-          cache-dependency-path: engine/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: go test -race
-        run: node scripts/ci-go-known-failures.mjs .github/macos-known-failures.txt -- -race
-      - name: go vet
-        working-directory: engine
-        run: go vet ./...
-      - name: gofmt
-        working-directory: engine
-        run: |
-          out="$(gofmt -l .)"
-          if [ -n "$out" ]; then echo "Sin formatear:"; echo "$out"; exit 1; fi
-
-  cross:
-    name: compilación cruzada
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: engine/go.mod
-          cache-dependency-path: engine/go.sum
-      - name: agentd y agentd-host para cada sistema
-        working-directory: engine
-        run: |
-          for t in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64; do
-            export GOOS="${t%/*}" GOARCH="${t#*/}"
-            echo "== $t"
-            go build -o /dev/null ./cmd/agentd
-            go build -o /dev/null ./cmd/agentd-host
-          done
-      - name: go build y go vet para Windows (incluye pruebas)
-        working-directory: engine
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: |
-          go build ./...
-          go vet ./...
-      - name: avisos de terceros al día (TASK-083)
-        run: |
-          (cd engine && go mod download)
-          node scripts/third-party-notices.mjs --check
-
   windows:
     name: motor (Windows amd64)
     runs-on: windows-latest
@@ -102,14 +43,13 @@ jobs:
         run: |
           out="$(gofmt -l .)"
           if [ -n "$out" ]; then echo "Sin formatear:"; echo "$out"; exit 1; fi
-      # Sin -race: el detector pide un compilador de C (ADR-0052). La lista
-      # de fallos conocidos está vacía desde TASK-043.
+      # Sin -race: el detector pide un compilador de C (ADR-0052).
       - name: go test (con la lista de fallos conocidos)
         shell: bash
         run: node scripts/ci-go-known-failures.mjs .github/windows-known-failures.txt
 
   extension:
-    name: extensión y catálogos
+    name: extensión
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,5 +61,3 @@ jobs:
           find extension testsite scripts -name '*.js' -o -name '*.mjs' | grep -v node_modules | sort | while read -r f; do
             node --check "$f" || exit 1
           done
-      - name: catálogos de idiomas
-        run: node scripts/i18n-check.mjs

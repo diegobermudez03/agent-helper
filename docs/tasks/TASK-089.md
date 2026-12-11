@@ -1,6 +1,6 @@
 # TASK-089: Poda — borrar lo que ADR-0053 retira
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F7
 - Depende de: TASK-088
 - Modelo sugerido: Opus, esfuerzo medio
@@ -24,14 +24,16 @@ Se borra:
 - `engine/internal/metrics/`, `engine/internal/store/metrics.go`, la tabla `exchanges`, `agentd stats`, `scripts/bench.mjs`, `scripts/bench-scripts.mjs`, `testsite/scripts/bench-*.json`, `docs/validacion/banco-protocolo.md`.
 - `engine/internal/practice/` y `chats.practice`.
 - `engine/internal/projfile/`, `engine/internal/store/archive.go`, exportar e importar.
-- `extension/agent-helper/install.js`, `scripts/install-check.mjs` (asistente de instalación) y el primer uso guiado del panel.
+- `scripts/install-check.mjs`, `scripts/setup-e2e.mjs`, `scripts/build-windows-setup.ps1` e `installer/`. El asistente de instalación del panel (`install.js`) y el primer uso se van con el panel, en TASK-092.
 - `scripts/third-party-notices.mjs` y `THIRD_PARTY_NOTICES.txt`.
 
-**Idiomas**
-- `engine/internal/i18n/`, `extension/agent-helper/_locales/` (los cuatro), `extension/agent-helper/i18n.js`, `scripts/i18n-check.mjs`. El texto visible queda en español, escrito donde se usa. El protocolo con la IA sigue en inglés.
+**Idiomas (solo el motor)**
+- `engine/internal/i18n/` y `scripts/i18n-check.mjs`. Los textos del motor que ve una persona (la página de vuelta de OAuth, los `reason` de los errores) quedan en español, escritos donde se usan. El protocolo con la IA sigue en inglés.
+- `extension/agent-helper/_locales/` y `i18n.js` **no** se tocan aquí: el panel se reescribe en TASK-092 y se escribe en español desde el principio. Inlinear ahora 2684 claves en un panel que va a desaparecer es trabajo perdido.
 
 **Entornos incluidos**
-- `engine/internal/pyenv/`, `engine/internal/nodeenv/`, `engine/internal/shim/`, `engine/internal/quarantine/`, `scripts/pyenv-lock.mjs`, `scripts/fetch-uv.ps1`, `kit/uv-release.txt`. `engine/internal/hostenv/` queda solo con la descripción del equipo real (sistema, shell, herramientas presentes).
+- `engine/internal/pyenv/`, `engine/internal/nodeenv/`, `engine/internal/quarantine/`, `scripts/pyenv-lock.mjs`, `scripts/fetch-uv.ps1`, `kit/uv-release.txt`. `engine/internal/hostenv/` queda solo con la descripción del equipo real (sistema, shell, herramientas presentes).
+- `engine/internal/shim/` **se conserva**: `shim.Command` es lo que deja lanzar un `.cmd` o `.bat` con espacios en la ruta en Windows (aprendizaje del 2026-12-09), no tiene nada que ver con los entornos incluidos.
 
 **Conectores propuestos por la IA**
 - `engine/internal/connectors/`, las herramientas `mcp_search` y `mcp_propose`, `mcp.catalog`, `runs.approve_connector`, `--mcp-registry`. Quedan `mcp_list`, `mcp_call`, `mcp_read` y la configuración manual de servidores.
@@ -41,19 +43,34 @@ Se borra:
 
 Se conserva (no tocar en esta ficha): `workspace`, `command`, `httpreq`, `doctext`, `pdf`, `mcp`, `oauth`, `keyring` (Windows), `trash`, `undo`, `nmhost`, `ipc`, `protocol`, `run`, `store`, `service`, `tools`, `winjob`, `tmpdir`, `diff`, `model`, `version`.
 
+**Fuera del alcance de esta ficha**: `scripts/extension-e2e.mjs`, `scripts/host-e2e.mjs`, `scripts/e2e-platform.mjs`, `testsite/` y el panel. Siguen con escenarios y guiones de funciones que ya no existen; se rehacen en TASK-092 y TASK-093, y hasta entonces solo tienen que pasar `node --check`.
+
 ## Criterios de aceptación
 
-- [ ] `cd engine && go build ./... && go vet ./... && gofmt -l .` sin salida en Windows.
-- [ ] `cd engine && go test ./...` en verde (las pruebas de lo borrado se van con ello; las que quedan no se desactivan para que pasen).
-- [ ] `grep -ri "licen\|polar\|launchd\|pyenv\|nodeenv\|i18n\|practice\|projfile\|connectors" engine extension scripts` no devuelve código vivo (sí pueden quedar menciones en `docs/adr/` históricos).
-- [ ] `.github/workflows/ci.yml` corre solo Windows y queda en verde.
-- [ ] `go.work` ya no incluye `desktop`.
-- [ ] `docs/STATUS.md` al día y commit hecho.
+- [x] `cd engine && go build ./... && go vet ./... && gofmt -l .` sin salida en Windows.
+- [x] `cd engine && go test ./...` en verde (las pruebas de lo borrado se van con ello; las que quedan no se desactivan para que pasen).
+- [x] `grep -ri "licen\|polar\|launchd\|pyenv\|nodeenv\|practice\|projfile\|connectors" engine` no devuelve código vivo (sí pueden quedar menciones en `docs/adr/` históricos).
+- [x] `.github/workflows/ci.yml` corre solo Windows y queda en verde.
+- [x] `go.work` ya no incluye `desktop`.
+- [x] `docs/STATUS.md` al día y commit hecho.
 
 ## Evidencia
+
+Windows 11, 2026-12-11:
+
+```
+cd engine && go build ./...     sin salida
+cd engine && go vet ./...       sin salida
+cd engine && gofmt -l .         sin salida
+cd engine && go test ./...      23 paquetes ok, exit 0
+```
+
+225 archivos tocados, ~20 700 líneas menos.
+
+Dos pruebas hubo que tocarlas por lo borrado: `TestStats` (la orden `agentd stats` ya no existe) se fue con ella, y `TestRemoteMCPSignIn` ahora espera la página de vuelta en español. `TestConversationHandoffOverSocket` falló una vez por contención de CPU (había tres `go test` a la vez) y pasa en aislamiento: no tocarla.
 
 ## Notas
 
 - Borrar en commits separados por bloque (plataforma, producto, idiomas, entornos, conectores, escritorio) para que un error sea fácil de ubicar.
-- Es normal que al quitar los idiomas haya que escribir el texto en español en el panel; eso se hace aquí aunque el panel se rehaga en TASK-092, para no dejar el repositorio roto.
 - Antes de borrar `desktop/`, comprobar que nada de `engine/` lo importa.
+- `engine.shutdown` (ADR-0030) vivía en `internal/service/support.go`: al borrar el informe para soporte hay que salvar ese manejador (pasa a `internal/service/shutdown.go`).

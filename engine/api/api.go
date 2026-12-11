@@ -67,28 +67,8 @@ const (
 	MethodChatsAttachments = "chats.attachments"
 	// MethodChatsDetach quita un adjunto del chat y con él el permiso.
 	MethodChatsDetach = "chats.detach"
-	// MethodChatsExport arma el archivo de un chat (TASK-032, ADR-0038); se
-	// descarga a trozos con chats.export_chunk (el canal con Chrome no pasa
-	// mensajes de más de 1 MB).
-	MethodChatsExport      = "chats.export"
-	MethodChatsExportChunk = "chats.export_chunk"
-	// MethodChatsUpload recibe a trozos un archivo exportado; con el último
-	// trozo lo lee y devuelve qué trae.
-	MethodChatsUpload = "chats.upload"
-	// MethodChatsImport crea los chats de un archivo subido.
-	MethodChatsImport = "chats.import"
-	// MethodChatsPractice crea el chat de práctica del primer uso (TASK-061):
-	// con nombre propio y su carpeta en "Agent Helper", ya con unos archivos
-	// de ejemplo en el idioma de la interfaz.
-	MethodChatsPractice = "chats.practice"
-	// MethodChatsFolderKind dice qué hay en la carpeta de un chat (vacía,
-	// documentos o código), para los ejemplos del estado vacío del panel
-	// (TASK-061).
-	MethodChatsFolderKind = "chats.folder_kind"
 	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los ajustes
 	// globales del motor (el modo de permisos por defecto).
-	// MethodLicenseStatus devuelve el estado de la licencia (TASK-076).
-	MethodLicenseStatus  = "license.status"
 	MethodSettingsGet    = "settings.get"
 	MethodSettingsUpdate = "settings.update"
 	MethodRunsList       = "runs.list"
@@ -98,13 +78,8 @@ const (
 	// MethodRunsDecideAll aprueba de una vez varias acciones que esperan
 	// (las de un paso, TASK-053). No admite las que tienen guarda.
 	MethodRunsDecideAll = "runs.decide_all"
-	// MethodRunsApproveConnector aprueba un conector que propuso la IA
-	// (mcp_propose, TASK-055, ADR-0041) con los valores que el usuario
-	// escribió en la tarjeta (van al llavero, nunca a la IA). Es la única
-	// forma de aprobarlo: runs.decide solo lo rechaza. Solo desde el panel.
-	MethodRunsApproveConnector = "runs.approve_connector"
-	MethodRunsResolve          = "runs.resolve"
-	MethodRunsCancel           = "runs.cancel"
+	MethodRunsResolve   = "runs.resolve"
+	MethodRunsCancel    = "runs.cancel"
 	// MethodRunsStopProcess detiene un proceso en segundo plano de la tarea
 	// (TASK-054): el botón "Detener" del panel.
 	MethodRunsStopProcess = "runs.stop_process"
@@ -149,9 +124,6 @@ const (
 	// MethodMCPDisconnect cierra la sesión de un servidor remoto: borra sus
 	// tokens del llavero (y pide al servidor que los invalide si sabe cómo).
 	MethodMCPDisconnect = "mcp.disconnect"
-	// MethodMCPCatalog devuelve el catálogo revisado de conectores (ADR-0037,
-	// ADR-0041): el que muestra el panel y en el que busca mcp_search.
-	MethodMCPCatalog = "mcp.catalog"
 
 	// Reglas de confianza para comandos (TASK-053, ADR-0021). Se crean al
 	// aprobar un comando (DecideParams.Trust).
@@ -167,33 +139,14 @@ const (
 	// al terminar. Solo lo usa el host de Chrome (no lo reenvía desde la
 	// extensión).
 	MethodEngineShutdown = "engine.shutdown"
-	// MethodSupportReport devuelve lo que el motor aporta al informe para
-	// soporte, ya sin datos personales.
-	MethodSupportReport = "support.report"
-	// MethodMetricsGet devuelve las métricas por tarea y los totales por
-	// sitio y plan (TASK-048, ADR-0040), sin textos de las tareas ni rutas.
-	// MetricsParams.ChatID limita a un chat.
-	MethodMetricsGet = "metrics.get"
-
-	// Entorno de trabajo incluido (TASK-031, ADR-0031; Node en TASK-047,
-	// ADR-0035).
-	// MethodEnvStatus devuelve el estado del Python y del Node incluidos.
-	MethodEnvStatus = "env.status"
-	// MethodEnvRepair rehace un componente del entorno (o lo reintenta tras
-	// un error): EnvRepairRequest.Component, python por defecto. Solo desde
-	// el panel.
-	MethodEnvRepair = "env.repair"
 )
 
 // Códigos de error de estos métodos (además de los de ipc).
 const (
-	CodeNotFound = "not_found"
-	CodeInvalid  = "invalid" // parámetros inválidos
-	// CodeLicenseRequired: la prueba gratuita terminó y no hay licencia
-	// (runs.start, TASK-076, ADR-0046).
-	CodeLicenseRequired = "license_required"
-	CodeChatBusy        = "chat_busy"   // el chat ya tiene una ejecución sin terminar
-	CodeWrongState      = "wrong_state" // la operación no corresponde al estado actual
+	CodeNotFound   = "not_found"
+	CodeInvalid    = "invalid"     // parámetros inválidos
+	CodeChatBusy   = "chat_busy"   // el chat ya tiene una ejecución sin terminar
+	CodeWrongState = "wrong_state" // la operación no corresponde al estado actual
 	// CodeConflict: el dato cambió desde que el cliente lo leyó (p. ej. la
 	// memoria del chat). Hay que volver a leerlo.
 	CodeConflict = "conflict"
@@ -340,24 +293,12 @@ type CreateChatParams struct {
 	PermissionMode string `json:"permission_mode,omitempty"`
 }
 
-// PracticeParams son los parámetros de chats.practice. Language es el
-// idioma de los archivos (en, es, pt_BR o fr; otro valor = en).
-type PracticeParams struct {
-	Provider string `json:"provider"`
-	Language string `json:"language"`
-}
-
 // Tipos de carpeta de chats.folder_kind.
 const (
 	FolderEmpty     = "empty"     // sin archivos, o el chat aún no tiene carpeta
 	FolderDocuments = "documents" // documentos, hojas de cálculo, textos…
 	FolderCode      = "code"      // un proyecto de programación
 )
-
-// FolderKindResult responde a chats.folder_kind.
-type FolderKindResult struct {
-	Kind string `json:"kind"`
-}
 
 // UpdateChatParams son los parámetros de chats.update. Los campos ausentes
 // no cambian. Workdir: una carpeta que elige el usuario ("Dar acceso a una
@@ -377,44 +318,15 @@ type RenameChatParams struct {
 }
 
 // Settings son los ajustes globales (settings.get, settings.update).
-// PermissionMode es el modo de los chats sin modo propio. UILanguage es el
-// idioma de la interfaz que comunica el panel (en, es, pt_BR o fr; vacío si
-// nunca lo hizo): el motor lo usa en lo poco que muestra por su cuenta
-// (ADR-0048).
+// PermissionMode es el modo de permisos (ADR-0021).
 type Settings struct {
 	PermissionMode string `json:"permission_mode"`
-	UILanguage     string `json:"ui_language"`
-}
-
-// Estados de la licencia (ADR-0046).
-const (
-	LicenseTrial        = "trial"
-	LicenseTrialExpired = "trial_expired"
-	LicenseActive       = "active"
-)
-
-// LicenseStatus es el resultado de license.status. Nunca lleva la clave:
-// solo sus últimos caracteres.
-type LicenseStatus struct {
-	State string `json:"state"`
-	// Enforced es falso en los motores de desarrollo y de prueba: nada se
-	// restringe aunque la prueba haya vencido.
-	Enforced  bool `json:"enforced"`
-	TrialDays int  `json:"trial_days"`
-	DaysLeft  int  `json:"days_left"`
-	// TrialStartedAt y ActivatedAt son unix ms; 0 = no ocurrió.
-	TrialStartedAt int64  `json:"trial_started_at"`
-	ActivatedAt    int64  `json:"activated_at"`
-	KeyTail        string `json:"key_tail,omitempty"`
-	CheckoutURL    string `json:"checkout_url,omitempty"`
-	RecoveryURL    string `json:"recovery_url,omitempty"`
 }
 
 // UpdateSettingsParams son los parámetros de settings.update. Los campos
 // ausentes no cambian.
 type UpdateSettingsParams struct {
 	PermissionMode *string `json:"permission_mode,omitempty"`
-	UILanguage     *string `json:"ui_language,omitempty"`
 }
 
 // MemorySection es una sección de la memoria del chat. UpdatedAt es
@@ -495,75 +407,6 @@ type AttachmentsResult struct {
 type DetachParams struct {
 	ChatID       string `json:"chat_id"`
 	AttachmentID int64  `json:"attachment_id"`
-}
-
-// ExportResult responde a chats.export. El archivo (un .zip) queda en el
-// motor unos minutos con el id TransferID: se lee con chats.export_chunk
-// del 0 a Chunks-1 y se libera al leer el último. FileName es un nombre
-// sugerido. Skipped cuenta las tareas sin terminar, que no se exportan.
-type ExportResult struct {
-	TransferID string `json:"transfer_id"`
-	FileName   string `json:"file_name"`
-	Size       int    `json:"size"`
-	Chunks     int    `json:"chunks"`
-	Chats      int    `json:"chats"`
-	Runs       int    `json:"runs"`
-	Skipped    int    `json:"skipped,omitempty"`
-}
-
-// ChunkParams son los parámetros de chats.export_chunk.
-type ChunkParams struct {
-	TransferID string `json:"transfer_id"`
-	Index      int    `json:"index"`
-}
-
-// ChunkResult responde a chats.export_chunk: Data va en base64.
-type ChunkResult struct {
-	Data string `json:"data"`
-}
-
-// UploadParams son los parámetros de chats.upload. Sin TransferID empieza
-// una subida nueva; Data (base64, hasta 512 KiB por trozo) se añade a lo
-// recibido. Done: es el último trozo y el motor lee el archivo.
-type UploadParams struct {
-	TransferID string `json:"transfer_id,omitempty"`
-	Data       string `json:"data"`
-	Done       bool   `json:"done,omitempty"`
-}
-
-// UploadResult responde a chats.upload. Con Done, Preview dice qué trae el
-// archivo; si no sirve, el motor responde invalid con el motivo en español.
-type UploadResult struct {
-	TransferID string         `json:"transfer_id"`
-	Size       int            `json:"size"`
-	Preview    *ImportPreview `json:"preview,omitempty"`
-}
-
-// ImportPreview resume un archivo exportado antes de importarlo. Chats es
-// cuántos chats creará (más de uno solo con archivos de proyecto de antes de
-// TASK-068); Memory, la memoria del primero (la IA la leerá).
-type ImportPreview struct {
-	Name       string `json:"name"`
-	AppVersion string `json:"app_version,omitempty"`
-	ExportedAt int64  `json:"exported_at,omitempty"`
-	Chats      int    `json:"chats"`
-	Runs       int    `json:"runs"`
-	Memory     string `json:"memory"`
-}
-
-// ImportParams son los parámetros de chats.import. Name vacío = el del
-// archivo (solo vale si el archivo trae un chat). Workdir vacío = cada chat
-// tiene su carpeta propia en "Agent Helper", que el motor crea al importar.
-type ImportParams struct {
-	TransferID string `json:"transfer_id"`
-	Name       string `json:"name,omitempty"`
-	Workdir    string `json:"workdir,omitempty"`
-}
-
-// ImportResult responde a chats.import con los chats nuevos.
-type ImportResult struct {
-	Chats []ChatDetail `json:"chats"`
-	Runs  int          `json:"runs"`
 }
 
 // HistoryParams son los parámetros de chats.history. Limit acota cuántas
@@ -1038,50 +881,6 @@ type ConnectorNeed struct {
 	Header   bool   `json:"header,omitempty"`
 }
 
-// ApproveConnectorParams aprueba una propuesta de conector. Values son los
-// valores que el usuario escribió, por nombre (Connector.Needs).
-type ApproveConnectorParams struct {
-	RunID    string            `json:"run_id"`
-	ActionID string            `json:"action_id"`
-	Values   map[string]string `json:"values,omitempty"`
-}
-
-// MCPCatalogResult responde a mcp.catalog.
-type MCPCatalogResult struct {
-	Entries []CatalogEntry `json:"entries"`
-	// Unavailable son servicios muy pedidos que aún no se pueden conectar,
-	// con el motivo (TASK-057). Un motor anterior no lo manda.
-	Unavailable []CatalogUnavailable `json:"unavailable"`
-}
-
-// CatalogUnavailable es un servicio que aún no se puede conectar.
-type CatalogUnavailable struct {
-	Name      string `json:"name"`
-	Title     string `json:"title"`
-	Publisher string `json:"publisher"`
-	Reason    string `json:"reason"`
-	Docs      string `json:"docs,omitempty"`
-}
-
-// CatalogEntry es un conector del catálogo revisado (los nombres de campo
-// son los de la extensión, ADR-0037).
-type CatalogEntry struct {
-	Name        string   `json:"name"`
-	Title       string   `json:"title"`
-	Publisher   string   `json:"publisher"`
-	Summary     string   `json:"summary"`
-	Sees        string   `json:"sees"`
-	Docs        string   `json:"docs,omitempty"`
-	Kind        string   `json:"kind"`
-	Transport   string   `json:"transport,omitempty"`
-	URL         string   `json:"url,omitempty"`
-	Command     string   `json:"command,omitempty"`
-	Args        []string `json:"args,omitempty"`
-	Needs       string   `json:"needs"`
-	TokenHeader string   `json:"tokenHeader,omitempty"`
-	TokenHint   string   `json:"tokenHint,omitempty"`
-}
-
 // Header es una cabecera de una petición HTTP.
 type Header struct {
 	Name  string `json:"name"`
@@ -1360,185 +1159,8 @@ type EngineShutdownResult struct {
 	Pending  bool `json:"pending"`
 }
 
-// MetricsParams pide las métricas (de un chat, o de todos si ChatID es
-// vacío).
-type MetricsParams struct {
-	ChatID string `json:"chat_id,omitempty"`
-}
-
-// Metrics son las métricas por tarea (TASK-048, ADR-0040). Solo números,
-// estados y códigos: nunca el pedido, respuestas, nombres ni rutas. Text es
-// lo mismo en tablas Markdown, listo para copiar.
-type Metrics struct {
-	Engine   string         `json:"engine"`
-	Protocol int            `json:"protocol"`
-	Tasks    []TaskMetrics  `json:"tasks"`
-	Totals   []MetricsTotal `json:"totals"`
-	Text     string         `json:"text"`
-}
-
-// MetricsCounts son los números que se suman por tarea y por sitio y plan.
-type MetricsCounts struct {
-	// Messages son los mensajes al chat que tuvieron respuesta (en modelos
-	// locales, las respuestas); TooLong, los que el sitio rechazó por largo.
-	Messages   int   `json:"messages"`
-	TooLong    int   `json:"too_long"`
-	SentBytes  int64 `json:"sent_bytes"`
-	ReplyBytes int64 `json:"reply_bytes"`
-	// FormatErrors cuenta los errores de formato por código del protocolo
-	// ("unknown" en tareas anteriores a las métricas).
-	FormatErrors    map[string]int `json:"format_errors"`
-	MemoryReminders int            `json:"memory_reminders"`
-	Notes           int            `json:"notes"`
-	// Resends cuenta los ciclos que reenviaron las instrucciones completas
-	// porque la persona había escrito a mano en la conversación (ADR-0044).
-	Resends int `json:"resends"`
-	// Handoffs cuenta los traspasos a otra conversación por motivo (budget,
-	// provider, user, switch).
-	Handoffs          map[string]int `json:"handoffs"`
-	Actions           int            `json:"actions"`
-	AutoApproved      int            `json:"auto_approved"`
-	ApprovalsAsked    int            `json:"approvals_asked"`
-	ApprovalsRejected int            `json:"approvals_rejected"`
-	// ApprovalStops son las veces (pasos) que la tarea esperó al usuario:
-	// con "Aprobar todo" una pausa cubre varias aprobaciones (TASK-053).
-	ApprovalStops int   `json:"approval_stops"`
-	ActiveMs      int64 `json:"active_ms"`
-}
-
-// TaskMetrics es una tarea. Site es el sitio de su primer mensaje
-// ("chatgpt", "gemini", "ollama"…); Sites, todos en orden si siguió en otro.
-// Result es el estado y Reason el código del motivo (p. ej. contract,
-// limit_steps), sin el texto. Web: el sitio es un chat web (sesión
-// asistida); Paid solo tiene sentido ahí.
-type TaskMetrics struct {
-	Run       string   `json:"run"`
-	StartedAt int64    `json:"started_at"` // milisegundos Unix
-	Site      string   `json:"site"`
-	Sites     []string `json:"sites"`
-	Web       bool     `json:"web"`
-	Paid      bool     `json:"paid"`
-	Result    string   `json:"result"`
-	Reason    string   `json:"reason,omitempty"`
-	MetricsCounts
-}
-
-// MetricsTotal suma las tareas de un sitio y plan.
-type MetricsTotal struct {
-	Site      string `json:"site"`
-	Web       bool   `json:"web"`
-	Paid      bool   `json:"paid"`
-	Tasks     int    `json:"tasks"`
-	Completed int    `json:"completed"`
-	MetricsCounts
-}
-
-// SupportReport es la parte del motor del informe para soporte. Nunca lleva
-// texto de conversaciones, contenido de archivos, rutas personales ni
-// secretos: los registros pasan por la limpieza de internal/support.
-type SupportReport struct {
-	// License es el estado de la licencia, sin la clave (TASK-076).
-	License  string `json:"license,omitempty"`
-	Engine   string `json:"engine"`
-	Protocol int    `json:"protocol"`
-	// Extension es la versión de la extensión que trae la instalación del
-	// motor (vacía en desarrollo sin registrar).
-	Extension string `json:"extension,omitempty"`
-	Go        string `json:"go"`
-	OS        string `json:"os"`
-	OSVersion string `json:"os_version,omitempty"`
-	Arch      string `json:"arch"`
-	Schema    int    `json:"schema"`
-	UptimeSec int64  `json:"uptime_sec"`
-	// RestartPending: el motor se cerrará para actualizarse al terminar la
-	// tarea en marcha.
-	RestartPending bool   `json:"restart_pending"`
-	Keyring        string `json:"keyring"`
-	Trash          bool   `json:"trash"`
-	Shell          string `json:"shell,omitempty"`
-	Chats          int    `json:"chats"`
-	// Runs cuenta las ejecuciones por estado; Active, las que el motor está
-	// avanzando ahora.
-	Runs       map[string]int `json:"runs"`
-	Active     int            `json:"active"`
-	MCPServers int            `json:"mcp_servers"`
-	MCPEnabled int            `json:"mcp_enabled"`
-	MCPRunning int            `json:"mcp_running"`
-	// Python y Node son el estado del entorno incluido (sin rutas ni salida
-	// de uv).
-	Python PythonEnvSummary `json:"python"`
-	Node   PythonEnvSummary `json:"node"`
-	Logs   []SupportLog     `json:"logs"`
-}
-
-// PythonEnvSummary es un componente del entorno incluido (Python o Node) en
-// el informe para soporte.
-type PythonEnvSummary struct {
-	State   string `json:"state"`
-	Version string `json:"version,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-// EnvStatus responde a env.status y env.repair.
-type EnvStatus struct {
-	Python PythonEnv `json:"python"`
-	Node   NodeEnv   `json:"node"`
-}
-
 // Componentes de EnvRepairRequest.
 const (
 	EnvPython = "python"
 	EnvNode   = "node"
 )
-
-// EnvRepairRequest pide rehacer un componente: EnvPython (por defecto) o
-// EnvNode.
-type EnvRepairRequest struct {
-	Component string `json:"component,omitempty"`
-}
-
-// NodeEnv es el estado del Node incluido (ADR-0035). State: unavailable
-// (esta instalación no lo trae), missing, preparing, ready o error. Mientras
-// se prepara, Phase (download, extract, check) es el paso Step de Steps;
-// durante la descarga, Downloaded de Total bytes (Total 0 si no se sabe).
-// Usable: node ya funciona (listo, o el de una versión anterior mientras se
-// descarga el nuevo). Detail amplía el error (puede llevar rutas).
-type NodeEnv struct {
-	State      string `json:"state"`
-	Phase      string `json:"phase,omitempty"`
-	Step       int    `json:"step,omitempty"`
-	Steps      int    `json:"steps"`
-	Downloaded int64  `json:"downloaded,omitempty"`
-	Total      int64  `json:"total,omitempty"`
-	Usable     bool   `json:"usable"`
-	Version    string `json:"version,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Network    bool   `json:"network,omitempty"`
-	Detail     string `json:"detail,omitempty"`
-}
-
-// PythonEnv es el estado del Python incluido. State: unavailable (la
-// instalación no trae uv), missing, preparing, ready o error. Mientras se
-// prepara, Phase (python, venv, packages, check) es el paso Step de Steps.
-// Usable: python3 ya funciona (listo, o el entorno de una versión anterior
-// mientras se prepara el nuevo). Network: el error parece de falta de red.
-// Detail es la cola de la salida de uv (puede llevar rutas del equipo).
-type PythonEnv struct {
-	State     string   `json:"state"`
-	Phase     string   `json:"phase,omitempty"`
-	Step      int      `json:"step,omitempty"`
-	Steps     int      `json:"steps"`
-	Usable    bool     `json:"usable"`
-	Version   string   `json:"version,omitempty"`
-	Libraries []string `json:"libraries"`
-	Error     string   `json:"error,omitempty"`
-	Network   bool     `json:"network,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-}
-
-// SupportLog son las últimas líneas de error de un registro, ya limpias.
-type SupportLog struct {
-	File  string   `json:"file"`
-	Lines []string `json:"lines"`
-	Error string   `json:"error,omitempty"`
-}

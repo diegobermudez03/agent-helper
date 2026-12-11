@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/diegobermudez03/agent-helper/engine/internal/i18n"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +21,6 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
-	"github.com/diegobermudez03/agent-helper/engine/internal/connectors"
 	"github.com/diegobermudez03/agent-helper/engine/internal/doctext"
 	"github.com/diegobermudez03/agent-helper/engine/internal/files"
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
@@ -30,9 +28,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
 	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
-	"github.com/diegobermudez03/agent-helper/engine/internal/nodeenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
-	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
@@ -112,24 +108,9 @@ type Config struct {
 	// informe.
 	LogFiles    []string
 	KeyringName string
-	// PyEnv es el Python incluido (ADR-0031): los comandos y los servidores
-	// MCP ven su bin/ primero en el PATH. nil = sin Python incluido.
-	PyEnv *pyenv.Env
-	// NodeEnv es el Node incluido (ADR-0035): node, npm y npx para los
-	// comandos y los servidores MCP de npx. nil = sin Node incluido.
-	NodeEnv *nodeenv.Env
-	// MCPRegistry es el registro de servidores MCP en el que busca
-	// mcp_search (TASK-055): vacío = el oficial, "off" = ninguno.
-	// MCPCatalog reemplaza el catálogo revisado (pruebas; nil = el del
-	// motor).
-	MCPRegistry string
-	MCPCatalog  []connectors.Entry
-	// License es "enforce" u "off" (vacío = DefaultLicenseMode): si el motor
-	// restringe tareas nuevas al vencer la prueba (TASK-076). Now reemplaza el
-	// reloj (pruebas).
-	License string
-	Now     func() time.Time
-	Logf    func(format string, args ...any)
+	// Now reemplaza el reloj (pruebas).
+	Now  func() time.Time
+	Logf func(format string, args ...any)
 }
 
 // Service conduce ejecuciones y atiende los métodos del IPC.
@@ -144,13 +125,6 @@ type Service struct {
 	progressMu sync.Mutex
 	progress   map[string]api.Progress
 	auth       *authState
-	// connectors da mcp_search y mcp_propose; conns guarda los valores y la
-	// fase de las propuestas de conectores (TASK-055).
-	connectors *connectors.Connectors
-	conns      connectorState
-	// xfers guarda los archivos de proyecto que se exportan o se suben a
-	// trozos (TASK-032).
-	xfers transfers
 	// maps guarda el mapa de la carpeta de cada proyecto (TASK-052).
 	maps folderMaps
 	// procs son los procesos en segundo plano de las tareas (TASK-054);
@@ -200,9 +174,6 @@ func New(cfg Config) *Service {
 	if cfg.DrainEvery <= 0 {
 		cfg.DrainEvery = 5 * time.Second
 	}
-	if cfg.License == "" {
-		cfg.License = DefaultLicenseMode
-	}
 	s := &Service{cfg: cfg, drivers: map[string]*driverState{}, undoing: map[string]bool{}, ctx: context.Background(), keys: cfg.Keyring, started: time.Now()}
 	s.auth = newAuthState()
 	if s.keys == nil {
@@ -210,17 +181,16 @@ func New(cfg Config) *Service {
 	}
 	hostEnv := cfg.HostEnv
 	if hostEnv == nil {
-		hostEnv = hostEnvText(cfg.PyEnv, cfg.NodeEnv)
+		hostEnv = hostEnvText()
 	}
 	s.files = files.New(filesDir(cfg.DataDir))
 	s.progress = map[string]api.Progress{}
 	s.mcp = mcp.NewManager(mcp.ManagerConfig{Catalog: s.mcpCatalog, ClientVersion: version.Engine, Logf: cfg.Logf,
 		Files: s.files, OnProgress: s.setProgress})
-	s.connectors = connectors.New(connectors.Config{Registry: cfg.MCPRegistry, Catalog: cfg.MCPCatalog, Installer: installer{s}})
 	s.procs = command.NewProcs(filepath.Join(cfg.DataDir, "procs"), cfg.Logf)
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.files, s.connectors, cfg.Extract, cfg.Trash, bundledEnv{cfg.PyEnv, cfg.NodeEnv}, attachedFor(cfg.Store), s.procs),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.files, cfg.Extract, cfg.Trash, attachedFor(cfg.Store), s.procs),
 		OnEvent:  s.onEvent,
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
@@ -259,21 +229,6 @@ func (s *Service) Start(ctx context.Context) error {
 		s.kick(r.ID)
 	}
 	s.pruneUndo()
-	if s.cfg.PyEnv != nil {
-		s.cfg.PyEnv.Start(ctx)
-	}
-	if s.cfg.NodeEnv != nil {
-		// Node se descarga después de Python, que la IA usa más: así no se
-		// reparten la conexión.
-		s.envWG.Add(1)
-		go func() {
-			defer s.envWG.Done()
-			s.cfg.PyEnv.Wait()
-			if ctx.Err() == nil {
-				s.cfg.NodeEnv.Start(ctx)
-			}
-		}()
-	}
 	return nil
 }
 
@@ -286,11 +241,7 @@ func (s *Service) Wait() {
 	s.procs.Close()
 	s.mcp.Close()
 	s.closeAuthFlows()
-	if s.cfg.PyEnv != nil {
-		s.cfg.PyEnv.Wait()
-	}
 	s.envWG.Wait()
-	s.cfg.NodeEnv.Wait()
 }
 
 // onEvent recibe el progreso de las ejecuciones: al terminar una tarea
@@ -389,21 +340,13 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodChatsCheckFiles:       handle(s.checkFiles),
 		api.MethodChatsAttachments:      handle(s.attachments),
 		api.MethodChatsDetach:           handle(s.detach),
-		api.MethodChatsExport:           handle(s.exportChat),
-		api.MethodChatsExportChunk:      handle(s.exportChunk),
-		api.MethodChatsUpload:           handle(s.uploadChat),
-		api.MethodChatsImport:           handle(s.importChats),
-		api.MethodChatsPractice:         handle(s.createPractice),
-		api.MethodChatsFolderKind:       handle(s.folderKind),
 		api.MethodSettingsGet:           handle(s.settings),
-		api.MethodLicenseStatus:         handle(s.licenseStatus),
 		api.MethodSettingsUpdate:        handle(s.updateSettings),
 		api.MethodRunsList:              handle(s.runs),
 		api.MethodRunsStart:             handle(s.startRun),
 		api.MethodRunsGet:               handle(s.getRun),
 		api.MethodRunsDecide:            handle(s.decide),
 		api.MethodRunsDecideAll:         handle(s.decideAll),
-		api.MethodRunsApproveConnector:  handle(s.approveConnector),
 		api.MethodPermissionsRules:      handle(s.rules),
 		api.MethodPermissionsRemoveRule: handle(s.removeRule),
 		api.MethodRunsResolve:           handle(s.resolve),
@@ -422,12 +365,7 @@ func (s *Service) Methods() map[string]ipc.Handler {
 		api.MethodMCPTest:               handle(s.mcpTest),
 		api.MethodMCPConnect:            handle(s.mcpConnect),
 		api.MethodMCPDisconnect:         handle(s.mcpDisconnect),
-		api.MethodMCPCatalog:            handle(s.mcpCatalogList),
 		api.MethodEngineShutdown:        handle(s.shutdown),
-		api.MethodSupportReport:         handle(s.supportReport),
-		api.MethodMetricsGet:            handle(s.metrics),
-		api.MethodEnvStatus:             handle(s.envStatus),
-		api.MethodEnvRepair:             handle(s.envRepair),
 	}
 }
 
@@ -777,8 +715,7 @@ func (s *Service) settings(ctx context.Context, _ struct{}) (api.Settings, error
 	if err != nil {
 		return api.Settings{}, err
 	}
-	lang, err := s.cfg.Store.UILanguage(ctx)
-	return api.Settings{PermissionMode: string(mode), UILanguage: lang}, err
+	return api.Settings{PermissionMode: string(mode)}, err
 }
 
 func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams) (api.Settings, error) {
@@ -791,14 +728,6 @@ func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams
 			return api.Settings{}, err
 		}
 		s.cfg.Logf("global permission mode %s", mode)
-	}
-	if p.UILanguage != nil {
-		if !i18n.Valid(*p.UILanguage) {
-			return api.Settings{}, invalid("unknown interface language %q", *p.UILanguage)
-		}
-		if err := s.cfg.Store.SetUILanguage(ctx, *p.UILanguage); err != nil {
-			return api.Settings{}, err
-		}
 	}
 	return s.settings(ctx, struct{}{})
 }
@@ -852,9 +781,6 @@ func (s *Service) runs(ctx context.Context, p api.RunsParams) (api.RunsResult, e
 }
 
 func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run, err error) {
-	if err := s.checkLicenseToStart(ctx); err != nil {
-		return api.Run{}, err
-	}
 	goal := strings.TrimSpace(p.Goal)
 	if goal == "" {
 		return api.Run{}, invalid("the message is empty")
@@ -1073,10 +999,6 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	}
 	for _, a := range acts {
 		v := actionOut(a)
-		s.connectorLiveView(a, &v)
-		if v.Effect != nil {
-			s.localizeConnector(ctx, v.Effect.Connector)
-		}
 		if a.State == store.ActionStarted {
 			v.Progress = s.progressOf(a.ID)
 		}
@@ -1173,8 +1095,6 @@ func EffectView(a store.Action) *api.Effect {
 		return mcpEffect(a.Proposal)
 	case mcp.ReadTool:
 		return mcpReadEffect(a.Proposal)
-	case connectors.ProposeTool:
-		return connectorEffect(a.Proposal)
 	}
 	return nil
 }
@@ -1322,22 +1242,20 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // OpenEnv prepara el entorno de una tarea. home es la carpeta personal que
 // se protege (vacío = la del usuario; "-" la apaga, ADR-0017).
 func OpenEnv(dataDir, home string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, home, nil, nil, nil, extract, nil, bundledEnv{}, nil, nil)
+	return openEnv(dataDir, home, nil, nil, extract, nil, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
 // si el directorio es la carpeta personal, se excluyen sus zonas sensibles,
 // workspace.HomeSecretPatterns) y con las herramientas MCP del motor
-// (mcp_list y mcp_call) si m no es nil, y las de añadir conectores
-// (mcp_search y mcp_propose) si conns no es nil. Antes de cada cambio de archivos
+// (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
-// papelera bin (nil = borra; ADR-0028). Los comandos ven primero el Python
-// y el Node incluidos (nil = ninguno; ADR-0031, ADR-0035). attached da los archivos de fuera de
+// papelera bin (nil = borra; ADR-0028). attached da los archivos de fuera de
 // la carpeta adjuntados al chat (nil = ninguno; ADR-0033): la IA los ve
 // como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
 // procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
 // sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
-func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *connectors.Connectors, extract doctext.Extractor, bin trash.Func, bundled bundledEnv,
+func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, extract doctext.Extractor, bin trash.Func,
 	attached func(context.Context, string) ([]store.Attachment, error), procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
@@ -1374,10 +1292,6 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 		}
 		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ChatID), Login: true,
 			Procs: procs, RunID: r.ID}
-		if dirs := bundled.pathDirs(); len(dirs) > 0 {
-			cc.PathFirst = dirs
-			cc.Env = append(os.Environ(), bundled.vars()...)
-		}
 		if len(vars) > 0 {
 			if cc.Env == nil {
 				cc.Env = os.Environ()
@@ -1393,9 +1307,6 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, conns *conne
 		}
 		if err == nil && m != nil {
 			err = m.Register(reg)
-		}
-		if err == nil && conns != nil {
-			err = conns.Register(reg)
 		}
 		if err != nil {
 			ws.Close()

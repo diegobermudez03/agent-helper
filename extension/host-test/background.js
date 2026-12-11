@@ -4,7 +4,7 @@
 // - scripts/host-e2e.mjs llama a selfTest() por CDP en Chrome headless.
 // - A mano: carga la carpeta como extensión desempaquetada (id fijo
 //   pjblliehkdopjgodmphmpkmchkofknmd por el campo "key"), registra el host con
-//   scripts/register-host.sh y pulsa el icono: la insignia dice OK o ERR y el
+//   scripts/register-host.ps1 y pulsa el icono: la insignia dice OK o ERR y el
 //   detalle queda en la consola del service worker.
 
 const HOST = 'io.github.diegobermudez03.agent_helper'

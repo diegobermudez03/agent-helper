@@ -1,4 +1,0 @@
-[
-  "Cambio los precios de Papelería en la hoja.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"cd 2-excel && rm -rf x && mkdir x && cd x && unzip -q ../inventario.xlsx && perl -pi -e 's{<c r=\\\"C2\\\"><v>4.5</v>}{<c r=\\\"C2\\\"><v>4.95</v>}; s{<c r=\\\"C3\\\"><v>1.2</v>}{<c r=\\\"C3\\\"><v>1.32</v>}; s{<c r=\\\"C4\\\"><v>2.8</v>}{<c r=\\\"C4\\\"><v>3.08</v>}' xl/worksheets/sheet1.xml && rm ../inventario.xlsx && zip -q -X -r ../inventario.xlsx . && cd .. && rm -rf x && unzip -l inventario.xlsx\"}}]}\n```",
-  "```json\n{\"type\":\"final\",\"text\":\"Subí un 10 % los tres productos de Papelería.\",\"memory\":\"Goal: banco\\nState: tarea 2 hecha (inventario.xlsx)\"}\n```"
-]

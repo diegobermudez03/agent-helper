@@ -12,9 +12,9 @@ Las fichas TASK-001 a TASK-087 quedan cerradas por historia. La fase nueva es **
 
 ## Tarea activa
 
-**TASK-089 (Poda)**: borrar del repositorio todo lo que ADR-0053 retira, antes de tocar motor, protocolo y extensión. Está Pendiente.
+**TASK-090 (Motor sin chats)**: quitar del motor la unidad "chat" y lo que la sostenía (memoria, traspasos, conversaciones, títulos, adjuntos del chat, reglas de confianza, historial), con esquema nuevo de base de datos. Está Pendiente.
 
-TASK-088 (decisión y documentos rectores) está **Hecha**: ADR-0053, `PROJECT.md`, `ROADMAP.md`, este archivo, `CLAUDE.md` y las fichas TASK-089 a TASK-094.
+TASK-088 (decisión y documentos rectores) y TASK-089 (poda) están **Hechas**.
 
 ## Bloqueos
 
@@ -22,12 +22,12 @@ Ninguno. Todo el trabajo de F7 es local y no depende de nadie.
 
 ## Evidencia reciente
 
+- TASK-089, Windows 11, 2026-12-11: `cd engine && go build ./...`, `go vet ./...` y `gofmt -l .` sin salida; `go test ./...` con 23 paquetes en verde y salida 0. `node --check` de todo el JS y `node scripts/css-check.mjs` en verde. 227 archivos tocados, ~20 700 líneas menos.
 - TASK-088: documentación. No hay comando de prueba.
-- Lo anterior al reenfoque: el repositorio quedó en verde en Windows el 2026-12-09 (TASK-045), con `cd engine && go test ./... && go vet ./... && gofmt -l .` y la batería de punta a punta completa. Ese es el punto de partida de la poda.
 
 ## Próxima acción
 
-Abrir una sesión nueva y ejecutar **TASK-089**, bloque por bloque (plataforma, producto, idiomas, entornos, conectores, escritorio), con un commit por bloque y el repositorio compilando al final de cada uno.
+Abrir una sesión nueva y ejecutar **TASK-090**: esquema nuevo con una sola migración base, `runs.start` con carpeta y pedido, y fuera de `internal/run` y `internal/service` todo lo de chats, memoria, traspasos y conversaciones.
 
 ## Cómo se verifica hoy
 

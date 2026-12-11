@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/diegobermudez03/agent-helper/engine/internal/quarantine"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
@@ -104,7 +103,6 @@ func (s *Store) Save(ctx context.Context, hint, mimeType string, data []byte) (S
 	// Lo que escribe el motor no debería llevar cuarentena (ADR-0032), pero
 	// un motor lanzado como hijo de Chrome la hereda: la IA podría querer
 	// ejecutar o abrir el archivo.
-	quarantine.Clear(p)
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}

@@ -1,5 +1,0 @@
-[
-  "Leo el informe.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_files\",\"args\":{\"files\":[{\"path\":\"1-pdf/informe-trimestral.pdf\"}]}}]}\n```",
-  "Escribo el resumen.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"apply_patch\",\"args\":{\"path\":\"1-pdf/resumen.md\",\"base_version\":\"new\",\"content\":\"# Resumen del informe trimestral\\n\\n- Ventas: USD 48.300 (+12 %). Margen bruto: 23 %. 41 clientes nuevos.\\n- Jardinería fue la única línea que bajó (4 %).\\n\\n## Decisiones\\n\\n1. Abrir una segunda sede en Medellín.\\n2. Contratar dos técnicos de mantenimiento.\\n3. Cambiar el proveedor de pinturas a Papeles del Sur.\\n\"}}]}\n```",
-  "```json\n{\"type\":\"final\",\"text\":\"Escribí 1-pdf/resumen.md con las cifras y las decisiones.\",\"memory\":\"Goal: banco\\nState: tarea 1 hecha (resumen.md)\"}\n```"
-]

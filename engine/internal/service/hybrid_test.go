@@ -62,11 +62,6 @@ func TestHybridChatResendsInstructions(t *testing.T) {
 	}
 	h.reply(d, finalBlock, api.RunCompleted)
 
-	var m api.Metrics
-	h.must(api.MethodMetricsGet, api.MetricsParams{ChatID: r1.ChatID}, &m)
-	if len(m.Tasks) != 3 || m.Tasks[0].Resends != 0 || m.Tasks[1].Resends != 0 || m.Tasks[2].Resends != 1 || m.Totals[0].Resends != 1 {
-		t.Fatalf("métricas: %+v", m)
-	}
 	if err := h.call(api.MethodRunsStart, api.StartRunParams{ChatID: r1.ChatID, Goal: "x", OutsideMessages: -1}, nil); code(err) != api.CodeInvalid {
 		t.Fatalf("outside_messages negativo: %v", err)
 	}

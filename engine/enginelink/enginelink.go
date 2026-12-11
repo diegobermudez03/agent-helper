@@ -3,10 +3,8 @@
 // que responda el saludo del protocolo. Lo usan la consola de escritorio y el
 // host de Native Messaging de Chrome (agentd-host).
 //
-// El motor no es hijo del cliente: en macOS es un trabajo de launchd
-// (ADR-0032; así no hereda la cuarentena de Chrome) y en los demás sistemas
-// corre en su propia sesión (setsid). Sigue vivo al cerrarse quien lo lanzó,
-// porque lo comparten varios clientes.
+// El motor no es hijo del cliente: corre en su propia sesión y sigue vivo al
+// cerrarse quien lo lanzó, porque lo comparten varios clientes.
 package enginelink
 
 import (
@@ -35,9 +33,9 @@ type Config struct {
 	Client string
 	// StartTimeout es cuánto se espera a que un motor recién lanzado responda.
 	StartTimeout time.Duration
-	// Launcher elige cómo se lanza el motor: vacío es el de la plataforma
-	// (launchd en macOS, ADR-0032), "direct" un proceso propio en su sesión.
-	// La variable AGENTD_LAUNCHER lo cambia si está vacío.
+	// Launcher elige cómo se lanza el motor: vacío o "direct", un proceso
+	// propio en su sesión. La variable AGENTD_LAUNCHER lo cambia si está
+	// vacío.
 	Launcher string
 }
 
@@ -51,8 +49,7 @@ type Status struct {
 	Launched bool `json:"launched"`
 	// Agentd es el binario lanzado; vacío si el motor ya corría.
 	Agentd string `json:"agentd,omitempty"`
-	// Via dice cómo se lanzó ("launchd" o "direct", con el motivo si launchd
-	// falló); vacío si el motor ya corría.
+	// Via dice cómo se lanzó ("direct"); vacío si el motor ya corría.
 	Via string `json:"via,omitempty"`
 }
 
@@ -91,8 +88,7 @@ func Connect(ctx context.Context, cfg Config) (*ipc.Client, Status, error) {
 		c, err := dial(wait, sock, cfg.Client)
 		if err == nil {
 			if l.job != nil {
-				// launchd no lanza un segundo trabajo con la misma etiqueta:
-				// el que responde es el nuestro si su PID es el del trabajo.
+				// El que responde es el nuestro si su PID es el del trabajo.
 				if !l.job.launched(c.Hello.PID) {
 					return c, status(c, sock, false, ""), nil
 				}
@@ -209,8 +205,7 @@ func FindAgentd(explicit string) (string, error) {
 	return "", errors.New("agentd not found next to this program, in $AGENTD_PATH or in PATH")
 }
 
-// launch es un motor recién lanzado: un proceso propio (pid y exited) o un
-// trabajo de launchd (job).
+// launch es un motor recién lanzado: un proceso propio (pid y exited).
 type launch struct {
 	pid     int
 	exited  <-chan error

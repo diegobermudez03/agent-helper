@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/diegobermudez03/agent-helper/engine/internal/i18n"
 	"net/url"
 	"sync"
 	"time"
@@ -397,42 +396,39 @@ func (s *Service) startConnect(ctx context.Context, m store.MCPServer, u *url.UR
 			cb.Close()
 		}
 	})
-	// Las páginas de vuelta van en el idioma del panel (ADR-0048).
-	lang, _ := s.cfg.Store.UILanguage(ctx)
-	cb.Lang = lang
 	cb.Serve(state, func(r oauth.Result) oauth.Page {
 		fail := func(msg, page string) oauth.Page {
 			flow.timer.Stop()
 			end(msg)
 			s.cfg.Logf("mcp %q: sign-in failed: %q", m.Name, msg)
-			return oauth.Page{Lang: lang, Title: i18n.T(lang, "oauth_failed_title", map[string]string{"name": m.Name}),
-				Message: page + " " + i18n.T(lang, "oauth_failed_retry", nil)}
+			return oauth.Page{Title: "No se pudo conectar " + m.Name,
+				Message: page + " Vuelve al panel de Agent Helper e inténtalo de nuevo."}
 		}
 		if r.Error != "" {
-			return fail(fmt.Sprintf("the sign-in server answered %q", r.Error), i18n.T(lang, "oauth_denied", map[string]string{"error": r.Error}))
+			return fail(fmt.Sprintf("the sign-in server answered %q", r.Error), "El servicio no dio acceso ("+r.Error+").")
 		}
 		ectx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		tok, err := oauth.Exchange(ectx, mcp.HTTPClient, d, client, r.Code, verifier)
 		if err != nil {
-			return fail(err.Error(), i18n.T(lang, "oauth_no_token", nil))
+			return fail(err.Error(), "El servicio no entregó el acceso.")
 		}
 		cur, err := s.cfg.Store.GetMCPServer(ectx, m.ID)
 		if err != nil || cur.URL != m.URL {
-			return fail("the connector was changed or removed during the sign-in", i18n.T(lang, "oauth_changed", nil))
+			return fail("the connector was changed or removed during the sign-in", "El conector cambió o se quitó mientras iniciabas sesión.")
 		}
 		rec := &oauthRecord{ServerURL: m.URL, Resource: d.Resource, Issuer: d.Server.Issuer, TokenEndpoint: d.Server.TokenEndpoint,
 			RevocationEndpoint: d.Server.RevocationEndpoint, Scope: d.Scope, Client: client, Token: tok}
 		if err := s.saveAuth(m.ID, rec); err != nil {
 			s.cfg.Logf("mcp %q: save sign-in: %q", m.Name, err.Error())
-			return fail("the sign-in could not be stored in the system keychain", i18n.T(lang, "oauth_keyring", nil))
+			return fail("the sign-in could not be stored in the system keychain", "No se pudo guardar el acceso en el llavero del sistema.")
 		}
 		flow.timer.Stop()
 		end("")
 		s.mcp.Stop(m.ID) // la próxima petición abre una sesión con el token
 		s.cfg.Logf("mcp %q: signed in", m.Name)
-		return oauth.Page{OK: true, Lang: lang, Title: i18n.T(lang, "oauth_ok_title", map[string]string{"name": m.Name}),
-			Message: i18n.T(lang, "oauth_ok_message", nil)}
+		return oauth.Page{OK: true, Title: "Listo: " + m.Name + " está conectado",
+			Message: "Agent Helper ya puede usar este conector con tu cuenta. Puedes cerrar esta pestaña y volver al panel."}
 	})
 	s.cfg.Logf("mcp %q: sign-in started", m.Name)
 	return api.MCPConnectResult{AuthURL: authURL, AuthServer: au.Host}, nil

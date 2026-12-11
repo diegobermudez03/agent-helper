@@ -1,2 +1,0 @@
-# Fallos conocidos de `go test -race ./...` en la integración de macOS (TASK-073).
-# Debe estar vacía: la batería local del motor pasa completa. Mismo formato que windows-known-failures.txt.

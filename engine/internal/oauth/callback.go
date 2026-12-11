@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/diegobermudez03/agent-helper/engine/internal/i18n"
 	"html"
 	"net"
 	"net/http"
@@ -19,7 +18,8 @@ import (
 // redirección válida y luego deja de escuchar.
 type Callback struct {
 	RedirectURI string
-	// Lang es el idioma de la interfaz (ADR-0048) para la página de un
+	// Lang ya no se usa: la página va en español (ADR-0053). Se mantiene
+	// vacío para no cambiar la forma de
 	// enlace no válido; vacío = inglés.
 	Lang string
 	ln   net.Listener
@@ -77,7 +77,7 @@ func (c *Callback) Serve(state string, handle func(Result) Page) {
 		mu.Lock()
 		if used || q.Get("state") != state {
 			mu.Unlock()
-			writePage(w, http.StatusBadRequest, Page{Lang: c.Lang, Title: i18n.T(c.Lang, "oauth_invalid_title", nil), Message: i18n.T(c.Lang, "oauth_invalid_message", nil)})
+			writePage(w, http.StatusBadRequest, Page{Title: "Enlace no válido", Message: "Este enlace de inicio de sesión no corresponde al que abrió Agent Helper. Vuelve al panel y pulsa Conectar otra vez."})
 			return
 		}
 		used = true
@@ -133,5 +133,5 @@ func writePage(w http.ResponseWriter, code int, p Page) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#222}
 @media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#eee}}h1{font-size:1.4rem}.m{font-size:2rem}</style>
-<body data-ok="%t"><p class="m">%s</p><h1>%s</h1><p>%s</p></body></html>`, i18n.HTML(p.Lang), p.OK, mark, html.EscapeString(p.Title), html.EscapeString(p.Message))
+<body data-ok="%t"><p class="m">%s</p><h1>%s</h1><p>%s</p></body></html>`, "es", p.OK, mark, html.EscapeString(p.Title), html.EscapeString(p.Message))
 }

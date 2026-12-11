@@ -6,7 +6,6 @@ import (
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
 	"github.com/diegobermudez03/agent-helper/engine/internal/hostenv"
-	"github.com/diegobermudez03/agent-helper/engine/internal/pyenv"
 )
 
 // firstMessageBytes es el tamaño medido del primer mensaje de un ciclo en un
@@ -53,8 +52,6 @@ func fixedHostEnv() string {
 		OS: "macOS", Version: "26.1", Shell: "zsh",
 		Present: []string{"curl", "git", "python3", "sips", "textutil"},
 		Absent:  []string{"libreoffice", "node", "pandoc", "pdftotext"},
-		Bundled: &hostenv.Bundled{Usable: true, Version: "3.13.9", Libraries: pyenv.LibraryNames()},
-		Node:    &hostenv.BundledNode{Usable: true, Version: "26.14.0"},
 	}.Describe()
 }
 

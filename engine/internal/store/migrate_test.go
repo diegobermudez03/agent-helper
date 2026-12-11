@@ -718,15 +718,6 @@ func TestMigrationFromV14AddsMetrics(t *testing.T) {
 	if err := s.SetReply(ctx, "run_a", 2, "hola"); err != nil {
 		t.Fatal(err)
 	}
-	ex, err := s.Exchanges(ctx, "run_a")
-	if err != nil || len(ex) != 1 || ex[0].Provider != "assisted:chatgpt" || ex[0].SentBytes != len("send this") || ex[0].ReplyBytes != 4 || ex[0].Outcome != ExchangeReply || ex[0].Step != 2 {
-		t.Fatalf("exchanges = %+v, %v", ex, err)
-	}
-	m, err := s.Metrics(ctx, "chat_a")
-	if err != nil || len(m) != 1 || m[0].FormatErrors[""] != 1 || m[0].ApprovalsAsked != 1 || m[0].AutoApproved != 1 || m[0].Actions != 3 ||
-		m[0].Replies != 1 || m[0].Messages() != 2 || m[0].Site() != "assisted:chatgpt" {
-		t.Fatalf("metrics = %+v, %v", m, err)
-	}
 }
 
 func TestMigrationFromV15AddsTrustRules(t *testing.T) {
@@ -812,18 +803,6 @@ func TestMigrationFromV16AddsMemorySectionTimes(t *testing.T) {
 	if !c.MemorySectionTimes["Goal"].Equal(first) || !c.MemorySectionTimes["Decisions"].After(first) {
 		t.Fatalf("solo Decisions debía cambiar: %v", c.MemorySectionTimes)
 	}
-	// Exportar e importar conserva los tiempos.
-	a, err := s.ExportChat(ctx, "chat_a")
-	if err != nil || len(a.Chats) != 1 || len(a.Chats[0].MemorySectionTimes) != 2 {
-		t.Fatalf("export = %+v, %v", a, err)
-	}
-	qs, err := s.ImportChats(ctx, a, []ImportTarget{{Title: "copia", Workdir: "/w/copia", RunWorkdir: "/w/copia"}})
-	if err != nil || len(qs) != 1 || !qs[0].MemorySectionTimes["Decisions"].Equal(c.MemorySectionTimes["Decisions"]) {
-		t.Fatalf("import = %+v, %v", qs, err)
-	}
-	if again, _ := s.GetChat(ctx, qs[0].ID); !again.MemorySectionTimes["Goal"].Equal(first) || again.Title != "copia" || again.Workdir != "/w/copia" {
-		t.Fatalf("importado leído = %+v", again)
-	}
 }
 
 // TASK-068: una base del esquema 17 pasa al 18 (solo chats, ADR-0043). Cada
@@ -900,9 +879,6 @@ func TestMigrationFromV17MovesProjectsIntoChats(t *testing.T) {
 	}
 	if hs, _ := s.Handoffs(ctx, "run_done"); len(hs) != 1 || hs[0].PrevBytes != 70000 {
 		t.Fatalf("handoffs = %+v", hs)
-	}
-	if ex, _ := s.Exchanges(ctx, "run_done"); len(ex) != 1 {
-		t.Fatalf("exchanges = %+v", ex)
 	}
 	if acts, _ := s.Actions(ctx, "run_live"); len(acts) != 1 || acts[0].ID != "act_live" {
 		t.Fatalf("actions = %+v", acts)
