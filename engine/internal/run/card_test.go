@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
 
@@ -94,81 +93,34 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 	}
 }
 
-// Una herramienta inexistente también provoca el reenvío; y una conversación
-// nueva del proveedor (traspaso) vuelve a tener derecho a uno.
-func TestRecoveryOncePerConversation(t *testing.T) {
+// Una herramienta inexistente también provoca el reenvío, una vez por
+// ejecución; la ejecución siguiente vuelve a tener derecho al suyo.
+func TestRecoveryOncePerRun(t *testing.T) {
 	h := newHarness(t)
 	c := newChatSim(h)
-	ctx := context.Background()
 	run := c.start(StartRequest{})
-	var handedOff bool
-	for n := 1; ; n++ {
-		r, err := c.r.Resume(ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r.State != store.RunAwaitingReply {
-			run = r
-			break
-		}
-		c.prompts = append(c.prompts, r.PendingPrompt)
-		var reply string
+	run = c.driveRaw(run.ID, func(n int, _ string) string {
 		switch n {
 		case 1:
-			reply = fenced(call("open_file", obj{"path": "a.txt"}))
+			return fenced(call("open_file", obj{"path": "a.txt"})) // herramienta inexistente
 		case 2:
-			reply = fenced(call("list_dir", obj{}))
-		case 3:
-			// El usuario pide seguir en una conversación nueva.
-			if err := c.r.NewConversation(ctx, r.ID, r.StepCount, HandoffUser); err != nil {
-				t.Fatal(err)
-			}
-			handedOff = true
-			continue
-		case 4:
-			reply = "No tengo acceso a herramientas."
-		case 5:
-			reply = "~~~~\n@final\nListo.\n~~~~"
-		default:
-			t.Fatalf("mensaje %d de más", n)
+			return "No tengo acceso a herramientas."
 		}
-		if err := c.r.Reply(ctx, r.ID, r.StepCount, reply); err != nil {
-			t.Fatal(err)
-		}
-	}
+		return "~~~~\n@final\nListo.\n~~~~"
+	})
 	h.want(run, store.RunCompleted, "")
-	if !handedOff || len(c.prompts) != 5 {
+	if len(c.prompts) != 3 {
 		t.Fatalf("mensajes = %d", len(c.prompts))
 	}
 	if !strings.Contains(c.prompts[1], recoveryMark+` (calls[0]: unknown tool "open_file"`) {
 		t.Fatalf("herramienta inexistente:\n%s", c.prompts[1])
 	}
-	if !strings.Contains(c.prompts[3], "Tools (args") || strings.Contains(c.prompts[3], recoveryMark) {
-		t.Fatalf("traspaso:\n%s", c.prompts[3])
+	if p := c.prompts[2]; strings.Contains(p, recoveryMark) || !strings.Contains(p, "did not follow the protocol") {
+		t.Fatalf("segundo fallo de la misma ejecución: se esperaba la corrección corta:\n%s", p)
 	}
-	if !strings.Contains(c.prompts[4], recoveryMark) {
-		t.Fatalf("la conversación nueva recibe su propio reenvío:\n%s", c.prompts[4])
-	}
-}
-
-// Un ciclo que sigue en la conversación de uno anterior (intro corta) no
-// recibe otro reenvío si el anterior ya lo usó.
-func TestRecoveryCountsEarlierCyclesOfTheConversation(t *testing.T) {
-	h := newHarness(t)
-	c := newChatSim(h)
-	run := c.start(StartRequest{})
-	run = c.driveRaw(run.ID, func(n int, _ string) string {
-		if n == 1 {
-			return "Hola, ¿en qué te ayudo?"
-		}
-		return "~~~~\n@final\nListo.\n~~~~"
-	})
-	h.want(run, store.RunCompleted, "")
-	if !strings.Contains(c.prompts[1], recoveryMark) {
-		t.Fatalf("primer ciclo:\n%s", c.prompts[1])
-	}
+	// Otra ejecución: su propio reenvío.
 	c.prompts = nil
-	run = c.start(StartRequest{Intro: store.IntroShort})
+	run = c.start(StartRequest{Goal: "sigue"})
 	run = c.driveRaw(run.ID, func(n int, _ string) string {
 		if n == 1 {
 			return "No tengo herramientas."
@@ -176,30 +128,15 @@ func TestRecoveryCountsEarlierCyclesOfTheConversation(t *testing.T) {
 		return "~~~~\n@final\nListo.\n~~~~"
 	})
 	h.want(run, store.RunCompleted, "")
-	if p := c.prompts[0]; !strings.HasPrefix(p, protocol.Marker(run.ID, 1)+"\n"+WebCycleIntro) || strings.Contains(p, "Tools (args") || !strings.HasSuffix(p, cardEnd) {
-		t.Fatalf("ciclo en la misma conversación:\n%s", p)
-	}
-	if p := c.prompts[1]; strings.Contains(p, recoveryMark) || !strings.Contains(p, "did not follow the protocol") {
-		t.Fatalf("segundo ciclo, misma conversación: se esperaba la corrección corta:\n%s", p)
-	}
-	// Un ciclo con las instrucciones completas es otra conversación.
-	c.prompts = nil
-	run = c.start(StartRequest{})
-	run = c.driveRaw(run.ID, func(n int, _ string) string {
-		if n == 1 {
-			return "No tengo herramientas."
-		}
-		return "~~~~\n@final\nListo.\n~~~~"
-	})
 	if !strings.Contains(c.prompts[1], recoveryMark) {
-		t.Fatalf("conversación nueva:\n%s", c.prompts[1])
+		t.Fatalf("ejecución nueva:\n%s", c.prompts[1])
 	}
 }
 
 // Los modelos que no son chats web no reciben el reenvío.
 func TestNoRecoveryForLocalModels(t *testing.T) {
 	h := newHarness(t, "Hola.", `{"type":"final","text":"ok"}`)
-	run, err := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "x"})
+	run, err := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,34 +183,5 @@ func TestHelpTool(t *testing.T) {
 	}
 	if !strings.Contains(none, `There is no tool "nope". Tools: `) {
 		t.Fatalf("help nope:\n%s", none)
-	}
-}
-
-// Los topes de lectura de la ejecución llegan a las herramientas.
-func TestReadBudgetReachesTools(t *testing.T) {
-	h := newHarness(t)
-	var b strings.Builder
-	for i := range 100 {
-		b.WriteString(strings.Repeat("x", 10) + string(rune('a'+i%26)) + "\n")
-	}
-	h.write("big.txt", b.String())
-	c := newChatSim(h)
-	run := c.start(StartRequest{Limits: Limits{MaxReadLines: 30, MaxSearchResults: 5}})
-	run = c.drive(run.ID, func(n int, _ string) string {
-		if n == 1 {
-			return turn(tc("read_file", obj{"path": "big.txt"}), tc("search_files", obj{"query": "xxxxx"}))
-		}
-		return `{"type":"final","text":"ok"}`
-	})
-	h.want(run, store.RunCompleted, "")
-	res := resultsIn(t, c.prompts[1])
-	if !strings.Contains(res[0].Output, "; more from start_line 31)") || res[0].More == nil || res[0].More.StartLine != 31 {
-		t.Fatalf("read_file con tope 30:\n%s", res[0].Output)
-	}
-	if !strings.Contains(res[1].Output, "max_results=5") {
-		t.Fatalf("search_files con tope 5:\n%s", res[1].Output)
-	}
-	if err := (Limits{MaxReadLines: -1}).withDefaults().Validate(); err == nil {
-		t.Fatal("max_read_lines negativo aceptado")
 	}
 }

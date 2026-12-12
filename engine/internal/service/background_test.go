@@ -1,13 +1,11 @@
-//go:build unix
-
 package service
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -37,7 +35,7 @@ func (h *harness) pidOf(name string) int {
 func (h *harness) waitDead(pid int) {
 	h.t.Helper()
 	for range 250 {
-		if syscall.Kill(pid, 0) != nil {
+		if !alive(pid) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -45,21 +43,23 @@ func (h *harness) waitDead(pid int) {
 	h.t.Fatalf("process %d is still alive", pid)
 }
 
+// bgSleeper es el comando de un proceso en segundo plano que deja su pid en
+// file.
+func bgSleeper(file string) string { return fmt.Sprintf(cmdOwnPIDThenSleep, file) }
+
 // TASK-054 por la API: el panel ve los procesos y "Detener" los para; la IA
 // lo sabe en el siguiente resultado; al cerrar y reabrir el motor el proceso
 // muere y la tarea lo sabe; al terminar o cancelar la tarea, lo que queda
 // vivo muere.
 func TestBackgroundProcessesOverAPI(t *testing.T) {
 	h := newHarness(t, 0)
-	p, c := h.chat("assisted:chatgpt")
-	mode := api.PermissionNoAsk
-	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
-	r := h.startRun(c.ID, "levanta algo")
+	h.setMode(api.PermissionNoAsk)
+	r := h.startRun("assisted:chatgpt", "levanta algo")
 	d := h.waitState(r.ID, api.RunAwaitingReply)
 
-	d = h.reply(d, bgCall("echo $$ > a.pid; exec sleep 300"), api.RunAwaitingReply)
+	d = h.reply(d, bgCall(bgSleeper("a.pid")), api.RunAwaitingReply)
 	a := h.pidOf("a.pid")
-	if len(d.Processes) != 1 || !d.Processes[0].Running || d.Processes[0].Command != "echo $$ > a.pid; exec sleep 300" || d.Processes[0].ShownDir != "." {
+	if len(d.Processes) != 1 || !d.Processes[0].Running || d.Processes[0].Command != bgSleeper("a.pid") || d.Processes[0].ShownDir != "." {
 		t.Fatalf("processes %+v", d.Processes)
 	}
 	if cmd := d.Actions[0].Command; cmd == nil || !cmd.Background || cmd.ProcessID != d.Processes[0].ID {
@@ -75,16 +75,17 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 		t.Fatalf("after stop %+v", d.Processes)
 	}
 
-	d = h.reply(d, bgCall("echo $$ > b.pid; exec sleep 300"), api.RunAwaitingReply)
+	d = h.reply(d, bgCall(bgSleeper("b.pid")), api.RunAwaitingReply)
 	b := h.pidOf("b.pid")
-	if !strings.Contains(d.Run.PendingPrompt, `"notice":"Background process `+d.Processes[0].ID+` (echo $$ `+"\\u003e"+` a.pid; exec sleep 300) is no longer running: stopped by the user after `) {
+	if !strings.Contains(d.Run.PendingPrompt, `"notice":"Background process `+d.Processes[0].ID+` (`) ||
+		!strings.Contains(d.Run.PendingPrompt, `is no longer running: stopped by the user after `) {
 		t.Fatalf("no notice of the user's stop:\n%s", d.Run.PendingPrompt)
 	}
 
 	// La tarjeta del protocolo nombra todas las herramientas del motor real
 	// y sigue por debajo de 600 bytes (TASK-050).
 	card := d.Run.PendingPrompt[strings.LastIndex(d.Run.PendingPrompt, "---\nagent-helper protocol:"):]
-	if len(card) >= 600 || !strings.Contains(card, "process_read process_stop") || !strings.Contains(card, "mcp_propose mcp_read mcp_search") {
+	if len(card) >= 600 || !strings.Contains(card, "process_read process_stop") {
 		t.Fatalf("card of %d bytes:\n%s", len(card), card)
 	}
 
@@ -96,7 +97,7 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 	if len(d.Processes) != 2 || d.Processes[1].Running || d.Processes[1].StoppedBy != "engine_stopped" {
 		t.Fatalf("after restart %+v", d.Processes)
 	}
-	d = h.reply(d, bgCall("echo $$ > c.pid; exec sleep 300"), api.RunAwaitingReply)
+	d = h.reply(d, bgCall(bgSleeper("c.pid")), api.RunAwaitingReply)
 	cpid := h.pidOf("c.pid")
 	if !strings.Contains(d.Run.PendingPrompt, "stopped because the agent-helper engine restarted") {
 		t.Fatalf("no notice of the restart:\n%s", d.Run.PendingPrompt)
@@ -115,9 +116,9 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 	}
 
 	// Cancelar mata también.
-	r2 := h.startRun(c.ID, "otra")
+	r2 := h.startRun("assisted:chatgpt", "otra")
 	d = h.waitState(r2.ID, api.RunAwaitingReply)
-	h.reply(d, bgCall("echo $$ > d.pid; exec sleep 300"), api.RunAwaitingReply)
+	h.reply(d, bgCall(bgSleeper("d.pid")), api.RunAwaitingReply)
 	dpid := h.pidOf("d.pid")
 	h.must(api.MethodRunsCancel, api.RunParams{RunID: r2.ID}, nil)
 	h.waitDead(dpid)

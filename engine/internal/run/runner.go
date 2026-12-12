@@ -45,7 +45,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/command"
-	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
@@ -122,11 +121,7 @@ type Env struct {
 	// detuvo el usuario, TASK-054). Van en el siguiente resultado. Puede
 	// ser nil.
 	Notices func() string
-	// Background describe los procesos en segundo plano que siguen vivos de
-	// la ejecución, uno por elemento, para el estado del traspaso
-	// (TASK-058). Puede ser nil.
-	Background func() []string
-	Close      func() error
+	Close   func() error
 }
 
 // Config configura el Runner.
@@ -134,19 +129,15 @@ type Config struct {
 	Store *store.Store
 	// Model atiende todas las ejecuciones, salvo que ModelFor esté definido.
 	Model model.Model
-	// ModelFor elige el modelo de cada ejecución (por ejemplo, el proveedor
-	// de su chat). Se consulta en cada Resume.
+	// ModelFor elige el modelo de cada ejecución (su proveedor). Se
+	// consulta en cada Resume.
 	ModelFor func(ctx context.Context, r store.Run) (model.Model, error)
 	// OpenEnv abre las herramientas en el directorio al que está fijada la
 	// ejecución (run.Workdir, que sale de la base, no del llamador).
 	OpenEnv func(ctx context.Context, run store.Run) (*Env, error)
-	// Home es el directorio de las ejecuciones de un proyecto sin carpeta
-	// elegida. Vacío = os.UserHomeDir().
+	// Home es la carpeta personal que se protege (ADR-0017). Vacío =
+	// os.UserHomeDir().
 	Home string
-	// HandoffContext arma el contexto del proyecto (memoria y tareas
-	// anteriores) que lleva el traspaso a una conversación nueva del chat
-	// web (ADR-0023). nil = el contexto con que empezó la ejecución.
-	HandoffContext func(ctx context.Context, r store.Run) (string, error)
 	// HostEnv devuelve la descripción del equipo para las instrucciones del
 	// chat web (TASK-042). nil o "" = sin descripción.
 	HostEnv func() string
@@ -165,11 +156,8 @@ const (
 	EventActionStarted  EventKind = "action_started"
 	EventActionDone     EventKind = "action_done"
 	EventApprovalNeeded EventKind = "approval_needed"
-	// EventAutoApproved: el modo de permisos del proyecto aprobó la acción.
+	// EventAutoApproved: el modo de permisos aprobó la acción.
 	EventAutoApproved EventKind = "auto_approved"
-	// EventMemoryReminder: la respuesta final no trajo "memory" tras cambiar
-	// archivos y el motor se lo recordó a la IA (ADR-0026).
-	EventMemoryReminder EventKind = "memory_reminder"
 )
 
 // NeedsApproval dice si una acción de la clase c espera la aprobación del
@@ -179,8 +167,6 @@ func NeedsApproval(m store.PermissionMode, c tools.Class) bool {
 	switch c {
 	case tools.ClassRead:
 		return false
-	case tools.ClassConnector:
-		return true // añadir un conector, en cualquier modo (ADR-0041)
 	case tools.ClassFileChange:
 		return m != store.PermissionAcceptEdits && m != store.PermissionNoAsk
 	}
@@ -217,99 +203,44 @@ func New(cfg Config) *Runner {
 
 // StartRequest crea una ejecución.
 type StartRequest struct {
-	ChatID string
-	Goal   string
-	// Context acompaña al objetivo en el primer mensaje (p. ej. el resumen
-	// del trabajo anterior en el chat). Opcional.
+	// Provider es el sitio desde el que escribe el usuario
+	// ("assisted:<sitio>", "ollama:<modelo>" o "script:<nombre>").
+	Provider string
+	// Goal es el pedido del usuario.
+	Goal string
+	// Context acompaña al pedido en el primer mensaje (hoy, el mapa de la
+	// carpeta de trabajo). Opcional.
 	Context string
 	Limits  Limits // los campos en cero toman DefaultLimits
-	// Workdir fija el directorio de trabajo. Vacío = el del chat (ver
-	// Runner.ChatWorkdir).
+	// Workdir fija la raíz de trabajo (ruta absoluta ya resuelta).
 	Workdir string
-	// Intro: store.IntroFull (por defecto) o store.IntroShort, si el chat
-	// web ya recibió las instrucciones del protocolo en un ciclo anterior.
-	Intro string
-	// OutsideMessages y Resent: ver store.Run (ADR-0044). Resent va con
-	// Intro store.IntroFull: el ciclo sigue en la conversación de antes
-	// pero con las instrucciones completas.
-	OutsideMessages int
-	Resent          bool
 	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin tope).
 	MaxMessageBytes int
-	// MemoryBaseRev es la revisión de la memoria del chat entregada con
-	// el ciclo (en Context). nil = la revisión actual.
-	MemoryBaseRev *int64
-	// ConversationBudget es el tamaño de la conversación del proveedor con
-	// el que el motor pasa a una nueva con un traspaso (0 = nunca).
-	ConversationBudget int
-	// HandoffReason no vacío: el primer mensaje abre una conversación nueva
-	// del proveedor (ver HandoffBudget y compañía). Con HandoffSwitch,
-	// HandoffProvider es el proveedor al que pasa el chat.
-	HandoffReason   string
-	HandoffProvider string
-	// PaidPlan: el usuario usa un plan de pago del sitio (solo métricas,
-	// ADR-0040; los topes van en ConversationBudget).
-	PaidPlan bool
 }
 
-// Motivos de un traspaso a una conversación nueva (ADR-0023).
-const (
-	// HandoffBudget: la conversación llegó al tamaño que admite el proveedor.
-	HandoffBudget = "budget"
-	// HandoffProvider: el chat avisó que la conversación llegó a su límite.
-	HandoffProvider = "provider"
-	// HandoffUser: el usuario pidió seguir en una conversación nueva.
-	HandoffUser = "user"
-	// HandoffSwitch: el usuario siguió la tarea en otro chat web (otro
-	// proveedor), p. ej. porque el de antes llegó a su límite de uso
-	// (TASK-040, ADR-0034).
-	HandoffSwitch = store.HandoffSwitch
-)
-
-// ValidHandoffReason indica si r es un motivo conocido.
-func ValidHandoffReason(r string) bool {
-	return r == HandoffBudget || r == HandoffProvider || r == HandoffUser || r == HandoffSwitch
-}
-
-// MinMessageBytes es el tope más bajo al que se puede reducir el tamaño de
-// los mensajes a un chat web.
+// MinMessageBytes es el tope más bajo que admite el tamaño de los mensajes a
+// un chat web.
 const MinMessageBytes = 4000
 
-// Create registra una ejecución nueva sin avanzarla. Falla con
-// store.ErrChatBusy si el chat tiene otra sin terminar.
+// Create registra una ejecución nueva sin avanzarla.
 func (r *Runner) Create(ctx context.Context, req StartRequest) (store.Run, error) {
 	if strings.TrimSpace(req.Goal) == "" {
 		return store.Run{}, errors.New("run: empty goal")
+	}
+	if req.Workdir == "" {
+		return store.Run{}, errors.New("run: the run needs a working folder")
 	}
 	l := req.Limits.withDefaults()
 	if err := l.Validate(); err != nil {
 		return store.Run{}, err
 	}
 	raw, _ := json.Marshal(l)
-	workdir := req.Workdir
-	if workdir == "" {
-		c, err := r.cfg.Store.GetChat(ctx, req.ChatID)
-		if err != nil {
-			return store.Run{}, err
-		}
-		if workdir, err = r.ChatWorkdir(ctx, c); err != nil {
-			return store.Run{}, err
-		}
-	}
-	if req.HandoffReason != "" && !ValidHandoffReason(req.HandoffReason) {
-		return store.Run{}, fmt.Errorf("run: unknown handoff reason %q", req.HandoffReason)
-	}
-	if (req.HandoffReason == HandoffSwitch) != (req.HandoffProvider != "") {
-		return store.Run{}, errors.New("run: a provider switch needs the new provider, and only a switch takes one")
-	}
 	if req.MaxMessageBytes != 0 && req.MaxMessageBytes < MinMessageBytes {
 		return store.Run{}, fmt.Errorf("run: max message size %d is below %d", req.MaxMessageBytes, MinMessageBytes)
 	}
-	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{ChatID: req.ChatID, Goal: req.Goal,
-		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: workdir,
-		Intro: req.Intro, OutsideMessages: req.OutsideMessages, Resent: req.Resent, MaxMessageBytes: req.MaxMessageBytes, MemoryBaseRev: req.MemoryBaseRev,
-		ConversationBudget: req.ConversationBudget, HandoffReason: req.HandoffReason, HandoffProvider: req.HandoffProvider,
-		PaidPlan: req.PaidPlan})
+	run, err := r.cfg.Store.CreateRun(ctx, store.NewRun{Provider: req.Provider, Goal: req.Goal,
+		Limits: string(raw), Context: strings.TrimSpace(req.Context), Workdir: req.Workdir,
+		MaxMessageBytes: req.MaxMessageBytes})
 	if err == nil {
 		r.emit(Event{Kind: EventState, Run: run})
 	}
@@ -364,16 +295,6 @@ func (r *Runner) Resume(ctx context.Context, runID string) (store.Run, error) {
 	if !env.Tools.Has(HelpTool) {
 		if err := env.Tools.Register(helpDef(env.Tools)); err != nil {
 			return run, err
-		}
-	}
-	for _, h := range []struct {
-		name   string
-		hidden bool
-	}{{HistoryTool, false}, {OldHistoryTool, true}} {
-		if !env.Tools.Has(h.name) {
-			if err := env.Tools.Register(r.historyDef(run, h.name, h.hidden)); err != nil {
-				return run, err
-			}
 		}
 	}
 	m := r.cfg.Model
@@ -445,144 +366,6 @@ func (r *Runner) Reply(ctx context.Context, runID string, step int, text string)
 		return fmt.Errorf("%w: %v", ErrWrongState, err)
 	}
 	return err
-}
-
-// MessageTooLong registra que el chat web rechazó por largo el texto
-// pendiente del paso step: baja el tope de mensaje de la ejecución (a la
-// mitad del menor entre el tope y el texto rechazado, sin bajar de
-// MinMessageBytes) y la deja en running para que el siguiente Resume arme el
-// texto otra vez, recortando los resultados. Devuelve el tope nuevo. El
-// primer mensaje del ciclo no se puede partir: falla con ErrWrongState, como
-// cuando el tope ya está en el mínimo. Si el texto rechazado pedía notas a la
-// IA (ADR-0026), la conversación ya no admite más: el tope no cambia y el
-// texto pasa a ser el traspaso, sin notas.
-func (r *Runner) MessageTooLong(ctx context.Context, runID string, step int) (int, error) {
-	run, err := r.cfg.Store.GetRun(ctx, runID)
-	if err != nil {
-		return 0, err
-	}
-	if run.State != store.RunAwaitingReply || run.StepCount != step || run.Reply != "" {
-		return 0, fmt.Errorf("%w: run %s is not waiting for the reply to step %d", ErrWrongState, runID, step)
-	}
-	if run.StepCount == 0 {
-		return 0, fmt.Errorf("%w: the first message of a cycle cannot be split; shorten the request", ErrWrongState)
-	}
-	if run.NotesRequest() {
-		expect, rejected := run.State, run
-		run.NotesStep, run.HandoffStep, run.HandoffReason, run.PendingPrompt = -1, step, HandoffBudget, ""
-		run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (the chat rejected the notes request; continuing without notes)", step+1)
-		if err := r.saveTooLong(ctx, rejected, &run, expect); err != nil {
-			if _, changed := store.AsStateChanged(err); changed {
-				return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
-			}
-			return 0, err
-		}
-		r.emit(Event{Kind: EventState, Run: run})
-		return run.MaxMessageBytes, nil
-	}
-	cur := len(run.PendingPrompt)
-	if run.MaxMessageBytes > 0 {
-		cur = min(cur, run.MaxMessageBytes)
-	}
-	next := max(cur/2, MinMessageBytes)
-	if run.MaxMessageBytes > 0 && next >= run.MaxMessageBytes {
-		return 0, fmt.Errorf("%w: messages are already at the minimum size (%d bytes)", ErrWrongState, run.MaxMessageBytes)
-	}
-	expect, rejected := run.State, run
-	run.MaxMessageBytes, run.PendingPrompt = next, ""
-	run.State, run.Reason = store.RunRunning, fmt.Sprintf("message_too_long: step %d, new limit %d bytes", step+1, next)
-	if err := r.saveTooLong(ctx, rejected, &run, expect); err != nil {
-		if _, changed := store.AsStateChanged(err); changed {
-			return 0, fmt.Errorf("%w: %v", ErrWrongState, err)
-		}
-		return 0, err
-	}
-	r.emit(Event{Kind: EventState, Run: run})
-	return next, nil
-}
-
-// saveTooLong guarda run tras un mensaje que el sitio rechazó por largo.
-func (r *Runner) saveTooLong(ctx context.Context, rejected store.Run, run *store.Run, expect store.RunState) error {
-	_ = rejected
-	return r.cfg.Store.Update(ctx, func(tx *store.Tx) error {
-		return tx.SaveRun(ctx, run, expect)
-	})
-}
-
-// NewConversation pasa el texto pendiente del paso step a una conversación
-// nueva del chat web, con un traspaso (ADR-0023): la extensión lo pide cuando
-// el chat avisa que la conversación llegó a su límite o cuando el usuario
-// quiere seguir en otra. Deja la ejecución en running para que el siguiente
-// Resume arme el texto del traspaso. Si el texto pendiente pedía notas a la
-// IA (ADR-0026), se deja de pedirlas: el traspaso sale sin ellas. Falla con
-// ErrWrongState si la ejecución no espera la respuesta de ese paso, si ya la
-// recibió o si ese texto ya iba a una conversación nueva.
-func (r *Runner) NewConversation(ctx context.Context, runID string, step int, reason string) error {
-	if !ValidHandoffReason(reason) || reason == HandoffSwitch {
-		return fmt.Errorf("run: unknown handoff reason %q", reason)
-	}
-	return r.handoff(ctx, runID, step, reason, nil)
-}
-
-// Switch son los datos del chat web al que pasa una tarea (TASK-040).
-type Switch struct {
-	// Provider es el proveedor nuevo ("assisted:<sitio>").
-	Provider string
-	// MaxMessageBytes y ConversationBudget son los topes de ese sitio: los
-	// del anterior (y lo que bajaron sus rechazos por largo) no valen ahí.
-	MaxMessageBytes    int
-	ConversationBudget int
-	// PaidPlan: el usuario usa un plan de pago de ese sitio (métricas).
-	PaidPlan bool
-}
-
-// SwitchProvider sigue la tarea en otro chat web (TASK-040, ADR-0034): el
-// texto pendiente del paso step pasa a ser un traspaso a una conversación
-// nueva de sw.Provider, con los topes de ese sitio. El chat cambia de
-// proveedor cuando el chat nuevo responde al traspaso. A diferencia de
-// NewConversation, vale aunque el texto ya fuera un traspaso (p. ej. el sitio
-// llegó a su límite mientras se abría la conversación nueva). El motivo de
-// un traspaso que se reemplaza se pierde: el texto nuevo explica el cambio de
-// chat.
-func (r *Runner) SwitchProvider(ctx context.Context, runID string, step int, sw Switch) error {
-	if sw.Provider == "" {
-		return errors.New("run: a provider switch needs the new provider")
-	}
-	if sw.MaxMessageBytes != 0 && sw.MaxMessageBytes < MinMessageBytes {
-		return fmt.Errorf("run: max message size %d is below %d", sw.MaxMessageBytes, MinMessageBytes)
-	}
-	return r.handoff(ctx, runID, step, HandoffSwitch, &sw)
-}
-
-func (r *Runner) handoff(ctx context.Context, runID string, step int, reason string, sw *Switch) error {
-	run, err := r.cfg.Store.GetRun(ctx, runID)
-	if err != nil {
-		return err
-	}
-	if run.State != store.RunAwaitingReply || run.StepCount != step || run.Reply != "" {
-		return fmt.Errorf("%w: run %s is not waiting for the reply to step %d", ErrWrongState, runID, step)
-	}
-	if sw == nil && run.NewConversation() {
-		return fmt.Errorf("%w: the pending text already opens a new conversation", ErrWrongState)
-	}
-	expect := run.State
-	if run.NotesRequest() {
-		run.NotesStep = -1
-	}
-	run.HandoffStep, run.HandoffReason, run.HandoffProvider, run.PendingPrompt = step, reason, "", ""
-	run.State, run.Reason = store.RunRunning, fmt.Sprintf("new_conversation: step %d (%s)", step+1, reason)
-	if sw != nil {
-		run.HandoffProvider, run.MaxMessageBytes, run.ConversationBudget, run.PaidPlan = sw.Provider, sw.MaxMessageBytes, sw.ConversationBudget, sw.PaidPlan
-		run.Reason = fmt.Sprintf("new_conversation: step %d (%s to %s)", step+1, reason, sw.Provider)
-	}
-	if err := r.cfg.Store.SaveRun(ctx, &run, expect); err != nil {
-		if _, changed := store.AsStateChanged(err); changed {
-			return fmt.Errorf("%w: %v", ErrWrongState, err)
-		}
-		return err
-	}
-	r.emit(Event{Kind: EventState, Run: run})
-	return nil
 }
 
 // Awaiting devuelve las acciones que esperan aprobación.
@@ -912,9 +695,6 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	if d.run.StepCount >= d.limits.MaxSteps {
 		return d.fail(ReasonLimitSteps, fmt.Sprintf("reached %d model steps", d.limits.MaxSteps))
 	}
-	if err := d.checkConversation(); err != nil {
-		return err
-	}
 	req, size, err := d.request(acts)
 	if err != nil {
 		return err
@@ -936,10 +716,6 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 		}
 		return d.pause(ReasonModelError, err.Error())
 	}
-	if d.run.NotesRequest() {
-		return d.takeNotes(resp)
-	}
-
 	var turn protocol.ModelTurn
 	var raw string
 	var perr error
@@ -952,15 +728,6 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	} else {
 		raw = resp.Text
 		turn, perr = protocol.ParseText(raw, d.env.Tools)
-		if perr != nil {
-			t, ok, err := d.memoryAnswer(raw)
-			if err != nil {
-				return err
-			}
-			if ok {
-				turn, perr = t, protocol.Validate(t, d.env.Tools)
-			}
-		}
 	}
 
 	next := d.run
@@ -995,31 +762,10 @@ func (d *driver) modelStep(ctx context.Context, acts []store.Action) error {
 	}
 
 	next.Retries = 0
-	d.nameChat(turn.Title)
 	d.r.emit(Event{Kind: EventModelTurn, Run: d.run, Text: raw})
 	if turn.Type == protocol.TurnFinal {
-		// "memory" vacío no borra la memoria: es "sin cambios" (ADR-0026).
-		var memory *string
-		if turn.Memory != nil {
-			if m := strings.TrimSpace(*turn.Memory); m != "" {
-				memory = &m
-			}
-		}
-		if memory == nil {
-			reminder, err := d.memoryReminder(acts)
-			if err != nil {
-				return err
-			}
-			if reminder != "" {
-				if err := d.appendStep(&next, &store.Step{Kind: store.StepMemoryReminder, Raw: raw, Feedback: reminder}, nil); err != nil {
-					return err
-				}
-				d.r.emit(Event{Kind: EventMemoryReminder, Run: d.run, Text: reminder})
-				return nil
-			}
-		}
 		next.State, next.FinalText, next.Reason = store.RunCompleted, turn.Text, ""
-		if err := d.appendFinal(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, memory); err != nil {
+		if err := d.appendStep(&next, &store.Step{Kind: store.StepFinal, Raw: raw}, nil); err != nil {
 			return err
 		}
 		d.r.emit(Event{Kind: EventState, Run: d.run, Text: turn.Text})
@@ -1036,48 +782,6 @@ func (d *driver) appendStep(next *store.Run, st *store.Step, actions []*store.Ac
 	d.tick(next)
 	expect := d.run.State
 	err := d.st.Update(d.bg, func(tx *store.Tx) error { return tx.AppendStep(d.bg, next, expect, st, actions) })
-	if err != nil {
-		return err
-	}
-	d.run = *next
-	return nil
-}
-
-// appendFinal guarda el paso final y, en la misma transacción, la memoria
-// que propuso la IA (TASK-058): solo las secciones que trae, sobre la
-// memoria guardada (memsec.Merge). Una Decisions más corta queda como
-// propuesta (MemoryProposal) y se guarda lo demás. Si el usuario cambió la
-// memoria desde la revisión que vio el ciclo, no se guarda nada: la memoria
-// fusionada queda como propuesta para que la persona decida.
-func (d *driver) appendFinal(next *store.Run, st *store.Step, memory *string) error {
-	d.tick(next)
-	expect := d.run.State
-	err := d.st.Update(d.bg, func(tx *store.Tx) error {
-		if memory != nil {
-			cur, rev, err := tx.ChatMemory(d.bg, next.ChatID)
-			if err != nil {
-				return err
-			}
-			u := memsec.Merge(cur, *memory)
-			switch {
-			case rev != next.MemoryBaseRev:
-				next.MemoryProposal = u.Proposal
-				if next.MemoryProposal == "" && u.Text != cur {
-					next.MemoryProposal = u.Text
-				}
-			case u.Text != cur:
-				saved, err := tx.SetMemory(d.bg, next.ChatID, u.Text, rev)
-				if err != nil {
-					return err
-				}
-				next.MemorySavedRev = saved
-				next.MemoryProposal = u.Proposal
-			default:
-				next.MemoryProposal = u.Proposal
-			}
-		}
-		return tx.AppendStep(d.bg, next, expect, st, nil)
-	})
 	if err != nil {
 		return err
 	}
@@ -1105,65 +809,22 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	if d.r.cfg.HostEnv != nil {
 		hostEnv = d.r.cfg.HostEnv()
 	}
-	askTitle, err := d.asksTitle()
-	if err != nil {
-		return model.Request{}, 0, err
-	}
-	web, short := webSystemPrompt(defs, hostEnv, askTitle), false
-	if d.run.Intro == store.IntroShort && !d.run.NewConversation() {
-		web, short = WebCycleIntro, true
-	}
-	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: web, WebShort: short, WebCard: ProtocolCard(defs),
+	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: webSystemPrompt(defs, hostEnv), WebCard: ProtocolCard(defs),
 		Tools: defs, RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
-	if d.run.NewConversation() && d.run.StepCount > 0 {
-		if req.Handoff, err = d.handoffText(acts, steps); err != nil {
-			return model.Request{}, 0, err
-		}
-	}
-	if d.run.NotesRequest() {
-		req.NotesRequest = notesRequestText()
-	}
 	first := d.run.Goal
-	context := d.run.Context
-	if d.run.NewConversation() && d.run.StepCount == 0 && d.run.SameConversation() && d.r.cfg.HandoffContext != nil {
-		// El ciclo iba a seguir en la conversación de antes, que ya tenía el
-		// contexto; la nueva no lo tiene.
-		if context, err = d.r.cfg.HandoffContext(d.bg, d.run); err != nil {
-			return model.Request{}, 0, err
-		}
-	}
-	if context != "" {
-		first += "\n\n" + context
+	if d.run.Context != "" {
+		first += "\n\n" + d.run.Context
 	}
 	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: first})
-	// Tras una petición de notas, lo que respondió el motor a la respuesta
-	// anterior (resultados o corrección) va después de las notas: es lo nuevo
-	// que lleva el traspaso.
-	var deferred *model.Message
-	for i, st := range steps {
+	for _, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
-		var follow *model.Message
 		switch st.Kind {
-		case store.StepContractError, store.StepMemoryReminder:
-			follow = &model.Message{Role: model.RoleUser, Content: st.Feedback}
+		case store.StepContractError:
+			req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: st.Feedback})
 		case store.StepTurn:
 			results := byStep[st.N]
-			follow = &model.Message{Role: model.RoleTool, Content: mustJSON(results), Results: results}
-		case store.StepNotes:
-			if deferred != nil {
-				req.Messages = append(req.Messages, *deferred)
-				deferred = nil
-			}
+			req.Messages = append(req.Messages, model.Message{Role: model.RoleTool, Content: mustJSON(results), Results: results})
 		}
-		if follow == nil {
-			continue
-		}
-		if i+1 < len(steps) && steps[i+1].Kind == store.StepNotes {
-			req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: notesRequestText()})
-			deferred = follow
-			continue
-		}
-		req.Messages = append(req.Messages, *follow)
 	}
 	size := len(req.System)
 	for _, m := range req.Messages {
@@ -1350,15 +1011,10 @@ func (d *driver) awaitOrApprove(ctx context.Context, a *store.Action, all []stor
 }
 
 // needsUser decide si una propuesta preparada espera al usuario. Primero la
-// guarda de contenido externo (ADR-0029), que ninguna regla salta; luego el
-// modo de permisos (ADR-0021) y las reglas de confianza de los comandos
-// (TASK-053). how dice qué la aprobó sola: el modo o "rule".
+// guarda de contenido externo (ADR-0029), que nada salta; luego el modo de
+// permisos (ADR-0021). how dice qué la aprobó sola: el modo.
 func (d *driver) needsUser(a *store.Action, all []store.Action) (ask bool, how string, err error) {
-	chat, err := d.st.GetChat(d.bg, d.run.ChatID)
-	if err != nil {
-		return false, "", err
-	}
-	mode, err := d.st.EffectivePermissionMode(d.bg, chat)
+	mode, err := d.st.PermissionMode(d.bg)
 	if err != nil {
 		return false, "", err
 	}
@@ -1371,11 +1027,7 @@ func (d *driver) needsUser(a *store.Action, all []store.Action) (ask bool, how s
 	if !NeedsApproval(mode, d.classOf(a.Tool)) {
 		return false, string(mode), nil
 	}
-	ok, err := d.applyRule(a)
-	if err != nil || !ok {
-		return true, "", err
-	}
-	return false, "rule", nil
+	return true, "", nil
 }
 
 // proposeAhead prepara las acciones con efectos que siguen a a en su paso,

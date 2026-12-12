@@ -159,14 +159,21 @@ func TestEffectPermissionModes(t *testing.T) {
 
 func (h *harness) crashedStart(point string) store.Run {
 	h.t.Helper()
+	ctx := context.Background()
 	h.crashAt(point, 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil ||
-		!strings.Contains(err.Error(), "simulated crash") {
+	created, err := h.r.Create(ctx, StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.r.Resume(ctx, created.ID); err == nil || !strings.Contains(err.Error(), "simulated crash") {
 		h.t.Fatalf("err %v", err)
 	}
 	h.restart()
-	runs, _ := h.st.ListRuns(context.Background(), h.chat.ID)
-	return runs[0]
+	got, err := h.st.GetRun(context.Background(), created.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return got
 }
 
 // Cortes a mitad de un borrado: antes de borrar, al reanudar se borra una

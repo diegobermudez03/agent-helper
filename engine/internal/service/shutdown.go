@@ -10,7 +10,7 @@ import (
 )
 
 // shutdown atiende engine.shutdown (TASK-041, ADR-0030): el host lo pide
-// cuando el binario instalado es de otra versiÃ³n que el motor que corre. Sin
+// cuando el binario instalado es de otra versión que el motor que corre. Sin
 // una tarea en marcha el motor se cierra enseguida (tras responder); con una,
 // queda pendiente y se cierra solo cuando terminen.
 func (s *Service) shutdown(ctx context.Context, p api.EngineShutdownParams) (api.EngineShutdownResult, error) {
@@ -61,10 +61,10 @@ func (s *Service) drain() {
 	}
 }
 
-// busy dice si hay una tarea en marcha: una ejecuciÃ³n que el motor estÃ¡
-// avanzando, una que se estÃ¡ deshaciendo, o una sin terminar que cambiÃ³ hace
-// poco (esperando al chat o una aprobaciÃ³n). Una ejecuciÃ³n que espera desde
-// hace mÃ¡s de BusyWithin no frena la actualizaciÃ³n: su estado estÃ¡ en la
+// busy dice si hay una tarea en marcha: una ejecución que el motor está
+// avanzando, una que se está deshaciendo, o una sin terminar que cambió hace
+// poco (esperando al chat o una aprobación). Una ejecución que espera desde
+// hace más de BusyWithin no frena la actualización: su estado está en la
 // base y sigue igual tras el reinicio (ADR-0005).
 func (s *Service) busy(ctx context.Context) (bool, error) {
 	if n := s.activeDrivers(); n > 0 {

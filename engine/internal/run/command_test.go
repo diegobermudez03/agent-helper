@@ -1,5 +1,3 @@
-//go:build unix
-
 package run
 
 import (
@@ -8,16 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 )
+
+// lines deja la salida de un comando con saltos de línea LF: en Windows la
+// shell escribe CRLF (TASK-043).
+func lines(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
 // Nada corre sin aprobación; aprobado, el resultado llega al modelo. Cada
 // comando empieza en la carpeta del proyecto: el cd del primero no pasa al
@@ -29,7 +28,7 @@ func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.model.inner = &model.Scripted{Replies: []string{
-		turn(tc("run_command", cmdArgs("cd sub && touch made.txt && echo hecho")), tc("run_command", cmdArgs("pwd; touch second.txt"))),
+		turn(tc("run_command", cmdArgs(snips.CdTouchEcho("sub", "made.txt", "hecho"))), tc("run_command", cmdArgs(snips.Touch("second.txt")))),
 		final("done"),
 	}}
 	run := h.start(Limits{})
@@ -39,7 +38,7 @@ func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 	}
 	aw, _ := h.r.Awaiting(context.Background(), run.ID)
 	p, err := CommandPlanOf(aw[0])
-	if len(aw) != 2 || err != nil || p.Command != "cd sub && touch made.txt && echo hecho" || p.ShownDir != "." || p.TimeoutSeconds != 120 {
+	if len(aw) != 2 || err != nil || p.Command != snips.CdTouchEcho("sub", "made.txt", "hecho") || p.ShownDir != "." || p.TimeoutSeconds != 120 {
 		t.Fatalf("awaiting %+v plan %+v %v", aw, p, err)
 	}
 	// El segundo comando espera a la vez, en la carpeta del proyecto.
@@ -61,7 +60,7 @@ func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 		t.Fatal("a rejected command ran")
 	}
 	res := lastResults(h.model.last())
-	if len(res) != 2 || res[0].Status != protocol.ResultOK || res[0].Output != "hecho\n" || res[0].ExitCode == nil || *res[0].ExitCode != 0 || res[0].Cwd != "." || res[0].OutputID == "" ||
+	if len(res) != 2 || res[0].Status != protocol.ResultOK || lines(res[0].Output) != "hecho\n" || res[0].ExitCode == nil || *res[0].ExitCode != 0 || res[0].Cwd != "." || res[0].OutputID == "" ||
 		res[1].Status != protocol.ResultDenied || !strings.Contains(res[1].Error, "rejected") || res[1].Reason != "usa la carpeta docs" {
 		t.Fatalf("results %+v", res)
 	}
@@ -71,8 +70,8 @@ func TestCommandNeedsApprovalAndStartsInProjectFolder(t *testing.T) {
 // status ok, y exit_code o timed_out dicen cómo terminó (TASK-051).
 func TestCommandExitCodeAndTimeout(t *testing.T) {
 	h := newHarness(t, turn(
-		tc("run_command", cmdArgs("echo malo >&2; exit 1")),
-		tc("run_command", obj{"command": "echo empieza; sleep 300", "timeout_seconds": 1}),
+		tc("run_command", cmdArgs(snips.ErrExit("malo", 1))),
+		tc("run_command", obj{"command": snips.EchoThenSleep("empieza"), "timeout_seconds": 1}),
 	), final("x"))
 	h.setMode(store.PermissionNoAsk)
 	h.want(h.start(Limits{}), store.RunCompleted, "")
@@ -80,7 +79,7 @@ func TestCommandExitCodeAndTimeout(t *testing.T) {
 	if len(res) != 2 {
 		t.Fatalf("%+v", res)
 	}
-	if r := res[0]; r.Status != protocol.ResultOK || r.ExitCode == nil || *r.ExitCode != 1 || r.TimedOut || r.Output != "malo\n" || r.Error != "" {
+	if r := res[0]; r.Status != protocol.ResultOK || r.ExitCode == nil || *r.ExitCode != 1 || r.TimedOut || lines(r.Output) != "malo\n" || r.Error != "" {
 		t.Errorf("exit 1: %+v", r)
 	}
 	if r := res[1]; r.Status != protocol.ResultOK || r.ExitCode != nil || !r.TimedOut || !strings.Contains(r.Output, "empieza") || r.DurationMS < 1000 {
@@ -93,7 +92,7 @@ func TestCommandExitCodeAndTimeout(t *testing.T) {
 }
 
 func TestCommandErrorsGoBackToModel(t *testing.T) {
-	h := newHarness(t, call("run_command", obj{"command": "true", "cwd": "missing"}), final("x"))
+	h := newHarness(t, call("run_command", obj{"command": snips.True, "cwd": "missing"}), final("x"))
 	h.want(h.start(Limits{}), store.RunCompleted, "")
 	res := lastResults(h.model.last())
 	if len(res) != 1 || res[0].Status != protocol.ResultError || !strings.Contains(res[0].Error, "does not exist") {
@@ -104,7 +103,7 @@ func TestCommandErrorsGoBackToModel(t *testing.T) {
 // Si el motor muere con el comando en marcha, la acción queda indeterminada
 // y no se repite sola.
 func TestCommandCrashIsIndeterminate(t *testing.T) {
-	h := newHarness(t, call("run_command", cmdArgs("echo x >> count.txt")), final("x"))
+	h := newHarness(t, call("run_command", cmdArgs(snips.Append("x", "count.txt"))), final("x"))
 	run := h.start(Limits{})
 	h.approveAll(run.ID, true)
 	h.crashAt("command_started", 1)
@@ -125,47 +124,6 @@ func TestCommandCrashIsIndeterminate(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.want(h.resume(run.ID), store.RunCompleted, "")
-}
-
-// Cancelar la tarea mata el comando (y sus hijos); la salida parcial queda
-// registrada.
-func TestCancelKillsCommand(t *testing.T) {
-	h := newHarness(t)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	h.model.inner = &model.Scripted{Replies: []string{call("run_command", cmdArgs("echo partial; sleep 300 & echo $! > "+pidFile+"; wait")), final("x")}}
-	run := h.start(Limits{})
-	h.approveAll(run.ID, true)
-	go func() {
-		for range 200 {
-			if b, err := os.ReadFile(pidFile); err == nil && len(b) > 0 {
-				if _, err := h.r.Cancel(context.Background(), run.ID); err != nil {
-					t.Error(err)
-				}
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Error("command did not start")
-	}()
-	begin := time.Now()
-	got, err := h.r.Resume(context.Background(), run.ID)
-	if err != nil || time.Since(begin) > 5*time.Second {
-		t.Fatalf("resume: %v after %v", err, time.Since(begin))
-	}
-	h.want(got, store.RunCancelled, ReasonCancelled)
-	acts := h.actions(run.ID)
-	if acts[0].State != store.ActionDone || !strings.Contains(acts[0].Result, "[stopped after") || !strings.Contains(acts[0].Result, "partial") || !strings.Contains(acts[0].Result, `"output_id":"c`) {
-		t.Fatalf("%+v", acts[0])
-	}
-	b, _ := os.ReadFile(pidFile)
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	for range 100 {
-		if syscall.Kill(pid, 0) != nil {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("child %d still alive", pid)
 }
 
 func TestCommandPlanOfOtherTool(t *testing.T) {
@@ -190,7 +148,7 @@ func TestReadMoreCommandOutputAndFile(t *testing.T) {
 	run = c.drive(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			return turn(tc("run_command", cmdArgs(`i=1; while [ $i -le 1000 ]; do echo "salida $i"; i=$((i+1)); done`)),
+			return turn(tc("run_command", cmdArgs(snips.Lines("salida", 1000))),
 				tc("read_files", obj{"files": []obj{{"path": "largo.txt"}}}))
 		case 2:
 			res := resultsIn(t, prompt)

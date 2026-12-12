@@ -29,8 +29,7 @@ func TestHTTPSaveAsUndo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.base, "scripts", "save.json"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, c := h.chat("script:save")
-	r := h.startRun(c.ID, "baja el logo")
+	r := h.startRun("script:save", "baja el logo")
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
 	e := d.Actions[0].Effect
 	if e == nil || e.Kind != "http" || e.SaveAs != "img/logo.png" || e.SaveReplaces || e.SaveTask {

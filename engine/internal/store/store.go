@@ -1,5 +1,5 @@
-// Package store persiste proyectos, chats y ejecuciones en SQLite. El motor es
-// el único proceso que abre la base en escritura.
+// Package store persiste las ejecuciones en SQLite (ADR-0053: no hay chats
+// ni proyectos). El motor es el único proceso que abre la base en escritura.
 //
 // Toda actualización de una ejecución o de una acción es condicional al estado
 // que el llamador leyó (compare-and-swap). Si otro actor lo cambió antes (por
@@ -193,12 +193,8 @@ func (s *Store) apply(ctx context.Context, m migration) (err error) {
 	return tx.Commit()
 }
 
-// Errores comunes.
-var (
-	ErrNotFound = errors.New("not found")
-	// ErrChatBusy: la conversación ya tiene una ejecución sin terminar.
-	ErrChatBusy = errors.New("chat already has an active run")
-)
+// ErrNotFound: la fila pedida no existe.
+var ErrNotFound = errors.New("not found")
 
 // StateChangedError indica que el estado guardado ya no es el esperado.
 type StateChangedError struct {

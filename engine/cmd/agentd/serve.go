@@ -30,7 +30,6 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	ollamaURL := fs.String("ollama-url", model.DefaultOllamaURL, "Ollama server URL")
 	scripts := fs.String("scripts", os.Getenv("AGENTD_SCRIPTS"), "development only: folder of scripted models (<name>.json → provider script:<name>); default $AGENTD_SCRIPTS")
 	scriptDelay := fs.Duration("script-delay", 0, "simulated latency per scripted reply")
-	convBytes := fs.Int("conversation-bytes", envInt("AGENTD_CONVERSATION_BYTES"), "development only: size of a web chat conversation (bytes sent and received) at which the engine continues in a new one; default $AGENTD_CONVERSATION_BYTES or each site's own")
 	keys := fs.String("keyring", envOr("AGENTD_KEYRING", "system"), "where MCP server secrets are kept: system (the OS keychain) or memory (development only: lost on exit); default $AGENTD_KEYRING or system")
 	trashMode := fs.String("trash", envOr("AGENTD_TRASH", "system"), "where delete_path sends what it deletes: system (the OS trash, when there is one) or off (development only: delete; the engine keeps its copy to undo); default $AGENTD_TRASH or system")
 	home := fs.String("home", os.Getenv("AGENTD_HOME"), "development only: folder taken as the home folder (where chats get their own folders under \"Agent Helper\", and whose sensitive paths are protected); default $AGENTD_HOME or the user's")
@@ -119,18 +118,14 @@ func (a *app) cmdServe(ctx context.Context, args []string) int {
 	svc = service.New(service.Config{
 		Store:     st,
 		DataDir:   dataDir,
-		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay, ConversationOverride: *convBytes},
+		Providers: &service.Providers{OllamaURL: *ollamaURL, ScriptsDir: *scripts, ScriptDelay: *scriptDelay},
 		Keyring:   kr,
 		Home:      *home,
 		MCPShell:  command.ServerShell(os.Environ()),
 		Extract:   documentExtractor(),
 		Trash:     bin,
 		Shutdown:  stop,
-		// El motor lanzado por un cliente escribe en <dir>/agentd.log
-		// (enginelink); el host, en <dir>/agentd-host.log.
-		LogFiles:    []string{filepath.Join(*dir, ipc.LogName), filepath.Join(*dir, ipc.HostLogName)},
-		KeyringName: *keys,
-		Logf:        logger.Printf,
+		Logf:      logger.Printf,
 	})
 	for name, h := range svc.Methods() {
 		methods[name] = h

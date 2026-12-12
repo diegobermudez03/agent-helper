@@ -1,5 +1,3 @@
-//go:build unix
-
 package run
 
 import (
@@ -7,14 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
-	"github.com/diegobermudez03/agent-helper/engine/internal/trust"
 )
 
 // Aprobar por intención (TASK-053).
@@ -47,8 +43,8 @@ func TestStepApprovedTogether(t *testing.T) {
 	h := newHarness(t, turn(
 		tc("apply_patch", newFile("a.txt", "uno\n")),
 		tc("apply_patch", obj{"files": []obj{newFile("b.txt", "dos\n"), newFile("c.txt", "tres\n")}}),
-		tc("run_command", cmdArgs("cat a.txt b.txt c.txt > todo.txt")),
-		tc("run_command", cmdArgs("wc -l todo.txt")),
+		tc("run_command", cmdArgs(snips.Concat("todo.txt", "a.txt", "b.txt", "c.txt"))),
+		tc("run_command", cmdArgs(snips.CountLines("todo.txt"))),
 	), final("done"))
 	run := h.start(Limits{})
 	h.want(run, store.RunAwaitingApproval, ReasonApproval)
@@ -86,10 +82,10 @@ func TestStepApprovedTogether(t *testing.T) {
 // la IA sabe por qué.
 func TestStepFailureSkipsFollowing(t *testing.T) {
 	h := newHarness(t, turn(
-		tc("run_command", cmdArgs("echo antes > antes.txt")),
-		tc("run_command", cmdArgs("exit 3")),
+		tc("run_command", cmdArgs(snips.EchoTo("antes", "antes.txt"))),
+		tc("run_command", cmdArgs(snips.Exit(3))),
 		tc("apply_patch", newFile("z.txt", "z\n")),
-		tc("run_command", cmdArgs("touch y.txt")),
+		tc("run_command", cmdArgs(snips.Touch("y.txt"))),
 	), final("done"))
 	run := h.start(Limits{})
 	if err := h.r.DecideAll(context.Background(), run.ID, h.awaitingIDs(run.ID)); err != nil {
@@ -110,7 +106,7 @@ func TestStepFailureSkipsFollowing(t *testing.T) {
 // que crea un comando) y lo que sigue a una lectura se propone en su turno.
 func TestStepLookaheadStops(t *testing.T) {
 	t.Run("unpreparable", func(t *testing.T) {
-		h := newHarness(t, turn(tc("run_command", cmdArgs("touch f.txt")), tc("delete_path", obj{"path": "f.txt"})), final("done"))
+		h := newHarness(t, turn(tc("run_command", cmdArgs(snips.Touch("f.txt"))), tc("delete_path", obj{"path": "f.txt"})), final("done"))
 		run := h.start(Limits{})
 		if ids := h.awaitingIDs(run.ID); len(ids) != 1 {
 			t.Fatalf("awaiting %v", ids)
@@ -128,7 +124,7 @@ func TestStepLookaheadStops(t *testing.T) {
 		}
 	})
 	t.Run("after a read", func(t *testing.T) {
-		h := newHarness(t, turn(tc("run_command", cmdArgs("echo 1")), tc("count_read", obj{}), tc("run_command", cmdArgs("echo 2"))), final("done"))
+		h := newHarness(t, turn(tc("run_command", cmdArgs(snips.Echo("1"))), tc("count_read", obj{}), tc("run_command", cmdArgs(snips.Echo("2")))), final("done"))
 		run := h.start(Limits{})
 		if ids := h.awaitingIDs(run.ID); len(ids) != 1 {
 			t.Fatalf("awaiting %v", ids)
@@ -136,9 +132,9 @@ func TestStepLookaheadStops(t *testing.T) {
 	})
 	t.Run("auto-approved in between", func(t *testing.T) {
 		h := newHarness(t, turn(
-			tc("run_command", cmdArgs("echo 1 > one.txt")),
+			tc("run_command", cmdArgs(snips.EchoTo("1", "one.txt"))),
 			tc("apply_patch", newFile("two.txt", "2\n")),
-			tc("run_command", cmdArgs("cat one.txt two.txt > all.txt")),
+			tc("run_command", cmdArgs(snips.Concat("all.txt", "one.txt", "two.txt"))),
 		), final("done"))
 		h.setMode(store.PermissionAcceptEdits)
 		run := h.start(Limits{})
@@ -166,9 +162,9 @@ func TestStepApprovalKeepsGuard(t *testing.T) {
 	}))
 	defer srv.Close()
 	h := newHarness(t, turn(
-		tc("run_command", cmdArgs("echo 1")),
+		tc("run_command", cmdArgs(snips.Echo("1"))),
 		tc("http_request", obj{"method": "GET", "url": srv.URL}),
-		tc("run_command", cmdArgs("echo 2 > out.txt")),
+		tc("run_command", cmdArgs(snips.EchoTo("2", "out.txt"))),
 	), final("done"))
 	run := h.start(Limits{})
 	ids := h.awaitingIDs(run.ID)
@@ -190,120 +186,9 @@ func TestStepApprovalKeepsGuard(t *testing.T) {
 	if err := h.r.DecideAll(context.Background(), run.ID, []string{aw[0].ID}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("DecideAll with a guarded action: %v", err)
 	}
-	if _, err := h.r.Trust(context.Background(), run.ID, aw[0].ID, ScopeProject, trust.Exact); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("Trust on a guarded action: %v", err)
-	}
 	h.approveAll(run.ID, true)
 	h.want(h.resume(run.ID), store.RunCompleted, "")
 	if !h.exists("out.txt") {
 		t.Fatal("the approved command did not run")
-	}
-}
-
-// Reglas de confianza: por chat valen en las tareas siguientes; por
-// tarea, solo en ella. Un comando que no coincide pregunta; uno que coincide
-// pregunta igual tras leer contenido externo.
-func TestTrustRules(t *testing.T) {
-	ctx := context.Background()
-	t.Run("chat", func(t *testing.T) {
-		h := newHarness(t, call("run_command", cmdArgs("echo uno")), final("1"))
-		run := h.start(Limits{})
-		ids := h.awaitingIDs(run.ID)
-		rule, err := h.r.Trust(ctx, run.ID, ids[0], ScopeChat, trust.Prefix)
-		if err != nil || rule.Command != "echo uno" || rule.RunID != "" || rule.Match != trust.Prefix {
-			t.Fatalf("rule %+v %v", rule, err)
-		}
-		h.approveAll(run.ID, true)
-		h.want(h.resume(run.ID), store.RunCompleted, "")
-
-		h.script(turn(tc("run_command", cmdArgs("echo  uno   dos")), tc("run_command", cmdArgs("echo dos"))), final("2"))
-		run = h.start(Limits{})
-		h.want(run, store.RunAwaitingApproval, ReasonApproval)
-		acts := h.actions(run.ID)
-		p, _ := CommandPlanOf(acts[0])
-		if !acts[0].AutoApproved || acts[0].Approval != "" || p.Rule != "echo uno" || p.RuleScope != ScopeChat {
-			t.Fatalf("rule did not approve: %+v plan %+v", acts[0], p)
-		}
-		if acts[1].State != store.ActionAwaitingApproval {
-			t.Fatalf("a command outside the rule: %+v", acts[1])
-		}
-	})
-	t.Run("task", func(t *testing.T) {
-		h := newHarness(t, call("run_command", cmdArgs("make build")), call("run_command", cmdArgs("make build")), final("1"))
-		run := h.start(Limits{})
-		if _, err := h.r.Trust(ctx, run.ID, h.awaitingIDs(run.ID)[0], ScopeRun, trust.Exact); err != nil {
-			t.Fatal(err)
-		}
-		h.approveAll(run.ID, true)
-		h.want(h.resume(run.ID), store.RunCompleted, "")
-		if acts := h.actions(run.ID); !acts[1].AutoApproved {
-			t.Fatalf("the task rule did not approve the second time: %+v", acts[1])
-		}
-		h.script(call("run_command", cmdArgs("make build")), final("2"))
-		run = h.start(Limits{})
-		h.want(run, store.RunAwaitingApproval, ReasonApproval)
-		if rules, _ := h.st.TrustRules(ctx, h.chat.ID); len(rules) != 0 {
-			t.Fatalf("the task rule outlived its task: %+v", rules)
-		}
-	})
-	t.Run("guard", func(t *testing.T) {
-		h := newHarness(t, call("run_command", cmdArgs("echo uno")), final("1"))
-		h.writeBytes("factura.pdf", injectedPDF())
-		run := h.start(Limits{})
-		if _, err := h.r.Trust(ctx, run.ID, h.awaitingIDs(run.ID)[0], ScopeProject, trust.Exact); err != nil {
-			t.Fatal(err)
-		}
-		h.approveAll(run.ID, true)
-		h.want(h.resume(run.ID), store.RunCompleted, "")
-		h.script(call("read_file", obj{"path": "factura.pdf"}), call("run_command", cmdArgs("echo uno")), final("2"))
-		run = h.start(Limits{})
-		h.want(run, store.RunAwaitingApproval, ReasonApproval)
-		acts := h.actions(run.ID)
-		if acts[1].State != store.ActionAwaitingApproval || acts[1].AutoApproved || !slices.Equal(GuardSources(acts[1]), []string{"factura.pdf"}) {
-			t.Fatalf("the rule skipped the guard: %+v", acts[1])
-		}
-	})
-}
-
-// Una regla nueva aprueba también las acciones del paso que esperan y
-// coinciden; las demás siguen esperando. Los comandos con sudo, tuberías a
-// una shell o escritura fuera de la carpeta no admiten regla.
-func TestTrustApprovesWaitingAndRefuses(t *testing.T) {
-	ctx := context.Background()
-	h := newHarness(t, turn(
-		tc("run_command", cmdArgs("echo uno a")),
-		tc("run_command", cmdArgs("echo uno b")),
-		tc("run_command", cmdArgs("echo otro")),
-		tc("run_command", cmdArgs("sudo true")),
-		tc("run_command", cmdArgs("echo x > /etc/agent-helper-test")),
-		tc("apply_patch", newFile("n.txt", "n\n")),
-	), final("done"))
-	run := h.start(Limits{})
-	ids := h.awaitingIDs(run.ID)
-	if len(ids) != 6 {
-		t.Fatalf("awaiting %v", ids)
-	}
-	for _, i := range []int{3, 4, 5} {
-		if _, err := h.r.Trust(ctx, run.ID, ids[i], ScopeProject, trust.Exact); !errors.Is(err, ErrInvalid) {
-			t.Errorf("Trust %d: %v", i, err)
-		}
-	}
-	if _, err := h.r.Trust(ctx, run.ID, ids[0], "forever", trust.Exact); !errors.Is(err, ErrInvalid) {
-		t.Errorf("bad scope: %v", err)
-	}
-	if _, err := h.r.Trust(ctx, run.ID, ids[0], ScopeRun, trust.Prefix); err != nil {
-		t.Fatal(err)
-	}
-	acts := h.actions(run.ID)
-	p, _ := CommandPlanOf(acts[1])
-	if acts[0].State != store.ActionAwaitingApproval || acts[1].State != store.ActionApproved || acts[1].Approval != store.ApprovalApproved ||
-		p.Rule != "echo uno" || p.RuleScope != ScopeRun || acts[2].State != store.ActionAwaitingApproval {
-		t.Fatalf("after the rule: %+v %+v %+v (plan %+v)", acts[0].State, acts[1], acts[2].State, p)
-	}
-	if opts := TrustOptions(acts[3]); opts.Why != trust.WhySudo || opts.Exact != "" {
-		t.Errorf("options for sudo: %+v", opts)
-	}
-	if opts := TrustOptions(acts[0]); opts.Exact != "echo uno a" || opts.Prefix != "echo uno" {
-		t.Errorf("options: %+v", opts)
 	}
 }

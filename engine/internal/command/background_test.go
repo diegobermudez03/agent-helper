@@ -77,7 +77,22 @@ func TestBackgroundServer(t *testing.T) {
 	if !running || p.ExitCode != nil || !strings.Contains(text, "[running in the background as "+p.ProcessID) {
 		t.Fatalf("running=%v text=%q", running, text)
 	}
-	url := regexp.MustCompile(`listening (http://\S+)`).FindStringSubmatch(text)
+	// El servidor puede tardar más que la espera cuando la máquina corre
+	// todos los paquetes a la vez: se lee su salida hasta que anuncia su
+	// dirección.
+	listening := regexp.MustCompile(`listening (http://\S+)`)
+	url := listening.FindStringSubmatch(text)
+	for range 100 {
+		if url != nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+		out, err := f.r.ReadProcess(context.Background(), ProcessReadArgs{ProcessID: p.ProcessID, StartLine: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		url = listening.FindStringSubmatch(out.Text)
+	}
 	if url == nil {
 		t.Fatalf("no url in %q", text)
 	}

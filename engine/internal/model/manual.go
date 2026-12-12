@@ -48,16 +48,13 @@ func (m *Manual) Next(ctx context.Context, req Request) (Response, error) {
 // respuesta final en su bloque @final (protocolo v3, TASK-049).
 const replyAsk = "Reply with tool calls in a ```json block, or with the final answer in a ~~~~ block whose first line is @final.\n"
 
-// ManualPrompt arma el texto que va al chat web (lo copia el usuario o lo
+// ManualPrompt arma el texto que va al chat (lo copia el usuario o lo
 // inserta la extensión). Con RunID, cada mensaje empieza con la marca del
 // protocolo (ADR-0018). El primer mensaje del ciclo lleva WebSystem (las
-// instrucciones, o un recordatorio si el chat ya las tiene) y el mensaje del
-// usuario. Los siguientes solo lo nuevo (resultados de herramientas o
-// corrección), porque el chat web ya guarda la conversación: hay que seguir
-// en el mismo chat. Si hay MaxMessageBytes, los resultados se recortan para
-// caber (ver fitResults). Con Handoff, el mensaje va a una conversación
-// nueva: lleva las instrucciones y el traspaso antes de lo nuevo. Con
-// NotesRequest, el mensaje es solo esa petición (ADR-0026).
+// instrucciones) y el mensaje del usuario; los siguientes solo lo nuevo
+// (resultados de herramientas o corrección), porque la conversación ya
+// guarda el resto: el ciclo entero corre en ella. Si hay MaxMessageBytes,
+// los resultados se recortan para caber (ver fitResults).
 func ManualPrompt(req Request) string {
 	last := -1
 	for i, m := range req.Messages {
@@ -69,10 +66,6 @@ func ManualPrompt(req Request) string {
 	if req.RunID != "" {
 		b.WriteString(protocol.Marker(req.RunID, max(req.Step, 1)))
 		b.WriteString("\n")
-	}
-	if req.NotesRequest != "" && last >= 0 {
-		b.WriteString(req.NotesRequest)
-		return b.String()
 	}
 	if last < 0 {
 		system := req.WebSystem
@@ -87,22 +80,10 @@ func ManualPrompt(req Request) string {
 		}
 		b.WriteString("\n")
 		b.WriteString("Start now. ")
-		if req.WebShort && req.WebCard != "" {
-			b.WriteString("\n")
-			b.WriteString(req.WebCard)
-		} else {
-			b.WriteString(replyAsk)
-		}
+		b.WriteString(replyAsk)
 		return b.String()
 	}
-	if req.Handoff != "" {
-		b.WriteString(req.WebSystem)
-		b.WriteString("\n")
-		b.WriteString(req.Handoff)
-		b.WriteString("\n")
-	} else {
-		b.WriteString("Engine message (same conversation). ")
-	}
+	b.WriteString("Engine message (same conversation). ")
 	// Lo que no son resultados se escribe tal cual; los resultados se
 	// ajustan al espacio que queda.
 	closing := closingOf(req)
@@ -118,8 +99,7 @@ func ManualPrompt(req Request) string {
 			b.WriteString("Results of your tool calls, as JSON:\n")
 			content := m.Content
 			if req.MaxMessageBytes > 0 && m.Results != nil {
-				budget := req.MaxMessageBytes - b.Len() - fixed - len(handoffAsk) - 2
-				content = fitResults(m.Results, budget)
+				content = fitResults(m.Results, req.MaxMessageBytes-b.Len()-fixed-2)
 			}
 			b.WriteString(content)
 		default:
@@ -129,26 +109,19 @@ func ManualPrompt(req Request) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
-	if req.Handoff != "" {
-		b.WriteString(handoffAsk)
-	}
 	b.WriteString(closing)
 	return b.String()
 }
 
 // closingOf es lo que cierra un mensaje que no es el primero del ciclo: la
-// tarjeta del protocolo (o, sin ella, la línea de siempre). Un traspaso lleva
-// las instrucciones completas: basta la línea. Nunca un cupo de mensajes: el
-// motor no supone límites de los sitios (ADR-0042).
+// tarjeta del protocolo (o, sin ella, la línea de siempre). Nunca un cupo de
+// mensajes: el motor no supone límites de los sitios.
 func closingOf(req Request) string {
-	if req.WebCard == "" || req.Handoff != "" {
+	if req.WebCard == "" {
 		return replyAsk
 	}
 	return req.WebCard
 }
-
-// handoffAsk cierra un traspaso: seguir el ciclo, no empezarlo de nuevo.
-const handoffAsk = "Continue the task from where it stands; do not redo finished work. "
 
 // fitResults serializa los resultados en budget bytes como máximo. Si no
 // caben, recorta las salidas más largas por igual (las cortas quedan

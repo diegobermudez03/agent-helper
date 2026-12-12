@@ -35,16 +35,12 @@ type Request struct {
 	// no enseña el JSON del contrato ni lista las herramientas (van por Tools).
 	// Si está vacío, usar System.
 	NativeSystem string
-	// WebSystem es el prompt corto para el chat web de un proveedor
-	// (adaptador manual y sesión asistida). Si está vacío, usar System. Con
-	// WebShort (un ciclo que sigue en un chat que ya recibió el protocolo)
-	// es solo una línea y el mensaje termina con WebCard.
+	// WebSystem es el prompt para el chat del usuario (adaptador manual y
+	// sesión asistida). Si está vacío, usar System.
 	WebSystem string
-	WebShort  bool
 	// WebCard es la tarjeta del protocolo (TASK-050): cierra cada mensaje
-	// a un chat web después del primero de la conversación, para que la IA
-	// no pierda el formato si olvida el principio. Vacía: la línea de
-	// siempre.
+	// al chat después del primero del ciclo, para que la IA no pierda el
+	// formato si olvida el principio. Vacía: la línea de siempre.
 	WebCard  string
 	Messages []Message
 	Tools    []tools.Definition
@@ -53,21 +49,10 @@ type Request struct {
 	// del protocolo v2 en los mensajes a un chat web. Sin RunID no hay marca.
 	RunID string
 	Step  int
-	// MaxMessageBytes es el tope de cada mensaje a un chat web (0 = sin
-	// tope). Los resultados que no caben se recortan con un aviso para
-	// leer el resto con read_more (campo more).
+	// MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
+	// Los resultados que no caben se recortan con un aviso para leer el
+	// resto con read_more (campo more).
 	MaxMessageBytes int
-	// Handoff no vacío: el mensaje abre una conversación nueva del chat web a
-	// mitad del ciclo (ADR-0023). Es el traspaso que arma el motor (mensaje
-	// del usuario, contexto del proyecto y lo hecho en el ciclo); el mensaje
-	// lleva además las instrucciones completas (WebSystem) y lo nuevo desde
-	// la última respuesta del modelo.
-	Handoff string
-	// NotesRequest no vacío: el mensaje pide a la IA notas para la
-	// conversación siguiente, en la que se cierra (ADR-0026). Es el texto
-	// completo de la petición; lo nuevo desde la última respuesta del
-	// modelo (resultados o corrección) no va aquí sino en el traspaso.
-	NotesRequest string
 }
 
 // Response es la respuesta del modelo. Un adaptador de texto llena Text; uno

@@ -40,10 +40,8 @@ func TestRunFilesListsWhatTheTaskMade(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.base, "scripts", "files.json"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, c := h.chat("script:files")
-	mode := string(store.PermissionNoAsk)
-	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
-	r := h.startRun(c.ID, "haz cosas")
+	h.setMode(string(store.PermissionNoAsk))
+	r := h.startRun("script:files", "haz cosas")
 	h.waitState(r.ID, api.RunCompleted)
 
 	var res api.RunFilesResult
@@ -74,8 +72,7 @@ func TestRunFilesListsWhatTheTaskMade(t *testing.T) {
 	}
 
 	// Una tarea sin cambios ni comandos no tiene archivos.
-	_, c2 := h.chat("assisted:chatgpt")
-	r2 := h.startRun(c2.ID, "nada")
+	r2 := h.startRun("assisted:chatgpt", "nada")
 	h.waitState(r2.ID, api.RunAwaitingReply)
 	res = api.RunFilesResult{}
 	h.must(api.MethodRunsFiles, api.RunParams{RunID: r2.ID}, &res)

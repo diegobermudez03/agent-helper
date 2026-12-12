@@ -80,8 +80,7 @@ func TestMCPOverAPI(t *testing.T) {
 		map[string]any{"type": "final", "text": "Listo."},
 	})
 	writeFile(t, filepath.Join(h.base, "scripts", "mcp.json"), string(script))
-	_, c := h.chat("script:mcp")
-	r := h.startRun(c.ID, "usa el MCP")
+	r := h.startRun("script:mcp", "usa el MCP")
 
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
 	if !strings.Contains(d.Actions[0].Output, "- notes (notes-server): 8 tools: echo, write_note, slow, fail, picture, progress, structured, linked") {
@@ -132,8 +131,7 @@ func TestMCPOverAPI(t *testing.T) {
 	writeFile(t, filepath.Join(h.base, "scripts", "mcp2.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"NOTES","tool":"echo","arguments":{"text":"solo"}}}]},
 		{"type":"final","text":"Hecho."}]`)
-	_, c2 := h.chat("script:mcp2")
-	r2 := h.startRun(c2.ID, "otra vez")
+	r2 := h.startRun("script:mcp2", "otra vez")
 	d = h.waitState(r2.ID, api.RunCompleted)
 	if !d.Actions[0].AutoApproved || d.Actions[0].Status != "ok" || !strings.HasPrefix(d.Actions[0].Output, "solo") {
 		t.Fatalf("no_ask %+v", d.Actions[0])
@@ -147,8 +145,7 @@ func TestMCPOverAPI(t *testing.T) {
 	writeFile(t, filepath.Join(h.base, "scripts", "mcp3.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_list","args":{}}]},
 		{"type":"final","text":"Nada."}]`)
-	_, c3 := h.chat("script:mcp3")
-	d = h.waitState(h.startRun(c3.ID, "lista").ID, api.RunCompleted)
+	d = h.waitState(h.startRun("script:mcp3", "lista").ID, api.RunCompleted)
 	if !strings.Contains(d.Actions[0].Output, "has not connected any MCP server") {
 		t.Fatalf("disabled list %+v", d.Actions[0])
 	}

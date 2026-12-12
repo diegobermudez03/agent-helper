@@ -28,8 +28,7 @@ func TestMCPResourceBinaryProgress(t *testing.T) {
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"notes","tool":"picture"}}]},
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"notes","tool":"progress","arguments":{"steps":4,"delay_ms":400}}}]},
 		{"type":"final","text":"Listo."}]`)
-	p, c := h.chat("script:rich")
-	r := h.startRun(c.ID, "usa los recursos")
+	r := h.startRun("script:rich", "usa los recursos")
 
 	// La lectura del recurso pide aprobación con su tarjeta.
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
@@ -45,7 +44,7 @@ func TestMCPResourceBinaryProgress(t *testing.T) {
 
 	// El resto, sin preguntar: tras leer el recurso (contenido externo,
 	// ADR-0029) cada llamada al conector pide aprobación igualmente.
-	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: ptr(api.PermissionNoAsk)}, nil)
+	h.setMode(api.PermissionNoAsk)
 
 	// Mientras corre progress, la vista trae su progreso.
 	var seen *api.Progress

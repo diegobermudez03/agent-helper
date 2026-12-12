@@ -1,77 +1,34 @@
-// Package api define los métodos y mensajes del IPC del motor para chats y
-// ejecuciones. Los usan el motor (agentd serve) y sus clientes; el
-// transporte, el saludo y los errores del protocolo están en el paquete ipc.
+// Package api define los métodos y mensajes del IPC del motor. Los usan el
+// motor (agentd serve) y sus clientes; el transporte, el saludo y los errores
+// del protocolo están en el paquete ipc.
 //
-// Los tiempos van en milisegundos Unix (0 = sin valor). Las ejecuciones
-// avanzan dentro del motor, no en el cliente: cerrar la app o cambiar de chat
-// no las detiene ni las redirige. El cliente consulta su estado con
-// runs.get / runs.list (no hay notificaciones empujadas; ver ADR-0012).
+// Los tiempos van en milisegundos Unix (0 = sin valor). Una ejecución es la
+// única unidad (ADR-0053): nace con el pedido del usuario, su carpeta y el
+// sitio desde el que escribe (runs.start), y muere con la respuesta final.
+// No hay chats, memoria, traspasos ni historial. Las ejecuciones avanzan
+// dentro del motor, no en el cliente: cerrar el panel no las detiene. El
+// cliente consulta su estado con runs.get (no hay notificaciones empujadas;
+// ver ADR-0012).
 //
-// Sesión asistida (proveedor "assisted:<sitio>", ADR-0011/ADR-0012): la
-// ejecución queda en awaiting_reply con Run.PendingPrompt, el texto que la
-// extensión inserta en el chat del proveedor. Cuando el usuario lo envía y el
-// chat responde, la extensión entrega la respuesta con runs.reply indicando
-// Run.StepCount; el motor la valida con el mismo contrato que cualquier
-// modelo y, si no cumple, el siguiente PendingPrompt trae la corrección.
+// Sesión asistida (proveedor "assisted:<sitio>"): la ejecución queda en
+// awaiting_reply con Run.PendingPrompt, el texto que la extensión escribe en
+// la conversación del usuario. Cuando el chat responde, la extensión entrega
+// la respuesta con runs.reply indicando Run.StepCount; el motor la valida
+// con el contrato y, si no cumple, el siguiente PendingPrompt trae la
+// corrección.
 //
-// Varias conversaciones por chat (ADR-0023): un chat del motor puede ocupar
-// varias conversaciones del proveedor seguidas. Si Run.NewConversation, el
-// PendingPrompt es un traspaso y la extensión debe abrir una conversación
-// nueva en el sitio antes de escribirlo. El motor lo decide por el tamaño de
-// la conversación (Chat.ConversationBytes frente al tope del sitio) o lo pide
-// la extensión con runs.new_conversation.
-//
-// Solo chats (ADR-0043, ipc.ProtocolVersion 4): el chat es la única unidad,
-// con su memoria, su carpeta, sus adjuntos, sus reglas y su modo de permisos
-// (vacío = el global, settings.get). runs.start sin chat_id crea uno.
-//
-// Protocolo v3 (ADR-0018 y TASK-049): cada
-// PendingPrompt empieza con la marca "[agent-helper:3 run=<id> step=<n>]" (las
-// conversaciones empezadas con v2 llevan ":2"); la respuesta final de la IA
-// (bloque @final, o el objeto "final" de v2) puede traer la memoria del
-// chat (bloque @memory), que el motor guarda al cerrar el
-// ciclo (Run.MemorySavedRev) o deja como propuesta si el usuario la editó
-// entretanto (Run.MemoryProposal). Si el sitio rechaza un mensaje por largo,
-// la extensión llama runs.message_too_long y vuelve a leer PendingPrompt.
+// Protocolo v3 (ADR-0018 y TASK-049): cada PendingPrompt empieza con la
+// marca "[agent-helper:3 run=<id> step=<n>]"; la respuesta final de la IA va
+// en un bloque @final y cierra el ciclo.
 package api
 
 // Métodos.
 const (
 	MethodProvidersList = "providers.list"
-	// MethodChatsList devuelve los chats, del de actividad más reciente al
-	// más viejo.
-	MethodChatsList = "chats.list"
-	// MethodChatsGet devuelve un chat con su memoria.
-	MethodChatsGet = "chats.get"
-	// MethodChatsCreate crea un chat sin tareas (runs.start sin chat_id
-	// también crea uno).
-	MethodChatsCreate = "chats.create"
-	// MethodChatsUpdate cambia la carpeta o el modo de permisos de un chat.
-	MethodChatsUpdate = "chats.update"
-	// MethodChatsRename cambia el nombre de un chat.
-	MethodChatsRename = "chats.rename"
-	// MethodChatsSetMemory reemplaza la memoria del chat si no cambió desde
-	// que el cliente la leyó.
-	MethodChatsSetMemory = "chats.set_memory"
-	// MethodChatsSummary devuelve un resumen del trabajo hecho en el chat
-	// (el texto que puede acompañar al primer mensaje de un ciclo).
-	MethodChatsSummary = "chats.summary"
-	// MethodChatsHistory devuelve las ejecuciones del chat, de la más nueva
-	// a la más vieja, con el recuento de sus acciones.
-	MethodChatsHistory = "chats.history"
-	// MethodChatsCheckFiles comprueba archivos elegidos en el panel antes
-	// de adjuntarlos (ADR-0033).
-	MethodChatsCheckFiles = "chats.check_files"
-	// MethodChatsAttachments lista los archivos de fuera de la carpeta
-	// adjuntados al chat.
-	MethodChatsAttachments = "chats.attachments"
-	// MethodChatsDetach quita un adjunto del chat y con él el permiso.
-	MethodChatsDetach = "chats.detach"
-	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los ajustes
-	// globales del motor (el modo de permisos por defecto).
+	// MethodSettingsGet y MethodSettingsUpdate leen y cambian los cuatro
+	// ajustes globales del motor (ADR-0053).
 	MethodSettingsGet    = "settings.get"
 	MethodSettingsUpdate = "settings.update"
-	MethodRunsList       = "runs.list"
 	MethodRunsStart      = "runs.start"
 	MethodRunsGet        = "runs.get"
 	MethodRunsDecide     = "runs.decide"
@@ -85,14 +42,6 @@ const (
 	MethodRunsStopProcess = "runs.stop_process"
 	MethodRunsResume      = "runs.resume"
 	MethodRunsReply       = "runs.reply"
-	// MethodRunsMessageTooLong: el chat rechazó el texto pendiente por
-	// largo. El motor baja el tope de mensaje y lo vuelve a armar.
-	MethodRunsMessageTooLong = "runs.message_too_long"
-	// MethodRunsNewConversation: el texto pendiente debe ir a una
-	// conversación nueva del chat (el chat avisó que la actual llegó a su
-	// límite, o el usuario lo pidió). El motor arma un traspaso (ADR-0023).
-	// Con reason switch, la tarea sigue en otro chat web (ADR-0034).
-	MethodRunsNewConversation = "runs.new_conversation"
 	// MethodRunsUndoPreview dice qué se revertiría al deshacer los cambios
 	// de archivos de una tarea terminada, sin cambiar nada (ADR-0028).
 	MethodRunsUndoPreview = "runs.undo_preview"
@@ -125,15 +74,7 @@ const (
 	// tokens del llavero (y pide al servidor que los invalide si sabe cómo).
 	MethodMCPDisconnect = "mcp.disconnect"
 
-	// Reglas de confianza para comandos (TASK-053, ADR-0021). Se crean al
-	// aprobar un comando (DecideParams.Trust).
-	// MethodPermissionsRules lista las reglas de un chat (las de siempre y
-	// las de tareas sin terminar).
-	MethodPermissionsRules = "permissions.rules"
-	// MethodPermissionsRemoveRule quita una regla.
-	MethodPermissionsRemoveRule = "permissions.remove_rule"
-
-	// Actualizaciones e informe para soporte (TASK-041, ADR-0030).
+	// Actualizaciones del motor (TASK-041, ADR-0030).
 	// MethodEngineShutdown pide al motor que se cierre para que arranque el
 	// binario instalado: enseguida si no hay una tarea en marcha y, si la hay,
 	// al terminar. Solo lo usa el host de Chrome (no lo reenvía desde la
@@ -145,10 +86,9 @@ const (
 const (
 	CodeNotFound   = "not_found"
 	CodeInvalid    = "invalid"     // parámetros inválidos
-	CodeChatBusy   = "chat_busy"   // el chat ya tiene una ejecución sin terminar
 	CodeWrongState = "wrong_state" // la operación no corresponde al estado actual
-	// CodeConflict: el dato cambió desde que el cliente lo leyó (p. ej. la
-	// memoria del chat). Hay que volver a leerlo.
+	// CodeConflict: el dato cambió desde que el cliente lo leyó. Hay que
+	// volver a leerlo.
 	CodeConflict = "conflict"
 )
 
@@ -166,7 +106,8 @@ const (
 )
 
 // Modos de permisos (ADR-0021): qué acciones se ejecutan sin la aprobación
-// del usuario. Hay uno global (Settings) y cada chat puede tener el suyo. La lectura nunca pide aprobación.
+// del usuario. Es uno solo, global (Settings). La lectura nunca pide
+// aprobación.
 const (
 	// PermissionAsk (por defecto): cambios de archivos, comandos, red y MCP
 	// se aprueban uno a uno.
@@ -188,8 +129,8 @@ const (
 	ActionIndeterminate    = "indeterminate"
 )
 
-// Provider es un modelo con el que se puede crear un chat. ID es lo que se
-// guarda en el chat: "assisted:<sitio>" (chat web del usuario, sesión
+// Provider es un modelo con el que se puede empezar una ejecución. ID es lo
+// que se guarda en ella: "assisted:<sitio>" (el chat del usuario, sesión
 // asistida), "ollama:<modelo>" o "script:<nombre>" (solo desarrollo).
 type Provider struct {
 	ID        string `json:"id"`
@@ -205,254 +146,45 @@ type ProvidersResult struct {
 	Notice string `json:"notice,omitempty"`
 }
 
-// Chat es la única unidad del producto (ADR-0043): una conversación del
-// usuario con un proveedor, su memoria, su carpeta, sus adjuntos, sus reglas
-// y su modo de permisos.
-type Chat struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	// TitleSource dice quién puso el nombre: user, ai o first_message (las
-	// primeras palabras del primer mensaje).
-	TitleSource string `json:"title_source"`
-	Provider    string `json:"provider"`
-	// Origin es panel (el chat nació en una conversación vacía) o site
-	// (nació en una conversación con mensajes escritos a mano, ADR-0044).
-	Origin string `json:"origin"`
-	// Workdir es la ruta absoluta de la carpeta de trabajo, o vacía si el
-	// chat aún no tiene: el motor crea WorkdirPlanned (en "Agent Helper"
-	// de la carpeta personal) al empezar la primera tarea. WorkdirIsHome:
-	// es la carpeta personal.
-	Workdir        string `json:"workdir,omitempty"`
-	WorkdirIsHome  bool   `json:"workdir_is_home,omitempty"`
-	WorkdirPlanned string `json:"workdir_planned,omitempty"`
-	// WorkdirOwn: trabaja (o trabajará) en su carpeta propia, no en una que
-	// le dio el usuario (TASK-070: el panel ofrece volver a ella).
-	WorkdirOwn bool `json:"workdir_own,omitempty"`
-	// PermissionMode es el modo propio del chat (vacío = el global);
-	// EffectivePermissionMode, el que vale ahora (ver Permission*).
-	PermissionMode          string `json:"permission_mode,omitempty"`
-	EffectivePermissionMode string `json:"effective_permission_mode"`
-	MemoryRev               int64  `json:"memory_rev"`
-	MemoryUpdatedAt         int64  `json:"memory_updated_at,omitempty"`
-	CreatedAt               int64  `json:"created_at"`
-	// LastActivity es la última vez que cambió una de sus tareas (o su
-	// creación); Runs, cuántas tiene.
-	LastActivity int64 `json:"last_activity"`
-	Runs         int   `json:"runs"`
-	// ActiveRunID es la ejecución sin terminar del chat, si hay.
-	ActiveRunID    string `json:"active_run_id,omitempty"`
-	ActiveRunState string `json:"active_run_state,omitempty"`
-	// Conversation es el número de la conversación del proveedor en que
-	// sigue el chat (1 = la primera); ConversationBytes, el texto enviado y
-	// recibido en ella (ADR-0023).
-	Conversation      int `json:"conversation"`
-	ConversationBytes int `json:"conversation_bytes"`
-}
-
-// ChatDetail responde a chats.get, chats.create, chats.update, chats.rename
-// y chats.set_memory: el chat con el texto de su memoria.
-type ChatDetail struct {
-	Chat
-	Memory string `json:"memory"`
-	// MemorySections es la memoria por secciones (TASK-058): Other (texto
-	// sin sección), Goal, State, Decisions y Next steps, en ese orden y
-	// solo las que tienen texto.
-	MemorySections []MemorySection `json:"memory_sections,omitempty"`
-}
-
-// ChatParams identifica un chat (chats.get, chats.summary, chats.export,
-// chats.attachments).
-type ChatParams struct {
-	ChatID string `json:"chat_id"`
-}
-
-// ChatsParams son los parámetros de chats.list. Limit acota cuántos se
-// devuelven (0 = todos).
-type ChatsParams struct {
-	Limit int `json:"limit,omitempty"`
-	// IncludeSite lista también los chats de origen site (ADR-0044), que
-	// "Chats recientes" no muestra.
-	IncludeSite bool `json:"include_site,omitempty"`
-}
-
-// ChatsResult responde a chats.list.
-type ChatsResult struct {
-	Chats []Chat `json:"chats"`
-}
-
-// CreateChatParams son los parámetros de chats.create. Title vacío: el chat
-// se llama "Chat nuevo" hasta su primer mensaje, que le pone nombre como a
-// uno creado por runs.start (el panel lo crea así para darle una carpeta o un
-// modo antes de escribir, TASK-070). Workdir vacío = la
-// carpeta propia del chat, que el motor crea al empezar la primera tarea.
-// PermissionMode vacío = el global.
-type CreateChatParams struct {
-	Title          string `json:"title"`
-	Provider       string `json:"provider"`
-	Workdir        string `json:"workdir,omitempty"`
-	PermissionMode string `json:"permission_mode,omitempty"`
-}
-
-// Tipos de carpeta de chats.folder_kind.
-const (
-	FolderEmpty     = "empty"     // sin archivos, o el chat aún no tiene carpeta
-	FolderDocuments = "documents" // documentos, hojas de cálculo, textos…
-	FolderCode      = "code"      // un proyecto de programación
-)
-
-// UpdateChatParams son los parámetros de chats.update. Los campos ausentes
-// no cambian. Workdir: una carpeta que elige el usuario ("Dar acceso a una
-// carpeta…"); "" vuelve a la carpeta propia del chat. PermissionMode: ask,
-// accept_edits, no_ask o "" (el global); las acciones que ya esperan
-// aprobación siguen esperando.
-type UpdateChatParams struct {
-	ChatID         string  `json:"chat_id"`
-	Workdir        *string `json:"workdir,omitempty"`
-	PermissionMode *string `json:"permission_mode,omitempty"`
-}
-
-// RenameChatParams son los parámetros de chats.rename.
-type RenameChatParams struct {
-	ChatID string `json:"chat_id"`
-	Title  string `json:"title"`
-}
-
-// Settings son los ajustes globales (settings.get, settings.update).
-// PermissionMode es el modo de permisos (ADR-0021).
+// Settings son los cuatro ajustes globales del motor (ADR-0053;
+// settings.get, settings.update).
 type Settings struct {
+	// Workdir es la carpeta de trabajo por defecto, absoluta (vacía =
+	// ninguna elegida todavía). Cada runs.start manda la suya.
+	Workdir string `json:"workdir"`
+	// AutoSend: la extensión pulsa enviar sola.
+	AutoSend bool `json:"auto_send"`
+	// PermissionMode es el modo de permisos (ADR-0021).
 	PermissionMode string `json:"permission_mode"`
+	// MessageDelaySeconds son los segundos entre mensajes automáticos
+	// (mínimo MinMessageDelaySeconds).
+	MessageDelaySeconds int `json:"message_delay_seconds"`
 }
+
+// Topes de Settings.MessageDelaySeconds.
+const (
+	MinMessageDelaySeconds = 3
+	MaxMessageDelaySeconds = 120
+)
 
 // UpdateSettingsParams son los parámetros de settings.update. Los campos
 // ausentes no cambian.
 type UpdateSettingsParams struct {
-	PermissionMode *string `json:"permission_mode,omitempty"`
-}
-
-// MemorySection es una sección de la memoria del chat. UpdatedAt es
-// cuándo cambió por última vez, en ms; 0 si no cambió desde TASK-058 (vale
-// memory_updated_at).
-type MemorySection struct {
-	Name      string `json:"name"`
-	Text      string `json:"text"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
-}
-
-// SetMemoryParams son los parámetros de chats.set_memory. BaseRev es la
-// MemoryRev que leyó el cliente; si la memoria cambió desde entonces, el
-// motor responde conflict y no escribe.
-type SetMemoryParams struct {
-	ChatID  string `json:"chat_id"`
-	Memory  string `json:"memory"`
-	BaseRev int64  `json:"base_rev"`
-}
-
-// SummaryResult responde a chats.summary. Text está en inglés, como los
-// prompts, y se puede anteponer a la tarea de una ejecución nueva.
-type SummaryResult struct {
-	Text string `json:"text"`
-}
-
-// CheckFilesParams son los parámetros de chats.check_files: rutas absolutas
-// que devolvió el diálogo de archivos. ChatID vacío: el chat aún no existe
-// (y no tiene carpeta: todo archivo queda fuera).
-type CheckFilesParams struct {
-	ChatID string   `json:"chat_id,omitempty"`
-	Paths  []string `json:"paths"`
-}
-
-// FileCheck es un archivo elegido para adjuntar; Path es la ruta tal como se
-// pidió (la que hay que mandar a runs.start). Error no vacío (en inglés;
-// el panel lo muestra por ErrorCode con ErrorParams, ADR-0048): no se puede
-// adjuntar. Si no, Shown es la ruta con la que
-// lo verá la IA: relativa si está dentro de la carpeta del chat (InFolder)
-// o "@attached/<nombre>" si está fuera.
-type FileCheck struct {
-	Path     string `json:"path"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind,omitempty"`
-	Size     int64  `json:"size"`
-	InFolder bool   `json:"in_folder,omitempty"`
-	Shown    string `json:"shown,omitempty"`
-	Error    string `json:"error,omitempty"`
-	// ErrorCode: bad_path, no_folder, gone, unreadable, symlink, is_dir,
-	// not_regular, private o bad_name; ErrorParams lleva name.
-	ErrorCode   string            `json:"error_code,omitempty"`
-	ErrorParams map[string]string `json:"error_params,omitempty"`
-}
-
-// CheckFilesResult responde a chats.check_files, en el orden pedido.
-type CheckFilesResult struct {
-	Files []FileCheck `json:"files"`
-}
-
-// Attachment es un archivo de fuera de la carpeta adjuntado al chat.
-// Missing: el archivo ya no está (la IA recibe not_found si lo pide).
-type Attachment struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Shown     string `json:"shown"`
-	Path      string `json:"path"`
-	Size      int64  `json:"size"`
-	Missing   bool   `json:"missing,omitempty"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-// AttachmentsResult responde a chats.attachments.
-type AttachmentsResult struct {
-	Attachments []Attachment `json:"attachments"`
-}
-
-// DetachParams son los parámetros de chats.detach.
-type DetachParams struct {
-	ChatID       string `json:"chat_id"`
-	AttachmentID int64  `json:"attachment_id"`
-}
-
-// HistoryParams son los parámetros de chats.history. Limit acota cuántas
-// ejecuciones se devuelven (0 = 50, máximo 200).
-type HistoryParams struct {
-	ChatID string `json:"chat_id"`
-	Limit  int    `json:"limit,omitempty"`
-}
-
-// HistoryRun es una ejecución del historial del chat, con el proveedor en
-// que empezó y el recuento de sus acciones.
-type HistoryRun struct {
-	Run
-	Provider  string `json:"provider"`
-	ChatTitle string `json:"chat_title"`
-	// Actions cuenta las llamadas a herramientas; ChangesApplied y
-	// ChangesDenied, los parches aplicados y los rechazados (por el usuario o
-	// por el motor).
-	Actions        int `json:"actions"`
-	ChangesApplied int `json:"changes_applied"`
-	ChangesDenied  int `json:"changes_denied"`
-}
-
-// HistoryResult responde a chats.history. Total es el número de
-// ejecuciones del chat (puede ser mayor que len(Runs)).
-type HistoryResult struct {
-	Runs  []HistoryRun `json:"runs"`
-	Total int          `json:"total"`
-}
-
-// RunsParams son los parámetros de runs.list.
-type RunsParams struct {
-	ChatID string `json:"chat_id"`
+	Workdir             *string `json:"workdir,omitempty"`
+	AutoSend            *bool   `json:"auto_send,omitempty"`
+	PermissionMode      *string `json:"permission_mode,omitempty"`
+	MessageDelaySeconds *int    `json:"message_delay_seconds,omitempty"`
 }
 
 // Run resume una ejecución.
 type Run struct {
-	ID     string `json:"id"`
-	ChatID string `json:"chat_id"`
-	// Goal es el mensaje del usuario, sin la lista de adjuntos que el motor
-	// le añadió para la IA; esa lista va en Attachments (rutas como las ve
-	// la IA).
-	Goal        string   `json:"goal"`
-	Attachments []string `json:"attachments,omitempty"`
+	ID string `json:"id"`
+	// Goal es el pedido del usuario.
+	Goal string `json:"goal"`
+	// Provider es el sitio desde el que escribe el usuario.
+	Provider string `json:"provider"`
 	// Workdir es la carpeta donde trabaja la ejecución, fijada al crearla.
-	Workdir    string `json:"workdir,omitempty"`
+	Workdir    string `json:"workdir"`
 	State      string `json:"state"`
 	Reason     string `json:"reason,omitempty"`
 	FinalText  string `json:"final_text,omitempty"`
@@ -464,64 +196,19 @@ type Run struct {
 	// Driving dice si el motor la está avanzando ahora mismo.
 	Driving bool `json:"driving"`
 	// DriverError es el último error que detuvo al motor sin cambiar el
-	// estado (p. ej. la carpeta del chat ya no existe). runs.resume
-	// reintenta.
+	// estado (p. ej. la carpeta ya no existe). runs.resume reintenta.
 	DriverError string `json:"driver_error,omitempty"`
-	// PendingPrompt es el texto que hay que enviar al chat del proveedor
-	// cuando State es awaiting_reply (completo, sin recortar).
+	// PendingPrompt es el texto que hay que enviar al chat cuando State es
+	// awaiting_reply (completo, sin recortar).
 	PendingPrompt string `json:"pending_prompt,omitempty"`
 	// ReplyDelivered: runs.reply ya entregó la respuesta a PendingPrompt y el
 	// motor aún no la procesa. No hay que volver a enviarla.
 	ReplyDelivered bool `json:"reply_delivered,omitempty"`
 	// FormatErrorsInRow: respuestas seguidas del chat que no siguieron el
 	// protocolo, con State awaiting_reply (PendingPrompt es la corrección).
-	// Desde 2 (la primera corrección ya llevó las instrucciones completas si
-	// la IA las había perdido, TASK-050), el panel ofrece seguir en una
-	// conversación nueva o en otro chat.
 	FormatErrorsInRow int `json:"format_errors_in_row,omitempty"`
-	// WithSummary: el primer mensaje llevó contexto del chat (memoria o
-	// resumen del trabajo anterior).
-	WithSummary bool `json:"with_summary,omitempty"`
-	// ShortIntro: el primer mensaje no repitió las instrucciones del
-	// protocolo porque el chat ya las recibió en un ciclo anterior.
-	ShortIntro bool `json:"short_intro,omitempty"`
-	// OutsideMessages son los mensajes escritos a mano en la conversación
-	// antes del ciclo (runs.start); con ShortIntro falso en una
-	// conversación que ya tenía las instrucciones, se reenviaron (ADR-0044).
-	OutsideMessages int `json:"outside_messages,omitempty"`
-	// Resent: el ciclo siguió en la misma conversación y reenvió las
-	// instrucciones completas por los mensajes escritos a mano.
-	Resent bool `json:"resent,omitempty"`
 	// MaxMessageBytes es el tope de cada mensaje al chat (0 = sin tope).
 	MaxMessageBytes int `json:"max_message_bytes,omitempty"`
-	// MemorySavedRev es la revisión de la memoria del chat que guardó
-	// el ciclo (0 = no la cambió).
-	MemorySavedRev int64 `json:"memory_saved_rev,omitempty"`
-	// MemoryProposal es la memoria que propuso la IA y no se guardó porque
-	// el usuario la editó durante el ciclo. Para aceptarla:
-	// chats.set_memory con la revisión actual.
-	MemoryProposal string `json:"memory_proposal,omitempty"`
-	// MemoryProposalReason dice por qué la propuesta no se guardó sola:
-	// "decisions" (acorta o quita decisiones guardadas, TASK-058; el resto
-	// de la memoria sí se guardó) o "conflict" (el usuario editó la memoria
-	// durante el ciclo).
-	MemoryProposalReason string `json:"memory_proposal_reason,omitempty"`
-	// NewConversation: PendingPrompt (o el texto que se está armando) va a
-	// una conversación nueva del sitio, con un traspaso. HandoffReason:
-	// budget (la conversación creció demasiado), provider (el chat avisó
-	// que llegó a su límite), user (lo pidió el usuario) o switch (la tarea
-	// sigue en otro chat web, HandoffProvider; TASK-040, ADR-0034).
-	NewConversation bool   `json:"new_conversation,omitempty"`
-	HandoffReason   string `json:"handoff_reason,omitempty"`
-	HandoffProvider string `json:"handoff_provider,omitempty"`
-	// NotesRequest: PendingPrompt pide a la IA, en la conversación que se
-	// cierra, notas para la siguiente (traspaso por tamaño, ADR-0026). Va
-	// en la misma conversación; el traspaso viene después.
-	NotesRequest bool `json:"notes_request,omitempty"`
-	// ConversationBudget es el tamaño de conversación del sitio con el que
-	// el motor pasa a una nueva (0 = sin tope), según el plan que indicó la
-	// extensión al empezar el ciclo (StartRunParams.PaidPlan).
-	ConversationBudget int `json:"conversation_budget,omitempty"`
 	// UndoneAt: cuándo el usuario deshizo los cambios de archivos de la
 	// tarea (0 = no se deshicieron); Undo resume lo revertido.
 	UndoneAt int64        `json:"undone_at,omitempty"`
@@ -609,99 +296,22 @@ type TaskFile struct {
 	Bytes  int64  `json:"bytes,omitempty"`
 }
 
-// RunsResult responde a runs.list, de la ejecución más vieja a la más nueva.
-type RunsResult struct {
-	Runs []Run `json:"runs"`
-}
-
-// StartRunParams son los parámetros de runs.start: un mensaje del usuario,
-// que abre un ciclo. La ejecución queda fijada al chat. Sin ChatID, el motor
-// crea un chat con el proveedor Provider (obligatorio entonces), con las
-// primeras palabras del mensaje como nombre y su carpeta propia (ADR-0043).
-//
-// El primer mensaje del ciclo lleva las instrucciones completas del
-// protocolo si es el primer ciclo del chat o si FreshConversation (la
-// conversación del proveedor es nueva); si no, solo un recordatorio. La
-// memoria del chat va en el primer ciclo, y en los siguientes solo si cambió
-// desde lo que vio la IA. Con WithSummary, el primer ciclo lleva además el
-// resumen de las tareas anteriores del chat.
+// StartRunParams son los parámetros de runs.start: el pedido del usuario,
+// que abre un ciclo en su conversación (ADR-0053). Folder es la raíz de
+// trabajo y Provider el sitio desde el que escribe. La ejecución muere con
+// la respuesta final; no hay nada que continuar después.
 type StartRunParams struct {
-	ChatID      string `json:"chat_id,omitempty"`
-	Goal        string `json:"goal"`
-	WithSummary bool   `json:"with_summary,omitempty"`
-	// Attachments son rutas absolutas de archivos elegidos en el panel
-	// (ADR-0033, máximo 10). Los de fuera de la carpeta del chat quedan
-	// autorizados (solo ese archivo) para las tareas del chat; el mensaje
-	// a la IA lleva la referencia de cada uno. Si uno no se puede adjuntar,
-	// runs.start falla sin empezar nada.
-	Attachments       []string `json:"attachments,omitempty"`
-	FreshConversation bool     `json:"fresh_conversation,omitempty"`
+	// Goal es el mensaje del usuario.
+	Goal string `json:"goal"`
+	// Folder es la carpeta de trabajo, una ruta absoluta que el usuario
+	// eligió con el diálogo del sistema. Vacía = la de settings.get.
+	Folder string `json:"folder,omitempty"`
+	// Provider es el sitio desde el que escribe ("assisted:<sitio>",
+	// "ollama:<modelo>" o "script:<nombre>").
+	Provider string `json:"provider"`
 	// MaxSteps sube o baja el límite de mensajes del modelo en el ciclo
 	// (0 = el del motor, 100 por defecto; máximo 500).
 	MaxSteps int `json:"max_steps,omitempty"`
-	// PaidPlan: el usuario usa un plan de pago del sitio, con más contexto;
-	// las conversaciones crecen más antes de pasar a una nueva (ADR-0026).
-	// Se ignora en sitios sin plan de pago y en modelos que no son chats web.
-	PaidPlan bool `json:"paid_plan,omitempty"`
-	// Provider es el chat web desde el que el usuario escribe
-	// ("assisted:<sitio>"; vacío = el del chat; obligatorio sin ChatID). Si
-	// no es el del chat (la
-	// tarea anterior siguió en otro sitio, TASK-040), el ciclo empieza en
-	// una conversación nueva de ese sitio, con todo lo de un primer ciclo, y
-	// el chat pasa a ese proveedor cuando el sitio responde.
-	Provider string `json:"provider,omitempty"`
-	// MessagesLeft lo mandaban las extensiones hasta la 0.31.0 (un cupo
-	// estimado por sitio). El motor lo ignora: no supone límites de los
-	// sitios (ADR-0042).
-	MessagesLeft *int `json:"messages_left,omitempty"`
-	// OutsideMessages son los mensajes del usuario sin marca en la
-	// conversación desde el último mensaje con marca (o desde el principio)
-	// (ADR-0044). Con más de cero en una conversación que ya recibió las
-	// instrucciones, el ciclo las reenvía completas. Si es la primera tarea
-	// del chat, el chat queda de origen site.
-	OutsideMessages int `json:"outside_messages,omitempty"`
-}
-
-// MessageTooLongParams son los parámetros de runs.message_too_long. Step es
-// el Run.StepCount leído con PendingPrompt.
-type MessageTooLongParams struct {
-	RunID string `json:"run_id"`
-	Step  int    `json:"step"`
-}
-
-// NewConversationParams son los parámetros de runs.new_conversation. Step es
-// el Run.StepCount leído con PendingPrompt; Reason es provider, user o
-// switch.
-//
-// Con switch (TASK-040, ADR-0034) la tarea sigue en otro chat web: Provider
-// ("assisted:<sitio>", distinto del del chat) recibe el traspaso, con los
-// topes de ese sitio (PaidPlan: el usuario paga su plan). Vale aunque el
-// texto ya fuera un traspaso. El chat pasa a ese proveedor cuando el sitio
-// responde.
-type NewConversationParams struct {
-	RunID    string `json:"run_id"`
-	Step     int    `json:"step"`
-	Reason   string `json:"reason"`
-	Provider string `json:"provider,omitempty"`
-	PaidPlan bool   `json:"paid_plan,omitempty"`
-}
-
-// Handoff es un traspaso a una conversación nueva que llegó a hacerse.
-type Handoff struct {
-	// Step es el Run.StepCount del texto del traspaso (0 = primer mensaje
-	// del ciclo); el traspaso ocurre antes del paso Step + 1.
-	Step         int    `json:"step"`
-	Conversation int    `json:"conversation"`
-	Reason       string `json:"reason"`
-	PrevBytes    int    `json:"prev_bytes"`
-	// NotesBytes es el tamaño de las notas que escribió la IA para la
-	// conversación nueva (0 = el traspaso no las llevó; ADR-0026).
-	NotesBytes int `json:"notes_bytes,omitempty"`
-	// Provider y FromProvider: en un cambio de chat web (Reason switch), a
-	// cuál pasó la tarea y de cuál venía.
-	Provider     string `json:"provider,omitempty"`
-	FromProvider string `json:"from_provider,omitempty"`
-	At           int64  `json:"at"`
 }
 
 // RunParams identifica una ejecución (runs.get, runs.cancel, runs.resume).
@@ -764,26 +374,12 @@ type Command struct {
 	ExitCode   *int  `json:"exit_code,omitempty"`
 	TimedOut   bool  `json:"timed_out,omitempty"`
 	DurationMS int64 `json:"duration_ms,omitempty"`
-	// Rule es la regla de confianza que lo aprobó sin preguntar (TASK-053):
-	// el comando o prefijo, su tipo (exact o prefix) y su alcance (run o
-	// chat; project en los planes de antes de TASK-068).
-	Rule      string `json:"rule,omitempty"`
-	RuleMatch string `json:"rule_match,omitempty"`
-	RuleScope string `json:"rule_scope,omitempty"`
-	// Trust son las reglas que admite mientras espera aprobación: el
-	// comando exacto (TrustExact) y el prefijo de programa y subcomando
-	// (TrustPrefix, vacío si no tiene). TrustWhy dice por qué no admite
-	// ninguna: sudo, shell (tubería a una shell), redirect (escribe fuera
-	// de la carpeta) o guard (la IA leyó contenido externo).
-	TrustExact  string `json:"trust_exact,omitempty"`
-	TrustPrefix string `json:"trust_prefix,omitempty"`
-	TrustWhy    string `json:"trust_why,omitempty"`
 }
 
 // Effect es otra acción con efectos que espera (o esperó) aprobación
 // (ADR-0021): borrar o mover algo dentro del directorio, o una petición HTTP.
 type Effect struct {
-	// Kind: "delete", "move", "http", "mcp" o "connector".
+	// Kind: "delete", "move", "http" o "mcp".
 	Kind string `json:"kind"`
 
 	// Borrar y mover. Path es lo que se borra o el origen; To, el destino.
@@ -830,55 +426,6 @@ type Effect struct {
 	Resource         string `json:"resource,omitempty"`
 	ResourceName     string `json:"resource_name,omitempty"`
 	ResourceMimeType string `json:"resource_mime_type,omitempty"`
-
-	// Connector: un conector que propone la IA (kind "connector", TASK-055).
-	Connector *Connector `json:"connector,omitempty"`
-}
-
-// Connector es un conector propuesto por la IA (mcp_propose): qué servicio
-// es, quién lo publica, qué datos ve y qué se ejecuta, para aprobarlo.
-type Connector struct {
-	Name      string `json:"name"`
-	Title     string `json:"title,omitempty"`
-	Publisher string `json:"publisher,omitempty"`
-	Summary   string `json:"summary,omitempty"`
-	Sees      string `json:"sees,omitempty"`
-	Docs      string `json:"docs,omitempty"`
-	// Source: catalog, registry, url o command. Reviewed: está en el
-	// catálogo revisado.
-	Source   string `json:"source"`
-	SourceID string `json:"source_id,omitempty"`
-	Reviewed bool   `json:"reviewed"`
-	// Kind: remote o local.
-	Kind       string            `json:"kind"`
-	Transport  string            `json:"transport"`
-	URL        string            `json:"url,omitempty"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Command    string            `json:"command,omitempty"`
-	Args       []string          `json:"args,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
-	Package    string            `json:"package,omitempty"`
-	PackageURL string            `json:"package_url,omitempty"`
-	// Needs son los valores que el usuario escribe al aprobar.
-	Needs   []ConnectorNeed `json:"needs,omitempty"`
-	Login   bool            `json:"login,omitempty"`
-	Purpose string          `json:"purpose,omitempty"`
-	// Mientras se conecta (acción en marcha): Phase "testing" o "signin";
-	// con signin, AuthURL es la página de inicio de sesión que abre el
-	// panel y AuthServer su host.
-	Phase      string `json:"phase,omitempty"`
-	AuthURL    string `json:"auth_url,omitempty"`
-	AuthServer string `json:"auth_server,omitempty"`
-}
-
-// ConnectorNeed es un valor que pide el conector: una variable de entorno
-// o una cabecera (Header). Secret: se escribe como contraseña.
-type ConnectorNeed struct {
-	Name     string `json:"name"`
-	Hint     string `json:"hint,omitempty"`
-	Secret   bool   `json:"secret,omitempty"`
-	Required bool   `json:"required,omitempty"`
-	Header   bool   `json:"header,omitempty"`
 }
 
 // Header es una cabecera de una petición HTTP.
@@ -904,14 +451,13 @@ type Action struct {
 	Proposal  *Proposal `json:"proposal,omitempty"`
 	Command   *Command  `json:"command,omitempty"`
 	Effect    *Effect   `json:"effect,omitempty"`
-	// AutoApproved: se ejecutó sin preguntar por el modo de permisos del
-	// proyecto.
+	// AutoApproved: se ejecutó sin preguntar por el modo de permisos.
 	AutoApproved bool `json:"auto_approved,omitempty"`
 	// External nombra la fuente cuando el resultado trae contenido externo
 	// (documento, archivo descargado, página web, conector MCP; ADR-0029).
 	External string `json:"external,omitempty"`
 	// Guard: la acción pide aprobación porque la IA ya había leído contenido
-	// externo en la conversación; son esas fuentes (ADR-0029).
+	// externo en la ejecución; son esas fuentes (ADR-0029).
 	Guard []string `json:"guard,omitempty"`
 	// Reason es el motivo que el usuario escribió al rechazarla (TASK-051).
 	Reason string `json:"reason,omitempty"`
@@ -935,8 +481,6 @@ type RunDetail struct {
 	// ContractErrors cuenta las respuestas del modelo que no cumplieron el
 	// contrato y se corrigieron.
 	ContractErrors int `json:"contract_errors"`
-	// Handoffs son los cambios de conversación del proveedor en el ciclo.
-	Handoffs []Handoff `json:"handoffs,omitempty"`
 	// Processes son los procesos en segundo plano de la tarea (TASK-054),
 	// del más antiguo al más nuevo. Al terminar la tarea mueren y la lista
 	// queda vacía.
@@ -973,17 +517,6 @@ type DecideParams struct {
 	// Reason es el motivo opcional de un rechazo, en una línea: le llega a
 	// la IA con el resultado (TASK-051). Se ignora al aprobar.
 	Reason string `json:"reason,omitempty"`
-	// Trust, al aprobar un comando, guarda una regla para no volver a
-	// preguntar por los iguales (TASK-053).
-	Trust *TrustParams `json:"trust,omitempty"`
-}
-
-// TrustParams pide, al aprobar un comando, permitir los iguales sin
-// preguntar en esa carpeta. Match: exact o prefix. Scope: run (hasta
-// terminar la tarea) o chat (siempre en el chat; "project" se acepta igual).
-type TrustParams struct {
-	Match string `json:"match"`
-	Scope string `json:"scope"`
 }
 
 // DecideAllParams son los parámetros de runs.decide_all: las acciones que el
@@ -991,35 +524,6 @@ type TrustParams struct {
 type DecideAllParams struct {
 	RunID     string   `json:"run_id"`
 	ActionIDs []string `json:"action_ids"`
-}
-
-// TrustRule es una regla de confianza de un chat.
-type TrustRule struct {
-	ID string `json:"id"`
-	// RunID no vacío: vale solo hasta que termine esa tarea.
-	RunID   string `json:"run_id,omitempty"`
-	Match   string `json:"match"`
-	Command string `json:"command"`
-	// Dir es la carpeta absoluta; ShownDir, relativa a la del chat.
-	Dir       string `json:"dir"`
-	ShownDir  string `json:"shown_dir"`
-	CreatedAt int64  `json:"created_at"`
-}
-
-// RulesParams son los parámetros de permissions.rules.
-type RulesParams struct {
-	ChatID string `json:"chat_id"`
-}
-
-// RulesResult responde a permissions.rules.
-type RulesResult struct {
-	Rules []TrustRule `json:"rules"`
-}
-
-// RemoveRuleParams son los parámetros de permissions.remove_rule.
-type RemoveRuleParams struct {
-	ChatID string `json:"chat_id"`
-	RuleID string `json:"rule_id"`
 }
 
 // ResolveParams son los parámetros de runs.resolve: lo que el usuario
@@ -1041,7 +545,8 @@ type ReplyParams struct {
 	Text  string `json:"text"`
 }
 
-// MCPServer es un servidor MCP configurado, con su estado en el motor.
+// MCPServer es un servidor MCP configurado a mano por el usuario, con su
+// estado en el motor.
 type MCPServer struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -1158,9 +663,3 @@ type EngineShutdownResult struct {
 	Stopping bool `json:"stopping"`
 	Pending  bool `json:"pending"`
 }
-
-// Componentes de EnvRepairRequest.
-const (
-	EnvPython = "python"
-	EnvNode   = "node"
-)

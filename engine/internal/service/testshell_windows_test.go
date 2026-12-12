@@ -2,7 +2,11 @@
 
 package service
 
-import "github.com/diegobermudez03/agent-helper/engine/internal/command"
+import (
+	"golang.org/x/sys/windows"
+
+	"github.com/diegobermudez03/agent-helper/engine/internal/command"
+)
 
 // testShell es la shell del sistema: en Windows, PowerShell (ADR-0052).
 var testShell = command.UserShell(nil)
@@ -17,14 +21,10 @@ const (
 	cmdCopyHello = "Copy-Item hello.txt copy.txt"
 	// cmdList lista la carpeta, una entrada por línea.
 	cmdList = "Get-ChildItem -Name"
-	// cmdListAll es cmdList con otro argumento y espacios de más.
-	cmdListAll = "Get-ChildItem   -Name -Force"
-	// cmdCatAttached imprime el archivo adjunto que nombra ATTACHED_1.
-	cmdCatAttached = `Get-Content -Raw $env:ATTACHED_1`
+	// cmdOwnPIDThenSleep guarda el pid del proceso en file y se queda
+	// quieto: un proceso en segundo plano que hay que matar.
+	cmdOwnPIDThenSleep = `[IO.File]::WriteAllText((Join-Path (Get-Location) '%s'), "$PID")` + "\nStart-Sleep -Seconds 300"
 )
-
-// cmdCopyNotesPrefix es la regla de prefijo que ofrece cmdCopyNotes.
-const cmdCopyNotesPrefix = "Copy-Item notes.txt"
 
 // cmdMakeOutputs crea salida/informe.docx, node_modules/x.js y .env.
 const cmdMakeOutputs = `New-Item -ItemType Directory -Force salida, node_modules > $null; ` +
@@ -32,7 +32,17 @@ const cmdMakeOutputs = `New-Item -ItemType Directory -Force salida, node_modules
 	`[IO.File]::WriteAllText("$PWD\node_modules\x.js", 'y'); ` +
 	`[IO.File]::WriteAllText("$PWD\.env", 'z')`
 
-// convBudget es un poco más que el primer mensaje de un ciclo. En Windows el
-// mensaje es algo mayor: la descripción del equipo nombra PowerShell y la
-// versión del sistema es más larga.
-const convBudget = 12800
+// alive dice si el proceso pid sigue vivo.
+func alive(pid int) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if err := windows.GetExitCodeProcess(h, &code); err != nil {
+		return false
+	}
+	const stillActive = 259
+	return code == stillActive
+}

@@ -44,7 +44,7 @@ func withTestHome(args []string) []string {
 
 func TestVersionFlag(t *testing.T) {
 	r := cli(t, "", "--version")
-	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 4)") {
+	if r.code != 0 || !strings.HasPrefix(r.out, "agentd ") || !strings.Contains(r.out, "(protocol 5)") {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -82,7 +82,7 @@ func writeScript(t *testing.T, dir string, items ...any) string {
 	return p
 }
 
-var runIDRe = regexp.MustCompile(`run (run_[0-9a-f]{16}) \(chat (chat_[0-9a-f]{16})`)
+var runIDRe = regexp.MustCompile(`run (run_[0-9a-f]{16}) \(folder `)
 
 func TestRunApproveResumeStatus(t *testing.T) {
 	project, tmp := t.TempDir(), t.TempDir()
@@ -108,13 +108,7 @@ func TestRunApproveResumeStatus(t *testing.T) {
 	if m == nil {
 		t.Fatalf("no run id in %q", r.out)
 	}
-	runID, chatID := m[1], m[2]
-
-	// El chat ya tiene una ejecución activa.
-	r = cli(t, "", "run", "--db", db, "--chat", chatID, "--script", script, "other")
-	if r.code != exitFailed || !strings.Contains(r.errOut, "active run") {
-		t.Fatalf("busy chat: %+v", r)
-	}
+	runID := m[1]
 
 	// Aprobar con "y": se aplica el parche y el guion termina (final).
 	r = cli(t, "y\n", "resume", "--db", db, "--script", script, runID)
@@ -300,8 +294,7 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	stdin := "Sure, I will fix it.\n\nEND\n" + // inválida: sin JSON
 		"Reading first:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"main.go\"}}]}\n```\nEND\n" +
 		string(patch) + "\nEND\n" +
-		`{"type":"final","text":"Fixed add."}` + "\nEND\n" + // sin memoria tras cambiar main.go: recordatorio
-		`{"type":"final","text":"Fixed add.","memory":"Goal: add suma\nState: arreglado"}` + "\nEND\n"
+		`{"type":"final","text":"Fixed add."}` + "\nEND\n"
 
 	r := cli(t, stdin, "run", "--db", db, "--project", project, "--model", "manual", "--approve", "yes", "fix add")
 	if r.code != 0 {
@@ -314,7 +307,6 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
 		"Your last reply did not follow the agent-helper protocol (reply contains no tool calls",
 		"Results of your tool calls", "Fixed add.",
-		"it changed files (main.go) and your final answer has no memory",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.out)

@@ -56,10 +56,8 @@ func v3File() string {
 // Criterio de TASK-049: apply_patch crea un archivo de 300 líneas desde un
 // bloque con nombre, idéntico byte a byte; dos objetos tool_calls en una
 // respuesta se ejecutan en orden; la respuesta final llega en su bloque con
-// cercas anidadas y tablas, y tras el recordatorio de memoria basta el bloque
-// @memory (la respuesta final se conserva).
+// cercas anidadas y tablas.
 func TestV3Cycle(t *testing.T) {
-	ctx := context.Background()
 	h := newHarness(t)
 	h.write("a.py", "x = 1\n")
 	h.setMode(store.PermissionAcceptEdits)
@@ -71,7 +69,7 @@ func TestV3Cycle(t *testing.T) {
 	run = c.driveRaw(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			for _, want := range []string{protocol.Marker(run.ID, 1), "agent-helper protocol v3", "~~~~\n@b1\n", "content_block", "~~~~\n@final\n", "@memory"} {
+			for _, want := range []string{protocol.Marker(run.ID, 1), "agent-helper protocol v3", "~~~~\n@b1\n", "content_block", "~~~~\n@final\n"} {
 				if !strings.Contains(prompt, want) {
 					t.Fatalf("las instrucciones no traen %q:\n%s", want, prompt)
 				}
@@ -86,11 +84,6 @@ func TestV3Cycle(t *testing.T) {
 				t.Fatalf("resultados = %+v", res)
 			}
 			return "~~~~\n@final\n" + answer + "\n~~~~\n"
-		case 3:
-			if !strings.Contains(prompt, "Reply with only a @memory block") {
-				t.Fatalf("recordatorio:\n%s", prompt)
-			}
-			return "Aquí va la memoria:\n~~~~\n@memory\nGoal: big.py\nState: creado\n~~~~"
 		}
 		t.Fatalf("mensaje %d de más:\n%s", n, prompt)
 		return ""
@@ -102,19 +95,13 @@ func TestV3Cycle(t *testing.T) {
 	if run.FinalText != answer {
 		t.Fatalf("respuesta final = %q", run.FinalText)
 	}
-	if p, _ := h.st.GetChat(ctx, h.chat.ID); p.Memory != "## Goal\nbig.py\n\n## State\ncreado" {
-		t.Fatalf("memoria = %q", p.Memory)
-	}
 
 	// Una edición con old_text y new_text en bloques sobre el archivo creado.
 	c.prompts = nil
-	run = c.start(StartRequest{MaxMessageBytes: 24000, Intro: store.IntroShort})
+	run = c.start(StartRequest{MaxMessageBytes: 24000})
 	run = c.driveRaw(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			if !strings.Contains(prompt, "New cycle in this conversation") || !strings.Contains(prompt, "@final") {
-				t.Fatalf("recordatorio de ciclo:\n%s", prompt)
-			}
 			return "```json\n" + `{"type":"tool_calls","calls":[{"tool":"apply_patch","args":{"path":"big.py","base_version":"` +
 				workspace.Version([]byte(content)) + `","edits":[{"old_text_block":"old","new_text_block":"new"}]}}]}` +
 				"\n```\n~~~~\n@old\nlínea 4 ~~~ con ñ\nprint(\"línea 5\\n\") # \"comillas\" y \\n literal\n~~~~\n~~~~\n@new\nlínea 4: \"cambiada\"\n~~~~\n"
@@ -122,7 +109,7 @@ func TestV3Cycle(t *testing.T) {
 			if res := resultsIn(t, prompt); len(res) != 1 || res[0].Status != protocol.ResultOK {
 				t.Fatalf("resultados = %+v", res)
 			}
-			return "~~~~\n@final\nCambié la línea 4.\n~~~~\n~~~~\n@memory\nGoal: big.py\nState: editado\n~~~~"
+			return "~~~~\n@final\nCambié la línea 4.\n~~~~"
 		}
 		t.Fatalf("mensaje %d de más:\n%s", n, prompt)
 		return ""

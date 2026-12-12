@@ -15,12 +15,6 @@ const (
 	StepTurn          StepKind = "turn"           // tool_calls válido
 	StepFinal         StepKind = "final"          // respuesta final
 	StepContractError StepKind = "contract_error" // no cumplió el contrato
-	// StepNotes: respuesta a la petición de notas para la conversación
-	// siguiente (traspaso por tamaño, ADR-0026).
-	StepNotes StepKind = "notes"
-	// StepMemoryReminder: respuesta final sin "memory" tras cambiar archivos;
-	// Feedback es el recordatorio que se le envió (ADR-0026).
-	StepMemoryReminder StepKind = "memory_reminder"
 )
 
 // Step es una respuesta del modelo ya registrada. N empieza en 1.
@@ -29,9 +23,9 @@ type Step struct {
 	N        int
 	Kind     StepKind
 	Raw      string
-	Feedback string // corrección o recordatorio enviado al modelo (contract_error, memory_reminder)
+	Feedback string // corrección enviada al modelo (contract_error)
 	// Code es el código del error de formato (protocol.Code) de un paso
-	// contract_error (ADR-0040). Vacío en los demás y en los de antes.
+	// contract_error. Vacío en los demás.
 	Code      string
 	CreatedAt time.Time
 }
@@ -66,14 +60,14 @@ type Action struct {
 	State    ActionState
 	Proposal string // JSON, vacío si no aplica
 	Result   string // JSON de protocol.ToolResult, vacío hasta done
-	// AutoApproved: el motor la aprobó por el modo de permisos del proyecto
+	// AutoApproved: el motor la aprobó por el modo de permisos
 	// (ADR-0021), sin pasar por awaiting_approval.
 	AutoApproved bool
-	// Guard: JSON con las fuentes externas leídas en la conversación cuando
+	// Guard: JSON con las fuentes externas leídas en la ejecución cuando
 	// se propuso la acción; no vacío = pidió aprobación por eso aunque el
 	// modo de permisos no lo exigiera (ADR-0029).
 	Guard string
-	// Approval es lo que pasó con la aprobación del usuario (ADR-0040):
+	// Approval es lo que pasó con la aprobación del usuario:
 	// vacío si no se le pidió, ApprovalAsked mientras espera, ApprovalApproved
 	// o ApprovalRejected cuando decidió.
 	Approval  string

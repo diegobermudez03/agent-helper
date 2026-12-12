@@ -109,6 +109,18 @@ type common struct {
 	home        string
 }
 
+// provider nombra el modelo que atiende la ejecución, solo para dejar
+// constancia en la base: el CLI fija el modelo en run.Config.
+func (c *common) provider() string {
+	switch {
+	case c.modelSpec != "":
+		return c.modelSpec
+	case c.script != "":
+		return "script:" + strings.TrimSuffix(filepath.Base(c.script), filepath.Ext(c.script))
+	}
+	return "cli"
+}
+
 func (a *app) flags(name string, c *common, driving bool) *flag.FlagSet {
 	fs := flag.NewFlagSet("agentd "+name, flag.ContinueOnError)
 	fs.SetOutput(a.stderr)
@@ -261,34 +273,29 @@ func (a *app) cmdRun(ctx context.Context, args []string) int {
 	var c common
 	fs := a.flags("run", &c, true)
 	var folder string
-	fs.StringVar(&folder, "folder", "", "working folder of a new chat (required without --chat)")
+	fs.StringVar(&folder, "folder", "", "working folder of the run (required)")
 	fs.StringVar(&folder, "project", "", "same as --folder (old name)")
-	chat := fs.String("chat", "", "existing chat id (default: a new chat in --folder)")
 	maxSteps := fs.Int("max-steps", 0, "model steps limit (default 40)")
 	maxTime := fs.Duration("max-time", 0, "active time limit (default 15m)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	if err := c.check(true); err != nil || (folder == "" && *chat == "") || fs.NArg() != 1 {
+	if err := c.check(true); err != nil || folder == "" || fs.NArg() != 1 {
 		if err == nil {
-			err = errors.New(`need --folder (or --chat) and exactly one task argument`)
+			err = errors.New(`need --folder and exactly one task argument`)
 		}
 		fmt.Fprintf(a.stderr, "agentd run: %v\n", err)
 		return exitUsage
 	}
-	root := ""
-	if folder != "" {
-		var err error
-		root, err = filepath.Abs(folder)
-		if err == nil {
-			root, err = filepath.EvalSymlinks(root)
-		}
-		if err != nil {
-			return a.fail(err)
-		}
-		if info, err := os.Stat(root); err != nil || !info.IsDir() {
-			return a.fail(fmt.Errorf("%s is not a folder", folder))
-		}
+	root, err := filepath.Abs(folder)
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
+	if err != nil {
+		return a.fail(err)
+	}
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		return a.fail(fmt.Errorf("%s is not a folder", folder))
 	}
 
 	st, r, err := a.open(ctx, &c)
@@ -296,21 +303,12 @@ func (a *app) cmdRun(ctx context.Context, args []string) int {
 		return a.fail(err)
 	}
 	defer st.Close()
-	var ch store.Chat
-	if *chat != "" {
-		ch, err = st.GetChat(ctx, *chat)
-	} else {
-		ch, err = st.CreateChat(ctx, store.NewChat{Title: filepath.Base(root), Transport: "cli", Workdir: root})
-	}
-	if err != nil {
-		return a.fail(err)
-	}
 	limits := run.Limits{MaxSteps: *maxSteps, MaxActiveMs: maxTime.Milliseconds()}
-	created, err := r.Create(ctx, run.StartRequest{ChatID: ch.ID, Workdir: root, Goal: fs.Arg(0), Limits: limits})
+	created, err := r.Create(ctx, run.StartRequest{Provider: c.provider(), Workdir: root, Goal: fs.Arg(0), Limits: limits})
 	if err != nil {
 		return a.fail(err)
 	}
-	fmt.Fprintf(a.stdout, "run %s (chat %s %q, db %s)\n", created.ID, ch.ID, ch.Title, c.db)
+	fmt.Fprintf(a.stdout, "run %s (folder %s, db %s)\n", created.ID, root, c.db)
 	return a.drive(ctx, r, created.ID, &c)
 }
 
@@ -475,17 +473,13 @@ func (a *app) cmdStatus(ctx context.Context, args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
-	ch, err := st.GetChat(ctx, rn.ChatID)
-	if err != nil {
-		return a.fail(err)
-	}
 	w := a.stdout
 	fmt.Fprintf(w, "run:     %s\nstate:   %s\n", rn.ID, rn.State)
 	if rn.Reason != "" {
 		fmt.Fprintf(w, "reason:  %s\n", rn.Reason)
 	}
-	fmt.Fprintf(w, "chat:    %s (%s)\nfolder:  %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
-		ch.Title, rn.ChatID, rn.Workdir, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
+	fmt.Fprintf(w, "folder:  %s\ngoal:    %s\nsteps:   %d\nactive:  %s\nlimits:  %s\n",
+		rn.Workdir, rn.Goal, rn.StepCount, time.Duration(rn.ActiveMs)*time.Millisecond, rn.Limits)
 	acts, err := st.Actions(ctx, rn.ID)
 	if err != nil {
 		return a.fail(err)

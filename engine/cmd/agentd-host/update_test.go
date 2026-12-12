@@ -124,12 +124,8 @@ func TestHostRestartsOutdatedEngine(t *testing.T) {
 	cur := hello.PID
 
 	// 2. Con una tarea esperando al chat: se instala 1.0.2 y el motor espera.
-	var c api.ChatDetail
-	if e := h2.call(api.MethodChatsCreate, api.CreateChatParams{Workdir: project, Title: "t", Provider: "assisted:chatgpt"}, &c); e != nil {
-		t.Fatal(e)
-	}
 	var r api.Run
-	if e := h2.call(api.MethodRunsStart, api.StartRunParams{ChatID: c.ID, Goal: "di hola"}, &r); e != nil {
+	if e := h2.call(api.MethodRunsStart, api.StartRunParams{Goal: "di hola", Folder: project, Provider: "assisted:chatgpt"}, &r); e != nil {
 		t.Fatal(e)
 	}
 	waitRun(t, h2, r.ID, api.RunAwaitingReply)

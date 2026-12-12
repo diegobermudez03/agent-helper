@@ -3,7 +3,6 @@ package run
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -50,7 +49,8 @@ func (c *chatSim) drive(id string, reply func(n int, prompt string) string) stor
 
 func (c *chatSim) start(req StartRequest) store.Run {
 	c.h.t.Helper()
-	req.ChatID = c.h.chat.ID
+	req.Provider = "assisted:chatgpt"
+	req.Workdir = c.h.root
 	if req.Goal == "" {
 		req.Goal = "fix it"
 	}
@@ -59,10 +59,6 @@ func (c *chatSim) start(req StartRequest) store.Run {
 		c.h.t.Fatal(err)
 	}
 	return run
-}
-
-func finalWithMemory(text, memory string) string {
-	return mustJSON(protocol.ModelTurn{Type: protocol.TurnFinal, Text: text, Memory: &memory})
 }
 
 // resultsIn extrae el JSON de resultados de un mensaje del motor.
@@ -83,8 +79,8 @@ func resultsIn(t *testing.T, prompt string) []protocol.ToolResult {
 }
 
 // Criterio 1 de TASK-019: un ciclo con varias herramientas por mensaje
-// termina con la respuesta y la memoria actualizada en un solo mensaje final.
-func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
+// termina con la respuesta final en un solo mensaje.
+func TestCycleManyToolsThenFinal(t *testing.T) {
 	h := newHarness(t)
 	h.write("a.go", "package a\n// TODO: uno\n")
 	h.write("b.go", "package b\n")
@@ -100,7 +96,7 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 				tc("count_read", obj{}),
 			)
 		case 2:
-			return finalWithMemory("Revisé a.go y b.go.", "- objetivo: arreglar el TODO de a.go")
+			return final("Revisé a.go y b.go.")
 		}
 		t.Fatalf("mensaje %d de más:\n%s", n, prompt)
 		return ""
@@ -130,50 +126,8 @@ func TestCycleManyToolsThenFinalWithMemory(t *testing.T) {
 			t.Errorf("falta %q en los resultados", want)
 		}
 	}
-	p, err := h.st.GetChat(context.Background(), h.chat.ID)
-	if err != nil || p.Memory != "- objetivo: arreglar el TODO de a.go" || p.MemoryRev != 1 {
-		t.Fatalf("memoria del proyecto = %q rev %d (%v)", p.Memory, p.MemoryRev, err)
-	}
-	if run.MemorySavedRev != 1 || run.MemoryProposal != "" || run.FinalText != "Revisé a.go y b.go." {
-		t.Fatalf("run = saved %d, proposal %q, final %q", run.MemorySavedRev, run.MemoryProposal, run.FinalText)
-	}
-
-	// El ciclo siguiente en el mismo chat no repite las instrucciones y parte
-	// de la revisión 1: su memoria se guarda como revisión 2.
-	run2 := c.start(StartRequest{Goal: "sigue", Intro: store.IntroShort})
-	c.prompts = nil
-	run2 = c.drive(run2.ID, func(n int, prompt string) string { return finalWithMemory("ok", "- v2") })
-	h.want(run2, store.RunCompleted, "")
-	if !strings.Contains(c.prompts[0], "New cycle in this conversation") || strings.Contains(c.prompts[0], "Tools (args") {
-		t.Fatalf("recordatorio:\n%s", c.prompts[0])
-	}
-	if run2.MemoryBaseRev != 1 || run2.MemorySavedRev != 2 {
-		t.Fatalf("run2 base %d saved %d", run2.MemoryBaseRev, run2.MemorySavedRev)
-	}
-}
-
-// Si el usuario edita la memoria durante el ciclo, la de la IA no la pisa:
-// queda como propuesta en la ejecución.
-func TestCycleMemoryConflictKeepsUserEdit(t *testing.T) {
-	h := newHarness(t)
-	c := newChatSim(h)
-	run := c.start(StartRequest{})
-	run = c.drive(run.ID, func(n int, _ string) string {
-		if n == 1 {
-			if _, err := h.st.SetMemory(context.Background(), h.chat.ID, "nota del usuario", 0); err != nil {
-				t.Fatal(err)
-			}
-			return call("count_read", obj{})
-		}
-		return finalWithMemory("listo", "nota de la IA")
-	})
-	h.want(run, store.RunCompleted, "")
-	p, _ := h.st.GetChat(context.Background(), h.chat.ID)
-	if p.Memory != "nota del usuario" || p.MemoryRev != 1 {
-		t.Fatalf("memoria = %q rev %d", p.Memory, p.MemoryRev)
-	}
-	if run.MemoryProposal != "nota de la IA" || run.MemorySavedRev != 0 {
-		t.Fatalf("propuesta %q saved %d", run.MemoryProposal, run.MemorySavedRev)
+	if run.FinalText != "Revisé a.go y b.go." {
+		t.Fatalf("respuesta final = %q", run.FinalText)
 	}
 }
 
@@ -245,52 +199,6 @@ func mustAtoi(t *testing.T, s string) int {
 	return n
 }
 
-// Si el sitio rechaza un mensaje por largo, el tope baja y el mensaje se
-// vuelve a armar recortado; el primer mensaje del ciclo no se puede partir.
-func TestMessageTooLongShrinksPendingPrompt(t *testing.T) {
-	h := newHarness(t)
-	h.write("big.txt", strings.Repeat(strings.Repeat("0123456789abcdef", 8)+"\n", 400)) // ~52 KB
-	c := newChatSim(h)
-	ctx := context.Background()
-	run := c.start(StartRequest{})
-	run, _ = c.r.Resume(ctx, run.ID)
-	if _, err := c.r.MessageTooLong(ctx, run.ID, 0); !errors.Is(err, ErrWrongState) {
-		t.Fatalf("primer mensaje: %v", err)
-	}
-	if err := c.r.Reply(ctx, run.ID, 0, call("read_files", obj{"files": []obj{{"path": "big.txt"}}})); err != nil {
-		t.Fatal(err)
-	}
-	run, _ = c.r.Resume(ctx, run.ID)
-	before := len(run.PendingPrompt)
-	if run.State != store.RunAwaitingReply || before < 40000 {
-		t.Fatalf("sin tope el mensaje lleva todo: %s, %d bytes", run.State, before)
-	}
-	if _, err := c.r.MessageTooLong(ctx, run.ID, run.StepCount+1); !errors.Is(err, ErrWrongState) {
-		t.Fatalf("paso equivocado: %v", err)
-	}
-	limit, err := c.r.MessageTooLong(ctx, run.ID, run.StepCount)
-	if err != nil || limit != before/2 {
-		t.Fatalf("tope nuevo %d (%v), se esperaba %d", limit, err, before/2)
-	}
-	run, _ = c.r.Resume(ctx, run.ID)
-	if run.State != store.RunAwaitingReply || len(run.PendingPrompt) > limit || !strings.Contains(run.PendingPrompt, `"truncated":true,"more":{"id":"act_`) ||
-		run.MaxMessageBytes != limit {
-		t.Fatalf("mensaje rehecho: %s, %d bytes (tope %d)", run.State, len(run.PendingPrompt), limit)
-	}
-	for range 10 {
-		if _, err = c.r.MessageTooLong(ctx, run.ID, run.StepCount); err != nil {
-			break
-		}
-		run, _ = c.r.Resume(ctx, run.ID)
-		if len(run.PendingPrompt) > run.MaxMessageBytes {
-			t.Fatalf("%d bytes con tope %d", len(run.PendingPrompt), run.MaxMessageBytes)
-		}
-	}
-	if !errors.Is(err, ErrWrongState) || run.MaxMessageBytes != MinMessageBytes {
-		t.Fatalf("en el mínimo: %v, tope %d", err, run.MaxMessageBytes)
-	}
-}
-
 func TestWebPromptMentionsMCPOnlyWhenOffered(t *testing.T) {
 	defs := []tools.Definition{{Name: "list_dir", Description: "x", Params: &tools.Schema{Type: "object"}}}
 	if strings.Contains(WebSystemPrompt(defs), "MCP") {
@@ -307,8 +215,8 @@ func TestWebPromptIncludesHostEnvBeforeTools(t *testing.T) {
 	if strings.Contains(WebSystemPromptEnv(defs, ""), "The user's computer") {
 		t.Fatal("sin descripción no debería haber sección")
 	}
-	p := WebSystemPromptEnv(defs, "The user's computer: macOS 15.1.\n")
-	i, j := strings.Index(p, "The user's computer: macOS 15.1."), strings.Index(p, "Tools (args")
+	p := WebSystemPromptEnv(defs, "The user's computer: Windows 11.\n")
+	i, j := strings.Index(p, "The user's computer: Windows 11."), strings.Index(p, "Tools (args")
 	if i < 0 || j < 0 || i > j {
 		t.Fatalf("la descripción debe ir antes de las herramientas:\n%s", p)
 	}

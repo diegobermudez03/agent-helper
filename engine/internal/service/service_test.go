@@ -45,8 +45,8 @@ type harness struct {
 }
 
 // newHarness levanta el servicio detrás de un socket real. Las rutas van en
-// la carpeta temporal corta del sistema (/tmp en Unix): las de t.TempDir()
-// en macOS no caben en sun_path.
+// la carpeta temporal corta del sistema (internal/tmpdir): las de t.TempDir()
+// son demasiado largas para un socket.
 func newHarness(t *testing.T, delay time.Duration) *harness {
 	t.Helper()
 	return newHarnessWith(t, delay, nil)
@@ -143,27 +143,27 @@ func (h *harness) must(method string, params, out any) {
 	}
 }
 
-// chat crea un chat con la carpeta de prueba. Devuelve su detalle y su
-// resumen (el mismo chat), como antes devolvía proyecto y chat.
-func (h *harness) chat(provider string) (api.ChatDetail, api.Chat) {
-	h.t.Helper()
-	var d api.ChatDetail
-	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: h.project, Title: "chat " + provider, Provider: provider}, &d)
-	return d, d.Chat
-}
-
-func (h *harness) startRun(chatID, goal string) api.Run {
+// startRun lanza una ejecución del proveedor dado sobre la carpeta de prueba.
+func (h *harness) startRun(provider, goal string) api.Run {
 	h.t.Helper()
 	var r api.Run
-	h.must(api.MethodRunsStart, api.StartRunParams{ChatID: chatID, Goal: goal}, &r)
+	h.must(api.MethodRunsStart, api.StartRunParams{Provider: provider, Folder: h.project, Goal: goal}, &r)
 	return r
+}
+
+// setMode cambia el modo de permisos del motor.
+func (h *harness) setMode(mode string) {
+	h.t.Helper()
+	h.must(api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: &mode}, nil)
 }
 
 // waitState consulta runs.get hasta que la ejecución llega a want y el motor
 // deja de avanzarla.
 func (h *harness) waitState(runID, want string) api.RunDetail {
 	h.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	// Plazo largo: las pruebas de todos los paquetes a la vez dejan poca
+	// CPU, y una tarea con comandos tarda más de lo que parece.
+	deadline := time.Now().Add(45 * time.Second)
 	var d api.RunDetail
 	for time.Now().Before(deadline) {
 		d = api.RunDetail{} // los campos omitempty no se pisan al decodificar
@@ -196,12 +196,11 @@ func awaitingAction(t *testing.T, d api.RunDetail) api.Action {
 	return api.Action{}
 }
 
-func TestApproveAndSwitchChatsDoesNotRedirect(t *testing.T) {
+// Aprobar desde el panel aplica el parche; otra ejecución corre en paralelo
+// sin estorbarla.
+func TestApproveAppliesPatch(t *testing.T) {
 	h := newHarness(t, 0)
-	_, chatA := h.chat("script:patch")
-	_, chatB := h.chat("script:final")
-
-	runA := h.startRun(chatA.ID, "crea notes.txt")
+	runA := h.startRun("script:patch", "crea notes.txt")
 	d := h.waitState(runA.ID, api.RunAwaitingApproval)
 	act := awaitingAction(t, d)
 	if act.Tool != "apply_patch" || act.Proposal == nil || !act.Proposal.Create || act.Proposal.Path != "notes.txt" ||
@@ -212,34 +211,20 @@ func TestApproveAndSwitchChatsDoesNotRedirect(t *testing.T) {
 		t.Fatalf("file written before approval: %v", err)
 	}
 
-	// Mientras A espera, el usuario pasa al chat B y lanza otra ejecución.
-	runB := h.startRun(chatB.ID, "pregunta")
+	// Mientras A espera, el usuario lanza otra ejecución.
+	runB := h.startRun("script:final", "pregunta")
 	dB := h.waitState(runB.ID, api.RunCompleted)
-	if dB.Run.ChatID != chatB.ID || dB.Run.FinalText != "Respuesta directa." {
+	if dB.Run.FinalText != "Respuesta directa." {
 		t.Fatalf("run B = %+v", dB.Run)
 	}
-	// A sigue fijada a su chat, esperando, y su chat no admite otra.
 	h.must(api.MethodRunsGet, api.RunParams{RunID: runA.ID}, &d)
-	if d.Run.ChatID != chatA.ID || d.Run.State != api.RunAwaitingApproval {
+	if d.Run.State != api.RunAwaitingApproval || d.Run.Workdir != h.project {
 		t.Fatalf("run A moved: %+v", d.Run)
 	}
-	if err := h.call(api.MethodRunsStart, api.StartRunParams{ChatID: chatA.ID, Goal: "otra"}, nil); code(err) != api.CodeChatBusy {
-		t.Fatalf("second run in busy chat: %v", err)
-	}
-	var chats api.ChatsResult
-	h.must(api.MethodChatsList, api.ChatsParams{}, &chats)
-	byID := map[string]api.Chat{}
-	for _, c := range chats.Chats {
-		byID[c.ID] = c
-	}
-	if a, b := byID[chatA.ID], byID[chatB.ID]; len(chats.Chats) != 2 || a.ActiveRunID != runA.ID || a.ActiveRunState != api.RunAwaitingApproval || b.ActiveRunID != "" {
-		t.Fatalf("chats = %+v", chats.Chats)
-	}
 
-	// Aprobar desde la "UI" aplica y la ejecución termina en su chat.
 	h.must(api.MethodRunsDecide, api.DecideParams{RunID: runA.ID, ActionID: act.ID, Approve: true}, nil)
 	d = h.waitState(runA.ID, api.RunCompleted)
-	if d.Run.ChatID != chatA.ID || d.Run.FinalText != "Listo." {
+	if d.Run.FinalText != "Listo." {
 		t.Fatalf("run A = %+v", d.Run)
 	}
 	if b, err := os.ReadFile(filepath.Join(h.project, "notes.txt")); err != nil || string(b) != "hola\n" {
@@ -249,11 +234,6 @@ func TestApproveAndSwitchChatsDoesNotRedirect(t *testing.T) {
 	if last.State != api.ActionDone || last.Status != string(protocol.ResultOK) || last.Proposal == nil {
 		t.Fatalf("patch action = %+v", last)
 	}
-	var runs api.RunsResult
-	h.must(api.MethodRunsList, api.RunsParams{ChatID: chatA.ID}, &runs)
-	if len(runs.Runs) != 1 || runs.Runs[0].ID != runA.ID {
-		t.Fatalf("runs of A = %+v", runs.Runs)
-	}
 	// Decidir otra vez ya no corresponde.
 	if err := h.call(api.MethodRunsDecide, api.DecideParams{RunID: runA.ID, ActionID: act.ID, Approve: true}, nil); code(err) != api.CodeWrongState {
 		t.Fatalf("decide twice: %v", err)
@@ -262,8 +242,7 @@ func TestApproveAndSwitchChatsDoesNotRedirect(t *testing.T) {
 
 func TestRejectDoesNotWrite(t *testing.T) {
 	h := newHarness(t, 0)
-	_, c := h.chat("script:patch")
-	r := h.startRun(c.ID, "crea notes.txt")
+	r := h.startRun("script:patch", "crea notes.txt")
 	act := awaitingAction(t, h.waitState(r.ID, api.RunAwaitingApproval))
 	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: act.ID, Approve: false}, nil)
 	d := h.waitState(r.ID, api.RunCompleted)
@@ -278,8 +257,7 @@ func TestRejectDoesNotWrite(t *testing.T) {
 
 func TestCancelRunningRun(t *testing.T) {
 	h := newHarness(t, time.Minute) // el modelo "piensa" un minuto
-	_, c := h.chat("script:final")
-	r := h.startRun(c.ID, "algo")
+	r := h.startRun("script:final", "algo")
 	var d api.RunDetail
 	for range 500 {
 		h.must(api.MethodRunsGet, api.RunParams{RunID: r.ID}, &d)
@@ -301,7 +279,7 @@ func TestCancelRunningRun(t *testing.T) {
 	if time.Since(start) > 5*time.Second || d.Run.DriverError != "" {
 		t.Fatalf("cancel took %s, driver error %q", time.Since(start), d.Run.DriverError)
 	}
-	// El chat queda libre y cancelar otra vez no corresponde.
+	// Cancelar otra vez no corresponde.
 	if err := h.call(api.MethodRunsCancel, api.RunParams{RunID: r.ID}, nil); code(err) != api.CodeWrongState {
 		t.Fatalf("cancel twice: %v", err)
 	}
@@ -312,8 +290,7 @@ func TestCancelRunningRun(t *testing.T) {
 
 func TestCancelAwaitingApproval(t *testing.T) {
 	h := newHarness(t, 0)
-	_, c := h.chat("script:patch")
-	r := h.startRun(c.ID, "crea notes.txt")
+	r := h.startRun("script:patch", "crea notes.txt")
 	act := awaitingAction(t, h.waitState(r.ID, api.RunAwaitingApproval))
 	h.must(api.MethodRunsCancel, api.RunParams{RunID: r.ID}, nil)
 	h.waitState(r.ID, api.RunCancelled)
@@ -327,8 +304,7 @@ func TestCancelAwaitingApproval(t *testing.T) {
 
 func TestEngineRestartResumesRunningRun(t *testing.T) {
 	h := newHarness(t, 300*time.Millisecond)
-	_, c := h.chat("script:final")
-	r := h.startRun(c.ID, "algo")
+	r := h.startRun("script:final", "algo")
 	time.Sleep(50 * time.Millisecond) // el modelo está "pensando"
 	h.stop()                          // SIGTERM del motor
 	st, err := store.Open(context.Background(), filepath.Join(h.base, "agentd.db"), store.Options{})
@@ -349,8 +325,7 @@ func TestEngineRestartResumesRunningRun(t *testing.T) {
 
 func TestModelErrorPausesAndResumeRetries(t *testing.T) {
 	h := newHarness(t, 0)
-	_, c := h.chat("ollama:nada") // Ollama en un puerto cerrado
-	r := h.startRun(c.ID, "algo")
+	r := h.startRun("ollama:nada", "algo") // Ollama en un puerto cerrado
 	d := h.waitState(r.ID, api.RunPaused)
 	if !strings.HasPrefix(d.Run.Reason, "model_error") {
 		t.Fatalf("paused run = %+v", d.Run)
@@ -364,27 +339,24 @@ func TestModelErrorPausesAndResumeRetries(t *testing.T) {
 
 func TestValidationErrors(t *testing.T) {
 	h := newHarness(t, 0)
-	p, _ := h.chat("script:final")
+	badFolder := filepath.Join(h.project, "main.go")
 	cases := []struct {
 		method string
 		params any
 		want   string
 	}{
-		{api.MethodChatsCreate, api.CreateChatParams{Workdir: "relativo", Title: "x", Provider: "script:final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Workdir: filepath.Join(h.project, "main.go"), Title: "x", Provider: "script:final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Workdir: "/", Title: "x", Provider: "script:final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "gpt"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:../final"}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:noexiste"}, api.CodeInvalid},
-		// Sin nombre vale (se llama "Chat nuevo" hasta su primer mensaje, TASK-070); sin proveedor, no.
-		{api.MethodChatsCreate, api.CreateChatParams{Title: " "}, api.CodeInvalid},
-		{api.MethodChatsCreate, api.CreateChatParams{Title: "x", Provider: "script:final", PermissionMode: "nunca"}, api.CodeInvalid},
-		{api.MethodChatsGet, api.ChatParams{ChatID: "chat_x"}, api.CodeNotFound},
-		{api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, Workdir: ptr("relativo")}, api.CodeInvalid},
-		{api.MethodChatsRename, api.RenameChatParams{ChatID: p.ID, Title: " "}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: " ", Folder: h.project, Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: "relativo", Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: badFolder, Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: h.home, Provider: "script:final"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: h.project}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: h.project, Provider: "gpt"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: h.project, Provider: "script:../final"}, api.CodeInvalid},
+		{api.MethodRunsStart, api.StartRunParams{Goal: "x", Folder: h.project, Provider: "script:noexiste"}, api.CodeInvalid},
 		{api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: ptr("")}, api.CodeInvalid},
-		{api.MethodRunsStart, api.StartRunParams{Goal: "x"}, api.CodeInvalid},
-		{api.MethodRunsStart, api.StartRunParams{ChatID: "chat_x", Goal: "x"}, api.CodeNotFound},
+		{api.MethodSettingsUpdate, api.UpdateSettingsParams{PermissionMode: ptr("nunca")}, api.CodeInvalid},
+		{api.MethodSettingsUpdate, api.UpdateSettingsParams{Workdir: ptr("relativo")}, api.CodeInvalid},
+		{api.MethodSettingsUpdate, api.UpdateSettingsParams{MessageDelaySeconds: iptr(1)}, api.CodeInvalid},
 		{api.MethodRunsGet, api.RunParams{RunID: "run_x"}, api.CodeNotFound},
 		{api.MethodRunsGet, json.RawMessage(`{"run_id":1}`), api.CodeInvalid},
 	}
@@ -393,9 +365,40 @@ func TestValidationErrors(t *testing.T) {
 			t.Errorf("%s %v: err %v, want code %s", tc.method, tc.params, err, tc.want)
 		}
 	}
+	// Sin carpeta en los parámetros se usa la de los ajustes.
+	if err := h.call(api.MethodRunsStart, api.StartRunParams{Goal: "x", Provider: "script:final"}, nil); code(err) != api.CodeInvalid {
+		t.Errorf("sin carpeta: %v", err)
+	}
+	h.must(api.MethodSettingsUpdate, api.UpdateSettingsParams{Workdir: &h.project}, nil)
+	var r api.Run
+	h.must(api.MethodRunsStart, api.StartRunParams{Goal: "x", Provider: "script:final"}, &r)
+	if r.Workdir != h.project {
+		t.Errorf("carpeta de los ajustes: %+v", r)
+	}
 	var prov api.ProvidersResult
 	h.must(api.MethodProvidersList, nil, &prov)
 	if prov.Notice == "" || len(prov.Providers) != 5 || prov.Providers[0].ID != "assisted:chatgpt" || prov.Providers[3].ID != "script:final" {
 		t.Fatalf("providers = %+v", prov)
+	}
+}
+
+func iptr(n int) *int { return &n }
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Un pedido que no cabe en el mensaje del sitio se rechaza al empezar.
+func TestFirstMessageTooLargeForSite(t *testing.T) {
+	h := newHarness(t, 0)
+	err := h.call(api.MethodRunsStart, api.StartRunParams{Provider: "assisted:gemini", Folder: h.project, Goal: strings.Repeat("x", 15000)}, nil)
+	if code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "accepts about 16000") {
+		t.Fatalf("err = %v", err)
 	}
 }

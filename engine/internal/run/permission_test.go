@@ -1,5 +1,3 @@
-//go:build unix
-
 package run
 
 import (
@@ -67,7 +65,7 @@ func TestToolClasses(t *testing.T) {
 func TestPermissionModes(t *testing.T) {
 	script := func(h *harness) {
 		h.model.inner = &model.Scripted{Replies: []string{
-			turn(tc("apply_patch", obj{"path": "new.txt", "base_version": "new", "content": "hola\n"}), tc("run_command", cmdArgs("cat new.txt > copy.txt"))),
+			turn(tc("apply_patch", obj{"path": "new.txt", "base_version": "new", "content": "hola\n"}), tc("run_command", cmdArgs(snips.Copy("new.txt", "copy.txt")))),
 			final("done"),
 		}}
 	}
@@ -131,7 +129,7 @@ func TestPermissionModes(t *testing.T) {
 				t.Fatalf("%+v", a)
 			}
 		}
-		if p, err := CommandPlanOf(h.actions(run.ID)[1]); err != nil || p.Command != "cat new.txt > copy.txt" || p.ExitCode == nil || *p.ExitCode != 0 {
+		if p, err := CommandPlanOf(h.actions(run.ID)[1]); err != nil || p.Command != snips.Copy("new.txt", "copy.txt") || p.ExitCode == nil || *p.ExitCode != 0 {
 			t.Fatalf("plan %+v %v", p, err)
 		}
 		if strings.Contains(h.path(run.ID), string(store.RunAwaitingApproval)) {
@@ -159,7 +157,7 @@ func TestPermissionModes(t *testing.T) {
 // El modo se lee en cada propuesta: lo que ya espera sigue esperando, lo
 // siguiente usa el modo nuevo.
 func TestPermissionModeChangesMidRun(t *testing.T) {
-	h := newHarness(t, call("run_command", cmdArgs("touch one")), call("run_command", cmdArgs("touch two")), final("x"))
+	h := newHarness(t, call("run_command", cmdArgs(snips.Touch("one"))), call("run_command", cmdArgs(snips.Touch("two"))), final("x"))
 	run := h.start(Limits{})
 	h.want(run, store.RunAwaitingApproval, ReasonApproval)
 	h.setMode(store.PermissionNoAsk)
@@ -176,22 +174,18 @@ func TestPermissionModeChangesMidRun(t *testing.T) {
 // Un comando aprobado por el modo que se corta a mitad queda indeterminado
 // con su plan, como uno aprobado a mano.
 func TestAutoApprovedCommandCrash(t *testing.T) {
-	h := newHarness(t, call("run_command", cmdArgs("echo x >> count.txt")), final("x"))
+	h := newHarness(t, call("run_command", cmdArgs(snips.Append("x", "count.txt"))), final("x"))
 	h.setMode(store.PermissionNoAsk)
 	h.crashAt("command_started", 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil ||
-		!strings.Contains(err.Error(), "simulated crash") {
-		t.Fatalf("err %v", err)
-	}
+	runID := h.startCrashing()
 	h.restart()
-	runs, _ := h.st.ListRuns(context.Background(), h.chat.ID)
-	run := h.resume(runs[0].ID)
+	run := h.resume(runID)
 	h.want(run, store.RunIndeterminate, ReasonUnknown)
 	ind, _ := h.r.Indeterminate(context.Background(), run.ID)
 	if len(ind) != 1 || !ind[0].AutoApproved {
 		t.Fatalf("%+v", ind)
 	}
-	if p, err := CommandPlanOf(ind[0]); err != nil || p.Command != "echo x >> count.txt" {
+	if p, err := CommandPlanOf(ind[0]); err != nil || p.Command != snips.Append("x", "count.txt") {
 		t.Fatalf("plan %+v %v", p, err)
 	}
 }
@@ -204,12 +198,9 @@ func TestAutoApprovedPatchCrash(t *testing.T) {
 	h.model.inner = &model.Scripted{Replies: []string{call("apply_patch", patchArgs(h, "a.txt", "uno", "dos")), final("x")}}
 	h.setMode(store.PermissionAcceptEdits)
 	h.crashAt("patch_started", 1)
-	if _, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"}); err == nil {
-		t.Fatal("no crash")
-	}
+	runID := h.startCrashing()
 	h.restart()
-	runs, _ := h.st.ListRuns(context.Background(), h.chat.ID)
-	h.want(h.resume(runs[0].ID), store.RunCompleted, "")
+	h.want(h.resume(runID), store.RunCompleted, "")
 	if h.read("a.txt") != "dos\n" {
 		t.Fatalf("file %q", h.read("a.txt"))
 	}

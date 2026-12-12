@@ -92,7 +92,6 @@ type harness struct {
 	st     *store.Store
 	r      *Runner
 	model  *recorder
-	chat   store.Chat
 
 	reads, effects atomic.Int32 // ejecuciones de count_read y side_effect
 	onEffect       func()
@@ -109,11 +108,6 @@ func newHarness(t *testing.T, replies ...string) *harness {
 	h := &harness{t: t, root: t.TempDir(), dbPath: filepath.Join(t.TempDir(), "agentd.db")}
 	h.model = &recorder{inner: &model.Scripted{Replies: replies}}
 	h.open()
-	ctx := context.Background()
-	var err error
-	if h.chat, err = h.st.CreateChat(ctx, store.NewChat{Title: "chat", Transport: "cli", Workdir: h.root}); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { h.st.Close() })
 	return h
 }
@@ -178,7 +172,6 @@ func (h *harness) openEnv(_ context.Context, p store.Run) (*Env, error) {
 	env := &Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
 	if h.procs != nil {
 		env.Notices = func() string { return h.procs.TakeNotices(p.ID) }
-		env.Background = func() []string { return h.procs.Running(p.ID) }
 	}
 	return env, nil
 }
@@ -201,11 +194,26 @@ func (h *harness) read(name string) string {
 
 func (h *harness) start(l Limits) store.Run {
 	h.t.Helper()
-	run, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "fix it", Limits: l})
+	run, err := h.r.Start(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "fix it", Limits: l})
 	if err != nil {
 		h.t.Fatalf("start: %v", err)
 	}
 	return run
+}
+
+// startCrashing crea una ejecución y la avanza hasta el corte simulado que
+// espera crashAt; devuelve su id.
+func (h *harness) startCrashing() string {
+	h.t.Helper()
+	ctx := context.Background()
+	run, err := h.r.Create(ctx, StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.r.Resume(ctx, run.ID); err == nil || !strings.Contains(err.Error(), "simulated crash") {
+		h.t.Fatalf("err %v", err)
+	}
+	return run.ID
 }
 
 func (h *harness) resume(id string) store.Run {
@@ -485,7 +493,7 @@ func TestLimits(t *testing.T) {
 	})
 	t.Run("time is cumulative across resumes", func(t *testing.T) {
 		h := newHarness(t, final("x"))
-		run, _ := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g", Limits: Limits{MaxActiveMs: 1000}})
+		run, _ := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g", Limits: Limits{MaxActiveMs: 1000}})
 		run.State, run.ActiveMs = store.RunPaused, 1000
 		cur, _ := h.st.GetRun(context.Background(), run.ID)
 		run.State = store.RunRunning
@@ -524,11 +532,11 @@ func TestLimits(t *testing.T) {
 	t.Run("validation", func(t *testing.T) {
 		h := newHarness(t)
 		for _, l := range []Limits{{MaxSteps: 501}, {MaxSteps: -3}, {MaxActiveMs: int64(5 * time.Hour / time.Millisecond)}, {MaxToolOutputBytes: 10}, {MaxContractRetries: 11}} {
-			if _, err := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g", Limits: l}); err == nil {
+			if _, err := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g", Limits: l}); err == nil {
 				t.Fatalf("limits %+v accepted", l)
 			}
 		}
-		if _, err := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "  "}); err == nil {
+		if _, err := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "  "}); err == nil {
 			t.Fatal("empty goal accepted")
 		}
 	})
@@ -536,22 +544,17 @@ func TestLimits(t *testing.T) {
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "�") == s }
 
-func TestOneActiveRunPerChatAndPinnedProject(t *testing.T) {
+// Varias ejecuciones conviven, y cada una guarda su carpeta de trabajo.
+func TestSeveralRunsAndPinnedWorkdir(t *testing.T) {
 	h := newHarness(t)
 	h.write("a.txt", "a\n")
 	h.model.inner = &model.Scripted{Replies: []string{call("apply_patch", patchArgs(h, "a.txt", "a", "b")), final("x")}}
 	run := h.start(Limits{})
 	h.want(run, store.RunAwaitingApproval, "")
-	_, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "other"})
-	if !errors.Is(err, store.ErrChatBusy) || !strings.Contains(err.Error(), run.ID) {
-		t.Fatalf("second run: %v", err)
-	}
-	// Otro chat del mismo proyecto no se bloquea.
-	chat2, _ := h.st.CreateChat(context.Background(), store.NewChat{Title: "otro", Transport: "cli", Workdir: h.root})
-	if _, err := h.r.Create(context.Background(), StartRequest{ChatID: chat2.ID, Goal: "g"}); err != nil {
+	if _, err := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "other"}); err != nil {
 		t.Fatal(err)
 	}
-	// Tras reiniciar, la ejecución abre la raíz guardada en su proyecto.
+	// Tras reiniciar, la ejecución abre la raíz que guardó.
 	h.restart()
 	h.opened = nil
 	h.approveAll(run.ID, true)
@@ -587,7 +590,7 @@ func TestCancel(t *testing.T) {
 	t.Run("during model call", func(t *testing.T) {
 		h := newHarness(t)
 		h.model.inner = &model.Scripted{Replies: []string{final("x")}, Delay: 10 * time.Second}
-		run, _ := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
+		run, _ := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
 		h.model.onCall = func(int) {
 			go func() {
 				if _, err := h.r.Cancel(context.Background(), run.ID); err != nil {
@@ -620,7 +623,7 @@ func TestCancel(t *testing.T) {
 			}
 			return nil
 		}
-		run, _ := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
+		run, _ := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
 		runID = run.ID
 		got, err := h.r.Resume(context.Background(), run.ID)
 		if err != nil {
@@ -638,7 +641,7 @@ func TestCancel(t *testing.T) {
 func TestInterruptLeavesRunResumable(t *testing.T) {
 	h := newHarness(t)
 	h.model.inner = &model.Scripted{Replies: []string{call("count_read", obj{}), final("x")}, Delay: 10 * time.Second}
-	run, _ := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
+	run, _ := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
 	ctx, cancel := context.WithCancel(context.Background())
 	h.model.onCall = func(int) { cancel() }
 	got, err := h.r.Resume(ctx, run.ID)
@@ -654,7 +657,7 @@ func TestInterruptLeavesRunResumable(t *testing.T) {
 func TestBusy(t *testing.T) {
 	h := newHarness(t)
 	h.model.inner = &model.Scripted{Replies: []string{final("x")}, Delay: 300 * time.Millisecond}
-	run, _ := h.r.Create(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
+	run, _ := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "g"})
 	called := make(chan struct{})
 	h.model.onCall = func(int) { close(called) }
 	done := make(chan error)
@@ -674,11 +677,7 @@ func TestCrashRecovery(t *testing.T) {
 	t.Run("confirmed actions and model turns are not repeated", func(t *testing.T) {
 		h := newHarness(t, turn(tc("count_read", obj{}), tc("count_read", obj{"n": 2})), final("x"))
 		h.crashAt("tool_started", 2) // muere antes de ejecutar la segunda lectura
-		_, err := h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
-		if err == nil || !strings.Contains(err.Error(), "simulated crash") {
-			t.Fatalf("err %v", err)
-		}
-		runID, _ := h.st.ActiveRun(context.Background(), h.chat.ID)
+		runID := h.startCrashing()
 		h.restart()
 		h.want(h.resume(runID), store.RunCompleted, "")
 		if h.reads.Load() != 2 || h.model.calls() != 2 {
@@ -688,8 +687,7 @@ func TestCrashRecovery(t *testing.T) {
 	t.Run("read-only action cut mid-way is re-run", func(t *testing.T) {
 		h := newHarness(t, call("count_read", obj{}), final("x"))
 		h.crashAt("tool_executed", 1)
-		h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
-		runID, _ := h.st.ActiveRun(context.Background(), h.chat.ID)
+		runID := h.startCrashing()
 		if a := h.actions(runID)[0]; a.State != store.ActionStarted {
 			t.Fatalf("action %s", a.State)
 		}
@@ -702,8 +700,7 @@ func TestCrashRecovery(t *testing.T) {
 	t.Run("side effect with unknown outcome becomes indeterminate", func(t *testing.T) {
 		h := newHarness(t, turn(tc("count_read", obj{}), tc("side_effect", obj{})), final("x"))
 		h.crashAt("tool_executed", 2) // el efecto ocurrió, pero no se registró
-		h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
-		runID, _ := h.st.ActiveRun(context.Background(), h.chat.ID)
+		runID := h.startCrashing()
 		h.restart()
 		run := h.resume(runID)
 		h.want(run, store.RunIndeterminate, ReasonUnknown)
@@ -731,8 +728,7 @@ func TestCrashRecovery(t *testing.T) {
 	t.Run("user says side effect did not happen", func(t *testing.T) {
 		h := newHarness(t, call("side_effect", obj{}), final("x"))
 		h.crashAt("tool_started", 1)
-		h.r.Start(context.Background(), StartRequest{ChatID: h.chat.ID, Goal: "g"})
-		runID, _ := h.st.ActiveRun(context.Background(), h.chat.ID)
+		runID := h.startCrashing()
 		h.restart()
 		h.want(h.resume(runID), store.RunIndeterminate, ReasonUnknown)
 		ind, _ := h.r.Indeterminate(context.Background(), runID)

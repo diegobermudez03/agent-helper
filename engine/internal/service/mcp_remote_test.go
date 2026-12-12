@@ -69,8 +69,7 @@ func TestRemoteMCPSignIn(t *testing.T) {
 	writeFile(t, filepath.Join(h.base, "scripts", "r0.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_list","args":{"server":"notas"}}]},
 		{"type":"final","text":"No pude."}]`)
-	_, c0 := h.chat("script:r0")
-	d := h.waitState(h.startRun(c0.ID, "lista").ID, api.RunCompleted)
+	d := h.waitState(h.startRun("script:r0", "lista").ID, api.RunCompleted)
 	if !strings.Contains(d.Actions[0].Error, `needs the user to sign in`) || !strings.Contains(d.Actions[0].Error, "Connectors") {
 		t.Fatalf("list without sign-in %+v", d.Actions[0])
 	}
@@ -113,8 +112,7 @@ func TestRemoteMCPSignIn(t *testing.T) {
 		{"type":"tool_calls","calls":[{"tool":"mcp_list","args":{}}]},
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"notas","tool":"echo","arguments":{"text":"hola"}}}]},
 		{"type":"final","text":"Listo."}]`)
-	_, c1 := h.chat("script:r1")
-	r1 := h.startRun(c1.ID, "usa el conector")
+	r1 := h.startRun("script:r1", "usa el conector")
 	d = h.waitState(r1.ID, api.RunAwaitingApproval)
 	if !strings.Contains(d.Actions[0].Output, "- notas (remote-notes): 8 tools: echo") {
 		t.Fatalf("mcp_list %+v", d.Actions[0])
@@ -134,16 +132,14 @@ func TestRemoteMCPSignIn(t *testing.T) {
 	writeFile(t, filepath.Join(h.base, "scripts", "r2.json"), `[
 		{"type":"tool_calls","calls":[{"tool":"mcp_call","args":{"server":"notas","tool":"echo","arguments":{"text":"otra"}}}]},
 		{"type":"final","text":"Hecho."}]`)
-	_, c2 := h.chat("script:r2")
-	d = h.waitState(h.startRun(c2.ID, "otra vez").ID, api.RunCompleted)
+	d = h.waitState(h.startRun("script:r2", "otra vez").ID, api.RunCompleted)
 	if d.Actions[0].Status != "ok" || d.Actions[0].Output != "otra (as tester)" || auth.Stats().Refreshes != 1 {
 		t.Fatalf("after expiry %+v, stats %+v", d.Actions[0], auth.Stats())
 	}
 
 	// Revocado en el servicio: hay que volver a iniciar sesión.
 	auth.Revoke()
-	_, c3 := h.chat("script:r2")
-	d = h.waitState(h.startRun(c3.ID, "tras revocar").ID, api.RunCompleted)
+	d = h.waitState(h.startRun("script:r2", "tras revocar").ID, api.RunCompleted)
 	if d.Actions[0].Status == "ok" || !strings.Contains(d.Actions[0].Error, "needs the user to sign in") {
 		t.Fatalf("after revoke %+v", d.Actions[0])
 	}

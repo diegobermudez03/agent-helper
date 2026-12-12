@@ -12,9 +12,8 @@ import (
 
 // TASK-053 por la API: un paso con un parche de varios archivos y dos
 // comandos se ve junto; aprobar uno solo no ejecuta nada hasta decidir los
-// demás; runs.decide_all aprueba el resto; el comando con regla de proyecto
-// no vuelve a preguntar en la tarea siguiente; la regla se lista y se quita;
-// deshacer revierte cada archivo del parche.
+// demás; runs.decide_all aprueba el resto; deshacer revierte cada archivo
+// del parche.
 func TestApproveStepOverSocket(t *testing.T) {
 	h := newHarness(t, 0)
 	script := fmt.Sprintf(`[
@@ -34,9 +33,7 @@ func TestApproveStepOverSocket(t *testing.T) {
 		}
 	}
 	write("step.json", script)
-	write("again.json", fmt.Sprintf(`[{"type":"tool_calls","calls":[{"tool":"run_command","args":{"command":%q}}]},{"type":"final","text":"ok"}]`, cmdListAll))
-	p, c := h.chat("script:step")
-	r := h.startRun(c.ID, "ordena")
+	r := h.startRun("script:step", "ordena")
 	d := h.waitState(r.ID, api.RunAwaitingApproval)
 	if len(d.Actions) != 3 {
 		t.Fatalf("actions = %+v", d.Actions)
@@ -51,19 +48,12 @@ func TestApproveStepOverSocket(t *testing.T) {
 		patch.Proposal.Added != 2 || patch.Proposal.Path != "2 files (main.go, notes.txt)" {
 		t.Fatalf("multi-file proposal = %+v", patch.Proposal)
 	}
-	if cat.Command == nil || cat.Command.TrustExact != cmdCopyNotes || cat.Command.TrustPrefix != cmdCopyNotesPrefix ||
-		ls.Command.TrustExact != cmdList || ls.Command.TrustPrefix != "" {
-		t.Fatalf("trust options = %+v / %+v", cat.Command, ls.Command)
+	if cat.Command == nil || cat.Command.Command != cmdCopyNotes || ls.Command == nil || ls.Command.Command != cmdList {
+		t.Fatalf("commands = %+v / %+v", cat.Command, ls.Command)
 	}
 
-	// Aprobar el primer comando con una regla (prefijo imposible: "ls -1"
-	// no tiene subcomando) falla y no aprueba nada.
-	err := h.call(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: ls.ID, Approve: true, Trust: &api.TrustParams{Match: "prefix", Scope: "project"}}, nil)
-	if code(err) != api.CodeInvalid {
-		t.Fatalf("prefix rule without a prefix: %v", err)
-	}
-	// Con la regla exacta, se aprueba; el resto sigue esperando y nada corre.
-	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: ls.ID, Approve: true, Trust: &api.TrustParams{Match: "exact", Scope: "project"}}, nil)
+	// Aprobar un comando solo: el resto sigue esperando y nada corre.
+	h.must(api.MethodRunsDecide, api.DecideParams{RunID: r.ID, ActionID: ls.ID, Approve: true}, nil)
 	d = api.RunDetail{}
 	h.must(api.MethodRunsGet, api.RunParams{RunID: r.ID}, &d)
 	if d.Run.State != api.RunAwaitingApproval || d.Actions[2].State != "approved" {
@@ -76,12 +66,6 @@ func TestApproveStepOverSocket(t *testing.T) {
 	h.waitState(r.ID, api.RunCompleted)
 	if b, _ := os.ReadFile(filepath.Join(h.project, "copia.txt")); string(b) != "hola\n" {
 		t.Fatalf("copia.txt = %q", b)
-	}
-
-	var rules api.RulesResult
-	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
-	if len(rules.Rules) != 1 || rules.Rules[0].Command != cmdList || rules.Rules[0].Match != "exact" || rules.Rules[0].ShownDir != "." || rules.Rules[0].RunID != "" {
-		t.Fatalf("rules = %+v", rules)
 	}
 
 	// Deshacer revierte los dos archivos del parche.
@@ -100,23 +84,5 @@ func TestApproveStepOverSocket(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.project, "notes.txt")); err == nil {
 		t.Fatal("notes.txt still there")
-	}
-
-	// Las reglas son del chat: en otro chat el mismo comando pregunta.
-	var c2 api.Chat
-	h.must(api.MethodChatsCreate, api.CreateChatParams{Workdir: h.project, Title: "again", Provider: "script:again"}, &c2)
-	r2 := h.startRun(c2.ID, "otra")
-	d = h.waitState(r2.ID, api.RunAwaitingApproval)
-	if d.Actions[0].AutoApproved {
-		t.Fatal("a rule of another chat approved the command")
-	}
-	h.must(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ChatID: p.ID, RuleID: rules.Rules[0].ID}, nil)
-	rules = api.RulesResult{}
-	h.must(api.MethodPermissionsRules, api.RulesParams{ChatID: p.ID}, &rules)
-	if len(rules.Rules) != 0 {
-		t.Fatalf("rule not removed: %+v", rules)
-	}
-	if err := h.call(api.MethodPermissionsRemoveRule, api.RemoveRuleParams{ChatID: p.ID, RuleID: "rule_x"}, nil); code(err) != api.CodeNotFound {
-		t.Fatalf("remove unknown: %v", err)
 	}
 }

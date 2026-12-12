@@ -1,5 +1,3 @@
-//go:build unix
-
 package run
 
 import (
@@ -10,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -43,7 +40,7 @@ func pidIn(t *testing.T, path string) int {
 func waitDead(t *testing.T, pid int) {
 	t.Helper()
 	for range 250 {
-		if syscall.Kill(pid, 0) != nil {
+		if !alive(pid) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -73,7 +70,7 @@ func TestBackgroundProcessThroughTheLoop(t *testing.T) {
 	run = c.driveRaw(run.ID, func(n int, prompt string) string {
 		switch n {
 		case 1:
-			return fenced(call("run_command", obj{"command": "sleep 300 & echo $! > child.pid; " + commandtest.Command, "background": true, "wait_seconds": 2}))
+			return fenced(call("run_command", obj{"command": snips.SpawnThenServe("child.pid"), "background": true, "wait_seconds": 5}))
 		case 2:
 			res := resultsIn(t, prompt)
 			m := regexp.MustCompile(`listening (http://\S+)`).FindStringSubmatch(res[0].Output)
@@ -108,9 +105,9 @@ func TestBackgroundProcessThroughTheLoop(t *testing.T) {
 			if _, err := http.Get(url); err == nil {
 				t.Fatal("the server still answers")
 			}
-			return fenced(`{"type":"tool_calls","calls":[` +
-				`{"tool":"run_command","args":{"command":"echo $$ > sleeper.pid; exec sleep 300","background":true,"wait_seconds":0}},` +
-				`{"tool":"run_command","args":{"command":"sleep 0.2; echo adios; exit 3","background":true,"wait_seconds":0}}]}`)
+			return fenced(turn(
+				tc("run_command", obj{"command": snips.OwnPIDThenSleep("sleeper.pid"), "background": true, "wait_seconds": 0}),
+				tc("run_command", obj{"command": snips.SleepEchoExit(0.2, "adios", 3), "background": true, "wait_seconds": 0})))
 		case 5:
 			res := resultsIn(t, prompt)
 			if len(res) != 2 || !res[0].Running || !res[1].Running {

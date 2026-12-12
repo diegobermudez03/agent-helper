@@ -24,16 +24,16 @@ func openTest(t *testing.T) (*Store, string) {
 	return s, file
 }
 
-func seed(t *testing.T, s *Store) Chat {
+func newRun(t *testing.T, s *Store, goal string) Run {
 	t.Helper()
-	c, err := s.CreateChat(context.Background(), NewChat{Title: "chat", Transport: "cli", Workdir: "/tmp/demo"})
+	r, err := s.CreateRun(context.Background(), NewRun{Provider: "script:demo", Goal: goal, Limits: "{}", Workdir: "/tmp/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return r
 }
 
-func TestMigrations(t *testing.T) {
+func TestOpenAndSchemaVersion(t *testing.T) {
 	ctx := context.Background()
 	s, file := openTest(t)
 	v, err := s.SchemaVersion(ctx)
@@ -48,156 +48,111 @@ func TestMigrations(t *testing.T) {
 			t.Fatalf("perm = %v, %v", info.Mode().Perm(), err)
 		}
 	}
-	c := seed(t, s)
-	s.Close()
-
-	// Reabrir no repite migraciones ni pierde datos.
-	s2, err := Open(ctx, file, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s2.GetChat(ctx, c.ID); err != nil || got.Workdir != "/tmp/demo" {
-		t.Fatalf("reopen: %+v %v", got, err)
-	}
 	// Una base de una versión futura se rechaza.
-	if _, err := s2.db.Exec("PRAGMA user_version = 99"); err != nil {
+	if _, err := s.db.Exec("PRAGMA user_version = 99"); err != nil {
 		t.Fatal(err)
 	}
-	s2.Close()
+	s.Close()
 	if _, err := Open(ctx, file, Options{}); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Fatalf("future schema: %v", err)
 	}
 }
 
-// TASK-068: un chat guarda su carpeta, su modo de permisos y quién le puso
-// nombre; el modo global vale para los que no tienen uno propio.
-func TestChatSettingsAndGlobalMode(t *testing.T) {
+// ADR-0053: los ajustes son globales, cuatro, con sus valores por defecto.
+func TestSettings(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	c, err := s.CreateChat(ctx, NewChat{Title: "x", Transport: "cli"})
-	if err != nil || c.TitleSource != TitleUser || c.Workdir != "" || c.PermissionMode != "" {
-		t.Fatalf("chat = %+v, %v", c, err)
+	got, err := s.Settings(ctx)
+	if err != nil || got.PermissionMode != PermissionAsk || got.MessageDelaySeconds != DefaultMessageDelay ||
+		!got.AutoSend || got.Workdir != "" {
+		t.Fatalf("por defecto = %+v, %v", got, err)
 	}
-	if _, err := s.CreateChat(ctx, NewChat{Title: "", Transport: "cli"}); err == nil {
-		t.Fatal("aceptó un chat sin nombre")
+	want := Settings{Workdir: "/w/repo", AutoSend: false, PermissionMode: PermissionAcceptEdits, MessageDelaySeconds: 9}
+	if err := s.SaveSettings(ctx, want); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.CreateChat(ctx, NewChat{Title: "y", Transport: "cli", PermissionMode: "yolo"}); err == nil {
+	if got, err = s.Settings(ctx); err != nil || got != want {
+		t.Fatalf("guardados = %+v, %v", got, err)
+	}
+	if m, err := s.PermissionMode(ctx); err != nil || m != PermissionAcceptEdits {
+		t.Fatalf("modo = %q, %v", m, err)
+	}
+	bad := want
+	bad.PermissionMode = "yolo"
+	if err := s.SaveSettings(ctx, bad); err == nil {
 		t.Fatal("aceptó un modo desconocido")
 	}
-	if m, err := s.GlobalPermissionMode(ctx); err != nil || m != PermissionAsk {
-		t.Fatalf("global = %q, %v", m, err)
+	bad = want
+	bad.MessageDelaySeconds = 1
+	if err := s.SaveSettings(ctx, bad); err == nil {
+		t.Fatal("aceptó menos de 3 segundos entre mensajes")
 	}
-	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionAsk {
-		t.Fatalf("efectivo = %q", m)
-	}
-	if err := s.SetGlobalPermissionMode(ctx, PermissionAcceptEdits); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetGlobalPermissionMode(ctx, "yolo"); err == nil {
-		t.Fatal("aceptó un modo global desconocido")
-	}
-	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionAcceptEdits {
-		t.Fatalf("efectivo tras el global = %q", m)
-	}
-	if err := s.SetChatPermissionMode(ctx, c.ID, PermissionNoAsk); err != nil {
-		t.Fatal(err)
-	}
-	c, _ = s.GetChat(ctx, c.ID)
-	if m, _ := s.EffectivePermissionMode(ctx, c); m != PermissionNoAsk || c.PermissionMode != PermissionNoAsk {
-		t.Fatalf("propio = %q (%q)", m, c.PermissionMode)
-	}
-	if err := s.SetChatPermissionMode(ctx, c.ID, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChatPermissionMode(ctx, "chat_missing", PermissionNoAsk); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("chat que no existe: %v", err)
-	}
-	// La carpeta se fija una sola vez al primer uso.
-	if ok, err := s.ClaimChatWorkdir(ctx, c.ID, "/w/a"); err != nil || !ok {
-		t.Fatalf("claim = %v, %v", ok, err)
-	}
-	if ok, _ := s.ClaimChatWorkdir(ctx, c.ID, "/w/b"); ok {
-		t.Fatal("fijó la carpeta dos veces")
-	}
-	if err := s.RenameChat(ctx, c.ID, "nuevo", TitleAI); err != nil {
-		t.Fatal(err)
-	}
-	c, _ = s.GetChat(ctx, c.ID)
-	if c.Workdir != "/w/a" || c.Title != "nuevo" || c.TitleSource != TitleAI || c.PermissionMode != "" {
-		t.Fatalf("chat = %+v", c)
-	}
-	if err := s.DeleteChat(ctx, c.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.GetChat(ctx, c.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("borrado: %v", err)
+	// Lo que estaba guardado no cambió.
+	if got, _ = s.Settings(ctx); got != want {
+		t.Fatalf("tras los rechazos = %+v", got)
 	}
 }
 
-func TestOneActiveRunPerChat(t *testing.T) {
-	ctx := context.Background()
-	s, _ := openTest(t)
-	c := seed(t, s)
-	r1, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "b", Limits: "{}", Workdir: "/tmp/demo"})
-	if !errors.Is(err, ErrChatBusy) || !strings.Contains(err.Error(), r1.ID) {
-		t.Fatalf("second run: %v", err)
-	}
-	if id, err := s.ActiveRun(ctx, c.ID); err != nil || id != r1.ID {
-		t.Fatalf("active = %s, %v", id, err)
-	}
-	// Otro chat sí puede tener la suya.
-	c2, _ := s.CreateChat(ctx, NewChat{Title: "otro", Transport: "cli"})
-	if _, err := s.CreateRun(ctx, NewRun{ChatID: c2.ID, Goal: "c", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
-		t.Fatal(err)
-	}
-	// Al terminar la primera, el chat queda libre.
-	r1.State = RunCancelled
-	if err := s.SaveRun(ctx, &r1, RunCreated); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "d", Limits: "{}", Workdir: "/tmp/demo"}); err != nil {
-		t.Fatalf("after finishing: %v", err)
-	}
-	runs, _ := s.ListRuns(ctx, c.ID)
-	if len(runs) != 2 || runs[0].ID != r1.ID || runs[0].FinishedAt.IsZero() {
-		t.Fatalf("runs: %+v", runs)
-	}
-}
-
+// Una ejecución queda fijada a su proveedor, pedido, límites, contexto y
+// carpeta (ADR-0053: ya no hay chat al que fijarla).
 func TestRunIsPinned(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	c := seed(t, s)
-	c2, _ := s.CreateChat(ctx, NewChat{Title: "otro", Transport: "cli"})
-	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo", Context: "antes"})
-	if got, err := s.GetRun(ctx, r.ID); err != nil || got.Context != "antes" {
-		t.Fatalf("context = %q, %v", got.Context, err)
+	r, err := s.CreateRun(ctx, NewRun{Provider: "assisted:chatgpt", Goal: "a", Limits: "{}", Workdir: "/tmp/demo", Context: "mapa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetRun(ctx, r.ID); err != nil || got.Context != "mapa" || got.Provider != "assisted:chatgpt" {
+		t.Fatalf("run = %+v, %v", got, err)
 	}
 	for _, q := range []string{
-		`UPDATE runs SET chat_id = '` + c2.ID + `' WHERE id = ?`,
+		`UPDATE runs SET provider = 'otro' WHERE id = ?`,
 		`UPDATE runs SET goal = 'otro' WHERE id = ?`,
 		`UPDATE runs SET limits = '{"max_steps":1}' WHERE id = ?`,
 		`UPDATE runs SET context = 'otro' WHERE id = ?`,
+		`UPDATE runs SET workdir = '/otro' WHERE id = ?`,
 	} {
 		if _, err := s.db.Exec(q, r.ID); err == nil || !strings.Contains(err.Error(), "pinned") {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	// El chat debe existir.
-	if _, err := s.CreateRun(ctx, NewRun{ChatID: "chat_missing", Goal: "x", Limits: "{}", Workdir: "/tmp/demo"}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing chat: %v", err)
+	if _, err := s.CreateRun(ctx, NewRun{Provider: "script:demo", Goal: "g", Limits: "{}"}); err == nil {
+		t.Fatal("aceptó una ejecución sin carpeta")
+	}
+	if _, err := s.CreateRun(ctx, NewRun{Goal: "g", Limits: "{}", Workdir: "/tmp/demo"}); err == nil {
+		t.Fatal("aceptó una ejecución sin proveedor")
+	}
+}
+
+// Varias ejecuciones pueden convivir: sin chats no hay una sola activa.
+func TestSeveralRunsCoexist(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	r1 := newRun(t, s, "a")
+	r2 := newRun(t, s, "b")
+	if r1.ID == r2.ID {
+		t.Fatal("ids repetidos")
+	}
+	got, err := s.RunsInState(ctx, RunCreated)
+	if err != nil || len(got) != 2 || got[0].ID != r1.ID || got[1].ID != r2.ID {
+		t.Fatalf("created = %+v, %v", got, err)
+	}
+	r1.State = RunCancelled
+	if err := s.SaveRun(ctx, &r1, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.RunsInState(ctx, RunCreated); len(got) != 1 || got[0].ID != r2.ID {
+		t.Fatalf("tras cancelar = %+v", got)
+	}
+	if done, _ := s.GetRun(ctx, r1.ID); done.FinishedAt.IsZero() {
+		t.Fatal("sin fecha de fin")
 	}
 }
 
 func TestSaveRunTransitions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
+	r := newRun(t, s, "a")
 
 	// Transición no permitida.
 	r.State = RunCompleted
@@ -239,11 +194,38 @@ func TestSaveRunTransitions(t *testing.T) {
 	}
 }
 
+// La respuesta del chat se acepta una sola vez y solo para el paso pendiente.
+func TestSetReply(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTest(t)
+	r := newRun(t, s, "a")
+	r.State = RunRunning
+	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.PendingPrompt = RunAwaitingReply, "escribe esto"
+	if err := s.SaveRun(ctx, &r, RunRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReply(ctx, r.ID, 1, "tarde"); !errors.Is(err, ErrReplyRejected) {
+		t.Fatalf("otro paso: %v", err)
+	}
+	if err := s.SetReply(ctx, r.ID, 0, "la respuesta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReply(ctx, r.ID, 0, "otra vez"); !errors.Is(err, ErrReplyRejected) {
+		t.Fatalf("repetida: %v", err)
+	}
+	got, _ := s.GetRun(ctx, r.ID)
+	if got.Reply != "la respuesta" {
+		t.Fatalf("reply = %q", got.Reply)
+	}
+}
+
 func TestStepsAndActions(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTest(t)
-	c := seed(t, s)
-	r, _ := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "a", Limits: "{}", Workdir: "/tmp/demo"})
+	r := newRun(t, s, "a")
 	r.State = RunRunning
 	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
 		t.Fatal(err)
@@ -275,6 +257,10 @@ func TestStepsAndActions(t *testing.T) {
 	got, _ := s.GetRun(ctx, r.ID)
 	if got.StepCount != 1 {
 		t.Fatalf("step count %d", got.StepCount)
+	}
+	// Solo quedan tres clases de paso (ADR-0053).
+	if _, err := s.db.Exec(`INSERT INTO steps (run_id, n, kind, raw, created_at) VALUES (?, 7, 'notes', '', 0)`, r.ID); err == nil {
+		t.Fatal("aceptó un paso de notas")
 	}
 
 	a := all[0]
@@ -311,99 +297,40 @@ func TestStepsAndActions(t *testing.T) {
 	if err := s.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal_mode = %s %v", mode, err)
 	}
+	// Borrar la ejecución borra en cascada sus pasos y acciones.
+	if _, err := s.db.Exec(`DELETE FROM runs WHERE id = ?`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := s.Actions(ctx, r.ID); len(left) != 0 {
+		t.Fatalf("cascade lost: %+v", left)
+	}
 }
 
-func TestListChatsAndRunsInState(t *testing.T) {
+// MarkUndone solo anota una vez y solo en tareas terminadas (ADR-0028).
+func TestMarkUndone(t *testing.T) {
 	ctx := context.Background()
-	now := int64(1000)
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "x.db"), Options{Now: func() time.Time { now++; return time.UnixMilli(now) }})
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "x.db"), Options{Now: func() time.Time { return time.UnixMilli(1000) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	c1 := seed(t, s)
-	c2, err := s.CreateChat(ctx, NewChat{Title: "segundo", Transport: "ollama:x"})
-	if err != nil {
+	r := newRun(t, s, "a")
+	if _, err := s.MarkUndone(ctx, r.ID, "{}"); err == nil {
+		t.Fatal("deshizo una tarea sin terminar")
+	}
+	r.State = RunRunning
+	if err := s.SaveRun(ctx, &r, RunCreated); err != nil {
 		t.Fatal(err)
 	}
-	c3, err := s.CreateChat(ctx, NewChat{Title: "tercero", Transport: "cli"})
-	if err != nil {
+	r.State = RunCompleted
+	if err := s.SaveRun(ctx, &r, RunRunning); err != nil {
 		t.Fatal(err)
 	}
-	done, err := s.CreateRun(ctx, NewRun{ChatID: c2.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
-	if err != nil {
-		t.Fatal(err)
+	got, err := s.MarkUndone(ctx, r.ID, `{"undone":2}`)
+	if err != nil || got.UndoneAt.IsZero() || got.UndoResult != `{"undone":2}` {
+		t.Fatalf("undone = %+v, %v", got, err)
 	}
-	done.State = RunCancelled
-	if err := s.SaveRun(ctx, &done, RunCreated); err != nil {
-		t.Fatal(err)
-	}
-	r1, err := s.CreateRun(ctx, NewRun{ChatID: c1.ID, Goal: "g", Limits: "{}", Workdir: "/tmp/demo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Del de actividad más reciente al más viejo: c1 (tarea nueva), c2
-	// (tarea terminada), c3 (sin tareas, pero creado después de c1).
-	chats, err := s.ListChats(ctx, 0, false)
-	if err != nil || len(chats) != 3 {
-		t.Fatalf("chats = %+v, %v", chats, err)
-	}
-	if chats[0].ID != c1.ID || chats[0].ActiveRunID != r1.ID || chats[0].ActiveRunState != RunCreated || chats[0].Runs != 1 {
-		t.Fatalf("chat 1 = %+v", chats[0])
-	}
-	if chats[1].ID != c2.ID || chats[1].ActiveRunID != "" || chats[1].Transport != "ollama:x" || chats[1].Runs != 1 {
-		t.Fatalf("chat 2 = %+v", chats[1])
-	}
-	if chats[2].ID != c3.ID || chats[2].Runs != 0 || !chats[2].LastActivity.Equal(c3.CreatedAt) {
-		t.Fatalf("chat 3 = %+v", chats[2])
-	}
-	if two, _ := s.ListChats(ctx, 2, false); len(two) != 2 {
-		t.Fatalf("límite: %d", len(two))
-	}
-	got, err := s.RunsInState(ctx, RunCreated, RunRunning)
-	if err != nil || len(got) != 1 || got[0].ID != r1.ID {
-		t.Fatalf("runs in state = %+v, %v", got, err)
-	}
-}
-
-// TASK-018: la memoria se reemplaza solo desde la revisión leída.
-func TestChatMemoryCompareAndSwap(t *testing.T) {
-	ctx := context.Background()
-	s, _ := openTest(t)
-	c, err := s.CreateChat(ctx, NewChat{Title: "notas", Transport: "cli"})
-	if err != nil || c.MemoryRev != 0 {
-		t.Fatalf("create = %+v, %v", c, err)
-	}
-	rev, err := s.SetMemory(ctx, c.ID, "uses pnpm", 0)
-	if err != nil || rev != 1 {
-		t.Fatalf("first write = %d, %v", rev, err)
-	}
-	// Un segundo escritor que leyó la revisión 0 no pisa la 1.
-	if _, err := s.SetMemory(ctx, c.ID, "stale", 0); !errors.Is(err, ErrMemoryChanged) {
-		t.Fatalf("stale write = %v", err)
-	}
-	if rev, err = s.SetMemory(ctx, c.ID, "uses pnpm; tests in go", 1); err != nil || rev != 2 {
-		t.Fatalf("second write = %d, %v", rev, err)
-	}
-	if _, err := s.SetMemory(ctx, "chat_missing", "x", 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("missing chat = %v", err)
-	}
-	// Cambiar nombre o carpeta no toca la memoria.
-	if err := s.RenameChat(ctx, c.ID, "notas 2", TitleUser); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetChatWorkdir(ctx, c.ID, "/w/notes"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.GetChat(ctx, c.ID)
-	if err != nil || got.Title != "notas 2" || got.Workdir != "/w/notes" || got.Memory != "uses pnpm; tests in go" ||
-		got.MemoryRev != 2 || got.MemoryUpdatedAt.IsZero() {
-		t.Fatalf("chat = %+v, %v", got, err)
-	}
-	if err := s.RenameChat(ctx, "chat_missing", "x", TitleUser); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("rename missing = %v", err)
-	}
-	if _, err := s.CreateRun(ctx, NewRun{ChatID: c.ID, Goal: "g", Limits: "{}"}); err == nil {
-		t.Fatal("run without workdir accepted")
+	if _, err := s.MarkUndone(ctx, r.ID, "{}"); !errors.Is(err, ErrAlreadyUndone) {
+		t.Fatalf("segunda vez = %v", err)
 	}
 }

@@ -1,10 +1,10 @@
-// Package service atiende los métodos de proyectos, chats y ejecuciones del
-// IPC (paquete api) y conduce las ejecuciones dentro del motor.
+// Package service atiende los métodos del IPC del motor (paquete api) y
+// conduce las ejecuciones dentro del motor.
 //
-// Las ejecuciones avanzan en goroutines del motor, no en la conexión del
-// cliente: un cliente que se desconecta, o que pasa a mirar otro chat, no las
-// detiene ni las redirige. Cada ejecución está fijada a su chat y proyecto en
-// la base (ADR-0005).
+// Una ejecución es la única unidad (ADR-0053): nace con el pedido del
+// usuario, su carpeta y el sitio desde el que escribe, y muere con la
+// respuesta final. Avanza en goroutines del motor, no en la conexión del
+// cliente: un cliente que se desconecta no la detiene.
 package service
 
 import (
@@ -26,7 +26,6 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/httpreq"
 	"github.com/diegobermudez03/agent-helper/engine/internal/keyring"
 	"github.com/diegobermudez03/agent-helper/engine/internal/mcp"
-	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/model"
 	"github.com/diegobermudez03/agent-helper/engine/internal/protocol"
 	"github.com/diegobermudez03/agent-helper/engine/internal/run"
@@ -44,16 +43,6 @@ const (
 	maxViewOutput = 16 << 10
 	maxViewDiff   = 256 << 10
 	maxGoalBytes  = 64 << 10
-	maxTitleBytes = 200
-	// firstMessageTitleBytes es el largo del nombre de un chat que nace con
-	// su primer mensaje (sus primeras palabras, ADR-0043).
-	firstMessageTitleBytes = 60
-	// placeholderTitle es el nombre de un chat creado sin nombre, hasta su
-	// primer mensaje.
-	placeholderTitle = "Chat nuevo"
-	// maxMemoryBytes es el tope de la memoria de un chat: viaja en el
-	// primer mensaje de cada chat nuevo (~4k tokens).
-	maxMemoryBytes = protocol.MaxMemoryBytes
 	// firstMessageOverhead estima lo que el primer mensaje de un ciclo suma
 	// al texto del usuario y al contexto (instrucciones y herramientas).
 	firstMessageOverhead = 6 << 10
@@ -75,9 +64,8 @@ type Config struct {
 	// instrucciones (TASK-042). nil = la detectada. Solo pruebas: fija el
 	// tamaño del primer mensaje (TASK-048).
 	HostEnv func() string
-	// Home es la carpeta personal: la base de las carpetas propias de los
-	// chats ("Agent Helper/<nombre>") y de las protecciones de rutas
-	// sensibles. Vacío = os.UserHomeDir().
+	// Home es la carpeta personal que se protege, con sus rutas sensibles
+	// (ADR-0017). Vacío = os.UserHomeDir().
 	Home string
 	// Keyring guarda los secretos de los servidores MCP. nil = en memoria
 	// (se pierden al cerrar el motor): el motor real pasa el del sistema.
@@ -103,11 +91,6 @@ type Config struct {
 	// por defecto).
 	BusyWithin time.Duration
 	DrainEvery time.Duration
-	// LogFiles son los registros de los que el informe para soporte saca sus
-	// últimas líneas de error. KeyringName ("system" o "memory") va al
-	// informe.
-	LogFiles    []string
-	KeyringName string
 	// Now reemplaza el reloj (pruebas).
 	Now  func() time.Time
 	Logf func(format string, args ...any)
@@ -125,7 +108,7 @@ type Service struct {
 	progressMu sync.Mutex
 	progress   map[string]api.Progress
 	auth       *authState
-	// maps guarda el mapa de la carpeta de cada proyecto (TASK-052).
+	// maps guarda el mapa de cada carpeta de trabajo (TASK-052).
 	maps folderMaps
 	// procs son los procesos en segundo plano de las tareas (TASK-054);
 	// procWG espera a los que se detienen al terminar una tarea.
@@ -134,8 +117,6 @@ type Service struct {
 
 	ctx context.Context // vive lo que el motor; se fija en Start
 	wg  sync.WaitGroup
-	// envWG espera la goroutine que arranca el Node incluido tras Python.
-	envWG sync.WaitGroup
 
 	mu      sync.Mutex
 	drivers map[string]*driverState
@@ -190,23 +171,11 @@ func New(cfg Config) *Service {
 	s.procs = command.NewProcs(filepath.Join(cfg.DataDir, "procs"), cfg.Logf)
 	s.runner = run.New(run.Config{
 		Store:    cfg.Store,
-		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.files, cfg.Extract, cfg.Trash, attachedFor(cfg.Store), s.procs),
+		OpenEnv:  openEnv(cfg.DataDir, cfg.Home, s.mcp, s.files, cfg.Extract, cfg.Trash, s.procs),
 		OnEvent:  s.onEvent,
 		ModelFor: s.modelFor,
 		Home:     cfg.Home,
 		HostEnv:  hostEnv,
-		HandoffContext: func(ctx context.Context, r store.Run) (string, error) {
-			c, err := cfg.Store.GetChat(ctx, r.ChatID)
-			if err != nil {
-				return "", err
-			}
-			text, useful, err := s.contextText(ctx, c, true, true, r.ID)
-			if !useful {
-				text = ""
-			}
-			// La conversación nueva tampoco ha visto la carpeta.
-			return withFolderMap(s.folderMap(ctx, c.ID, r.Workdir), text), err
-		},
 	})
 	return s
 }
@@ -241,7 +210,6 @@ func (s *Service) Wait() {
 	s.procs.Close()
 	s.mcp.Close()
 	s.closeAuthFlows()
-	s.envWG.Wait()
 }
 
 // onEvent recibe el progreso de las ejecuciones: al terminar una tarea
@@ -270,13 +238,9 @@ func (s *Service) stopProcess(ctx context.Context, p api.StopProcessParams) (str
 	return struct{}{}, nil
 }
 
-// modelFor usa el proveedor del chat de la ejecución.
-func (s *Service) modelFor(ctx context.Context, r store.Run) (model.Model, error) {
-	c, err := s.cfg.Store.GetChat(ctx, r.ChatID)
-	if err != nil {
-		return nil, err
-	}
-	return s.cfg.Providers.Model(c.Transport)
+// modelFor usa el proveedor de la ejecución.
+func (s *Service) modelFor(_ context.Context, r store.Run) (model.Model, error) {
+	return s.cfg.Providers.Model(r.Provider)
 }
 
 // kick avanza la ejecución en segundo plano. Si ya avanza, se vuelve a
@@ -328,44 +292,28 @@ func (s *Service) driver(runID string) (bool, string) {
 // Methods devuelve los manejadores para ipc.ServerConfig.Methods.
 func (s *Service) Methods() map[string]ipc.Handler {
 	return map[string]ipc.Handler{
-		api.MethodProvidersList:         handle(s.providers),
-		api.MethodChatsList:             handle(s.chats),
-		api.MethodChatsGet:              handle(s.getChat),
-		api.MethodChatsCreate:           handle(s.createChat),
-		api.MethodChatsUpdate:           handle(s.updateChat),
-		api.MethodChatsRename:           handle(s.renameChat),
-		api.MethodChatsSetMemory:        handle(s.setMemory),
-		api.MethodChatsSummary:          handle(s.summary),
-		api.MethodChatsHistory:          handle(s.history),
-		api.MethodChatsCheckFiles:       handle(s.checkFiles),
-		api.MethodChatsAttachments:      handle(s.attachments),
-		api.MethodChatsDetach:           handle(s.detach),
-		api.MethodSettingsGet:           handle(s.settings),
-		api.MethodSettingsUpdate:        handle(s.updateSettings),
-		api.MethodRunsList:              handle(s.runs),
-		api.MethodRunsStart:             handle(s.startRun),
-		api.MethodRunsGet:               handle(s.getRun),
-		api.MethodRunsDecide:            handle(s.decide),
-		api.MethodRunsDecideAll:         handle(s.decideAll),
-		api.MethodPermissionsRules:      handle(s.rules),
-		api.MethodPermissionsRemoveRule: handle(s.removeRule),
-		api.MethodRunsResolve:           handle(s.resolve),
-		api.MethodRunsCancel:            handle(s.cancel),
-		api.MethodRunsStopProcess:       handle(s.stopProcess),
-		api.MethodRunsResume:            handle(s.resume),
-		api.MethodRunsReply:             handle(s.reply),
-		api.MethodRunsMessageTooLong:    handle(s.messageTooLong),
-		api.MethodRunsNewConversation:   handle(s.newConversation),
-		api.MethodRunsUndoPreview:       handle(s.undoPreview),
-		api.MethodRunsUndo:              handle(s.undo),
-		api.MethodRunsFiles:             handle(s.runFiles),
-		api.MethodMCPList:               handle(s.mcpList),
-		api.MethodMCPSave:               handle(s.mcpSave),
-		api.MethodMCPRemove:             handle(s.mcpRemove),
-		api.MethodMCPTest:               handle(s.mcpTest),
-		api.MethodMCPConnect:            handle(s.mcpConnect),
-		api.MethodMCPDisconnect:         handle(s.mcpDisconnect),
-		api.MethodEngineShutdown:        handle(s.shutdown),
+		api.MethodProvidersList:   handle(s.providers),
+		api.MethodSettingsGet:     handle(s.settings),
+		api.MethodSettingsUpdate:  handle(s.updateSettings),
+		api.MethodRunsStart:       handle(s.startRun),
+		api.MethodRunsGet:         handle(s.getRun),
+		api.MethodRunsDecide:      handle(s.decide),
+		api.MethodRunsDecideAll:   handle(s.decideAll),
+		api.MethodRunsResolve:     handle(s.resolve),
+		api.MethodRunsCancel:      handle(s.cancel),
+		api.MethodRunsStopProcess: handle(s.stopProcess),
+		api.MethodRunsResume:      handle(s.resume),
+		api.MethodRunsReply:       handle(s.reply),
+		api.MethodRunsUndoPreview: handle(s.undoPreview),
+		api.MethodRunsUndo:        handle(s.undo),
+		api.MethodRunsFiles:       handle(s.runFiles),
+		api.MethodMCPList:         handle(s.mcpList),
+		api.MethodMCPSave:         handle(s.mcpSave),
+		api.MethodMCPRemove:       handle(s.mcpRemove),
+		api.MethodMCPTest:         handle(s.mcpTest),
+		api.MethodMCPConnect:      handle(s.mcpConnect),
+		api.MethodMCPDisconnect:   handle(s.mcpDisconnect),
+		api.MethodEngineShutdown:  handle(s.shutdown),
 	}
 }
 
@@ -417,9 +365,7 @@ func toIPC(err error) error {
 		code = api.CodeInvalid
 	case errors.Is(err, store.ErrNotFound):
 		code = api.CodeNotFound
-	case errors.Is(err, store.ErrChatBusy):
-		code = api.CodeChatBusy
-	case errors.Is(err, store.ErrMemoryChanged), errors.Is(err, errUndoConflict):
+	case errors.Is(err, errUndoConflict):
 		code = api.CodeConflict
 	case errors.Is(err, store.ErrAlreadyUndone):
 		code = api.CodeWrongState
@@ -440,295 +386,64 @@ func toIPC(err error) error {
 	return out
 }
 
-// --- proveedores, proyectos y chats -----------------------------------------
+// --- proveedores ---------------------------------------------------------
 
 func (s *Service) providers(ctx context.Context, _ struct{}) (api.ProvidersResult, error) {
 	return s.cfg.Providers.List(ctx), nil
 }
 
-// --- chats -------------------------------------------------------------------
-
-func (s *Service) chats(ctx context.Context, p api.ChatsParams) (api.ChatsResult, error) {
-	if p.Limit < 0 {
-		return api.ChatsResult{}, invalid("limit must not be negative")
-	}
-	cs, err := s.cfg.Store.ListChats(ctx, p.Limit, p.IncludeSite)
-	if err != nil {
-		return api.ChatsResult{}, err
-	}
-	global, err := s.cfg.Store.GlobalPermissionMode(ctx)
-	if err != nil {
-		return api.ChatsResult{}, err
-	}
-	out := api.ChatsResult{Chats: make([]api.Chat, 0, len(cs))}
-	for _, c := range cs {
-		ch := s.chatOut(c.Chat, global)
-		ch.ActiveRunID, ch.ActiveRunState = c.ActiveRunID, string(c.ActiveRunState)
-		ch.LastActivity, ch.Runs = c.LastActivity.UnixMilli(), c.Runs
-		out.Chats = append(out.Chats, ch)
-	}
-	return out, nil
-}
-
-// chatOut es el chat para la API; global es el modo de permisos global.
-func (s *Service) chatOut(c store.Chat, global store.PermissionMode) api.Chat {
-	out := api.Chat{ID: c.ID, Title: c.Title, TitleSource: string(c.TitleSource), Provider: c.Transport, Origin: string(c.Origin),
-		Workdir: run.ResolveWorkdir(c, s.cfg.Home), WorkdirIsHome: c.Workdir == store.WorkdirHome,
-		PermissionMode: string(c.PermissionMode), EffectivePermissionMode: string(global), MemoryRev: c.MemoryRev,
-		CreatedAt: c.CreatedAt.UnixMilli(), LastActivity: c.CreatedAt.UnixMilli(),
-		Conversation: c.Conversation, ConversationBytes: c.ConversationBytes}
-	if c.PermissionMode != "" {
-		out.EffectivePermissionMode = string(c.PermissionMode)
-	}
-	out.WorkdirOwn = c.Workdir == "" || (c.OwnWorkdir != "" && c.Workdir == c.OwnWorkdir)
-	if out.Workdir == "" && s.cfg.Home != "" {
-		out.WorkdirPlanned = filepath.Join(s.cfg.Home, run.ChatsFolder, run.FolderName(c.Title))
-	}
-	if !c.MemoryUpdatedAt.IsZero() {
-		out.MemoryUpdatedAt = c.MemoryUpdatedAt.UnixMilli()
-	}
-	return out
-}
-
-// chatDetail es el chat con su memoria, su actividad y su tarea sin terminar.
-func (s *Service) chatDetail(ctx context.Context, c store.Chat) (api.ChatDetail, error) {
-	global, err := s.cfg.Store.GlobalPermissionMode(ctx)
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	out := api.ChatDetail{Chat: s.chatOut(c, global), Memory: c.Memory}
-	runs, err := s.cfg.Store.ListRuns(ctx, c.ID)
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	out.Runs = len(runs)
-	for _, r := range runs {
-		out.LastActivity = max(out.LastActivity, r.UpdatedAt.UnixMilli())
-		if !r.State.Terminal() {
-			out.ActiveRunID, out.ActiveRunState = r.ID, string(r.State)
-		}
-	}
-	secs, _ := memsec.Parse(c.Memory)
-	for _, name := range memsec.Names {
-		if text := secs[name]; text != "" {
-			sec := api.MemorySection{Name: name, Text: text}
-			if at := c.MemorySectionTimes[name]; !at.IsZero() {
-				sec.UpdatedAt = at.UnixMilli()
-			}
-			out.MemorySections = append(out.MemorySections, sec)
-		}
-	}
-	return out, nil
-}
-
-// memoryProposalReason dice por qué la memoria que propuso la IA no se
-// guardó sola: acorta las decisiones guardadas o el usuario editó la
-// memoria durante el ciclo.
-func (s *Service) memoryProposalReason(r store.Run) string {
-	if r.MemoryProposal == "" {
-		return ""
-	}
-	c, err := s.cfg.Store.GetChat(context.Background(), r.ChatID)
-	if err != nil {
-		return ""
-	}
-	cur, _ := memsec.Parse(c.Memory)
-	prop, _ := memsec.Parse(r.MemoryProposal)
-	if memsec.Shrinks(cur[memsec.Decisions], prop[memsec.Decisions]) {
-		return "decisions"
-	}
-	return "conflict"
-}
-
-// checkWorkdir valida una carpeta elegida por el usuario y la devuelve como
-// se guarda en el chat: resuelta (sin symlinks), o store.WorkdirHome si es la
-// carpeta personal.
-func (s *Service) checkWorkdir(dir string) (string, error) {
-	if !filepath.IsAbs(dir) {
-		return "", invalid("the folder must be an absolute path (got %q)", dir)
-	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(dir))
-	if err != nil {
-		return "", invalid("folder: %v", err)
-	}
-	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() {
-		return "", invalid("%s is not a folder", real)
-	}
-	if err := workspace.CheckRoot(real, s.cfg.Home); err != nil {
-		return "", invalid("%v", err)
-	}
-	if real == s.cfg.Home {
-		return store.WorkdirHome, nil
-	}
-	return real, nil
-}
-
-func cleanTitle(title string) (string, error) {
-	title = strings.Join(strings.Fields(title), " ")
-	if title == "" {
-		return "", invalid("the chat title is empty")
-	}
-	if len(title) > maxTitleBytes {
-		title = clip(title, maxTitleBytes, "…")
-	}
-	return title, nil
-}
-
-// titleFromMessage es el nombre de un chat nuevo: las primeras palabras del
-// primer mensaje (ADR-0043), sin la lista de adjuntos.
-func titleFromMessage(goal string) string {
-	words := strings.Fields(goal)
-	var b strings.Builder
-	for _, w := range words {
-		if b.Len() > 0 && b.Len()+1+len(w) > firstMessageTitleBytes {
-			b.WriteString("…")
-			break
-		}
-		if b.Len() > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(w)
-		if b.Len() >= firstMessageTitleBytes {
-			break
-		}
-	}
-	title := clip(b.String(), maxTitleBytes, "…")
-	if strings.TrimSpace(title) == "" {
-		return "Chat"
-	}
-	return title
-}
-
-// parseMode valida un modo de permisos; empty dice si vale "" (el global).
-func parseMode(mode string, empty bool) (store.PermissionMode, error) {
+// parseMode valida un modo de permisos.
+func parseMode(mode string) (store.PermissionMode, error) {
 	m := store.PermissionMode(mode)
-	if m.Valid() || (empty && m == "") {
+	if m.Valid() {
 		return m, nil
 	}
 	return "", invalid("permission_mode must be %s, %s or %s (got %q)", api.PermissionAsk, api.PermissionAcceptEdits, api.PermissionNoAsk, mode)
 }
 
-func (s *Service) getChat(ctx context.Context, p api.ChatParams) (api.ChatDetail, error) {
-	c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	return s.chatDetail(ctx, c)
-}
-
-func (s *Service) createChat(ctx context.Context, p api.CreateChatParams) (api.ChatDetail, error) {
-	// Sin nombre: el panel lo crea antes del primer mensaje para darle una
-	// carpeta o un modo (TASK-070); el primer mensaje le pone nombre.
-	title, source := placeholderTitle, store.TitleFirstMessage
-	if strings.TrimSpace(p.Title) != "" {
-		var err error
-		if title, err = cleanTitle(p.Title); err != nil {
-			return api.ChatDetail{}, err
-		}
-		source = store.TitleUser
-	}
-	if err := s.cfg.Providers.Check(p.Provider); err != nil {
-		return api.ChatDetail{}, invalid("%v", err)
-	}
-	mode, err := parseMode(p.PermissionMode, true)
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	dir := ""
-	if p.Workdir != "" {
-		if dir, err = s.checkWorkdir(p.Workdir); err != nil {
-			return api.ChatDetail{}, err
-		}
-	}
-	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: title, TitleSource: source, Transport: p.Provider,
-		Workdir: dir, PermissionMode: mode})
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	return s.chatDetail(ctx, c)
-}
-
-func (s *Service) updateChat(ctx context.Context, p api.UpdateChatParams) (api.ChatDetail, error) {
-	if _, err := s.cfg.Store.GetChat(ctx, p.ChatID); err != nil {
-		return api.ChatDetail{}, err
-	}
-	var dir string
-	var err error
-	if p.Workdir != nil && *p.Workdir != "" {
-		if dir, err = s.checkWorkdir(*p.Workdir); err != nil {
-			return api.ChatDetail{}, err
-		}
-	}
-	var mode store.PermissionMode
-	if p.PermissionMode != nil {
-		if mode, err = parseMode(*p.PermissionMode, true); err != nil {
-			return api.ChatDetail{}, err
-		}
-	}
-	if p.Workdir != nil {
-		if dir == "" {
-			err = s.cfg.Store.ResetChatWorkdir(ctx, p.ChatID)
-		} else {
-			err = s.cfg.Store.SetChatWorkdir(ctx, p.ChatID, dir)
-		}
-		if err != nil {
-			return api.ChatDetail{}, err
-		}
-	}
-	if p.PermissionMode != nil {
-		if err := s.cfg.Store.SetChatPermissionMode(ctx, p.ChatID, mode); err != nil {
-			return api.ChatDetail{}, err
-		}
-		s.cfg.Logf("chat %s: permission mode %q", p.ChatID, string(mode))
-	}
-	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
-}
-
-func (s *Service) renameChat(ctx context.Context, p api.RenameChatParams) (api.ChatDetail, error) {
-	title, err := cleanTitle(p.Title)
-	if err != nil {
-		return api.ChatDetail{}, err
-	}
-	if err := s.cfg.Store.RenameChat(ctx, p.ChatID, title, store.TitleUser); err != nil {
-		return api.ChatDetail{}, err
-	}
-	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
-}
-
-func (s *Service) setMemory(ctx context.Context, p api.SetMemoryParams) (api.ChatDetail, error) {
-	mem := strings.TrimSpace(p.Memory)
-	if len(mem) > maxMemoryBytes {
-		return api.ChatDetail{}, invalid("the memory is %d bytes; the limit is %d", len(mem), maxMemoryBytes)
-	}
-	if !utf8.ValidString(mem) {
-		return api.ChatDetail{}, invalid("the memory is not valid UTF-8")
-	}
-	if _, err := s.cfg.Store.SetMemory(ctx, p.ChatID, mem, p.BaseRev); err != nil {
-		return api.ChatDetail{}, err
-	}
-	return s.getChat(ctx, api.ChatParams{ChatID: p.ChatID})
-}
+// --- ajustes -------------------------------------------------------------
 
 func (s *Service) settings(ctx context.Context, _ struct{}) (api.Settings, error) {
-	mode, err := s.cfg.Store.GlobalPermissionMode(ctx)
+	v, err := s.cfg.Store.Settings(ctx)
 	if err != nil {
 		return api.Settings{}, err
 	}
-	return api.Settings{PermissionMode: string(mode)}, err
+	return api.Settings{Workdir: v.Workdir, AutoSend: v.AutoSend, PermissionMode: string(v.PermissionMode),
+		MessageDelaySeconds: v.MessageDelaySeconds}, nil
 }
 
 func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams) (api.Settings, error) {
-	if p.PermissionMode != nil {
-		mode, err := parseMode(*p.PermissionMode, false)
-		if err != nil {
-			return api.Settings{}, err
-		}
-		if err := s.cfg.Store.SetGlobalPermissionMode(ctx, mode); err != nil {
-			return api.Settings{}, err
-		}
-		s.cfg.Logf("global permission mode %s", mode)
+	v, err := s.cfg.Store.Settings(ctx)
+	if err != nil {
+		return api.Settings{}, err
 	}
+	if p.PermissionMode != nil {
+		if v.PermissionMode, err = parseMode(*p.PermissionMode); err != nil {
+			return api.Settings{}, err
+		}
+	}
+	if p.Workdir != nil {
+		v.Workdir = ""
+		if *p.Workdir != "" {
+			if v.Workdir, err = s.checkWorkdir(*p.Workdir); err != nil {
+				return api.Settings{}, err
+			}
+		}
+	}
+	if p.AutoSend != nil {
+		v.AutoSend = *p.AutoSend
+	}
+	if p.MessageDelaySeconds != nil {
+		if *p.MessageDelaySeconds < api.MinMessageDelaySeconds || *p.MessageDelaySeconds > api.MaxMessageDelaySeconds {
+			return api.Settings{}, invalid("message_delay_seconds must be between %d and %d (got %d)",
+				api.MinMessageDelaySeconds, api.MaxMessageDelaySeconds, *p.MessageDelaySeconds)
+		}
+		v.MessageDelaySeconds = *p.MessageDelaySeconds
+	}
+	if err := s.cfg.Store.SaveSettings(ctx, v); err != nil {
+		return api.Settings{}, err
+	}
+	s.cfg.Logf("settings: permission mode %s, auto send %v, %d s between messages", v.PermissionMode, v.AutoSend, v.MessageDelaySeconds)
 	return s.settings(ctx, struct{}{})
 }
 
@@ -737,18 +452,11 @@ func (s *Service) updateSettings(ctx context.Context, p api.UpdateSettingsParams
 func (s *Service) runOut(r store.Run) api.Run {
 	driving, derr := s.driver(r.ID)
 	out := api.Run{
-		ID: r.ID, ChatID: r.ChatID, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
+		ID: r.ID, Goal: r.Goal, Provider: r.Provider, Workdir: r.Workdir, State: string(r.State), Reason: r.Reason,
 		FinalText: r.FinalText, StepCount: r.StepCount, ActiveMs: r.ActiveMs,
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
-		Driving: driving, DriverError: derr, WithSummary: strings.Contains(r.Context, contextHeader), // el mapa de la carpeta no es resumen
-		ShortIntro: r.Intro == store.IntroShort, OutsideMessages: r.OutsideMessages, Resent: r.Resent, MaxMessageBytes: r.MaxMessageBytes,
-		MemorySavedRev: r.MemorySavedRev, MemoryProposal: r.MemoryProposal, MemoryProposalReason: s.memoryProposalReason(r),
+		Driving: driving, DriverError: derr, MaxMessageBytes: r.MaxMessageBytes,
 	}
-	out.Goal, out.Attachments = attachmentsOf(r.Goal)
-	if r.NewConversation() {
-		out.NewConversation, out.HandoffReason, out.HandoffProvider = true, r.HandoffReason, r.SwitchProvider()
-	}
-	out.NotesRequest, out.ConversationBudget = r.NotesRequest(), r.ConversationBudget
 	if !r.UndoneAt.IsZero() {
 		out.UndoneAt = r.UndoneAt.UnixMilli()
 		var sum api.UndoSummary
@@ -765,22 +473,10 @@ func (s *Service) runOut(r store.Run) api.Run {
 	return out
 }
 
-func (s *Service) runs(ctx context.Context, p api.RunsParams) (api.RunsResult, error) {
-	if _, err := s.cfg.Store.GetChat(ctx, p.ChatID); err != nil {
-		return api.RunsResult{}, err
-	}
-	rs, err := s.cfg.Store.ListRuns(ctx, p.ChatID)
-	if err != nil {
-		return api.RunsResult{}, err
-	}
-	out := api.RunsResult{Runs: make([]api.Run, 0, len(rs))}
-	for _, r := range rs {
-		out.Runs = append(out.Runs, s.runOut(r))
-	}
-	return out, nil
-}
-
-func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run, err error) {
+// startRun abre un ciclo: el pedido del usuario, la carpeta de trabajo y el
+// sitio desde el que escribe (ADR-0053). El primer mensaje lleva siempre las
+// instrucciones completas, el pedido y el mapa de la carpeta si cabe.
+func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (api.Run, error) {
 	goal := strings.TrimSpace(p.Goal)
 	if goal == "" {
 		return api.Run{}, invalid("the message is empty")
@@ -788,153 +484,41 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	if len(goal) > maxGoalBytes {
 		return api.Run{}, invalid("the message is %d bytes; the limit is %d", len(goal), maxGoalBytes)
 	}
-	if p.OutsideMessages < 0 {
-		return api.Run{}, invalid("outside_messages must not be negative")
-	}
-	c, created, err := s.chatForRun(ctx, p, goal)
-	if err != nil {
-		return api.Run{}, err
-	}
-	// Un chat que nace con este mensaje y no llega a empezar no se queda.
-	defer func() {
-		if created && err != nil {
-			s.cfg.Store.DeleteChat(context.WithoutCancel(ctx), c.ID)
-		}
-	}()
-	if err := s.cfg.Providers.Check(c.Transport); err != nil {
+	if err := s.cfg.Providers.Check(p.Provider); err != nil {
 		return api.Run{}, invalid("%v", err)
 	}
-	prev, err := s.cfg.Store.ListRuns(ctx, c.ID)
+	saved, err := s.cfg.Store.Settings(ctx)
 	if err != nil {
 		return api.Run{}, err
 	}
-	if !created && len(prev) == 0 && c.TitleSource == store.TitleFirstMessage {
-		// Creado sin nombre (chats.create): el primer mensaje se lo pone,
-		// antes de que su primera tarea cree la carpeta con ese nombre.
-		title := titleFromMessage(goal)
-		if err := s.cfg.Store.RenameChat(ctx, c.ID, title, store.TitleFirstMessage); err != nil {
-			return api.Run{}, err
-		}
-		c.Title = title
+	folder := p.Folder
+	if folder == "" {
+		folder = saved.Workdir
 	}
-	if !created && len(prev) == 0 && p.OutsideMessages > 0 && c.Origin != store.OriginSite {
-		// Creado antes del primer mensaje (chats.create) en una conversación
-		// en la que la persona ya escribía a mano (ADR-0044).
-		if err := s.cfg.Store.SetChatOrigin(ctx, c.ID, store.OriginSite); err != nil {
-			return api.Run{}, err
-		}
-		c.Origin = store.OriginSite
+	if folder == "" {
+		return api.Run{}, invalidFor("no_folder", nil, "the cycle needs a working folder: choose one in the panel")
 	}
-	// Primer ciclo del chat (o conversación nueva del proveedor): todas las
-	// instrucciones y la memoria. Si no, un recordatorio, y la memoria solo
-	// si cambió desde la que vio el chat (la que entregó o guardó el último
-	// ciclo).
-	// Si la conversación del proveedor ya llegó a su tope, el ciclo empieza
-	// en una nueva (ADR-0023), con todo lo que lleva un primer ciclo.
-	// El usuario escribe desde otro chat web que el del chat (TASK-040): la
-	// tarea anterior siguió en otro sitio, o vuelve al de antes. El ciclo
-	// empieza en una conversación nueva de ese sitio.
-	transport, switchTo := c.Transport, ""
-	if p.Provider != "" && p.Provider != c.Transport {
-		if err := s.checkSwitch(c, p.Provider, false); err != nil {
-			return api.Run{}, err
-		}
-		transport = p.Provider
-		if len(prev) == 0 {
-			// Un chat sin ciclos no tiene conversación que traspasar.
-			if err := s.cfg.Store.SetChatTransport(ctx, c.ID, transport); err != nil {
-				return api.Run{}, err
-			}
-		} else {
-			switchTo = transport
-		}
-	}
-	site := s.cfg.Providers.Budget(transport, p.PaidPlan)
-	budget := site.Conversation
-	if p.FreshConversation && switchTo == "" && len(prev) > 0 && c.ConversationBytes > 0 {
-		// El usuario ya abrió una conversación nueva: no hay que traspasar
-		// por tamaño, y su tamaño empieza aquí.
-		if err := s.cfg.Store.FreshConversation(ctx, c.ID); err != nil {
-			return api.Run{}, err
-		}
-		c.Conversation++
-		c.ConversationBytes = 0
-	}
-	handoff := ""
-	if switchTo != "" {
-		handoff = run.HandoffSwitch
-	} else if budget > 0 && len(prev) > 0 && c.ConversationBytes >= budget {
-		handoff = run.HandoffBudget
-	}
-	intro, seen := store.IntroFull, int64(-1)
-	if len(prev) > 0 && !p.FreshConversation && handoff == "" {
-		last := prev[len(prev)-1]
-		intro, seen = store.IntroShort, last.MemoryBaseRev
-		if last.MemorySavedRev > 0 {
-			seen = last.MemorySavedRev
-		}
-	}
-	withHistory := (p.WithSummary && intro == store.IntroFull) || handoff != ""
-	context, useful, err := s.contextText(ctx, c, c.MemoryRev != seen, withHistory, "")
+	workdir, err := s.checkWorkdir(folder)
 	if err != nil {
 		return api.Run{}, err
-	}
-	if !useful {
-		context = ""
 	}
 	limits := s.cfg.Limits
 	if p.MaxSteps != 0 {
 		limits.MaxSteps = p.MaxSteps
 	}
-	limits = site.apply(limits)
-	maxMsg := s.cfg.Providers.MaxMessageBytes(transport)
-	if handoff != "" && maxMsg > 0 && len(goal)+len(context)+firstMessageOverhead > maxMsg {
-		// El resumen de las tareas anteriores no cabe con el mensaje: el
-		// traspaso lleva solo la memoria.
-		if context, useful, err = s.contextText(ctx, c, true, false, ""); err != nil {
-			return api.Run{}, err
-		}
-		if !useful {
-			context = ""
-		}
-	}
-	if intro == store.IntroFull || handoff != "" {
-		// Primer mensaje de una conversación: lleva el mapa de la carpeta si
-		// cabe (TASK-052).
-		withMap := withFolderMap(s.folderMap(ctx, c.ID, run.ResolveWorkdir(c, s.cfg.Home)), context)
-		if maxMsg <= 0 || len(goal)+len(withMap)+firstMessageOverhead <= maxMsg {
-			context = withMap
-		}
-	}
-	resent := false
-	if intro == store.IntroShort && p.OutsideMessages > 0 {
-		// La persona escribió a mano en la conversación desde el último
-		// ciclo: la IA pudo olvidar el protocolo, así que van otra vez las
-		// instrucciones completas (ADR-0044). El contexto sigue siendo el
-		// de un ciclo en la misma conversación.
-		intro, resent = store.IntroFull, true
+	maxMsg := s.cfg.Providers.MaxMessageBytes(p.Provider)
+	// El primer mensaje lleva el mapa de la carpeta si cabe (TASK-052).
+	context := ""
+	if m := s.folderMap(ctx, workdir); m != "" && (maxMsg <= 0 || len(goal)+len(m)+firstMessageOverhead <= maxMsg) {
+		context = m
 	}
 	if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
-		return api.Run{}, invalid("the message and the chat context take about %d bytes; this chat accepts about %d per message. Shorten the message or the chat memory", size, maxMsg)
-	}
-	attachBlock, unattach, err := s.attachFiles(ctx, c, p.Attachments)
-	if err != nil {
-		return api.Run{}, err
-	}
-	if attachBlock != "" {
-		goal += "\n\n" + attachBlock
-		if size := len(goal) + len(context) + firstMessageOverhead; maxMsg > 0 && size > maxMsg {
-			unattach()
-			return api.Run{}, invalid("the message, the attached files list and the chat context take about %d bytes; this chat accepts about %d per message. Shorten the message or attach fewer files", size, maxMsg)
-		}
+		return api.Run{}, invalid("the message takes about %d bytes; this chat accepts about %d per message. Shorten it", size, maxMsg)
 	}
 	s.pruneUndo()
-	base := c.MemoryRev
-	r, err := s.runner.Create(ctx, run.StartRequest{ChatID: c.ID, Goal: goal, Context: context, Limits: limits,
-		Intro: intro, OutsideMessages: p.OutsideMessages, Resent: resent, MaxMessageBytes: maxMsg, MemoryBaseRev: &base, ConversationBudget: budget, HandoffReason: handoff, HandoffProvider: switchTo,
-		PaidPlan: p.PaidPlan && budget > 0})
+	r, err := s.runner.Create(ctx, run.StartRequest{Provider: p.Provider, Goal: goal, Context: context,
+		Limits: limits, Workdir: workdir, MaxMessageBytes: maxMsg})
 	if err != nil {
-		unattach()
 		if strings.Contains(err.Error(), "out of range") {
 			return api.Run{}, invalid("%v", err)
 		}
@@ -942,32 +526,6 @@ func (s *Service) startRun(ctx context.Context, p api.StartRunParams) (_ api.Run
 	}
 	s.kick(r.ID)
 	return s.runOut(r), nil
-}
-
-// chatForRun es el chat de runs.start: el pedido o, sin chat_id, uno nuevo
-// con el proveedor del mensaje y sus primeras palabras como nombre
-// (ADR-0043). created dice si lo creó.
-func (s *Service) chatForRun(ctx context.Context, p api.StartRunParams, goal string) (store.Chat, bool, error) {
-	if p.ChatID != "" {
-		c, err := s.cfg.Store.GetChat(ctx, p.ChatID)
-		return c, false, err
-	}
-	if p.Provider == "" {
-		return store.Chat{}, false, invalid("a message without chat_id needs the provider")
-	}
-	if err := s.cfg.Providers.Check(p.Provider); err != nil {
-		return store.Chat{}, false, invalid("%v", err)
-	}
-	origin := store.OriginPanel
-	if p.OutsideMessages > 0 {
-		origin = store.OriginSite // nace en una conversación con mensajes a mano (ADR-0044)
-	}
-	c, err := s.cfg.Store.CreateChat(ctx, store.NewChat{Title: titleFromMessage(goal), TitleSource: store.TitleFirstMessage, Transport: p.Provider, Origin: origin})
-	if err != nil {
-		return store.Chat{}, false, err
-	}
-	s.cfg.Logf("chat %s: created with its first message", c.ID)
-	return c, true, nil
 }
 
 func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, error) {
@@ -983,15 +541,7 @@ func (s *Service) getRun(ctx context.Context, p api.RunParams) (api.RunDetail, e
 	if err != nil {
 		return api.RunDetail{}, err
 	}
-	hs, err := s.cfg.Store.Handoffs(ctx, r.ID)
-	if err != nil {
-		return api.RunDetail{}, err
-	}
 	out := api.RunDetail{Run: s.runOut(r), Actions: make([]api.Action, 0, len(acts))}
-	for _, h := range hs {
-		out.Handoffs = append(out.Handoffs, api.Handoff{Step: h.Step, Conversation: h.Conversation, Reason: h.Reason,
-			PrevBytes: h.PrevBytes, NotesBytes: h.NotesBytes, Provider: h.Provider, FromProvider: h.FromProvider, At: h.At.UnixMilli()})
-	}
 	for _, st := range steps {
 		if st.Kind == store.StepContractError {
 			out.ContractErrors++
@@ -1033,10 +583,7 @@ func actionOut(a store.Action) api.Action {
 		if p, err := run.CommandPlanOf(a); err == nil {
 			out.Command = &api.Command{Command: p.Command, Dir: p.Dir, ShownDir: p.ShownDir, TimeoutSeconds: p.TimeoutSeconds,
 				Background: p.Background, ProcessID: p.ProcessID,
-				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS, Rule: p.Rule, RuleMatch: p.RuleMatch, RuleScope: p.RuleScope}
-			if a.State == store.ActionAwaitingApproval {
-				trustView(out.Command, a)
-			}
+				ExitCode: p.ExitCode, TimedOut: p.TimedOut, DurationMS: p.DurationMS}
 		}
 	} else if e := EffectView(a); e != nil {
 		out.Effect = e
@@ -1153,75 +700,6 @@ func (s *Service) reply(ctx context.Context, p api.ReplyParams) (api.Run, error)
 	return s.continueRun(ctx, p.RunID)
 }
 
-func (s *Service) messageTooLong(ctx context.Context, p api.MessageTooLongParams) (api.Run, error) {
-	n, err := s.runner.MessageTooLong(ctx, p.RunID, p.Step)
-	if err != nil {
-		return api.Run{}, err
-	}
-	s.cfg.Logf("run %s: the chat rejected a long message; messages now up to %d bytes", p.RunID, n)
-	return s.continueRun(ctx, p.RunID)
-}
-
-func (s *Service) newConversation(ctx context.Context, p api.NewConversationParams) (api.Run, error) {
-	if p.Reason == run.HandoffSwitch {
-		return s.switchProvider(ctx, p)
-	}
-	if p.Reason != run.HandoffProvider && p.Reason != run.HandoffUser {
-		return api.Run{}, invalid("reason must be %q, %q or %q", run.HandoffProvider, run.HandoffUser, run.HandoffSwitch)
-	}
-	if p.Provider != "" {
-		return api.Run{}, invalid("provider goes only with reason %q", run.HandoffSwitch)
-	}
-	if err := s.runner.NewConversation(ctx, p.RunID, p.Step, p.Reason); err != nil {
-		return api.Run{}, err
-	}
-	s.cfg.Logf("run %s: the next message goes to a new conversation (%s)", p.RunID, p.Reason)
-	return s.continueRun(ctx, p.RunID)
-}
-
-// switchProvider sigue una tarea en otro chat web (TASK-040, ADR-0034).
-func (s *Service) switchProvider(ctx context.Context, p api.NewConversationParams) (api.Run, error) {
-	r, err := s.cfg.Store.GetRun(ctx, p.RunID)
-	if err != nil {
-		return api.Run{}, err
-	}
-	c, err := s.cfg.Store.GetChat(ctx, r.ChatID)
-	if err != nil {
-		return api.Run{}, err
-	}
-	// Volver al sitio del chat antes de que el otro responda deshace el
-	// cambio: el texto va a una conversación nueva del sitio de siempre.
-	if err := s.checkSwitch(c, p.Provider, r.SwitchProvider() != ""); err != nil {
-		return api.Run{}, err
-	}
-	sw := run.Switch{Provider: p.Provider, MaxMessageBytes: s.cfg.Providers.MaxMessageBytes(p.Provider),
-		ConversationBudget: s.cfg.Providers.ConversationBytes(p.Provider, p.PaidPlan), PaidPlan: p.PaidPlan}
-	if err := s.runner.SwitchProvider(ctx, p.RunID, p.Step, sw); err != nil {
-		return api.Run{}, err
-	}
-	s.cfg.Logf("run %s: the task continues in another chat (%s)", p.RunID, p.Provider)
-	return s.continueRun(ctx, p.RunID)
-}
-
-// checkSwitch valida el chat web al que pasa un chat: otro sitio con sesión
-// asistida, desde un chat que también lo es (un modelo local o simulado no
-// tiene a dónde pasar). sameOK admite el sitio del propio chat.
-func (s *Service) checkSwitch(c store.Chat, to string, sameOK bool) error {
-	if kind, _, _ := strings.Cut(to, ":"); kind != kindAssisted {
-		return invalid("a task can only continue in another web chat (assisted:<site>), not %q", to)
-	}
-	if err := s.cfg.Providers.Check(to); err != nil {
-		return invalid("%v", err)
-	}
-	if kind, _, _ := strings.Cut(c.Transport, ":"); kind != kindAssisted {
-		return invalid("chat %s uses %s, which is not a web chat", c.ID, c.Transport)
-	}
-	if to == c.Transport && !sameOK {
-		return invalid("the chat already uses %s; ask for a new conversation instead", to)
-	}
-	return nil
-}
-
 func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) {
 	r, err := s.cfg.Store.GetRun(ctx, p.RunID)
 	if err != nil {
@@ -1238,11 +716,11 @@ func (s *Service) resume(ctx context.Context, p api.RunParams) (api.Run, error) 
 // http_request, y las protecciones de la carpeta personal de
 // os.UserHomeDir(). extract lee PDF, Word y Excel (nil = en el propio
 // proceso, ver workspace.Options.Extract). Las salidas de run_command van a
-// <dataDir>/outputs/<chat>, fuera del directorio.
+// <dataDir>/outputs/<run>, fuera del directorio.
 // OpenEnv prepara el entorno de una tarea. home es la carpeta personal que
 // se protege (vacío = la del usuario; "-" la apaga, ADR-0017).
 func OpenEnv(dataDir, home string, extract doctext.Extractor) func(context.Context, store.Run) (*run.Env, error) {
-	return openEnv(dataDir, home, nil, nil, extract, nil, nil, nil)
+	return openEnv(dataDir, home, nil, nil, extract, nil, nil)
 }
 
 // openEnv es OpenEnv con la carpeta personal home (vacío = os.UserHomeDir();
@@ -1250,13 +728,11 @@ func OpenEnv(dataDir, home string, extract doctext.Extractor) func(context.Conte
 // workspace.HomeSecretPatterns) y con las herramientas MCP del motor
 // (mcp_list y mcp_call) si m no es nil. Antes de cada cambio de archivos
 // guarda en <dataDir>/undo lo necesario para deshacerlo, y delete_path usa la
-// papelera bin (nil = borra; ADR-0028). attached da los archivos de fuera de
-// la carpeta adjuntados al chat (nil = ninguno; ADR-0033): la IA los ve
-// como "@attached/<nombre>" y run_command recibe su ruta en ATTACHED_<id>.
+// papelera bin (nil = borra; ADR-0028).
 // procs da los procesos en segundo plano (nil = no disponibles; TASK-054):
 // sus avisos llegan a la IA en el siguiente resultado (Env.Notices).
 func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, extract doctext.Extractor, bin trash.Func,
-	attached func(context.Context, string) ([]store.Attachment, error), procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
+	procs *command.Procs) func(context.Context, store.Run) (*run.Env, error) {
 	return func(ctx context.Context, r store.Run) (*run.Env, error) {
 		if r.Workdir == "" {
 			return nil, errors.New("the run has no working folder")
@@ -1268,20 +744,8 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, extract doct
 		if err := workspace.CheckRoot(r.Workdir, h); err != nil {
 			return nil, err
 		}
-		var files []workspace.Attached
-		var vars []string
-		if attached != nil {
-			list, err := attached(ctx, r.ChatID)
-			if err != nil {
-				return nil, err
-			}
-			for _, a := range list {
-				files = append(files, workspace.Attached{Name: a.Name, Path: a.Path})
-				vars = append(vars, attachEnv(a.ID)+"="+a.Path)
-			}
-		}
 		ws, err := workspace.New([]workspace.RootSpec{{Name: "project", Path: r.Workdir}},
-			workspace.Options{Home: home, Extract: extract, UndoDir: undoDir(dataDir), Trash: bin, Attached: files})
+			workspace.Options{Home: home, Extract: extract, UndoDir: undoDir(dataDir), Trash: bin})
 		if err != nil {
 			return nil, err
 		}
@@ -1290,15 +754,8 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, extract doct
 			ws.Close()
 			return nil, err
 		}
-		cc := command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ChatID), Login: true,
-			Procs: procs, RunID: r.ID}
-		if len(vars) > 0 {
-			if cc.Env == nil {
-				cc.Env = os.Environ()
-			}
-			cc.Env = append(cc.Env, vars...)
-		}
-		cmds, err := command.New(cc)
+		cmds, err := command.New(command.Config{Workdir: r.Workdir, Home: h, OutputDir: filepath.Join(dataDir, "outputs", r.ID),
+			Login: true, Procs: procs, RunID: r.ID})
 		if err == nil {
 			err = cmds.Register(reg)
 		}
@@ -1315,7 +772,6 @@ func openEnv(dataDir, home string, m *mcp.Manager, fs *files.Store, extract doct
 		env := &run.Env{Tools: reg, Patcher: ws, Commander: cmds, Close: ws.Close}
 		if procs != nil {
 			env.Notices = func() string { return procs.TakeNotices(r.ID) }
-			env.Background = func() []string { return procs.Running(r.ID) }
 		}
 		return env, nil
 	}

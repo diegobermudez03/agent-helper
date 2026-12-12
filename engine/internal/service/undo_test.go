@@ -4,11 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/diegobermudez03/agent-helper/engine/api"
-	"github.com/diegobermudez03/agent-helper/engine/internal/run"
 	"github.com/diegobermudez03/agent-helper/engine/internal/store"
 	"github.com/diegobermudez03/agent-helper/engine/internal/workspace"
 )
@@ -35,10 +33,8 @@ func TestUndoTaskOverSocket(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.base, "scripts", "undo.json"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, c := h.chat("script:undo")
-	mode := string(store.PermissionNoAsk)
-	h.must(api.MethodChatsUpdate, api.UpdateChatParams{ChatID: p.ID, PermissionMode: &mode}, nil)
-	r := h.startRun(c.ID, "ordena")
+	h.setMode(string(store.PermissionNoAsk))
+	r := h.startRun("script:undo", "ordena")
 	h.waitState(r.ID, api.RunCompleted)
 	read := func(name string) string {
 		data, err := os.ReadFile(filepath.Join(h.project, name))
@@ -94,19 +90,12 @@ func TestUndoTaskOverSocket(t *testing.T) {
 	if d.Run.UndoneAt == 0 {
 		t.Fatal("runs.get lacks undone_at")
 	}
-	// La IA se entera en el resumen del proyecto.
-	var sum api.SummaryResult
-	h.must(api.MethodChatsSummary, api.ChatParams{ChatID: p.ID}, &sum)
-	if !strings.Contains(sum.Text, run.UndoneNote) {
-		t.Fatalf("summary:\n%s", sum.Text)
-	}
 }
 
 // Una tarea en curso no se deshace.
 func TestUndoNeedsAFinishedTask(t *testing.T) {
 	h := newHarness(t, 0)
-	_, c := h.chat("assisted:chatgpt")
-	r := h.startRun(c.ID, "algo")
+	r := h.startRun("assisted:chatgpt", "algo")
 	h.waitState(r.ID, api.RunAwaitingReply)
 	var pre api.UndoPreview
 	h.must(api.MethodRunsUndoPreview, api.RunParams{RunID: r.ID}, &pre)

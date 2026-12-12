@@ -25,25 +25,17 @@ type Limits struct {
 	MaxContractRetries int `json:"max_contract_retries"`
 	// MaxWrites: parches aplicados por ejecución.
 	MaxWrites int `json:"max_writes"`
-
-	// Presupuesto del chat (TASK-050): lo fija el servicio según el sitio y
-	// el plan. Cero = sin presupuesto (el tope de cada herramienta).
-	//
-	// MaxReadLines: líneas por lectura de un archivo.
-	MaxReadLines int `json:"max_read_lines,omitempty"`
-	// MaxSearchResults: coincidencias por búsqueda.
-	MaxSearchResults int `json:"max_search_results,omitempty"`
 }
 
 // budget es el presupuesto de lectura que reciben las herramientas.
 func (l Limits) budget() tools.Budget {
-	return tools.Budget{ReadLines: l.MaxReadLines, SearchResults: l.MaxSearchResults, OutputBytes: l.MaxToolOutputBytes}
+	return tools.Budget{OutputBytes: l.MaxToolOutputBytes}
 }
 
 // DefaultLimits son los límites cuando el llamador no indica otros.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxSteps:           100, // un ciclo en un chat web puede necesitar muchos pasos (ADR-0018)
+		MaxSteps:           100, // un ciclo en el chat del usuario puede necesitar muchos pasos (ADR-0018)
 		MaxActiveMs:        (15 * time.Minute).Milliseconds(),
 		MaxToolOutputBytes: 96 << 10, // lo que no cabe en un mensaje se lee con read_more
 		MaxTranscriptBytes: 2 << 20,
@@ -113,8 +105,6 @@ func (l Limits) Validate() error {
 		{"max_transcript_bytes", int64(l.MaxTranscriptBytes), 16 << 10, int64(h.MaxTranscriptBytes)},
 		{"max_contract_retries", int64(l.MaxContractRetries), 0, int64(h.MaxContractRetries)},
 		{"max_writes", int64(l.MaxWrites), 0, int64(h.MaxWrites)},
-		{"max_read_lines", int64(l.MaxReadLines), 0, 100000},
-		{"max_search_results", int64(l.MaxSearchResults), 0, 100000},
 	} {
 		if err := check(c.name, c.v, c.lo, c.hi); err != nil {
 			return err
