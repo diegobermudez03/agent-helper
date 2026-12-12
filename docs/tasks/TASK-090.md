@@ -1,6 +1,6 @@
 # TASK-090: Motor sin chats
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F7
 - Depende de: TASK-089
 - Modelo sugerido: Opus, esfuerzo medio
@@ -33,16 +33,30 @@ Quitar del motor la unidad "chat" y todo lo que la sostenía (memoria, traspasos
 
 ## Criterios de aceptación
 
-- [ ] `cd engine && go test ./... && go vet ./... && gofmt -l .` en verde.
-- [ ] Una base nueva se crea con la migración base y `agentd serve` arranca sobre ella.
-- [ ] `go run ./cmd/agentd run --db <tmp> --folder <dir> --script <guion> "<tarea>"` completa un ciclo con el modelo simulado.
-- [ ] `grep -rn "chat\|memory\|handoff\|conversation" engine/internal/run engine/internal/service engine/internal/store` no devuelve lógica viva de esos conceptos.
-- [ ] `engine/api/api.go` no declara ningún tipo de chat, memoria, traspaso, licencia, soporte ni métricas.
+- [x] `cd engine && go test ./... && go vet ./... && gofmt -l .` en verde.
+- [x] Una base nueva se crea con la migración base y `agentd serve` arranca sobre ella.
+- [x] `go run ./cmd/agentd run --db <tmp> --folder <dir> --script <guion> "<tarea>"` completa un ciclo con el modelo simulado.
+- [x] `grep -rn "chat\|memory\|handoff\|conversation" engine/internal/run engine/internal/service engine/internal/store` no devuelve lógica viva de esos conceptos.
+- [x] `engine/api/api.go` no declara ningún tipo de chat, memoria, traspaso, licencia, soporte ni métricas.
 
 ## Evidencia
+
+Windows 11, 2026-12-12.
+
+1. `cd engine && go build ./... && go vet ./... && gofmt -l .`: sin salida. `go test ./...`: 22 paquetes en verde, salida 0.
+2. Base nueva: `go run ./cmd/agentd serve --dir <tmp> --keyring memory` arranca sobre una carpeta vacía y escribe `agentd 0.1.0-dev (protocol 5) listening on …\agentd.sock`. La base creada tiene `user_version = 1` y exactamente las tablas `actions, mcp_servers, run_events, runs, settings, steps`.
+3. Ciclo de punta a punta: `go run ./cmd/agentd run --home - --db <tmp>\x.db --folder <dir> --script <guion.json> --approve yes "crea notas.txt"` recorre `created → running → awaiting_approval → running → completed`, aplica el parche y termina con la respuesta final. `agentd status` lista las tres acciones y las cinco transiciones.
+4. El grep de los tres paquetes solo devuelve comentarios sobre el chat del usuario (el sitio), que ADR-0053 conserva. No queda lógica de chats, memoria, traspasos ni conversaciones.
+5. `engine/api/api.go` no declara ningún tipo de chat, memoria, traspaso, confianza, adjunto, licencia, soporte ni métricas.
+
+Primer mensaje: `TestFirstMessageSize` pasa de 12 539 a **10 395 bytes** (−17 %) al salir `@memory`, `@title`, el recordatorio de memoria y `mcp_search`/`mcp_propose` del catálogo. El techo de 7 KB que pide ADR-0053 queda para TASK-091.
+
+Pruebas que estaban en Unix y ahora corren en Windows (quedaron muertas al salir macOS en TASK-089 y las tocaba esta tarea de todas formas): `internal/run/{approve,background,command,guard,permission}_test.go` e `internal/service/background_test.go`. Los trozos de guion salen de la tabla `snips` de `internal/run/testshell_windows_test.go`. Ya no queda ninguna prueba con `//go:build unix`.
 
 ## Notas
 
 - La marca de los mensajes sigue llevando `run` y `step`: es lo que deja a la extensión reconocer sus mensajes y recuperar una ejecución tras recargar la pestaña.
 - `read_more` sigue funcionando dentro de la ejecución: por eso `steps` y `actions` se conservan.
+- Ajuste nuevo: el envío automático viene activado por defecto (`AutoSend`), porque el ciclo avanza solo y las acciones con efectos ya piden aprobación aparte.
+- `ipc.ProtocolVersion` sube a 5: la extensión vieja no habla con este motor (se rehace en TASK-092).
 - Ojo con `store/migrations`: al reemplazar la cadena, la prueba `migrate_test.go` deja de tener bases viejas que migrar; se reescribe para comprobar que la base base se crea y es idempotente.
