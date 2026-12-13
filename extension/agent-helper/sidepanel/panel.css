@@ -1,4 +1,4 @@
-/* Panel lateral. Reglas: docs/DESIGN.md (TASK-062). Fuera de los bloques
+/* Panel lateral. Reglas: docs/DESIGN.md. Fuera de los bloques
    de variables no se escriben colores, tamaños de letra, pesos ni radios:
    lo comprueba scripts/css-check.mjs. */
 
@@ -43,7 +43,6 @@ h2,h3{margin:0}
 .row.grow>*{flex:1 1 auto}
 a,.md a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 /* Controles */
 button{cursor:pointer;min-height:var(--target);padding:var(--space-1) var(--space-3);border-radius:var(--radius-control);border:1px solid var(--edge);background:var(--bg);transition:background-color .12s}
@@ -53,10 +52,6 @@ button.primary:hover:not(:disabled){background:var(--accent-hover)}
 button.link{border:none;background:none;color:var(--accent);padding:var(--space-1) 0;text-align:left}
 button.link:hover:not(:disabled){background:none;text-decoration:underline;text-underline-offset:3px}
 button.link.on{color:var(--fg);font-weight:var(--weight-strong)}
-button.icon{display:inline-flex;align-items:center;justify-content:center;width:var(--target-l);min-height:var(--target-l);padding:0;border:none;background:none;color:var(--muted)}
-button.icon:hover:not(:disabled){background:var(--surface);color:var(--fg)}
-button.icon.primary{background:var(--accent);color:var(--on-accent)}
-button.icon.primary:hover:not(:disabled){background:var(--accent-hover);color:var(--on-accent)}
 button:disabled{opacity:.5;cursor:default}
 select,input,textarea{width:100%;min-height:var(--target);padding:var(--space-1) var(--space-2);border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--bg)}
 textarea{resize:vertical}
@@ -71,25 +66,14 @@ label.check input{width:auto;min-height:0;margin:var(--space-1) 0 0;accent-color
 details>summary{cursor:pointer}
 code,pre,.path,kbd{font-family:var(--mono);font-size:var(--text-s);line-height:var(--lh-s)}
 
-/* Cabecera: una línea con el chat y su carpeta, y las vistas */
+/* Cabecera: una línea con la carpeta de la conversación, y las vistas */
 header#top{position:relative;border-bottom:1px solid var(--line);flex:none}
-section#chat-head{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2) 0 var(--space-3);min-height:40px}
-#chat-settings{flex:1;min-width:0}
-#chat-settings>summary{list-style:none;display:flex;align-items:center;gap:var(--space-2);min-height:var(--target-l);padding:0 var(--space-2);margin-left:calc(-1 * var(--space-2));border-radius:var(--radius-control);min-width:0}
-#chat-settings>summary::-webkit-details-marker{display:none}
-#chat-settings>summary:hover{background:var(--surface)}
-.chat-title{font-size:var(--text-m);font-weight:var(--weight-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+section#head{display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-3) 0}
+.head-row{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.head-state{font-size:var(--text-s);line-height:var(--lh-s);font-weight:var(--weight-strong);white-space:nowrap}
+.head-state[data-armed=yes]{color:var(--accent)}
+.head-state[data-armed=no]{color:var(--muted)}
 .folder-short{color:var(--muted);font-size:var(--text-s);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 0}
-#chat-settings>summary .ico{color:var(--muted)}
-#chat-settings[open]>summary .ico{transform:rotate(180deg)}
-.chat-settings-body,.pop{position:absolute;left:var(--space-2);right:var(--space-2);top:40px;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-drop);padding:var(--space-3);display:grid;gap:var(--space-2);max-height:70vh;overflow:auto}
-.chat-settings-body h3,.pop h3{font-size:var(--text-s);line-height:var(--lh-s);font-weight:var(--weight-strong);color:var(--muted)}
-.title-edit>div{flex:1}
-.folder{display:grid;gap:var(--space-1)}
-.folder .path{word-break:break-all}
-ul.recent{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.recent-item{width:100%;border:none;background:none;text-align:left;display:grid;gap:2px;padding:var(--space-2);border-radius:var(--radius-control)}
-.recent-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav{display:flex;gap:var(--space-1);padding:0 var(--space-2);overflow-x:auto;scrollbar-width:none}
 .tab{border:none;background:none;border-radius:0;min-height:36px;padding:0 var(--space-2);border-bottom:2px solid transparent;color:var(--muted);white-space:nowrap}
 .tab:hover:not(:disabled){background:none;color:var(--fg)}
@@ -110,50 +94,26 @@ nav{display:flex;gap:var(--space-1);padding:0 var(--space-2);overflow-x:auto;scr
 
 /* Vistas */
 main{flex:1;overflow:auto;padding:var(--space-3);min-height:0}
-#view-settings,#view-mcp{display:grid;gap:var(--space-4);align-content:start}
+#view-settings{display:grid;gap:var(--space-4);align-content:start}
 .settings-section{display:grid;gap:var(--space-2)}
 .settings-section+.settings-section{border-top:1px solid var(--line);padding-top:var(--space-4)}
 .settings-section h2{font-size:var(--text-l);line-height:var(--lh-l);font-weight:var(--weight-strong)}
 .settings-section h3{font-size:var(--text-s);line-height:var(--lh-s);font-weight:var(--weight-strong);color:var(--muted);margin-top:var(--space-2)}
-#perm-settings-body,#send-settings-body{display:grid;gap:var(--space-1)}
-#send-settings-body input[type=number]{width:72px}
+#perm-box,#send-box,#folder-box{display:grid;gap:var(--space-2)}
+#send-box input[type=number]{width:72px}
+.path{word-break:break-all}
 
 /* Cola "te toca" */
 #turn{flex:none;max-height:50vh;overflow:auto;padding:var(--space-2) var(--space-3);border-top:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-float);display:grid;gap:var(--space-2)}
 .turn-head{font-size:var(--text-s);line-height:var(--lh-s);font-weight:var(--weight-strong);color:var(--muted)}
 .turn-head:empty{display:none}
 #turn .card{margin:0}
-#turn-notice:empty,#approvals:empty,#status:empty{display:none}
+#approvals:empty,#status:empty{display:none}
 #approvals,#status{display:grid;gap:var(--space-2)}
 #status [name=cmd-error]:empty{display:none}
 
-/* Pie: solo el cuadro de texto */
-footer#composer{flex:none;border-top:1px solid var(--line);padding:var(--space-2) var(--space-3) var(--space-3);display:grid;gap:var(--space-1)}
-#turn:not(.hidden)+footer#composer{border-top:none}
-.send-row{display:flex;gap:var(--space-1);align-items:flex-end}
-.send-row textarea{flex:1;min-height:56px;max-height:200px}
-#send-hint:empty,#attachments:empty{display:none}
-
-/* Conversación */
+/* El ciclo */
 .empty{color:var(--muted);text-align:center;margin-top:var(--space-6)}
-/* Ejemplos del estado vacío (TASK-061) */
-.examples{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
-.examples button{text-align:left;padding:var(--space-2) var(--space-3);border-color:var(--line);border-radius:var(--radius-card)}
-
-/* Primer uso guiado (TASK-061): ocupa el panel entero hasta terminarlo o saltarlo. */
-body[data-firstrun=yes]:not([data-install=yes])>:not(#view-firstrun):not(script){display:none!important}
-/* Asistente de instalación (TASK-081): tapa todo hasta que haya motor. */
-body[data-install=yes]>:not(#view-install):not(script){display:none!important}
-#view-install{display:grid;gap:var(--space-3);align-content:start;padding:var(--space-6) var(--space-4)}
-#view-install h1{margin:0;font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:var(--weight-strong)}
-#view-install .row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
-a.as-button{display:inline-flex;align-items:center;min-height:var(--target);padding:var(--space-1) var(--space-3);border-radius:var(--radius-control);background:var(--accent);color:var(--on-accent);font-weight:var(--weight-strong);text-decoration:none}
-a.as-button:hover{background:var(--accent-hover)}
-#view-firstrun{display:grid;gap:var(--space-3);align-content:start;padding:var(--space-6) var(--space-4)}
-#view-firstrun h1{margin:0;font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:var(--weight-strong)}
-#view-firstrun .fr-body{display:grid;gap:var(--space-2)}
-#view-firstrun .fr-modes{display:grid;gap:var(--space-1)}
-#view-firstrun .bubble.user{margin-left:0}
 .cycle{margin:0 0 var(--space-4)}
 .bubble{padding:var(--space-2) var(--space-3);border-radius:var(--radius-card);white-space:pre-wrap;word-wrap:break-word}
 .bubble.user{background:var(--accent-soft);margin-left:var(--space-6)}
@@ -168,13 +128,12 @@ a.as-button:hover{background:var(--accent-hover)}
 .steps li.step>span{color:var(--muted)}
 .steps ul{margin:2px 0 0;padding:0;list-style:none}
 .steps ul li{font-family:var(--mono);word-break:break-all}
-/* Pasos en palabras (TASK-064): la frase con letra normal; plegado, el detalle técnico. */
+/* Pasos en palabras: la frase con letra normal; plegado, el detalle técnico. */
 .steps ul li:has(>details.tech){font-family:inherit;word-break:normal;overflow-wrap:anywhere}
 .steps details.tech>summary{list-style:none;cursor:pointer;color:var(--fg)}
 .steps details.tech>summary::-webkit-details-marker{display:none}
 .steps details.tech>pre{margin:2px 0 var(--space-1);font-family:var(--mono);color:var(--muted)}
 .steps ul li[data-status=error],.steps ul li[data-status=denied]{color:var(--bad)}
-.steps li.handoff{padding:2px 0 var(--space-1) var(--space-2);color:var(--muted);font-style:italic}
 .state{font-size:var(--text-s);line-height:var(--lh-s);color:var(--muted);margin-top:var(--space-2)}
 .state.bad{color:var(--bad)}
 .live{display:flex;gap:var(--space-2);align-items:center;font-size:var(--text-s);line-height:var(--lh-s);margin-top:var(--space-2)}
@@ -199,24 +158,9 @@ a.as-button:hover{background:var(--accent-hover)}
 .pending pre{white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;background:var(--code);padding:var(--space-2);border-radius:var(--radius-control);margin:var(--space-1) 0 0}
 .pending>summary{font-size:var(--text-m);font-weight:var(--weight-strong)}
 
-/* Memoria */
-.memory>summary{font-size:var(--text-s);line-height:var(--lh-s);font-weight:var(--weight-strong);color:var(--muted);min-height:var(--target);display:flex;align-items:center}
-.memory-section{margin-top:var(--space-2)}
-.memory-head{justify-content:space-between;align-items:baseline}
-.memory pre{white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--code);padding:var(--space-2);border-radius:var(--radius-control);margin:var(--space-1) 0 0}
-
-/* Historial */
-ul.runs{list-style:none;padding:0;margin:var(--space-2) 0 0}
-li.run{border-top:1px solid var(--line);padding:var(--space-2) 0}
-li.run .goal{font-weight:var(--weight-strong)}
-li.run ul{margin:var(--space-1) 0 0;padding:0 0 0 var(--space-3)}
-li.run ul li{font-family:var(--mono);font-size:var(--text-s);line-height:var(--lh-s);word-break:break-all}
-
-/* Conectores (TASK-023) */
-#view-mcp .card{margin-top:0}
-#view-mcp .path{word-break:break-all}
-#view-mcp h2{font-size:var(--text-l);line-height:var(--lh-l);font-weight:var(--weight-strong)}
-#view-mcp h3{font-size:var(--text-m);line-height:var(--lh-m);font-weight:var(--weight-strong);margin:var(--space-2) 0 0}
+/* Servidores MCP */
+#mcp-box{display:grid;gap:var(--space-2)}
+#mcp-box .card{margin-top:0}
 label.field{display:grid;gap:var(--space-1)}
 div.field{display:grid;gap:var(--space-1)}
 div.field>span{color:var(--muted);font-size:var(--text-s);line-height:var(--lh-s)}
@@ -243,26 +187,15 @@ ul.tools{margin:0;padding:0 0 0 var(--space-4);font-family:var(--mono);font-size
 .md th,.md td{border:1px solid var(--line);padding:2px var(--space-2);text-align:left;vertical-align:top}
 .md th{background:var(--code)}
 
-/* Archivos adjuntos (TASK-037) */
-.chips{display:flex;flex-wrap:wrap;gap:var(--space-1)}
-.chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:0 var(--space-2);border:1px solid var(--line);border-radius:var(--radius-pill);font-size:var(--text-s);line-height:var(--lh-s);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.chip>span:first-child{overflow:hidden;text-overflow:ellipsis}
-.chip button{min-height:var(--target);min-width:var(--target);padding:0;border:none;background:none}
-.bubble.user .chips{margin-top:var(--space-2)}
 ul.files{list-style:none;padding:0;margin:var(--space-1) 0;display:grid;gap:var(--space-1)}
 ul.files li{font-size:var(--text-s);line-height:var(--lh-s);overflow-wrap:anywhere}
-#chat-import:empty{display:none}
-#chat-import{flex:none;padding:0 var(--space-3)}
-#chat-import input[type=file]{font-size:var(--text-s)}
 
-/* Aprobar por intención (TASK-053) */
+/* Aprobar por intención: varias acciones de un paso */
 .card details.file pre{margin-top:var(--space-1)}
-.card .trust select{width:100%}
 ol.batch{margin:0;padding-left:20px;display:grid;gap:var(--space-1)}
 ol.batch li{font-size:var(--text-s);line-height:var(--lh-s)}
 ol.batch summary{color:var(--fg);overflow-wrap:anywhere}
-#trust-rules code{overflow-wrap:anywhere}
-/* Archivos de esta tarea (TASK-064). */
+/* Archivos de esta tarea. */
 .files ul{list-style:none;padding:0;margin:var(--space-2) 0 0;display:grid;gap:var(--space-2)}
 .files li p{margin:0;overflow-wrap:anywhere}
 .files li .row{gap:var(--space-2)}
@@ -270,6 +203,3 @@ ol.batch summary{color:var(--fg);overflow-wrap:anywhere}
 .procs li{margin-bottom:var(--space-2)}
 .procs li .grow{flex:1}
 .procs .bad{color:var(--bad)}
-.needs label.need{display:flex;flex-wrap:wrap;gap:2px var(--space-1);margin:var(--space-2) 0}
-.needs label.need input{flex:1 0 100%}
-.chat-settings-body .card{border:none;border-top:1px solid var(--line);border-radius:0;padding:var(--space-3) 0 0;margin:0;background:none}

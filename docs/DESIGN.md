@@ -1,21 +1,20 @@
 # Diseño del panel
 
-Reglas de la interfaz de Agent Helper: el panel lateral (`extension/agent-helper/sidepanel/`) y el indicador de la página (`content/indicator.js`). Lee esto antes de tocar cualquiera de los dos. Escrito en TASK-062 a partir de la auditoría del 2026-12-05 ("Auditoría de la interfaz").
+Reglas de la interfaz de Agent Helper: el panel lateral (`extension/agent-helper/sidepanel/`) y el botón de la página (`content/button.js`). Lee esto antes de tocar cualquiera de los dos. Escrito en TASK-062 a partir de la auditoría del 2026-12-05 ("Auditoría de la interfaz").
 
 Estado: **aprobado por Juan Diego el 2026-12-08**, con los tres puntos que estaban por revisar tal como se proponían (nombre fuera de la cabecera, fuente del sistema, acento verde petróleo).
 
-> **Nota del 2026-12-11 (ADR-0053).** El reenfoque cambia para quién y para qué es el panel: lo usa Juan Diego, que programa, y la conversación ya no pasa por aquí. Las secciones **1** (para quién), **2.3** (vistas), **2.6** (conversación) y **2.8** (primer uso) quedan superadas y se reescriben en TASK-092; el resto (sistema visual, componentes, textos, el botón nuevo del cuadro de texto del chat) sigue valiendo y lo comprueba `scripts/css-check.mjs`.
+> **Nota del 2026-12-12 (ADR-0053, TASK-092).** Las secciones **1** y **2** están reescritas para el panel del reenfoque: dos vistas (Ciclo y Ajustes), sin cuadro de texto, sin chats y sin primer uso. El sistema visual, los componentes y los textos (secciones 3 en adelante) no cambian y los comprueba `scripts/css-check.mjs`.
 
 ## 1. Para quién y para qué
 
-- Quien usa el panel es una persona común con una cuenta de ChatGPT o Gemini, no alguien que programa (ADR-0043). No sabe qué es un `apply_patch`, una ruta absoluta ni un MCP, y no tiene por qué.
-- En el panel la persona **opera una tarea**: pide algo, ve que avanza, decide cuando le toca (enviar, aprobar, elegir) y recibe el resultado. No es un panel de control para leer registros.
-- El panel mide unos 360–480 px de ancho y comparte la pantalla con el chat del sitio. Cada línea de alto que no sea la conversación o una decisión pendiente se tiene que justificar.
+- Quien usa el panel es Juan Diego, que programa (ADR-0053). Sabe qué es un parche, una ruta y un servidor MCP, pero el panel sigue hablando en español llano: dice qué va a pasar en su equipo, no cómo se llama la herramienta.
+- La conversación **no** pasa por aquí: está en el chat del sitio, donde la persona escribe. El panel es lo que no cabe en esa página: el ciclo en curso, lo que espera una decisión y los ajustes.
+- El panel mide unos 360–480 px de ancho y comparte la pantalla con el chat. Cada línea de alto que no sea el ciclo o una decisión pendiente se tiene que justificar.
 - Orden de importancia en pantalla:
   1. Lo que espera a la persona ("te toca").
-  2. La conversación: su pedido, lo que está pasando y el resultado.
-  3. El cuadro para escribir.
-  4. Todo lo demás (ajustes, conectores, historial), a un clic, fuera de la vista principal.
+  2. El ciclo: el pedido, lo que está pasando y la respuesta final.
+  3. Todo lo demás (ajustes, servidores MCP, versiones), a un clic, en la otra vista.
 
 ## 2. Estructura
 
@@ -25,76 +24,64 @@ Panel de 400 × 900 con una tarjeta de aprobación abierta:
 
 ```
 ┌──────────────────────────────────────────┐
-│ [Informe de ventas ▾] Agent Helper/Inf…  │  cabecera: 40 px, una línea
-│ Chat  Historial  Conectores  Ajustes     │  vistas: 36 px
+│ Botón apagado  proj-informe   Cambiar…   │  cabecera: 40 px, una línea
+│ Ciclo  Ajustes                           │  vistas: 36 px
 │ ● Envío automático activo · Ver detalle  │  línea de estado: 28 px, solo si hay algo
 ├──────────────────────────────────────────┤
 │                                          │
 │  (pedido de la persona)                  │
-│  ▸ 3 pasos · 2 mensajes del chat         │  conversación: se desplaza
+│  ▸ 3 pasos · 2 mensajes a la IA          │  ciclo: se desplaza
 │  ● Esperando tu decisión                 │
 │                                          │
 ├──────────────────────────────────────────┤
 │ Te toca · 2                              │
-│ Cambiar 2 archivos                       │  cola "te toca": pegada sobre
-│ ▸ Ver cambios                            │  el cuadro, máx. 50 % del alto,
-│ [ Aprobar y cambiar ]  [ Rechazar ]      │  se desplaza por dentro
-├──────────────────────────────────────────┤
-│ ┌─────────────────────────────┐ [📎][➤]  │  cuadro: 2 líneas, crece hasta 8
-│ └─────────────────────────────┘          │
+│ Cambiar 2 archivos                       │  cola "te toca": pegada abajo,
+│ ▸ Ver cambios                            │  máx. 50 % del alto, se desplaza
+│ [ Aprobar y cambiar ]  [ Rechazar ]      │  por dentro
 └──────────────────────────────────────────┘
 ```
 
-(Los iconos del dibujo son marcadores; ver 3.7.)
-
-Presupuesto de alto a 400 × 900: cabecera, vistas y línea de estado suman 104 px; el cuadro de texto, unos 96 px. La conversación y la cola "te toca" se quedan con ~700 px (78 %). El criterio de TASK-062 es al menos el 65 %, medido en la prueba E2E.
+No hay cuadro de texto: el mensaje se escribe en el chat del sitio y el botón de su cuadro decide si va bajo el protocolo (2.7). Cabecera, vistas y línea de estado suman 104 px; el resto del alto es del ciclo y de la cola.
 
 ### 2.2 Cabecera (una línea)
 
-- Un solo control con el nombre del chat y su carpeta abreviada (`Agent Helper/Informe…`, nunca la ruta absoluta). Al pulsarlo se abre el detalle del chat debajo de la cabecera, por encima de la conversación (no la empuja hacia abajo): renombrar, carpeta (elegir, escribir la ruta, volver a la propia), memoria, exportar. Se cierra con Escape, con el mismo control o al pulsar fuera.
-- A la derecha, dos botones de icono: "Chats recientes" (abre la lista en el mismo lugar que el detalle) y "Chat nuevo".
-- El estado de la página del sitio (hoy, la insignia `#page-badge`) deja de ser una insignia: si la página está lista no se dice nada; si no, pasa a la línea de estado (2.4).
-
-El nombre del producto ya no aparece en la cabecera: Chrome lo muestra en la barra del panel lateral. Así la cabecera cabe en una línea.
+- A la izquierda, el estado del botón de la página ("Botón apagado" / "Agent Helper activado") y la carpeta abreviada de esta conversación (`proj-informe`, nunca la ruta absoluta).
+- A la derecha, un solo enlace, "Cambiar…", que abre el diálogo del sistema para elegir la carpeta de esta conversación.
+- El nombre del producto no aparece: Chrome lo muestra en la barra del panel lateral. Tampoco hay chats recientes ni "Chat nuevo": las conversaciones son del sitio.
+- El estado de la página del sitio no es una insignia: si está lista no se dice nada; si no, pasa a la línea de estado (2.4).
 
 ### 2.3 Vistas
 
-Chat, Historial, Conectores y Ajustes, como pestañas de texto. Ajustes reúne lo que hoy está en el pie:
+Dos pestañas de texto: **Ciclo** y **Ajustes**.
 
-| Sección de Ajustes | Contenido (hoy) |
+| Sección de Ajustes | Contenido |
 |---|---|
-| Permisos | Modo de este chat y el de siempre, comandos permitidos y archivos de fuera de la carpeta que el chat puede leer (`#perm-settings`, `#global-settings`, `#trust-rules`, `#chat-files`) |
-| Envío | Modo de envío del sitio, intervalo, plan de pago (`#send-settings`) |
-| Datos | Avisos de datos de cada sitio (`#help-data`) |
-| Entorno | Python, Node.js (`#pyenv-box`, `#nodeenv-box`) |
-| Vista | "Mostrar detalle técnico": los pasos con herramienta, argumentos y resultado (`#view-box`, TASK-064) |
-| Idioma | `#language-box` |
-| Licencia | Vacía hasta TASK-078 |
-| Ayuda | Texto de ayuda, versiones, informe para soporte, diagnóstico, importar un chat (`#help`) |
+| Carpeta de trabajo | La de esta conversación y la de por defecto, cada una con el diálogo del sistema (`#folder-box`) |
+| Envío | Envío automático y segundos entre mensajes (`#send-box`) |
+| Permisos | Preguntar / Aceptar cambios de archivos / Sin preguntar, con su riesgo (`#perm-box`) |
+| Vista | "Mostrar detalle técnico": los pasos con herramienta, argumentos y resultado (TASK-064) |
+| Servidores MCP | Los conectores configurados a mano: añadir, probar, conectar, quitar (`#mcp-box`) |
+| Versiones | Versión del motor y de la extensión, y el diagnóstico de la página (`#versions`, `#diagnosis-box`) |
 
-Cada sección es un bloque con título (no un `<details>` dentro de otro). La vista Ajustes se desplaza entera; las secciones no se pliegan.
+Cada sección es un bloque con título (no un `<details>` dentro de otro). La vista Ajustes se desplaza entera; las secciones no se pliegan. No hay vistas de Chat, Historial, Datos, Entorno, Idioma, Licencia ni Ayuda: el reenfoque las retiró.
 
 ### 2.4 Línea de estado
 
-Una sola línea entre las vistas y la conversación, con un punto de color, un texto de menos de ~8 palabras y "Ver detalle". Sustituye a `#send-notice`, `#perm-notice`, `#offline`, `#version-notice` y a la insignia de la página.
+Una sola línea entre las vistas y el ciclo, con un punto de color, un texto de menos de ~8 palabras y "Ver detalle".
 
-- Si hay varios estados, se muestra el de mayor prioridad y "+N": sin conexión con el motor > versión desfasada > el sitio rechazó el envío > Sin preguntar activo > envío automático activo > la página no está lista.
+- Si hay varios estados, se muestra el de mayor prioridad y "+N": sin conexión con el motor > versión desfasada > el sitio rechazó el envío > Sin preguntar activo > la página no está lista.
 - "Ver detalle" abre el texto completo debajo de la línea (o la sección de Ajustes que corresponda, si el detalle es un ajuste). Los textos siguen la sección 10.
-- El color del punto: aviso (`--warn`) para riesgo (automático, Sin preguntar, rechazo), error (`--bad`) para sin conexión, neutro (`--muted`) para información (página cargando).
+- El color del punto: aviso (`--warn`) para riesgo (Sin preguntar, rechazo), error (`--bad`) para sin conexión, neutro (`--muted`) para información (página cargando).
 
 ### 2.5 Cola "te toca"
 
-Todo lo que espera una decisión de la persona va en **un solo lugar**, pegado sobre el cuadro de texto, con la misma forma. La conversación se desplaza por detrás; la cola no.
+Todo lo que espera una decisión de la persona va en **un solo lugar**, pegado al borde de abajo, con la misma forma. El ciclo se desplaza por detrás; la cola no.
 
-Qué entra (hoy repartido entre `#status` y las tarjetas dentro de la conversación):
+Qué entra:
 
 - Enviar el mensaje al chat (aprobar y enviar), la cuenta atrás del envío automático con Detener, Continuar, Insertar, Reintentar.
 - Aprobar o rechazar una acción, o un paso entero ("Aprobar todo").
-- Conectar un conector que propuso la IA.
 - "¿Se ejecutó?" tras una caída del motor.
-- Confirmar una memoria más corta.
-- Seguir en otra conversación o en otro chat (límite, conversación llena, errores de formato).
-- Aceptar el aviso de datos de un sitio que no se aceptó en el primer uso (otro sitio, o la guía se saltó).
 
 Forma común de una tarjeta de la cola:
 
@@ -107,41 +94,30 @@ Te toca · 2                        ← el número, solo si hay más de una
 <estado o error de la orden>
 ```
 
-- El botón principal dice qué pasa: "Enviar al chat", "Aprobar y cambiar 2 archivos", "Ejecutar el comando", nunca "Aceptar" u "OK".
+- El botón principal dice qué pasa: "Enviar a ChatGPT", "Crear notes.txt", "Ejecutar el comando", nunca "Aceptar" u "OK".
 - Una sola acción principal por tarjeta. Rechazar, Detener y Cancelar son secundarios.
-- Lo que la conversación ya muestra no se repite: el comando no aparece en la línea del paso y otra vez en la tarjeta (va en la tarjeta mientras espera, en el paso cuando ya se decidió).
+- Lo que el ciclo ya muestra no se repite: el comando va en la tarjeta mientras espera y en el paso cuando ya se decidió.
 - La cola ocupa como mucho el 50 % del alto del panel y se desplaza por dentro. Si hay varias tarjetas van una debajo de otra, en el orden en que hay que decidirlas, y la cabecera dice cuántas son.
-- Un botón secundario suelto (Detener, Seguir en una conversación nueva) sin nada que decidir va como fila simple, sin tarjeta ni "Te toca".
-- "Cancelar la tarea" no es de la cola: vive en la línea "trabajando" de la conversación como acción secundaria, para que esté también cuando no hay nada pendiente.
+- Un botón secundario suelto (Detener) sin nada que decidir va como fila simple, sin tarjeta ni "Te toca".
+- "Cancelar la tarea" no es de la cola: vive en la línea "trabajando" del ciclo como acción secundaria, para que esté también cuando no hay nada pendiente.
 
-### 2.6 Conversación
+### 2.6 Ciclo
 
-- Cada tarea: el pedido de la persona (burbuja, a la derecha), los pasos plegados en una línea ("3 pasos · 2 mensajes del chat"), la línea "trabajando" mientras corre y la respuesta final (burbuja, a la izquierda, con formato de `markdown.js`).
-- Deshacer, procesos en marcha y memoria guardada siguen al final de su tarea, en tamaño pequeño.
+- Una ejecución a la vez, la de esta pestaña: el pedido de la persona (burbuja), los pasos plegados en una línea ("3 pasos · 2 mensajes a la IA"), la línea "trabajando" mientras corre y la respuesta final (burbuja, con formato de `markdown.js`).
+- Deshacer y los procesos en marcha siguen al final, en tamaño pequeño.
 - Pasos en lenguaje llano (TASK-064): cada acción es una frase de la tabla `STEP_TEXT` de `panel.js` ("Leyó 3 archivos", "Quiere crear informe.md", "Ejecutó un programa (terminó bien)"); la herramienta, sus argumentos y el resultado técnico van plegados en la frase. Una herramienta sin entrada muestra su nombre. Mientras la tarea corre, el resumen plegado dice lo último que pasó y cuántos mensajes lleva. Con "Mostrar detalle técnico" (Ajustes → Vista) los pasos se ven como antes, en monoespaciada.
 - Archivos de esta tarea (TASK-064): al terminar, una tarjeta con lo que la tarea creó o cambió (también lo que generó un comando en su carpeta), cada uno con "Abrir <nombre>" y "Mostrar en la carpeta". Va después de la respuesta final y antes de "Deshacer".
 - Tarjetas de aprobación (TASK-064): primero una frase con lo que va a pasar (`[name=what]`: "Crear un archivo nuevo: notes.txt, 1 línea"), después el cambio o el comando. Si el comando nombra un archivo de salida (tras `>`, `-o`, `--output` o en un `.save("…")`), lo dice (`[name=will-create]`).
-- Estado vacío: qué hace el producto en una frase y el primer paso, y debajo "Por ejemplo:" con tres pedidos que se pueden pulsar (TASK-061). Pulsar uno lo escribe en el cuadro, no lo envía. Son distintos si la carpeta del chat está vacía (o el chat aún no existe), tiene documentos o es un proyecto de programación (`chats.folder_kind`). No salen en una conversación que la persona ya empezó a mano.
+- Estado vacío: una frase que dice que no hay ningún ciclo y cuál es el primer paso ("Enciende el botón del cuadro de texto y envía tu mensaje"). Sin ejemplos ni botones: el pedido se escribe en el chat.
 
-### 2.7 Pie
+### 2.7 El botón del cuadro de texto
 
-Solo el cuadro de texto, adjuntar (icono) y enviar (icono con nombre accesible). Debajo, en una línea pequeña y solo cuando aplica: por qué no se puede enviar (`#send-hint`), los adjuntos como fichas y los errores de envío.
+El panel no tiene cuadro de texto ni botón de enviar: los del sitio son los que valen. Junto al cuadro de texto del chat, en shadow DOM, la extensión pone **un solo control** (`content/button.js`):
 
-El cupo de mensajes del chat no se muestra (ADR-0042: el producto no supone cupos). Si una tarea se acerca al límite, lo dice la página del sitio y llega como una tarjeta de la cola ("seguir en otra conversación").
-
-### 2.8 Primer uso
-
-Una vez por instalación (`chrome.storage.local.firstRun`), la guía ocupa el panel entero (`#view-firstrun`, sin cabecera, vistas ni cuadro de texto) hasta terminarla o saltarla. Se vuelve a ver desde Ajustes → Ayuda → "Ver la guía de inicio". Quien actualiza una extensión que ya usó no la ve.
-
-```
-Paso 2 de 3                               ← no en la bienvenida
-Cómo se envían los mensajes               ← --text-xl
-<una o dos frases>
-( ) Manual / (•) Aprobar y enviar / ( ) Automático + su riesgo
-[ Usar Aprobar y enviar y seguir ]  [ Saltar la guía ]
-```
-
-Pasos: bienvenida (qué es y qué pasa en la pestaña, en dos frases), el aviso de datos del sitio (solo si no está aceptado), el modo de envío (D10: las tres opciones con su efecto, "Aprobar y enviar" marcada, el riesgo del automático siempre a la vista y, elegido, el aviso entero con el nombre del sitio) y la tarea de ejemplo ("Probar la tarea de ejemplo": el motor crea el chat "Práctica" con su carpeta y unas notas inventadas en el idioma de la interfaz, y la tarea empieza en el chat). Cada paso tiene una sola acción principal y "Saltar la guía" (en el último, "Terminar sin probar"). La línea de la prueba gratuita y el pago (TASK-078) va en la bienvenida.
+- Apagado: un punto, "Agent Helper" y nada más. Encendido: fondo de acento, "Agent Helper activado" y la carpeta abreviada en la que se va a trabajar.
+- Debajo del nombre, mientras hay un ciclo, una línea corta con la fase ("Enviando el mensaje…", "La IA está respondiendo").
+- Se apaga solo después de cada envío con protocolo: encenderlo es una decisión por mensaje.
+- Nada más en la página: ni insignia, ni panel flotante, ni avisos. Lo que haya que decidir se decide en el panel.
 
 ## 3. Sistema visual
 
@@ -162,7 +138,7 @@ Escala (cuatro tamaños, dos pesos):
 | `--text-s` | 12 / 16 px | Metadatos, etiquetas de campo, código, pasos, ayudas bajo un control |
 | `--text-m` | 14 / 20 px | Texto normal: burbujas, botones, campos, tarjetas |
 | `--text-l` | 16 / 22 px | Títulos de tarjeta, nombre del chat, títulos de sección de Ajustes |
-| `--text-xl` | 20 / 26 px | Solo el título del estado vacío y del primer uso |
+| `--text-xl` | 20 / 26 px | Solo el título del estado vacío |
 
 - Pesos: `--weight-normal` 400 y `--weight-strong` 600. Nada de 300, 500 ni 700.
 - Mínimo 12 px en todo, también en insignias, fichas y bloques de código.
@@ -237,9 +213,9 @@ Rejilla de 4 px: `--space-1` 4, `--space-2` 8, `--space-3` 12, `--space-4` 16, `
 
 ### 3.7 Iconos
 
-- SVG en línea, 16 px, trazo de 1,5 px, `currentColor`, dibujados en `sidepanel/icons.js` (sin biblioteca externa ni archivos de terceros).
-- Solo donde el texto no cabe y el significado es universal: enviar, adjuntar, chat nuevo, chats recientes, cerrar, desplegar. Todo lo demás es texto.
-- Un botón de icono lleva `aria-label` y `title` con su nombre traducido.
+- El panel del reenfoque no usa iconos: todos sus controles son texto. Si alguna vez hace falta uno, SVG en línea, 16 px, trazo de 1,5 px, `currentColor`, dibujado donde se usa (sin biblioteca externa ni archivos de terceros).
+- Solo donde el texto no cabe y el significado es universal: cerrar, desplegar. Todo lo demás es texto.
+- Un botón de icono lleva `aria-label` y `title` con su nombre.
 
 ## 4. Componentes y sus estados
 
@@ -306,17 +282,16 @@ La interfaz va en inglés, español, portugués de Brasil y francés (ADR-0048).
 ## 8. Pruebas
 
 - `node scripts/css-check.mjs` comprueba `panel.css` (sección 6).
-- En `scripts/extension-e2e.mjs`, el clic de prueba (`q.click`) hace lo que haría una persona para llegar a un control: si está en otra vista, pulsa su pestaña; si está dentro de un desplegable cerrado (el detalle del chat, la línea de estado, la memoria), lo abre. Las comprobaciones de texto leen el DOM aunque la vista esté oculta, salvo `innerText`, que solo ve lo visible.
-- `q.shot(nombre, vista)` captura la vista Chat salvo que se pida otra, siempre en tema claro; con `E2E_DARK=1` guarda también `<nombre>-oscuro.png`.
-- Con una aprobación abierta en un panel de 400 × 900, la prueba mide que conversación y cola ocupen al menos el 65 % del alto (escenario de la variante `a`).
+- En `scripts/extension-e2e.mjs`, el clic de prueba (`q.click`) hace lo que haría una persona para llegar a un control: si está en otra vista, pulsa su pestaña; si está dentro de un desplegable cerrado (la línea de estado, el mensaje pendiente), lo abre. Las comprobaciones de texto leen el DOM aunque la vista esté oculta, salvo `innerText`, que solo ve lo visible.
+- `q.shot(nombre, vista)` captura la vista Ciclo salvo que se pida otra (`q.shot('panel-ajustes', 'settings')`), siempre en tema claro. Las capturas se guardan con `E2E_SHOTS=<carpeta>` y se revisan una por una.
 
-## 9. El indicador de la página
+## 9. El botón de la página
 
-`content/indicator.js` es una píldora en la página del sitio, sin botones. Usa los mismos colores (`--bg`, `--fg`, `--line`, `--accent`, `--bad`), `--text-s` y `--radius-pill`, copiados en su `:host` porque vive en otro documento; si cambian aquí, cambian ahí.
+`content/button.js` es una píldora en la página del sitio con un solo control (2.7). Usa los mismos colores (`--bg`, `--fg`, `--line`, `--accent`, `--bad`), `--text-s` y `--radius-pill`, copiados en su `:host` porque vive en otro documento; si cambian aquí, cambian ahí.
 
 ## 10. Textos y vocabulario
 
-Escrito en TASK-063. Vale para el panel, el indicador de la página, la página de vuelta de los conectores, el instalador, `LEEME.txt` y los mensajes del motor que llegan a una persona. Los textos que ve la IA (protocolo) no entran aquí.
+Escrito en TASK-063. Vale para el panel, el botón de la página, la página de vuelta de los conectores y los mensajes del motor que llegan a una persona. Los textos que ve la IA (protocolo) no entran aquí.
 
 ### 10.1 Una palabra por cosa
 

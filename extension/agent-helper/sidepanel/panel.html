@@ -7,95 +7,47 @@
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-<!-- Estructura y reglas visuales: docs/DESIGN.md (TASK-062). -->
+<!-- Estructura y reglas visuales: docs/DESIGN.md. -->
 <header id="top">
-  <section id="chat-head"></section>
+  <section id="head"></section>
   <nav role="tablist">
-    <button type="button" role="tab" name="tab-chat" class="tab on" data-i18n="tab_chat">Chat</button>
-    <button type="button" role="tab" name="tab-history" class="tab" data-i18n="tab_history">Historial</button>
-    <button type="button" role="tab" name="tab-mcp" class="tab" data-i18n="tab_connectors">Conectores</button>
-    <button type="button" role="tab" name="tab-settings" class="tab" data-i18n="tab_settings">Ajustes</button>
+    <button type="button" role="tab" name="tab-run" class="tab on">Ciclo</button>
+    <button type="button" role="tab" name="tab-settings" class="tab">Ajustes</button>
   </nav>
 </header>
 <details id="status-line" class="hidden"></details>
-<section id="chat-import"></section>
-<main id="view-chat" data-view="chat">
-  <div id="chat" aria-live="polite"></div>
+<main id="view-run" data-view="run">
+  <div id="run" aria-live="polite"></div>
 </main>
-<main id="view-history" data-view="history" class="hidden"></main>
-<main id="view-install" data-view="install" class="hidden" aria-live="polite"></main>
-<main id="view-firstrun" data-view="firstrun" class="hidden" aria-live="polite"></main>
-<main id="view-mcp" data-view="mcp" class="hidden"></main>
 <main id="view-settings" data-view="settings" class="hidden">
-  <section id="perm-settings" class="settings-section hidden">
-    <h2 name="perm-summary" data-i18n="perm_heading">Permisos</h2>
-    <div id="perm-settings-body"></div>
-    <h3 data-i18n="help_all_chats">Todos los chats</h3>
-    <div id="global-settings"></div>
-    <div id="trust-rules"></div>
-    <div id="chat-files"></div>
-  </section>
-  <section id="send-settings" class="settings-section hidden">
-    <h2 name="send-summary" data-i18n="send_heading">Envío</h2>
-    <div id="send-settings-body"></div>
+  <section class="settings-section">
+    <h2>Carpeta de trabajo</h2>
+    <div id="folder-box"></div>
   </section>
   <section class="settings-section">
-    <h2 data-i18n="settings_data">Datos</h2>
-    <div id="help-data"></div>
+    <h2>Envío</h2>
+    <div id="send-box"></div>
   </section>
   <section class="settings-section">
-    <h2 data-i18n="settings_env">Entorno</h2>
-    <h3>Python</h3>
-    <div id="pyenv-box"></div>
-    <h3>Node.js</h3>
-    <div id="nodeenv-box"></div>
+    <h2 name="perm-summary">Permisos</h2>
+    <div id="perm-box"></div>
   </section>
   <section class="settings-section">
-    <h2 data-i18n="settings_view">Vista</h2>
-    <div id="view-box"></div>
+    <h2>Servidores MCP</h2>
+    <div id="mcp-box"></div>
   </section>
   <section class="settings-section">
-    <h2 data-i18n="help_language">Idioma</h2>
-    <div id="language-box"></div>
-  </section>
-  <section class="settings-section">
-    <h2 data-i18n="settings_license">Licencia</h2>
-    <p class="muted small" data-i18n="settings_license_soon">Agent Helper está en pruebas: aún no hace falta una licencia.</p>
-  </section>
-  <section id="help" class="settings-section">
-    <h2 data-i18n="help_summary">Ayuda</h2>
-    <p class="muted small" data-i18n="help_intro">Agent Helper escribe cada mensaje en el chat de la pestaña.</p>
-    <details class="more" name="more"><summary data-i18n="status_detail">Ver detalle</summary><p class="small" data-i18n="help_intro_detail">El modo de envío decide quién envía cada mensaje.</p></details>
-    <h3 data-i18n="help_versions">Versiones</h3>
+    <h2>Versiones</h2>
     <p class="small" id="versions"></p>
-    <div id="support-box"></div>
     <div id="diagnosis-box"></div>
-    <div id="import-box"></div>
-    <div id="firstrun-box"></div>
   </section>
 </main>
 <section id="turn" class="hidden" aria-live="polite">
   <p class="turn-head" name="turn-head"></p>
-  <div id="turn-notice"></div>
   <div id="approvals"></div>
   <div id="status"></div>
 </section>
-<footer id="composer">
-  <div class="send-row">
-    <textarea name="message" rows="2" data-i18n-placeholder="message_placeholder" placeholder="Escribe lo que quieres que haga la IA"></textarea>
-    <button type="button" name="attach" class="icon" data-i18n-label="attach_button"></button>
-    <button type="button" name="send" class="icon primary" data-i18n-label="send_button"></button>
-  </div>
-  <div id="attachments" class="chips"></div>
-  <p class="err small hidden" id="attach-error"></p>
-  <p class="muted small" id="send-hint"></p>
-  <p class="err small hidden" id="send-error"></p>
-</footer>
-<script src="../i18n.js"></script>
-<script src="../install.js"></script>
-<script src="icons.js"></script>
 <script src="markdown.js"></script>
-<script src="catalog.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

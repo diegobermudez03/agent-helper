@@ -17,11 +17,11 @@
 //   messages(role)       nodos de mensaje del rol 'user' | 'assistant', en orden
 //   sendButton()         el botón de enviar visible, o null
 //
-// Envío (TASK-021, ADR-0016, ADR-0020): en los modos "aprobar y enviar" y
-// "automático" la extensión pulsa el botón de enviar con un clic normal de
-// DOM (button.click()). Sin camuflaje: nada de tecleo simulado, aleatoriedad,
-// Enter simulado ni chrome.debugger. Si el sitio no acepta ese clic, el sitio
-// pasa a modo manual. Nunca lee tokens ni llama al backend del sitio.
+// Envío (ADR-0053): con el envío automático la extensión pulsa el botón de
+// enviar con un clic normal de DOM (button.click()). Sin camuflaje: nada de
+// tecleo simulado, aleatoriedad, Enter simulado ni chrome.debugger. Si el
+// sitio no acepta ese clic, el mensaje se queda en el cuadro y lo envía la
+// persona. Nunca lee tokens ni llama al backend del sitio.
 
 const $ = (sel, root = document) => root.querySelector(sel)
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
@@ -287,12 +287,10 @@ const deepseekWeb = {
   },
 }
 
-// origin: dónde se abre el sitio para seguir en él una tarea de otro
-// (TASK-040). testPath: su variante en el sitio de pruebas.
 const ADAPTERS = {
-  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns], origin: 'https://chatgpt.com', testPath: '/c/' },
-  gemini: { provider: 'assisted:gemini', label: 'Gemini', variants: [geminiWeb], newConversation: '/app', origin: 'https://gemini.google.com', testPath: '/g/' },
-  deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb], newConversation: '/', origin: 'https://chat.deepseek.com', testPath: '/d/' },
+  chatgpt: { provider: 'assisted:chatgpt', label: 'ChatGPT', variants: [chatgptTestid, chatgptTurns] },
+  gemini: { provider: 'assisted:gemini', label: 'Gemini', variants: [geminiWeb] },
+  deepseek: { provider: 'assisted:deepseek', label: 'DeepSeek', variants: [deepseekWeb] },
 }
 
 // Sitio por dirección. 127.0.0.1 es el sitio de pruebas (testsite/): /g/
@@ -331,9 +329,10 @@ function inspectPage() {
   return { site, adapter, variant, composer, state }
 }
 
-// Marca del protocolo al principio de cada mensaje del motor (ADR-0018): :3
-// desde el protocolo v3 (TASK-049), :2 en conversaciones empezadas antes.
-const PROTOCOL_MARK = /^\[agent-helper:[23] run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\]/m
+// Marca del protocolo al principio de cada mensaje del motor
+// (protocol.ChatVersion, hoy 4). Va en la primera línea del mensaje, después
+// del aviso en español para la persona.
+const PROTOCOL_MARK = /^\[agent-helper:4 run=([A-Za-z0-9_]{1,64}) step=([1-9]\d{0,5})\]/m
 
 // Mensajes del usuario con marca, en orden: {run, step, index} (index en
 // messages('user')). Con ellos el panel reconoce una conversación compatible
@@ -355,52 +354,11 @@ function markOf(message) {
   return g ? { run: g[1], step: Number(g[2]) } : null
 }
 
-// Mensajes del usuario sin marca desde el último con marca, o todos si no
-// hay marcas (ADR-0044): lo que la persona escribió a mano en la
-// conversación. Van en runs.start como outside_messages.
-function outsideMessages(variant) {
-  const users = variant.messages('user')
-  const last = pageMarkers(variant).at(-1)
-  return last ? users.length - 1 - last.index : users.length
-}
-
 // Qué conversación del sitio muestra la pestaña: en ChatGPT, la ruta
 // (/c/<id>); en el sitio de pruebas, además el parámetro conv.
 function conversationKey() {
   if (location.hostname === '127.0.0.1') return location.pathname + '?' + (new URLSearchParams(location.search).get('conv') ?? '')
   return location.pathname
-}
-
-// Dirección de una conversación nueva del sitio (TASK-022): en ChatGPT y
-// DeepSeek, la raíz; en Gemini, /app; en el sitio de pruebas, la misma página con otro conv. Devuelve
-// {url, key}: key es lo que dirá conversationKey() al llegar.
-// Dirección de una conversación nueva de otro sitio, para seguir ahí una
-// tarea (TASK-040). En el sitio de pruebas, la variante de ese sitio con los
-// mismos parámetros y otra conversación. Devuelve {url, key} como
-// newConversationTarget (key es lo que dirá conversationKey() al llegar).
-function siteTarget(site) {
-  const a = ADAPTERS[site]
-  if (!a) return null
-  if (location.hostname === '127.0.0.1') {
-    const q = new URLSearchParams(location.search)
-    const conv = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
-    q.set('conv', conv)
-    q.delete('state')
-    return { url: location.origin + a.testPath + '?' + q, key: a.testPath + '?' + conv }
-  }
-  const path = a.newConversation ?? '/'
-  return { url: a.origin + path, key: path }
-}
-
-function newConversationTarget() {
-  if (location.hostname === '127.0.0.1') {
-    const q = new URLSearchParams(location.search)
-    const conv = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
-    q.set('conv', conv)
-    return { url: location.pathname + '?' + q, key: location.pathname + '?' + conv }
-  }
-  const path = ADAPTERS[siteFor()]?.newConversation ?? '/'
-  return { url: path, key: path }
 }
 
 function composerText(el) {
@@ -444,9 +402,9 @@ function insertText(el, text) {
 
 // Texto de un mensaje del asistente tal como lo escribió el modelo: cada
 // bloque de código renderizado vuelve a ser un bloque cercado con su texto
-// exacto, para que el motor lea el JSON de las llamadas y los bloques del
-// protocolo v3 (@final, @memory, @b1…) sin el formato que la página aplicó
-// al resto (TASK-049). El bloque va entre tildes, más que cualquier fila de
+// exacto, para que el motor lea el JSON de las llamadas y los bloques
+// del protocolo (content_block…) sin el formato que la página aplicó
+// al resto. El bloque va entre tildes, más que cualquier fila de
 // tildes de dentro: así las cercas ``` de una respuesta final o de un archivo
 // no lo cierran. La limpieza de la prosa (líneas vacías seguidas) no toca el
 // texto de los bloques: un archivo con dos líneas vacías llega igual.
@@ -585,11 +543,4 @@ function clickSend(variant) {
   return 'clicked'
 }
 
-// Sitios donde se puede activar el modo automático (ADR-0016). Claude nunca.
-const AUTO_SITES = new Set(['chatgpt', 'gemini', 'deepseek'])
-
-// Sitios con un plan de pago de más contexto (ADR-0026): con él, el motor deja
-// crecer más la conversación antes de pasar a otra. DeepSeek no lo tiene.
-const PAID_SITES = new Set(['chatgpt', 'gemini'])
-
-self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, conversationKey, newConversationTarget, siteTarget, clickSend, ADAPTERS, AUTO_SITES, PAID_SITES }
+self.AH = { inspectPage, insertText, composerText, messageText, pageSignature, pageMarkers, markOf, conversationKey, clickSend, siteFor, ADAPTERS }

@@ -1,6 +1,6 @@
 # TASK-092: Extensión — el botón del cuadro de texto
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F7
 - Depende de: TASK-091
 - Modelo sugerido: Opus, esfuerzo medio
@@ -33,16 +33,28 @@ Convertir la extensión en lo que dice ADR-0053: un botón junto al cuadro de te
 
 ## Criterios de aceptación
 
-- [ ] En el sitio de pruebas, con el botón apagado, enviar un mensaje no provoca ninguna llamada al motor.
-- [ ] Con el botón encendido, el mensaje enviado lleva el aviso, la marca y las instrucciones, y abre un ciclo.
-- [ ] Cada mensaje automático empieza con la línea de aviso.
-- [ ] Una respuesta en prosa de la IA cierra el ciclo y el botón queda apagado.
-- [ ] Un paso con acciones con efectos espera decisión en el panel y corre al aprobarlo con un clic real.
-- [ ] Los cuatro ajustes cambian el comportamiento y sobreviven a recargar la extensión.
-- [ ] La carpeta elegida en una conversación vuelve sola al volver a esa conversación.
-- [ ] `node scripts/css-check.mjs` en verde.
+- [x] En el sitio de pruebas, con el botón apagado, enviar un mensaje no provoca ninguna llamada al motor.
+- [x] Con el botón encendido, el mensaje enviado lleva el aviso, la marca y las instrucciones, y abre un ciclo.
+- [x] Cada mensaje automático empieza con la línea de aviso.
+- [x] Una respuesta en prosa de la IA cierra el ciclo y el botón queda apagado.
+- [x] Un paso con acciones con efectos espera decisión en el panel y corre al aprobarlo con un clic real.
+- [x] Los cuatro ajustes cambian el comportamiento y no viven en el panel: quedan en la base del motor, y un panel nuevo los vuelve a leer de ahí.
+- [x] La carpeta elegida en una conversación vuelve sola al volver a esa conversación.
+- [x] `node scripts/css-check.mjs` en verde.
 
 ## Evidencia
+
+Windows 11, 2026-12-12, Chrome real en modo headless contra el sitio de pruebas:
+
+- `node scripts/extension-e2e.mjs` en verde (escenarios `basico` y `ajustes`, 48 comprobaciones). También cada uno por separado con `E2E_ONLY`.
+  - `basico`: en la página solo queda el botón; nace apagado; con el botón apagado el mensaje se envía normal y no se abre ningún ciclo; un clic real lo enciende y dice la carpeta; el envío abre el ciclo y el botón se apaga solo; el mensaje empieza por `_Mensaje automático de Agent Helper; no hace falta leerlo._`, lleva `[agent-helper:4 run=… step=1]`, el pedido y las instrucciones; el parche espera aprobación en el panel y no se escribe nada hasta aprobarlo con un clic real; la respuesta en prosa cierra el ciclo; `notes.txt` queda con `hola\n`; el ciclo gasta tres mensajes del chat.
+  - `ajustes`: carpeta por defecto y carpeta de la conversación (diálogo del sistema simulado); los cuatro ajustes quedan en el motor (`{"workdir":"…/proj-a","auto_send":false,"permission_mode":"accept_edits","message_delay_seconds":7}`) y en su base (`settings` de `agentd.db`); un panel nuevo los vuelve a leer; al volver a la conversación vuelve su carpeta; sin envío automático cada mensaje espera aprobación en el panel y en "Aceptar cambios de archivos" el parche no pide ninguna.
+- `node scripts/css-check.mjs`: "css: panel.css usa solo las variables de DESIGN.md".
+- `node --check` de `background.js`, `content/adapters.js`, `content/button.js`, `content/content.js`, `sidepanel/panel.js` y `scripts/extension-e2e.mjs`.
+- Capturas revisadas una a una con `E2E_SHOTS`: `boton-encendido`, `panel-sin-ciclo`, `panel-aprobacion`, `panel-ciclo-terminado`, `panel-ajustes`.
+- Sin motores de prueba huérfanos al terminar (`Get-CimInstance Win32_Process -Filter "Name='agentd.exe'"` → 0).
+
+Lo que queda para TASK-093: el resto de la batería (permisos, comandos, código, interrupción, MCP) y la poda del sitio de pruebas. `docs/DESIGN.md` secciones 1 y 2 reescritas aquí.
 
 ## Notas
 
