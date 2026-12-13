@@ -12,7 +12,7 @@ Las fichas TASK-001 a TASK-087 quedan cerradas por historia. La fase nueva es **
 
 ## Tarea activa
 
-**TASK-094 (Instalación y uso en el equipo de Juan Diego)**: está Pendiente.
+**TASK-094 (Instalación y uso en el equipo de Juan Diego)**: En curso. Script, `docs/USO.md` y `README.md` listos; falta que Juan Diego instale y complete una tarea real.
 
 TASK-088 (decisión y documentos rectores), TASK-089 (poda), TASK-090 (motor sin chats), TASK-091 (protocolo v4), TASK-092 (el botón del cuadro de texto) y TASK-093 (batería de punta a punta) están **Hechas**.
 
@@ -32,6 +32,7 @@ Pendiente menor, para cuando toque: `engine/ipc/sys_unix.go` sigue en el reposit
 
 ## Evidencia reciente
 
+- TASK-094, Windows 11, 2026-12-12: `host-e2e.mjs` y `extension-e2e.mjs` (basico) en verde con el script de registro recortado. Falta la prueba real de Juan Diego. Detalle en la ficha.
 - TASK-093, Windows 11, 2026-12-12: `node scripts/extension-e2e.mjs` en verde (152 comprobaciones, siete escenarios, cada uno suelto con `E2E_ONLY`) en Chrome real headless; 14 capturas revisadas una a una; `node scripts/host-e2e.mjs`, `node scripts/testsite-e2e.mjs` y `node scripts/css-check.mjs` en verde; sin motores de prueba vivos al terminar. Detalle en la ficha.
 - TASK-092, Windows 11, 2026-12-12: `node scripts/extension-e2e.mjs` en verde (48 comprobaciones en Chrome real headless contra el sitio de pruebas), `node scripts/css-check.mjs` en verde y `node --check` de todo el JavaScript tocado. Capturas revisadas una a una con `E2E_SHOTS`. Sin motores de prueba huérfanos al terminar. Detalle en la ficha.
 - TASK-091, Windows 11, 2026-12-12: `cd engine && go test ./... && go vet ./... && gofmt -l .` con los 22 paquetes en verde y sin salida de `vet` ni `gofmt`. `TestFirstMessageSize`: **7003 bytes** (equipo 143, herramientas 3352, resto 3508), frente a 10 395 antes (−33 %); el techo de 7168 es una comprobación aparte. Tarjeta del protocolo: 489 bytes. Ciclo completo con el modelo simulado (`agentd run --script --approve yes`): dos herramientas en un paso, parche aprobado y aplicado, y una respuesta en prosa sin ninguna etiqueta cierra el ciclo.

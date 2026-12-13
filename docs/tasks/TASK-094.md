@@ -1,6 +1,6 @@
 # TASK-094: Instalación y uso en el equipo de Juan Diego
 
-- Estado: Pendiente
+- Estado: En curso (falta la confirmación de Juan Diego con una tarea real)
 - Fase: F7
 - Depende de: TASK-093
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -19,11 +19,16 @@ Que la herramienta se instale y se use en el equipo de Juan Diego con un comando
 
 ## Criterios de aceptación
 
-- [ ] `powershell -ExecutionPolicy Bypass -File scripts\register-host.ps1` deja la herramienta lista en un Chrome limpio de prueba.
+- [x] `powershell -ExecutionPolicy Bypass -File scripts\register-host.ps1` deja la herramienta lista en un Chrome limpio de prueba.
 - [ ] Juan Diego completa una tarea real sobre un repositorio suyo y lo confirma.
-- [ ] `docs/USO.md` describe el flujo completo sin mencionar nada que se haya borrado.
+- [x] `docs/USO.md` describe el flujo completo sin mencionar nada que se haya borrado.
 
 ## Evidencia
+
+- Windows 11, 2026-12-12: `scripts/register-host.ps1` recortado (fuera `-NoUv`, uv, `AGENTD_UV`/`AGENTD_NODE`; carpeta por defecto `%LOCALAPPDATA%\agent-helper\bin`). `node scripts/host-e2e.mjs` en verde (registra con el script en un Chrome de prueba, lanza el motor por el host, restaura el registro) y `E2E_ONLY=basico node scripts/extension-e2e.mjs` en verde. `cd engine && go build ./... && gofmt -l .` sin salida.
+- Decisión: `installer/` y `scripts/build-windows-setup.ps1` ya no existían tras TASK-089; no hay instalador, el script de registro basta.
+- `docs/USO.md` y `README.md` escritos; los textos de botones y ajustes se compararon con `sidepanel/panel.js`.
+- **No hecho**: no corrí el script de registro real sobre el Chrome de Juan Diego ni probé una tarea real con un chat real (CLAUDE.md lo reserva a Juan Diego).
 
 ## Notas
 
