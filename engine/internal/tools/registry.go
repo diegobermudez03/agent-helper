@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -19,6 +20,11 @@ type Definition struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Params      *Schema `json:"parameters"`
+	// Brief es la descripción de una línea que va en las instrucciones del
+	// chat del usuario (TASK-091): el catálogo entero es lo que más cuesta
+	// del primer mensaje de cada ciclo. Vacía: la primera frase de
+	// Description. help con el nombre da siempre la completa.
+	Brief string `json:"-"`
 	// Run ejecuta la herramienta. Recibe argumentos ya validados contra
 	// Params. Puede ser nil en definiciones solo de catálogo.
 	Run Handler `json:"-"`
@@ -41,6 +47,18 @@ type Definition struct {
 	// instrucciones, la tarjeta, help ni la lista de herramientas de un
 	// error (alias de nombres retirados, TASK-051).
 	Hidden bool `json:"-"`
+}
+
+// Short es la descripción corta de la herramienta: Brief, o la primera frase
+// de Description.
+func (d Definition) Short() string {
+	if d.Brief != "" {
+		return d.Brief
+	}
+	if i := strings.Index(d.Description, ". "); i >= 0 {
+		return d.Description[:i+1]
+	}
+	return d.Description
 }
 
 // Guarded indica si la herramienta pide aprobación tras leer contenido

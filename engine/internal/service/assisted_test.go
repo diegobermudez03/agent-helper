@@ -37,13 +37,13 @@ func TestAssistedRunOverSocket(t *testing.T) {
 	if d.Run.StepCount != 0 || d.Run.ReplyDelivered || d.Run.Driving {
 		t.Fatalf("run = %+v", d.Run)
 	}
-	// El chat contesta en prosa: perdió el protocolo, así que la corrección
-	// lleva las instrucciones completas (TASK-050).
-	d = h.reply(d, "Claro, primero voy a mirar la carpeta.", api.RunAwaitingReply)
+	// El chat pide una herramienta que no existe: perdió el protocolo, así
+	// que la corrección lleva las instrucciones completas (TASK-050).
+	d = h.reply(d, "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"open_file\",\"args\":{}}]}\n```", api.RunAwaitingReply)
 	if d.ContractErrors != 1 || d.Run.StepCount != 1 || len(d.Actions) != 0 || d.Run.FormatErrorsInRow != 1 {
 		t.Fatalf("after invalid reply: %+v", d)
 	}
-	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the agent-helper protocol") ||
+	if p := d.Run.PendingPrompt; !strings.HasPrefix(p, protocol.Notice+"\n"+protocol.Marker(r.ID, 2)+"\nEngine message") || !strings.Contains(p, "did not follow the agent-helper protocol") ||
 		!strings.Contains(p, "read_files {") || !strings.Contains(p, "The user's computer:") || !strings.HasSuffix(p, "shows a tool's arguments.\n") {
 		t.Fatalf("correction prompt:\n%s", p)
 	}

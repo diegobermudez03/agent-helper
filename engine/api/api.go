@@ -17,9 +17,10 @@
 // con el contrato y, si no cumple, el siguiente PendingPrompt trae la
 // corrección.
 //
-// Protocolo v3 (ADR-0018 y TASK-049): cada PendingPrompt empieza con la
-// marca "[agent-helper:3 run=<id> step=<n>]"; la respuesta final de la IA va
-// en un bloque @final y cierra el ciclo.
+// Protocolo v4 del chat (ADR-0053 y TASK-091): cada PendingPrompt empieza
+// con una línea de aviso en español para la persona y la marca
+// "[agent-helper:4 run=<id> step=<n>]". La IA responde con un bloque ```json
+// de llamadas; cualquier otra respuesta es la final y cierra el ciclo.
 package api
 
 // Métodos.

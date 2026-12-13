@@ -114,17 +114,26 @@ func TestBackgroundProcessThroughTheLoop(t *testing.T) {
 				t.Fatalf("two processes %+v", res)
 			}
 			sleeper = res[0].ProcessID
-			time.Sleep(600 * time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
 			return fenced(call("list_dir", obj{}))
-		case 6:
+		default:
+			// El aviso llega con el primer resultado posterior a la salida
+			// del proceso. Con la máquina cargada puede tardar más que la
+			// espera de arriba: se vuelve a preguntar en vez de fijar un
+			// plazo (aprendizaje de 2026-12-12).
 			res := resultsIn(t, prompt)
-			if !strings.Contains(res[0].Notice, "is no longer running: exited with code 3") || strings.Contains(res[0].Notice, sleeper) {
-				t.Fatalf("notice %+v", res[0])
+			if strings.Contains(res[0].Notice, sleeper) {
+				t.Fatalf("notice about the live process %+v", res[0])
 			}
-			return "~~~~\n@final\nListo.\n~~~~"
+			if strings.Contains(res[0].Notice, "is no longer running: exited with code 3") {
+				return "Listo."
+			}
+			if n > 20 {
+				t.Fatalf("no notice after %d messages: %+v", n, res[0])
+			}
+			time.Sleep(200 * time.Millisecond)
+			return fenced(call("list_dir", obj{}))
 		}
-		t.Fatalf("message %d:\n%s", n, prompt)
-		return ""
 	})
 	h.want(run, store.RunCompleted, "")
 	waitDead(t, pidIn(t, filepath.Join(h.root, "sleeper.pid")))

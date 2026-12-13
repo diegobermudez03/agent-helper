@@ -91,7 +91,8 @@ func TestRunApproveResumeStatus(t *testing.T) {
 	os.WriteFile(filepath.Join(project, "main.go"), []byte(src), 0o644)
 	script := writeScript(t, tmp,
 		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "read_file", "args": map[string]any{"path": "main.go"}}}},
-		"Let me patch it.", // no cumple el contrato: corrección
+		// No cumple el contrato (quiso llamar sin "type"): corrección.
+		map[string]any{"calls": []any{map[string]any{"tool": "apply_patch"}}},
 		map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
 			"path": "main.go", "base_version": workspace.Version([]byte(src)),
 			"edits": []any{map[string]any{"old_text": "a - b", "new_text": "a + b"}}}}}},
@@ -291,7 +292,7 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	patch, _ := json.Marshal(map[string]any{"type": "tool_calls", "calls": []any{map[string]any{"tool": "apply_patch", "args": map[string]any{
 		"path": "main.go", "base_version": workspace.Version([]byte(src)),
 		"edits": []any{map[string]any{"old_text": "a - b", "new_text": "a + b"}}}}}})
-	stdin := "Sure, I will fix it.\n\nEND\n" + // inválida: sin JSON
+	stdin := "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"open_file\",\"args\":{}}]}\n```\nEND\n" + // inválida: herramienta inexistente
 		"Reading first:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"main.go\"}}]}\n```\nEND\n" +
 		string(patch) + "\nEND\n" +
 		`{"type":"final","text":"Fixed add."}` + "\nEND\n"
@@ -300,12 +301,12 @@ func TestManualModelCorrectsPastedReply(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("run: %+v", r)
 	}
-	// El primer prompt enseña el contrato; tras la respuesta en prosa, el
-	// siguiente trae la corrección con las instrucciones completas
-	// (TASK-050) para copiar de vuelta.
+	// El primer prompt enseña el contrato; tras pedir una herramienta que no
+	// existe, el siguiente trae la corrección con las instrucciones
+	// completas (TASK-050) para copiar de vuelta.
 	for _, want := range []string{
 		"COPY THIS INTO YOUR WEB CHAT", `{"type":"tool_calls"`, "read_file", "fix add",
-		"Your last reply did not follow the agent-helper protocol (reply contains no tool calls",
+		`Your last reply did not follow the agent-helper protocol (calls[0]: unknown tool "open_file"`,
 		"Results of your tool calls", "Fixed add.",
 	} {
 		if !strings.Contains(r.out, want) {

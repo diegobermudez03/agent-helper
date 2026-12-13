@@ -73,8 +73,11 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 		}
 	}
 
-	// El guion del protocolo v3 (TASK-049): dos objetos de llamadas, un
-	// archivo en un bloque con nombre y la respuesta final en su bloque.
+	// El guion de los bloques con nombre (TASK-049): dos objetos de llamadas
+	// y un archivo en un bloque con nombre. Su última respuesta sigue
+	// escrita con el bloque @final del protocolo v3; en v4 eso ya no es una
+	// etiqueta, solo prosa que cierra el ciclo (el guion se rehace con el
+	// sitio de pruebas, TASK-093).
 	f, err := os.Open("../../../testsite/scripts/v3.json")
 	if err != nil {
 		t.Fatal(err)
@@ -88,18 +91,15 @@ func TestTestsiteScriptsFollowContract(t *testing.T) {
 	for i, text := range replies {
 		turn, err := protocol.ParseText(text, reg)
 		if err != nil {
-			t.Fatalf("v3 reply %d does not follow the contract: %v", i, err)
+			t.Fatalf("blocks reply %d does not follow the contract: %v", i, err)
 		}
 		names := string(turn.Type)
 		for _, c := range turn.Calls {
 			names += " " + c.Tool
 		}
-		if turn.Memory != nil {
-			names += " memory"
-		}
 		got = append(got, names)
 	}
-	if want := []string{"tool_calls read_files list_dir", "tool_calls apply_patch", "final memory"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("v3 script: %q", got)
+	if want := []string{"tool_calls read_files list_dir", "tool_calls apply_patch", "final"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("blocks script: %q", got)
 	}
 }

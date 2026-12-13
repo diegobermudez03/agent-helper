@@ -13,9 +13,11 @@ const cardEnd = `help {"tool":"<name>"} shows a tool's arguments.` + "\n"
 // fenced envuelve una llamada como la escribe el chat.
 func fenced(s string) string { return "```json\n" + s + "\n```" }
 
-// Criterio 1 de TASK-050: tras varios mensajes, cada texto del motor trae la
-// tarjeta del protocolo; una respuesta en prosa provoca el reenvío de las
-// instrucciones completas una vez, y no dos en la misma conversación.
+// Criterio 1 de TASK-050, en el protocolo v4: tras varios mensajes, cada
+// texto del motor trae la tarjeta del protocolo; pedir una herramienta que no
+// existe provoca el reenvío de las instrucciones completas una vez, y no dos
+// en la misma conversación. Una respuesta en prosa ya no es un error: cierra
+// el ciclo (TASK-091).
 func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 	h := newHarness(t)
 	h.write("a.txt", "hola\n")
@@ -28,21 +30,19 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 		case 2, 3:
 			return fenced(call("list_dir", obj{}))
 		case 4:
-			return "Lo siento, no tengo herramientas para leer archivos de tu equipo."
+			return fenced(call("open_file", obj{"path": "a.txt"})) // herramienta inexistente
 		case 5:
 			return fenced(call("read_file", obj{"path": "a.txt"}))
 		case 6:
-			return "No puedo acceder a tu computadora."
+			return fenced(call("open_file", obj{"path": "a.txt"})) // y otra vez
 		case 7:
-			return fenced(call("open_file", obj{"path": "a.txt"})) // herramienta inexistente
-		case 8:
-			return "~~~~\n@final\nListo.\n~~~~"
+			return "Listo."
 		}
 		t.Fatalf("mensaje %d de más:\n%s", n, prompt)
 		return ""
 	})
 	h.want(run, store.RunCompleted, "")
-	if len(c.prompts) != 8 {
+	if len(c.prompts) != 7 {
 		t.Fatalf("mensajes = %d", len(c.prompts))
 	}
 	first := c.prompts[0]
@@ -50,7 +50,7 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 		t.Fatalf("el primer mensaje lleva las instrucciones completas, sin tarjeta:\n%s", first)
 	}
 	for i, p := range c.prompts[1:] {
-		if !strings.HasSuffix(p, cardEnd) || !strings.Contains(p, "---\nagent-helper protocol: reply with tool calls") {
+		if !strings.HasSuffix(p, cardEnd) || !strings.Contains(p, "---\nagent-helper protocol: to act") {
 			t.Fatalf("mensaje %d sin la tarjeta al final:\n%s", i+2, p)
 		}
 		for _, name := range []string{"read_files", "read_more", "apply_patch", "run_command", "help"} {
@@ -63,20 +63,15 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 	if len(card) >= 600 {
 		t.Fatalf("la tarjeta ocupa %d bytes (tope 600):\n%s", len(card), card)
 	}
-	// Mensaje 5: tras la prosa, las instrucciones completas.
-	if p := c.prompts[4]; !strings.Contains(p, recoveryMark+" (reply contains no tool calls") || !strings.Contains(p, "Tools (args") ||
+	// Mensaje 5: tras la herramienta inexistente, las instrucciones completas.
+	if p := c.prompts[4]; !strings.Contains(p, recoveryMark+` (calls[0]: unknown tool "open_file"`) || !strings.Contains(p, "Tools (args") ||
 		!strings.Contains(p, "Continue the task from where it stands") {
 		t.Fatalf("recuperación:\n%s", p)
 	}
-	// Mensajes 7 y 8: la corrección corta, aunque vuelva a perder el
-	// protocolo (prosa, herramienta inexistente).
-	for _, i := range []int{6, 7} {
-		if p := c.prompts[i]; strings.Contains(p, recoveryMark) || strings.Contains(p, "Tools (args") || !strings.Contains(p, "did not follow the protocol") {
-			t.Fatalf("mensaje %d: se esperaba la corrección corta:\n%s", i+1, p)
-		}
-	}
-	if !strings.Contains(c.prompts[7], `unknown tool "open_file"`) {
-		t.Fatalf("herramienta inexistente:\n%s", c.prompts[7])
+	// Mensaje 7: la corrección corta, aunque vuelva a perder el protocolo.
+	if p := c.prompts[6]; strings.Contains(p, recoveryMark) || strings.Contains(p, "Tools (args") ||
+		!strings.Contains(p, "did not follow the protocol") || !strings.Contains(p, `unknown tool "open_file"`) {
+		t.Fatalf("se esperaba la corrección corta:\n%s", p)
 	}
 	steps, err := h.st.Steps(context.Background(), run.ID)
 	if err != nil {
@@ -88,7 +83,7 @@ func TestProtocolCardAndRecoveryOnce(t *testing.T) {
 			codes = append(codes, st.Code)
 		}
 	}
-	if strings.Join(codes, ",") != "no_json,no_json,unknown_tool" {
+	if strings.Join(codes, ",") != "unknown_tool,unknown_tool" {
 		t.Fatalf("códigos = %v", codes)
 	}
 }
@@ -104,9 +99,9 @@ func TestRecoveryOncePerRun(t *testing.T) {
 		case 1:
 			return fenced(call("open_file", obj{"path": "a.txt"})) // herramienta inexistente
 		case 2:
-			return "No tengo acceso a herramientas."
+			return fenced(call("open_file", obj{"path": "a.txt"}))
 		}
-		return "~~~~\n@final\nListo.\n~~~~"
+		return "Listo."
 	})
 	h.want(run, store.RunCompleted, "")
 	if len(c.prompts) != 3 {
@@ -123,9 +118,9 @@ func TestRecoveryOncePerRun(t *testing.T) {
 	run = c.start(StartRequest{Goal: "sigue"})
 	run = c.driveRaw(run.ID, func(n int, _ string) string {
 		if n == 1 {
-			return "No tengo herramientas."
+			return fenced(call("open_file", obj{"path": "a.txt"}))
 		}
-		return "~~~~\n@final\nListo.\n~~~~"
+		return "Listo."
 	})
 	h.want(run, store.RunCompleted, "")
 	if !strings.Contains(c.prompts[1], recoveryMark) {
@@ -135,7 +130,7 @@ func TestRecoveryOncePerRun(t *testing.T) {
 
 // Los modelos que no son chats web no reciben el reenvío.
 func TestNoRecoveryForLocalModels(t *testing.T) {
-	h := newHarness(t, "Hola.", `{"type":"final","text":"ok"}`)
+	h := newHarness(t, `{"type":"tool_calls","calls":[{"tool":"open_file"}]}`, `{"type":"final","text":"ok"}`)
 	run, err := h.r.Create(context.Background(), StartRequest{Provider: "script:test", Workdir: h.root, Goal: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +160,7 @@ func TestHelpTool(t *testing.T) {
 		t.Fatalf("resultados = %+v", res)
 	}
 	all, one, none := res[0].Output, res[1].Output, res[2].Output
-	for _, want := range []string{"- read_files {files*: [{end_line: integer, formulas: boolean, path*: string, start_line: integer}]}: Read one or more files as numbered lines, each with its own line range.", "- help {tool: string}", "- read_more {"} {
+	for _, want := range []string{"- read_files {files*: [{end_line: integer, formulas: boolean, path*: string, start_line: integer}]}: Read several files at once as numbered lines", "- help {tool: string}", "- read_more {"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("help sin argumentos no trae %q:\n%s", want, all)
 		}

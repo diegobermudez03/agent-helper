@@ -44,6 +44,7 @@ type readMoreArgs struct {
 func (r *Runner) readMoreDef(runID string, reg *tools.Registry) tools.Definition {
 	return tools.Definition{
 		Name:        ReadMoreTool,
+		Brief:       `Read the rest of a cut result: pass its "more" field as the arguments.`,
 		Description: `Read the rest of a cut result: pass its "more" field as the arguments, e.g. {"id":"…","offset":12000}, {"id":"…","start_line":41} or {"path":"notes.md","start_line":251}.`,
 		Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 			"id":         {Type: "string", Description: "id from the more field (a result or a command output).", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(64)},

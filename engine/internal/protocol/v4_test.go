@@ -10,9 +10,9 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 )
 
-// v3Catalog añade a testCatalog una herramienta con la forma de apply_patch
+// v4Catalog añade a testCatalog una herramienta con la forma de apply_patch
 // (content y edits[].old_text/new_text) para probar los bloques con nombre.
-func v3Catalog(t *testing.T) *tools.Registry {
+func v4Catalog(t *testing.T) *tools.Registry {
 	t.Helper()
 	reg := testCatalog(t)
 	err := reg.Register(tools.Definition{
@@ -38,30 +38,18 @@ const richFinal = "Listo. Cambié `config.json` y \"main.go\".\n\n" +
 	"```go\nfmt.Println(\"hola\\n\") // {\"type\":\"tool_calls\",\"calls\":[]}\n```\n\n" +
 	"~~~\ncerca de tres tildes\n~~~\n\nFin con comillas 'simples' y \"dobles\"."
 
-func TestV3Final(t *testing.T) {
+// TASK-091: en el protocolo v4 la respuesta final es prosa. Cualquier
+// respuesta que no traiga un objeto de llamadas cierra el ciclo, con su texto
+// tal cual (Markdown, tablas, cercas y todo).
+func TestV4Final(t *testing.T) {
 	cat := testCatalog(t)
-	tests := []struct {
-		name, in, text string
-		memory         *string
-	}{
-		{name: "bloque @final con todo sin escapar", in: "~~~~\n@final\n" + richFinal + "\n~~~~\n", text: richFinal},
-		{name: "texto alrededor se ignora", in: "Aquí está mi respuesta:\n\n~~~~\n@final\n" + richFinal + "\n~~~~\n\nEspero que sirva.", text: richFinal},
-		{name: "etiqueta en la cerca", in: "~~~~final\n" + richFinal + "\n~~~~", text: richFinal},
-		{name: "etiqueta en la cerca y en la primera línea", in: "~~~~final\n@final\nhola\n~~~~", text: "hola"},
-		{name: "cerca de cuatro acentos graves", in: "````\n@final\n" + richFinal + "\n````", text: richFinal},
-		{name: "líneas vacías antes de la etiqueta", in: "~~~~\n\n@final\n\nhola\n\n~~~~", text: "hola"},
-		{name: "etiqueta en mayúsculas", in: "~~~~\n@Final\nhola\n~~~~", text: "hola"},
-		{
-			name: "cercas ``` por fuera y por dentro (anidadas por lenguaje)",
-			in:   "```\n@final\nEjemplo:\n```python\nprint(1)\n```\nY otro:\n```js\nx()\n```\nFin.\n```\n",
-			text: "Ejemplo:\n```python\nprint(1)\n```\nY otro:\n```js\nx()\n```\nFin.",
-		},
-		{name: "con memoria", in: "~~~~\n@final\nhola\n~~~~\n~~~~\n@memory\nGoal: X\nState: Y\n~~~~", text: "hola", memory: ptr("Goal: X\nState: Y")},
-		{name: "memoria vacía es sin cambios", in: "~~~~\n@final\nhola\n~~~~\n~~~~\n@memory\n~~~~", text: "hola", memory: ptr("")},
-		{name: "memoria antes que el final", in: "~~~~\n@memory\nM\n~~~~\n~~~~\n@final\nhola\n~~~~", text: "hola", memory: ptr("M")},
-		{name: "final sin cerrar al final de la respuesta", in: "~~~~\n@final\nhola\nadiós", text: "hola\nadiós"},
-		{name: "final v2 con bloque de memoria", in: "```json\n{\"type\":\"final\",\"text\":\"hola\"}\n```\n~~~~\n@memory\nM\n~~~~", text: "hola", memory: ptr("M")},
-		{name: "un bloque de css con @media no es una etiqueta reservada", in: "```css\n@media print { a { b: c } }\n```\n~~~~\n@final\nhola\n~~~~", text: "hola"},
+	tests := []struct{ name, in, text string }{
+		{"prosa con Markdown y cercas", richFinal, richFinal},
+		{"una línea", "Listo: creé notes.txt.", "Listo: creé notes.txt."},
+		{"se recortan los espacios de los extremos", "\n\nHecho.\n\n", "Hecho."},
+		{"un bloque de código suelto es la respuesta", "```\nx = 1\n```", "```\nx = 1\n```"},
+		{"un bloque con nombre sin llamadas no es un bloque de protocolo", "Esto es todo:\n~~~~\n@b1\nhola\n~~~~", "Esto es todo:\n~~~~\n@b1\nhola\n~~~~"},
+		{"un objeto JSON que no es una llamada", "El resultado fue `{\"ok\": true}`.", "El resultado fue `{\"ok\": true}`."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,18 +60,16 @@ func TestV3Final(t *testing.T) {
 			if turn.Type != protocol.TurnFinal || turn.Text != tc.text {
 				t.Fatalf("turno = %s\ntexto:\n%q\nwant:\n%q", turn.Type, turn.Text, tc.text)
 			}
-			switch {
-			case tc.memory == nil && turn.Memory != nil:
-				t.Fatalf("memoria inesperada: %q", *turn.Memory)
-			case tc.memory != nil && (turn.Memory == nil || *turn.Memory != *tc.memory):
-				t.Fatalf("memoria = %v, want %q", turn.Memory, *tc.memory)
-			}
 		})
+	}
+	// Una respuesta vacía no cierra el ciclo.
+	if _, err := protocol.ParseText("   \n\n", cat); err == nil {
+		t.Fatal("una respuesta vacía se tomó por respuesta final")
 	}
 }
 
-func TestV3ToolCalls(t *testing.T) {
-	cat := v3Catalog(t)
+func TestV4ToolCalls(t *testing.T) {
+	cat := v4Catalog(t)
 	tests := []struct {
 		name    string
 		in      string
@@ -103,19 +89,19 @@ func TestV3ToolCalls(t *testing.T) {
 		},
 		{name: "la unión respeta el máximo de llamadas", in: manyCalls(10) + "\n" + manyCalls(protocol.MaxCallsPerTurn-9), want: protocol.CodeTooManyCalls},
 		{name: "un objeto cortado tras uno completo se rechaza", in: manyCalls(1) + "\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_f", want: protocol.CodeIncompleteJSON},
-		{name: "un objeto cortado con un final en bloque se rechaza", in: "~~~~\n@final\nhola\n~~~~\n{\"type\":\"tool_calls\",\"calls\":[", want: protocol.CodeIncompleteJSON},
+		{name: "un objeto cortado tras prosa se rechaza", in: "Ya casi.\n{\"type\":\"tool_calls\",\"calls\":[", want: protocol.CodeIncompleteJSON},
 		{
-			name: "llamadas y bloque @final cuentan como llamadas",
-			in:   manyCalls(1) + "\n~~~~\n@final\nYa casi.\n~~~~\n~~~~\n@memory\nM\n~~~~",
+			name: "la prosa alrededor de las llamadas no cierra el ciclo",
+			in:   "Voy a mirar el archivo.\n" + manyCalls(1) + "\nY luego sigo.",
 			check: func(t *testing.T, turn protocol.ModelTurn) {
-				if turn.Type != protocol.TurnToolCalls || turn.Text != "" || turn.Memory != nil {
+				if turn.Type != protocol.TurnToolCalls || turn.Text != "" {
 					t.Fatalf("turno = %+v", turn)
 				}
 			},
 		},
 		{
-			name: "un JSON de ejemplo dentro del final no es una llamada",
-			in:   "~~~~\n@final\nEl formato es:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"rm\"}]}\n```\n~~~~",
+			name: "un JSON de ejemplo en una cerca con lenguaje no es una llamada",
+			in:   "El formato es:\n```text\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"rm\"}]}\n```",
 			check: func(t *testing.T, turn protocol.ModelTurn) {
 				if turn.Type != protocol.TurnFinal || !strings.Contains(turn.Text, `"tool":"rm"`) {
 					t.Fatalf("turno = %+v", turn)
@@ -142,11 +128,11 @@ func TestV3ToolCalls(t *testing.T) {
 			},
 		},
 		{name: "cerca sin cerrar con el objeto completo", in: "```json\n" + manyCalls(1) + "\n"},
-		{name: "comillas sin escapar no se reparan", in: `{"type":"final","text":"dijo "hola" y se fue"}`, want: protocol.CodeInvalidJSON},
-		{name: "solo un bloque de memoria", in: "~~~~\n@memory\nM\n~~~~", want: protocol.CodeNoFinal},
-		{name: "nada", in: "Ya terminé.", want: protocol.CodeNoJSON, msgPart: "@final"},
-		{name: "un objeto que no es un turno sigue explicando qué falta", in: "```json\n{\"tool\":\"list_dir\"}\n```", want: protocol.CodeUnknownField, msgPart: `"tool"`},
-		{name: "varios objetos que no son turnos", in: `{"tool":"list_dir"} {"tool":"read_file"}`, want: protocol.CodeMultipleJSON},
+		// Un objeto que quiso ser una llamada no se toma por respuesta final:
+		// cerraría el ciclo sin hacer nada (TASK-091).
+		{name: "una llamada suelta, sin envoltorio", in: "```json\n{\"tool\":\"list_dir\"}\n```", want: protocol.CodeUnknownType, msgPart: `"type":"tool_calls"`},
+		{name: "varias llamadas sueltas", in: "```json\n{\"tool\":\"list_dir\"} {\"tool\":\"read_file\"}\n```", want: protocol.CodeUnknownType},
+		{name: "calls sin type", in: `{"calls":[{"tool":"list_dir"}]}`, want: protocol.CodeUnknownType},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,8 +142,8 @@ func TestV3ToolCalls(t *testing.T) {
 	}
 }
 
-func TestV3NamedBlocks(t *testing.T) {
-	cat := v3Catalog(t)
+func TestV4NamedBlocks(t *testing.T) {
+	cat := v4Catalog(t)
 	// Un archivo con todo lo que rompería una cadena JSON a mano: comillas,
 	// barras, \n literales, cercas, tabuladores, líneas vacías seguidas y
 	// una primera línea que empieza con @.
@@ -228,37 +214,6 @@ func TestV3NamedBlocks(t *testing.T) {
 		t.Fatalf("bloque sin uso: %v", err)
 	}
 }
-
-func TestMemoryOnly(t *testing.T) {
-	if m, ok := protocol.MemoryOnly("Aquí va:\n~~~~\n@memory\nGoal: X\n~~~~"); !ok || m != "Goal: X" {
-		t.Fatalf("MemoryOnly = %q %v", m, ok)
-	}
-	if m, ok := protocol.MemoryOnly("~~~~\n@memory\n~~~~"); !ok || m != "" {
-		t.Fatalf("memoria vacía = %q %v", m, ok)
-	}
-	for _, in := range []string{"~~~~\n@final\nx\n~~~~\n~~~~\n@memory\nM\n~~~~", manyCalls(1) + "\n~~~~\n@memory\nM\n~~~~", "sin bloques"} {
-		if _, ok := protocol.MemoryOnly(in); ok {
-			t.Errorf("MemoryOnly(%q) aceptó", in)
-		}
-	}
-}
-
-func TestV3Notes(t *testing.T) {
-	for in, want := range map[string]string{
-		"~~~~\n@notes\nObjetivo: X\n```go\nx()\n```\n~~~~":                       "Objetivo: X\n```go\nx()\n```",
-		"~~~~\n@final\nnotas en el bloque equivocado\n~~~~":                      "notas en el bloque equivocado",
-		"```json\n{\"type\":\"notes\",\"text\":\"v2\"}\n```":                     "v2",
-		"Notas en prosa, sin bloques.":                                           "Notas en prosa, sin bloques.",
-		"```json\n{\"type\":\"notes\",\"text\":\"con salto\nsin escapar\"}\n```": "con salto\nsin escapar",
-	} {
-		got, ok := protocol.ParseNotes(in)
-		if !ok || got != want {
-			t.Errorf("ParseNotes(%q) = %q %v, want %q", in, got, ok, want)
-		}
-	}
-}
-
-func ptr(s string) *string { return &s }
 
 func toolsOf(turn protocol.ModelTurn) string {
 	var out []string

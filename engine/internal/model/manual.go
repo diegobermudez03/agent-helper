@@ -44,13 +44,15 @@ func (m *Manual) Next(ctx context.Context, req Request) (Response, error) {
 }
 
 // replyAsk es lo que cierra cada prompt: el chat web muestra Markdown, así
-// que el JSON debe ir en un bloque de código para leerse intacto, y la
-// respuesta final en su bloque @final (protocolo v3, TASK-049).
-const replyAsk = "Reply with tool calls in a ```json block, or with the final answer in a ~~~~ block whose first line is @final.\n"
+// que el JSON debe ir en un bloque de código para leerse intacto. La
+// respuesta final no lleva marca ninguna: es cualquier otra cosa
+// (protocolo v4, TASK-091).
+const replyAsk = "Reply with tool calls in a ```json block; any other reply is your final answer and ends the task.\n"
 
 // ManualPrompt arma el texto que va al chat (lo copia el usuario o lo
-// inserta la extensión). Con RunID, cada mensaje empieza con la marca del
-// protocolo (ADR-0018). El primer mensaje del ciclo lleva WebSystem (las
+// inserta la extensión). Con RunID, cada mensaje empieza con el aviso para
+// la persona y la marca del protocolo (ADR-0018, TASK-091). El primer
+// mensaje del ciclo lleva WebSystem (las
 // instrucciones) y el mensaje del usuario; los siguientes solo lo nuevo
 // (resultados de herramientas o corrección), porque la conversación ya
 // guarda el resto: el ciclo entero corre en ella. Si hay MaxMessageBytes,
@@ -64,6 +66,10 @@ func ManualPrompt(req Request) string {
 	}
 	var b strings.Builder
 	if req.RunID != "" {
+		// Aviso para la persona antes de la marca (TASK-091): estos
+		// mensajes pasan por su chat y no son suyos ni tiene que leerlos.
+		b.WriteString(protocol.Notice)
+		b.WriteString("\n")
 		b.WriteString(protocol.Marker(req.RunID, max(req.Step, 1)))
 		b.WriteString("\n")
 	}

@@ -106,11 +106,11 @@ func TestCycleManyToolsThenFinal(t *testing.T) {
 		t.Fatalf("mensajes al chat = %d, pasos = %d; se esperaban 2", len(c.prompts), run.StepCount)
 	}
 	first, second := c.prompts[0], c.prompts[1]
-	if !strings.HasPrefix(first, protocol.Marker(run.ID, 1)+"\n") || !strings.Contains(first, "agent-helper protocol v3") ||
+	if !strings.Contains(first, protocol.Marker(run.ID, 1)+"\n") || !strings.Contains(first, "agent-helper protocol v4") ||
 		!strings.Contains(first, "- read_more {") || strings.Contains(first, "- read_output ") || strings.Contains(first, "- read_file ") || !strings.Contains(first, "The user's message:\nfix it\n") {
 		t.Fatalf("primer mensaje:\n%s", first)
 	}
-	if !strings.HasPrefix(second, protocol.Marker(run.ID, 2)+"\n") || strings.Contains(second, "agent-helper protocol v3") {
+	if !strings.Contains(second, protocol.Marker(run.ID, 2)+"\n") || strings.Contains(second, "agent-helper protocol v4") {
 		t.Fatalf("segundo mensaje:\n%s", second)
 	}
 	res := resultsIn(t, second)
@@ -210,14 +210,24 @@ func TestWebPromptMentionsMCPOnlyWhenOffered(t *testing.T) {
 	}
 }
 
-func TestWebPromptIncludesHostEnvBeforeTools(t *testing.T) {
+// El equipo, la carpeta y su mapa van entre las instrucciones y las
+// herramientas (TASK-091).
+func TestWebPromptIncludesEnvBeforeTools(t *testing.T) {
 	defs := []tools.Definition{{Name: "list_dir", Description: "x", Params: &tools.Schema{Type: "object"}}}
-	if strings.Contains(WebSystemPromptEnv(defs, ""), "The user's computer") {
-		t.Fatal("sin descripción no debería haber sección")
+	if p := WebSystemPrompt(defs); strings.Contains(p, "The user's computer") || strings.Contains(p, "The working folder") {
+		t.Fatal("sin entorno no debería haber sección")
 	}
-	p := WebSystemPromptEnv(defs, "The user's computer: Windows 11.\n")
-	i, j := strings.Index(p, "The user's computer: Windows 11."), strings.Index(p, "Tools (args")
-	if i < 0 || j < 0 || i > j {
-		t.Fatalf("la descripción debe ir antes de las herramientas:\n%s", p)
+	p := WebSystemPromptEnv(defs, WebEnv{
+		Host:    "The user's computer: Windows 11.\n",
+		Workdir: `C:\proj`,
+		Map:     "Map of the project folder:\nKind: code.",
+	})
+	last := -1
+	for _, want := range []string{"The user's computer: Windows 11.", `The working folder: C:\proj`, "Map of the project folder:", "Tools (args"} {
+		i := strings.Index(p, want)
+		if i < 0 || i < last {
+			t.Fatalf("falta o va fuera de orden %q:\n%s", want, p)
+		}
+		last = i
 	}
 }

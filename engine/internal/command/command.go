@@ -543,7 +543,8 @@ const staleScript = 2 * MaxTimeout
 func (r *Runner) Definitions(run tools.Handler) []tools.Definition {
 	return []tools.Definition{
 		{
-			Name: Tool,
+			Name:  Tool,
+			Brief: "Run a command in the user's shell (build, tests, git, linters); it starts in the project folder or cwd. Check exit_code and timed_out. background: true for a server or watcher.",
 			Description: "Run a terminal command on the user's computer with their shell: pipes, redirections and && work. Every command starts in the project folder (or cwd). " +
 				"Stdin is empty: avoid interactive commands. The result has exit_code (or timed_out), duration_ms, cwd and the output; long output keeps its first and last lines and \"more\" reads the rest. " +
 				"background: true keeps a server or watcher running: you get process_id and the output of its first wait_seconds (default 5); it runs until process_stop or the end of the task.",

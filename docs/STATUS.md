@@ -12,13 +12,15 @@ Las fichas TASK-001 a TASK-087 quedan cerradas por historia. La fase nueva es **
 
 ## Tarea activa
 
-**TASK-091 (Protocolo v4)**: respuesta final en prosa, prompt enfocado a código, tarjeta nueva y primer mensaje de 7 KB o menos. Está Pendiente.
+**TASK-092 (Extensión — el botón del cuadro de texto)**: está Pendiente.
 
-TASK-088 (decisión y documentos rectores), TASK-089 (poda) y TASK-090 (motor sin chats) están **Hechas**.
+TASK-088 (decisión y documentos rectores), TASK-089 (poda), TASK-090 (motor sin chats) y TASK-091 (protocolo v4) están **Hechas**.
 
 El motor ya no sabe de chats: una ejecución nace con el pedido, el proveedor y la carpeta, y muere con la respuesta final. La base se rehízo con una sola migración (`0001_init.sql`, `user_version = 1`) y `ipc.ProtocolVersion` subió a 5.
 
-**La extensión y el sitio de pruebas siguen hablando la API vieja y no funcionan contra este motor.** Es lo esperado: se rehacen en TASK-092 y TASK-093. La integración continua no lo nota porque el trabajo `extensión` solo comprueba la sintaxis del JavaScript.
+El contrato con la IA es el **protocolo v4**: la marca es `[agent-helper:4 …]` (`protocol.ChatVersion`, distinta de `ipc.ProtocolVersion`), cada mensaje del motor empieza con una línea de aviso en español para la persona, las llamadas van en un bloque de código `json` y **cualquier otra respuesta es la final y cierra el ciclo**. Ya no existen `@final`, `@memory`, `@title` ni `@notes`; los bloques de cuatro tildes se conservan solo para los argumentos largos (`content_block`, `old_text_block`, `new_text_block`). El primer mensaje pasó de 10 395 a **7003 bytes**, por debajo del techo de 7 KB del reenfoque.
+
+**La extensión y el sitio de pruebas siguen hablando la API y el protocolo viejos y no funcionan contra este motor.** Es lo esperado: se rehacen en TASK-092 y TASK-093. La integración continua no lo nota porque el trabajo `extensión` solo comprueba la sintaxis del JavaScript.
 
 ## Bloqueos
 
@@ -28,6 +30,7 @@ Pendiente menor, para cuando toque: `engine/ipc/sys_unix.go` sigue en el reposit
 
 ## Evidencia reciente
 
+- TASK-091, Windows 11, 2026-12-12: `cd engine && go test ./... && go vet ./... && gofmt -l .` con los 22 paquetes en verde y sin salida de `vet` ni `gofmt`. `TestFirstMessageSize`: **7003 bytes** (equipo 143, herramientas 3352, resto 3508), frente a 10 395 antes (−33 %); el techo de 7168 es una comprobación aparte. Tarjeta del protocolo: 489 bytes. Ciclo completo con el modelo simulado (`agentd run --script --approve yes`): dos herramientas en un paso, parche aprobado y aplicado, y una respuesta en prosa sin ninguna etiqueta cierra el ciclo.
 - TASK-090, Windows 11, 2026-12-12: `cd engine && go build ./...`, `go vet ./...` y `gofmt -l .` sin salida; `go test ./...` con los 22 paquetes en verde. Base nueva con `user_version = 1` y las tablas `actions, mcp_servers, run_events, runs, settings, steps`; `agentd serve` arranca sobre ella. Un ciclo completo con el modelo simulado (`agentd run --script`) recorre `created → running → awaiting_approval → running → completed` y aplica el parche. El primer mensaje baja de 12 539 a 10 395 bytes (−17 %). Las seis pruebas que habían quedado en Unix al salir macOS corren ahora en Windows.
 - TASK-089, Windows 11, 2026-12-11: `cd engine && go build ./...`, `go vet ./...` y `gofmt -l .` sin salida; `go test ./...` con 23 paquetes en verde y salida 0. `node --check` de todo el JS y `node scripts/css-check.mjs` en verde. 227 archivos tocados, ~20 700 líneas menos.
 - TASK-089, integración continua: los dos trabajos del flujo nuevo (`motor (Windows amd64)` y `extensión`) en verde sobre `65a572c`.
@@ -35,11 +38,11 @@ Pendiente menor, para cuando toque: `engine/ipc/sys_unix.go` sigue en el reposit
 
 ## Próxima acción
 
-Abrir una sesión nueva y ejecutar **TASK-091**: protocolo v4, con la respuesta final en prosa (sin bloque `@final`), el prompt enfocado a código y el primer mensaje por debajo de 7 KB. Hoy mide 10 395 bytes, así que hay que quitar unos 3,4 KB: ahí están el catálogo de herramientas (6,5 KB) y las instrucciones (3,7 KB).
+Abrir una sesión nueva y ejecutar **TASK-092**: la extensión como botón junto al cuadro de texto, hablando la API nueva del motor y el protocolo v4 (marca `[agent-helper:4 …]`, aviso en español antes de la marca, fin del ciclo cuando la IA responde sin bloque de llamadas).
 
 ## Cómo se verifica hoy
 
-Mientras dure la poda, el comando de referencia es:
+Mientras dure el reenfoque, el comando de referencia es:
 
 ```
 cd engine && go test ./... && go vet ./... && gofmt -l .

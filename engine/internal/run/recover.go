@@ -26,9 +26,11 @@ func (d *driver) webPrompt() bool {
 }
 
 // lostProtocol indica si el error es de los que muestran que la IA dejó de
-// seguir el protocolo (no un descuido de formato).
+// seguir el protocolo (no un descuido de formato). Desde el protocolo v4 una
+// respuesta sin bloque de llamadas ya no es un error, es el final del ciclo:
+// lo único que queda es pedir una herramienta que no existe.
 func lostProtocol(c protocol.Code) bool {
-	return c == protocol.CodeNoJSON || c == protocol.CodeUnknownTool
+	return c == protocol.CodeUnknownTool
 }
 
 // contractFeedback es la corrección que recibe la IA tras un error de
@@ -46,7 +48,12 @@ func (d *driver) contractFeedback(ce *protocol.ContractError) (string, error) {
 	if d.r.cfg.HostEnv != nil {
 		hostEnv = d.r.cfg.HostEnv()
 	}
-	return RecoveryFeedback(ce.Message, WebSystemPromptEnv(d.env.Tools.Definitions(), hostEnv)), nil
+	return RecoveryFeedback(ce.Message, WebSystemPromptEnv(d.env.Tools.Definitions(), d.webEnv(hostEnv))), nil
+}
+
+// webEnv reúne dónde trabaja la ejecución para las instrucciones del chat.
+func (d *driver) webEnv(hostEnv string) WebEnv {
+	return WebEnv{Host: hostEnv, Workdir: d.run.Workdir, Map: d.run.Context}
 }
 
 // recoveryUsed indica si la ejecución ya recibió las instrucciones por una

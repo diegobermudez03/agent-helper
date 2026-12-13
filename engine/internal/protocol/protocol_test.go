@@ -132,7 +132,26 @@ func TestParseText(t *testing.T) {
 		msgPart string
 		check   func(t *testing.T, turn protocol.ModelTurn)
 	}{
-		{name: "JSON solo", in: `{"type":"final","text":"listo"}`},
+		// Una respuesta que es solo el objeto final se acepta con su texto;
+		// el mismo objeto dentro de prosa es parte de la respuesta final.
+		{
+			name: "un objeto final a solas",
+			in:   "```json\n" + `{"type":"final","text":"listo"}` + "\n```",
+			check: func(t *testing.T, turn protocol.ModelTurn) {
+				if turn.Type != protocol.TurnFinal || turn.Text != "listo" {
+					t.Fatalf("turno = %+v", turn)
+				}
+			},
+		},
+		{
+			name: "un objeto final dentro de prosa",
+			in:   "Ya está: " + `{"type":"final","text":"listo"}`,
+			check: func(t *testing.T, turn protocol.ModelTurn) {
+				if turn.Type != protocol.TurnFinal || !strings.Contains(turn.Text, `"text":"listo"`) {
+					t.Fatalf("turno = %+v", turn)
+				}
+			},
+		},
 		{
 			name: "JSON rodeado de texto",
 			in:   "Voy a leer el archivo.\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"a.go\"}}]}\nEspero el resultado.",
@@ -143,15 +162,15 @@ func TestParseText(t *testing.T) {
 			},
 		},
 		{
-			name: "cerca json",
-			in:   "Aquí va:\n```json\n{\"type\":\"final\",\"text\":\"Uso {llaves} y \\\"comillas\\\" en el texto\"}\n```\n",
+			name: "cerca json con llaves y comillas dentro de una cadena",
+			in:   "Aquí va:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_file\",\"args\":{\"path\":\"a {b} \\\"c\\\".go\"}}]}\n```\n",
 			check: func(t *testing.T, turn protocol.ModelTurn) {
-				if turn.Text != `Uso {llaves} y "comillas" en el texto` {
-					t.Fatalf("texto = %q", turn.Text)
+				if got := argString(t, turn, 0, "path"); got != `a {b} "c".go` {
+					t.Fatalf("path = %q", got)
 				}
 			},
 		},
-		{name: "llaves sueltas en la prosa se ignoran", in: "Uso la sintaxis {x} de plantillas.\n{\"type\":\"final\",\"text\":\"ok\"}"},
+		{name: "llaves sueltas en la prosa se ignoran", in: "Uso la sintaxis {x} de plantillas.\nYa está."},
 		{
 			name: "llamadas y final en la misma respuesta cuentan como llamadas",
 			in:   "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"list_dir\"}]}\n```\nY luego:\n```json\n{\"type\":\"final\",\"text\":\"x\"}\n```",
@@ -161,12 +180,8 @@ func TestParseText(t *testing.T) {
 				}
 			},
 		},
-		{name: "dos finales v2", in: "```json\n{\"type\":\"final\",\"text\":\"a\"}\n```\n```json\n{\"type\":\"final\",\"text\":\"b\"}\n```", want: protocol.CodeMultipleJSON, msgPart: "2 final answers"},
 		{name: "JSON parcial (streaming cortado)", in: "Leo el archivo:\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_f", want: protocol.CodeIncompleteJSON},
-		{name: "bloque completo seguido de uno cortado", in: `{"type":"final","text":"a"} y {"type":"final","te`, want: protocol.CodeIncompleteJSON},
-		{name: "sin JSON", in: "Ya terminé, todo está bien.", want: protocol.CodeNoJSON},
-		{name: "bloque mal formado", in: `Respuesta: {"type":"final", text:"x"}`, want: protocol.CodeInvalidJSON},
-		{name: "tipo desconocido dentro de texto", in: "ok\n{\"type\":\"plan\"}", want: protocol.CodeUnknownType},
+		{name: "bloque completo seguido de uno cortado", in: manyCalls(1) + ` y {"type":"tool_calls","ca`, want: protocol.CodeIncompleteJSON},
 		{name: "herramienta no registrada dentro de cerca", in: "```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"rm\"}]}\n```", want: protocol.CodeUnknownTool},
 		{name: "argumentos inválidos dentro de texto", in: `Llamo: {"type":"tool_calls","calls":[{"tool":"read_file","args":{"path":5}}]}`, want: protocol.CodeInvalidArgs, msgPart: "args.path: expected string, got number"},
 	}
@@ -197,7 +212,7 @@ func TestFeedback(t *testing.T) {
 		t.Fatalf("err = %v, want ContractError", err)
 	}
 	fb := ce.Feedback()
-	for _, part := range []string{`unknown type "x"`, `"type":"tool_calls"`, "```json", "@final", "~~~~"} {
+	for _, part := range []string{`unknown type "x"`, `"type":"tool_calls"`, "```json", "final answer"} {
 		if !strings.Contains(fb, part) {
 			t.Errorf("feedback %q no contiene %q", fb, part)
 		}

@@ -35,9 +35,10 @@ func TestFolderMapInFirstMessage(t *testing.T) {
 	if d.Run.MaxMessageBytes == 0 || len(p) > d.Run.MaxMessageBytes {
 		t.Fatalf("first message of %d bytes; the chat takes %d", len(p), d.Run.MaxMessageBytes)
 	}
-	// El mapa va después del pedido.
-	if strings.Index(p, mapMark) < strings.Index(p, "ordena la carpeta") {
-		t.Fatalf("the map goes after the user's message:\n%s", p)
+	// El mapa va con la carpeta, antes de las herramientas y del pedido
+	// (TASK-091).
+	if i, j, k := strings.Index(p, mapMark), strings.Index(p, "\nTools (args"), strings.Index(p, "ordena la carpeta"); !(i < j && j < k) {
+		t.Fatalf("the map should come before the tools and the request:\n%s", p)
 	}
 
 	// Los mensajes siguientes no lo repiten.

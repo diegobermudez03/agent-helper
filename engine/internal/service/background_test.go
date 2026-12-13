@@ -104,7 +104,7 @@ func TestBackgroundProcessesOverAPI(t *testing.T) {
 	}
 
 	// La tarea termina con c vivo: muere.
-	d = h.reply(d, "~~~~\n@final\nListo.\n~~~~", api.RunCompleted)
+	d = h.reply(d, "Listo.", api.RunCompleted)
 	h.waitDead(cpid)
 	deadline := time.Now().Add(5 * time.Second)
 	for len(d.Processes) != 0 && time.Now().Before(deadline) {

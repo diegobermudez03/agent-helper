@@ -397,12 +397,12 @@ func TestToolErrorsGoBackToModel(t *testing.T) {
 
 func TestContractRetriesThenPause(t *testing.T) {
 	h := newHarness(t,
-		"I will read the file now.",                       // sin JSON
-		`{"type":"tool_calls","calls":[]}`,                // llamadas vacías
-		call("count_read", obj{}),                         // válida: reinicia el contador
-		`{"type":"final"}`,                                // 1
-		`{"type":"tool_calls","calls":[{"tool":"nope"}]}`, // 2
-		"```json\n{\"type\":\"final\",\"text\":\"x\"",     // 3 → pausa
+		`{"calls":[{"tool":"list_dir"}]}`,                                 // llamadas sin "type"
+		`{"type":"tool_calls","calls":[]}`,                                // llamadas vacías
+		call("count_read", obj{}),                                         // válida: reinicia el contador
+		`{"type":"final"}`,                                                // 1
+		`{"type":"tool_calls","calls":[{"tool":"nope"}]}`,                 // 2
+		"```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"nope\"", // 3 → pausa (cortada)
 		final("done after resume"),
 	)
 	run := h.start(Limits{})

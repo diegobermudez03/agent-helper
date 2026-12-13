@@ -1,15 +1,13 @@
 // Package protocol define el contrato común entre los adaptadores de modelo y
 // el motor. Un turno del modelo es exactamente uno de:
 //
-//	{"type":"tool_calls","calls":[{"tool":"read_file","args":{...}}]}
-//	{"type":"final","text":"...","memory":"..."}
+//	{"type":"tool_calls","calls":[{"tool":"read_files","args":{...}}]}
+//	{"type":"final","text":"..."}
 //
-// "memory" (protocolo v2, ADR-0018) es opcional: la memoria completa y
-// actualizada del proyecto, que el motor guarda al cerrar el ciclo. En el
-// protocolo v3 (TASK-049) un modelo que escribe texto manda la respuesta
-// final y la memoria en bloques cercados (@final, @memory) y los textos
-// largos de una llamada en bloques con nombre; ParseText los traduce a este
-// mismo turno (ver parse.go y blocks.go).
+// En el protocolo v4 del chat (ADR-0053, TASK-091) un modelo que escribe
+// texto manda las llamadas en un bloque ```json, con los textos largos en
+// bloques con nombre, y cualquier otra respuesta es la final; ParseText las
+// traduce a este mismo turno (ver parse.go y blocks.go).
 //
 // Los adaptadores traducen function calling o texto estructurado a ModelTurn.
 // Todo turno pasa por Validate antes de ejecutarse; si no cumple, el motor
@@ -25,7 +23,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/diegobermudez03/agent-helper/engine/internal/memsec"
 	"github.com/diegobermudez03/agent-helper/engine/internal/tools"
 	"github.com/diegobermudez03/agent-helper/engine/ipc"
 )
@@ -39,9 +36,6 @@ const (
 	MaxTurnBytes    = 256 << 10 // tamaño máximo de un turno crudo
 	MaxCallsPerTurn = 16        // llamadas a herramientas por turno
 	MaxFinalChars   = 32 << 10  // longitud máxima de la respuesta final
-	// MaxMemoryBytes es el tope de la memoria de un chat: viaja en el
-	// primer mensaje de cada chat nuevo (~4k tokens).
-	MaxMemoryBytes = 16 << 10
 )
 
 // TurnType distingue los dos tipos de turno del modelo.
@@ -64,12 +58,6 @@ type ModelTurn struct {
 	Type  TurnType   `json:"type"`
 	Calls []ToolCall `json:"calls,omitempty"`
 	Text  string     `json:"text,omitempty"`
-	// Memory es la memoria nueva del proyecto, solo en "final". nil = sin
-	// cambios.
-	Memory *string `json:"memory,omitempty"`
-	// Title es el nombre del chat que propuso la IA con @title (TASK-069):
-	// ya limpio, en cualquier tipo de turno. "" = no propuso.
-	Title string `json:"-"`
 }
 
 // ResultStatus es el resultado de ejecutar una llamada.
@@ -152,9 +140,6 @@ const (
 	CodeEmptyFinal     Code = "empty_final"
 	CodeFinalTooLong   Code = "final_too_long"
 	CodeMixedTurn      Code = "mixed_turn"
-	CodeMemoryTooLong  Code = "memory_too_long"
-	// Protocolo v3 (TASK-049).
-	CodeNoFinal        Code = "no_final"
 	CodeUnclosedBlock  Code = "unclosed_block"
 	CodeDuplicateBlock Code = "duplicate_block"
 )
@@ -174,8 +159,8 @@ func (e *ContractError) Error() string {
 // Feedback es el texto que el motor devuelve al modelo para pedir corrección.
 func (e *ContractError) Feedback() string {
 	return "Your last reply did not follow the protocol: " + e.Message +
-		". Reply with tool calls as one JSON object in a ```json block, " + `{"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]}` +
-		", or with the final answer between lines of four tildes (~~~~), with @final as its first line."
+		". Send tool calls as one JSON object in a ```json block, " + `{"type":"tool_calls","calls":[{"tool":"<name>","args":{...}}]}` +
+		". Any other reply is read as your final answer and ends the task."
 }
 
 // AsContractError extrae un *ContractError de err, si lo hay.
@@ -228,21 +213,10 @@ func Validate(turn ModelTurn, cat Catalog) error {
 		if utf8.RuneCountInString(turn.Text) > MaxFinalChars {
 			return contractErr(CodeFinalTooLong, `"text" is longer than %d characters`, MaxFinalChars)
 		}
-		if turn.Memory != nil && len(strings.TrimSpace(*turn.Memory)) > MaxMemoryBytes {
-			return contractErr(CodeMemoryTooLong, `"memory" is longer than %d bytes; keep only what matters for future work`, MaxMemoryBytes)
-		}
-		if turn.Memory != nil {
-			if name, n, limit := memsec.TooLong(*turn.Memory); name != "" {
-				return contractErr(CodeMemoryTooLong, `the %s section of the memory is %d bytes, over its limit of %d; shorten it, keeping only what matters for future work`, name, n, limit)
-			}
-		}
 		return nil
 	case TurnToolCalls:
 		if turn.Text != "" {
 			return contractErr(CodeMixedTurn, `a "tool_calls" reply must not include "text"; send the answer later as "final"`)
-		}
-		if turn.Memory != nil {
-			return contractErr(CodeMixedTurn, `"memory" goes only in the "final" reply`)
 		}
 		if len(turn.Calls) == 0 {
 			return contractErr(CodeEmptyCalls, `"tool_calls" requires at least one call`)

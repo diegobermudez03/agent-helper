@@ -25,6 +25,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 	defs := []tools.Definition{
 		{
 			Name:        "list_dir",
+			Brief:       "List a directory; depth for subfolders, glob to filter. Skips ignored folders.",
 			Description: "List a directory. Directories end with '/', symlinks with '@'. With depth > 1 it also lists subdirectories (paths relative to the listed one); with glob it shows only matching files. " + ignoredNote,
 			Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 				"path":            pathSchema("Directory to list. Default: project root."),
@@ -36,6 +37,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "find_files",
+			Brief:       "Find files and folders by name or glob at any depth.",
 			Description: "Find files and folders by name at any depth. Returns paths with sizes. Skips ignored folders like list_dir.",
 			Params: &tools.Schema{Type: "object", Required: []string{"pattern"}, Properties: map[string]*tools.Schema{
 				"pattern":         {Type: "string", Description: "Name or glob, e.g. *.pdf. With '/', matches the path; ** spans folders.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(256)},
@@ -59,7 +61,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.ReadFile),
 		},
 		{
-			Name: "read_files",
+			Name:  "read_files",
+			Brief: "Read several files at once as numbered lines, each with its own line range; the header gives the version apply_patch needs. Also reads PDF, Word, Excel and PowerPoint as text.",
 			Description: "Read one or more files as numbered lines, each with its own line range. The header of each file shows its version (needed by apply_patch) and, if the limits stopped the read early, the start_line to continue from. Up to 400 lines per file (fewer in chats with little context). " +
 				"PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files return their extracted text the same way (pages, slides with notes, headings, tables and sheet rows marked); they are read-only and have no version. A PDF page with no text is reported as a scanned image. For Excel, formulas:true shows each formula cell as \"C2: =SUM(A2:B2) → 5\".",
 			Params: &tools.Schema{Type: "object", Required: []string{"files"}, Properties: map[string]*tools.Schema{
@@ -76,6 +79,7 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 		},
 		{
 			Name:        "search_files",
+			Brief:       "Search file contents under a path (literal or regex, with context lines); also the text of PDF, Word, Excel and PowerPoint.",
 			Description: "Search file contents line by line under a path. Also searches the extracted text of PDF, Word, Excel and PowerPoint documents (line numbers match read_files, so continue with start_line). Skips other binary files, secrets and ignored folders like list_dir. Returns path:line: snippet; with context, also the lines around each match (path-line- text), so you may not need to read the file.",
 			Params: &tools.Schema{Type: "object", Required: []string{"query"}, Properties: map[string]*tools.Schema{
 				"query":           {Type: "string", Description: "Text to find.", MinLength: tools.Ptr(1), MaxLength: tools.Ptr(MaxQueryChars)},
@@ -90,7 +94,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Run: tools.Typed(w.SearchFiles),
 		},
 		{
-			Name: "apply_patch",
+			Name:  "apply_patch",
+			Brief: "Create files, or change them by replacing exact blocks of text (old_text copied from read_files, with its base_version). Use files for several at once.",
 			Description: "Change text files by replacing exact blocks of text, or create new files. The user reviews the diff before anything is written. " +
 				"To edit: base_version is the version shown by read_files, and each edits[].old_text must be copied exactly from the file (without line numbers) and match only once; include nearby lines if needed. " +
 				`To create a file: base_version "new" and "content". If a file changed since you read it, the patch is refused: read it again. ` +
@@ -114,7 +119,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Class:       tools.ClassFileChange,
 		},
 		{
-			Name: "delete_path",
+			Name:  "delete_path",
+			Brief: "Delete a file, link or folder (recursive for a folder with content); goes to the trash.",
 			Description: "Delete a file, a symbolic link (not its target) or a folder. The user sees what will be deleted before it happens; it goes to the system trash when possible. " +
 				"A folder with content needs recursive true. Secrets and git's own data (.git) cannot be deleted.",
 			Params: &tools.Schema{Type: "object", Required: []string{"path"}, Properties: map[string]*tools.Schema{
@@ -127,7 +133,8 @@ func (w *Workspace) Register(reg *tools.Registry) error {
 			Guard: true,
 		},
 		{
-			Name: "move_path",
+			Name:  "move_path",
+			Brief: "Move or rename a file, link or folder inside the project.",
 			Description: "Move or rename a file, symbolic link or folder inside the project. \"to\" is the full new path, including the name; it must not exist (missing folders are created). " +
 				"The user sees the move before it happens. File contents and versions do not change.",
 			Params: &tools.Schema{Type: "object", Required: []string{"from", "to"}, Properties: map[string]*tools.Schema{

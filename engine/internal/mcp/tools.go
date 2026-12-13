@@ -94,7 +94,8 @@ func errf(format string, args ...any) error { return &Error{Message: fmt.Sprintf
 // Register añade mcp_list y mcp_call al registro.
 func (m *Manager) Register(reg *tools.Registry) error {
 	if err := reg.Register(tools.Definition{
-		Name: ListTool,
+		Name:  ListTool,
+		Brief: "List the MCP servers the user connected (outside services and apps) and their tools; with server and tool, that tool's schema.",
 		Description: "List the MCP servers the user connected (outside services and apps) and their tools. " +
 			"No args: every server with its tool names. With server: its tools and their arguments. With server and tool: that tool's full description and JSON schema.",
 		Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
@@ -107,7 +108,8 @@ func (m *Manager) Register(reg *tools.Registry) error {
 		return err
 	}
 	if err := reg.Register(tools.Definition{
-		Name: ReadTool,
+		Name:  ReadTool,
+		Brief: "Read a resource of an MCP server (a file, document or record it exposes).",
 		Description: "Read a resource of an MCP server (a file, document or record it exposes; mcp_list with server lists them, and tool results can link to them). " +
 			"Text comes back as text; images and other binary content are saved as files and you get their path.",
 		Params: &tools.Schema{Type: "object", Required: []string{"server", "uri"}, Properties: map[string]*tools.Schema{
@@ -121,7 +123,8 @@ func (m *Manager) Register(reg *tools.Registry) error {
 		return err
 	}
 	return reg.Register(tools.Definition{
-		Name: CallTool,
+		Name:  CallTool,
+		Brief: "Call a tool of an MCP server the user connected (mcp_list gives its arguments).",
 		Description: "Call a tool of an MCP server the user connected (see mcp_list for its arguments). " +
 			"The user sees the server, tool and arguments before it runs.",
 		Params: &tools.Schema{Type: "object", Required: []string{"server", "tool"}, Properties: map[string]*tools.Schema{

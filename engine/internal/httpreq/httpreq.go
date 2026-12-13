@@ -148,7 +148,8 @@ func New(cfg Config) *Client {
 // Register añade http_request al registro.
 func (c *Client) Register(reg *tools.Registry) error {
 	return reg.Register(tools.Definition{
-		Name: Tool,
+		Name:  Tool,
+		Brief: "Make an HTTP request (an API, a web page, a local server) and get status, headers and body; a web page comes back as readable text. No cookies or credentials are added, and it is not a web search.",
 		Description: "Make an HTTP request (an API call, a web page, a local server) and get the status, headers and body. " +
 			"The user sees the method, URL, headers and body before it is sent. Nothing is added for you: no cookies or credentials. " +
 			"Redirects to another site are not followed: you get the Location and can request it in a new call. " +

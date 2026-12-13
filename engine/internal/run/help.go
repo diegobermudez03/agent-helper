@@ -24,6 +24,7 @@ type helpArgs struct {
 func helpDef(reg *tools.Registry) tools.Definition {
 	return tools.Definition{
 		Name:        HelpTool,
+		Brief:       "Show the tools; with tool, one tool's full description and arguments.",
 		Description: "Show the tools: without arguments, every tool with its arguments; with tool, that tool's full description and arguments.",
 		Params: &tools.Schema{Type: "object", Properties: map[string]*tools.Schema{
 			"tool": {Type: "string", Description: "Name of one tool. Default: list them all.", MaxLength: tools.Ptr(64)},
@@ -40,7 +41,7 @@ func helpText(reg *tools.Registry, name string) string {
 	if name == "" {
 		b.WriteString("Tools (args; * = required). help {\"tool\":\"<name>\"} explains one.\n")
 		for _, d := range defs {
-			fmt.Fprintf(&b, "- %s %s: %s\n", d.Name, d.Params.Signature(), firstSentence(d.Description))
+			fmt.Fprintf(&b, "- %s %s: %s\n", d.Name, d.Params.Signature(), d.Short())
 		}
 		return b.String()
 	}
@@ -91,9 +92,3 @@ func writeParams(b *strings.Builder, s *tools.Schema, indent string) {
 }
 
 // firstSentence es la primera frase de una descripción.
-func firstSentence(s string) string {
-	if i := strings.Index(s, ". "); i >= 0 {
-		return s[:i+1]
-	}
-	return s
-}

@@ -6,7 +6,7 @@ import (
 	"github.com/diegobermudez03/agent-helper/engine/api"
 )
 
-const finalBlock = "~~~~\n@final\nok\n~~~~"
+const finalBlock = "ok"
 
 // runs.cancel {reason: user_took_over}: la persona escribió a mano durante la
 // tarea; el motivo queda en la tarea (ADR-0044).

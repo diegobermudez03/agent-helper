@@ -809,13 +809,14 @@ func (d *driver) request(acts []store.Action) (model.Request, int, error) {
 	if d.r.cfg.HostEnv != nil {
 		hostEnv = d.r.cfg.HostEnv()
 	}
-	req := model.Request{System: SystemPrompt(defs), NativeSystem: NativeSystemPrompt(), WebSystem: webSystemPrompt(defs, hostEnv), WebCard: ProtocolCard(defs),
+	env := d.webEnv(hostEnv)
+	// La carpeta y su mapa van en las instrucciones del chat (antes de las
+	// herramientas) y al final del prompt de los modelos locales, que no
+	// tienen esa parte.
+	req := model.Request{System: SystemPrompt(defs) + env.text(), NativeSystem: NativeSystemPrompt() + env.text(),
+		WebSystem: WebSystemPromptEnv(defs, env), WebCard: ProtocolCard(defs),
 		Tools: defs, RunID: d.run.ID, Step: d.run.StepCount + 1, MaxMessageBytes: d.run.MaxMessageBytes}
-	first := d.run.Goal
-	if d.run.Context != "" {
-		first += "\n\n" + d.run.Context
-	}
-	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: first})
+	req.Messages = append(req.Messages, model.Message{Role: model.RoleUser, Content: d.run.Goal})
 	for _, st := range steps {
 		req.Messages = append(req.Messages, model.Message{Role: model.RoleAssistant, Content: st.Raw})
 		switch st.Kind {
