@@ -1,0 +1,5 @@
+[
+  "Primero un comando.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output a\"}}]}\n```",
+  "Luego otro.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output b\"}}]}\n```",
+  "Listo."
+]

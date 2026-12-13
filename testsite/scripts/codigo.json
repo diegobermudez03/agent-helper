@@ -1,0 +1,7 @@
+[
+  "Miro cómo está armado el proyecto.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"list_dir\",\"args\":{\"depth\":2}},{\"tool\":\"find_files\",\"args\":{\"pattern\":\"*.go\"}}]}\n```",
+  "Busco lo pendiente.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"search_files\",\"args\":{\"query\":\"TODO\"}}]}\n```",
+  "Leo el archivo.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"read_files\",\"args\":{\"files\":[{\"path\":\"src/app.go\"}]}}]}\n```",
+  "Cambio el archivo y agrego uno nuevo.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"apply_patch\",\"args\":{\"path\":\"src/app.go\",\"base_version\":\"{{VAR}}\",\"edits\":[{\"old_text\":\"// TODO: saludar\",\"new_text\":\"func Saludar() string {\\n\\treturn \\\"¡Hola, mundo!\\\"\\n}\\n\\n// hecho\"}]}},{\"tool\":\"apply_patch\",\"args\":{\"path\":\"src/saludo.txt\",\"base_version\":\"new\",\"content\":\"línea uno\\n\\n\\tcon tab y ñ ✓\\r\\nsin salto final\"}}]}\n```",
+  "Listo: agregué `Saludar` en `src/app.go` y creé `src/saludo.txt`."
+]

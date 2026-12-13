@@ -19,37 +19,13 @@ window.FakeChat = function FakeChat(ui) {
   // chat que acepta el envío hecho por la extensión (TASK-021). Sin él, el
   // sitio lo rechaza, como uno que exige gestos reales.
   const acceptSynthetic = q.get('accept_synthetic') === '1'
-  // ?convmax=<n>: la conversación admite n mensajes; el siguiente muestra el
-  // aviso de que llegó a su límite y hay que empezar otra (TASK-022). No
-  // consume respuesta del guion.
-  const convMax = Number(q.get('convmax') || 0)
-  // ?shared_count=1: las respuestas del guion siguen de una conversación a
-  // otra de la misma página (un ciclo que pasa a otra conversación sigue el
-  // mismo guion). La cuenta es por guion: otro guion en la misma página
-  // empieza por su primera respuesta.
-  const sharedCount = q.get('shared_count') === '1'
-  // ?count_key=<nombre>: las respuestas del guion siguen entre conversaciones
-  // y variantes que compartan el nombre (una tarea que pasa de /c/ a /g/,
-  // TASK-040).
-  const countName = q.get('count_key')
-  // ?prose_unmarked=1: un mensaje sin la marca del protocolo (escrito a mano
-  // por la persona) recibe una respuesta en prosa y no gasta respuesta del
-  // guion, como un chat real que conversa normal (chats híbridos, ADR-0044).
-  const proseUnmarked = q.get('prose_unmarked') === '1'
-  // ?limit_after=<variante>:<n>: en esa variante, tras n respuestas (contadas
-  // entre conversaciones, por count_key o guion) aparece el aviso de límite
-  // de uso y el cuadro se bloquea, como en un plan gratuito (TASK-040).
-  const [limitVariant, limitN] = (q.get('limit_after') ?? '').split(':')
-  const limitAfter = limitVariant === ui.name ? Number(limitN) || 0 : 0
-  const limitKey = 'fakechat:limit:' + ui.name + ':' + (countName ?? q.get('script') ?? '')
-  if (limitAfter && Number(localStorage.getItem(limitKey) || 0) >= limitAfter) state = 'limit'
   let key = 'fakechat:' + location.pathname + (conv ? ':' + conv : '')
   let store = conv ? localStorage : sessionStorage
-  const countKey = countName ? 'fakechat:count:' + countName : sharedCount ? 'fakechat:' + location.pathname + ':shared:' + (q.get('script') ?? '') : key
-  const countStore = sharedCount || countName ? localStorage : store
   const saved = conv ? JSON.parse(store.getItem(key + ':msgs') || '[]') : []
   const save = () => conv && store.setItem(key + ':msgs', JSON.stringify(saved))
   let replies = []
+  const countKey = key
+  const countStore = store
   let sent = Number(countStore.getItem(countKey) || 0)
   let busy = false
 
@@ -58,17 +34,7 @@ window.FakeChat = function FakeChat(ui) {
 
   async function reply(n, prose) {
     if (state === 'error') return ui.showError('Algo salió mal. Inténtalo de nuevo.')
-    // {{ACTION:<herramienta>}}: el action_id del primer resultado de esa
-    // herramienta en los mensajes de esta conversación (TASK-058: las notas
-    // citan un extracto por action_id, que cambia en cada ejecución).
-    const text = prose ?? (replies[n] ?? 'No tengo más respuestas guionadas.').replace(/\{\{ACTION:([a-z_]+)\}\}/g, (all, tool) => {
-      const re = new RegExp(`"action_id":"(act_[0-9a-f]+)","tool":"${tool}"`)
-      for (const m of saved) {
-        const hit = m.role === 'user' && re.exec(m.text)
-        if (hit) return hit[1]
-      }
-      return all
-    })
+    const text = prose ?? replies[n] ?? 'No tengo más respuestas guionadas.'
     busy = true
     ui.setBusy(true)
     const node = ui.addMessage('assistant', '')
@@ -93,14 +59,6 @@ window.FakeChat = function FakeChat(ui) {
     save()
     busy = false
     ui.setBusy(false)
-    if (limitAfter) {
-      const used = Number(localStorage.getItem(limitKey) || 0) + 1
-      localStorage.setItem(limitKey, String(used))
-      if (used >= limitAfter) {
-        state = 'limit'
-        ui.mount('limit', submit)
-      }
-    }
   }
 
   async function submit(via) {
@@ -118,12 +76,6 @@ window.FakeChat = function FakeChat(ui) {
     save()
     if (maxLen && text.length > maxLen)
       return ui.showError('The message you submitted was too long, please reload the conversation and submit something shorter.')
-    if (convMax && saved.filter((m) => m.role === 'user').length > convMax)
-      return ui.showError("You've reached the maximum length for this conversation, but you can keep talking by starting a new chat.")
-    if (proseUnmarked && !/^\s*\[agent-helper:\d /.test(text)) {
-      const words = text.split(/\s+/).slice(0, 8).join(' ')
-      return reply(0, `Respuesta en prosa a «${words}». Te contesto normal, sin herramientas: es una charla.`)
-    }
     const n = sent++
     countStore.setItem(countKey, String(sent))
     await reply(n)
@@ -143,6 +95,9 @@ window.FakeChat = function FakeChat(ui) {
   fetch('/api/script' + (script ? '?name=' + encodeURIComponent(script) : '')).then((r) => r.json()).then((d) => {
     replies = d.replies.map((r) => vars.reduce((acc, [k, v]) => acc.replaceAll(k, v), r))
     ui.mount(state, submit)
+    // Las pruebas cambian el estado de la página a mitad de un ciclo
+    // (p. ej. 'limit': el sitio deja de aceptar mensajes).
+    window.fakeChatSetState = (next) => { state = next; ui.mount(next, submit) }
     // ?render=<ms>: la conversación guardada aparece tarde, como en ChatGPT
     // al cambiar de conversación (la URL cambia antes que los mensajes).
     setTimeout(() => {

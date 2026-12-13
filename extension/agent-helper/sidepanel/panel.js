@@ -219,7 +219,7 @@ function approvalWhat(a) {
   if (c) {
     const outs = namedOutputs(c.command)
     return kids(h('p', { name: 'what' }, `Ejecutar un programa en la carpeta ${c.shown_dir && c.shown_dir !== '.' ? c.shown_dir : baseName(c.dir)}`),
-      outs.length && h('p', { class: 'small', name: 'will-create' }, `El comando nombra ${outs.join(', ')}: puede crearlo o cambiarlo.`))
+      outs.length > 0 && h('p', { class: 'small', name: 'will-create' }, `El comando nombra ${outs.join(', ')}: puede crearlo o cambiarlo.`))
   }
   if (e) {
     const text = {

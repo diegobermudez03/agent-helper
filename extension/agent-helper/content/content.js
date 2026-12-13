@@ -345,6 +345,16 @@
     active = null
     runError = ''
     lastReply = null
+    await showFinished(run.id)
+  }
+
+  // El panel muestra el ciclo que acaba de cancelarse, con su aviso.
+  async function showFinished(runId) {
+    try {
+      detail = await rpc('runs.get', { run_id: runId })
+    } catch {
+      detail = null
+    }
   }
 
   // El mensaje del paso está en el cuadro y no se ha enviado: según el ajuste
@@ -591,9 +601,13 @@
         } catch (err) {
           if (err.code !== 'wrong_state' && err.code !== 'not_found') throw err
         }
-        tab = idleTab()
-        await saveTab()
-        active = null
+        {
+          const id = tab.runId
+          tab = idleTab()
+          await saveTab()
+          active = null
+          await showFinished(id)
+        }
         return
       case 'decide':
         await rpc('runs.decide', { run_id: m.runId, action_id: m.actionId, approve: !!m.approve, reason: m.reason ?? '' })
@@ -655,14 +669,20 @@
             const prev = folders[`${page.site ?? ''}|${tab.conv}`]
             if (prev) await setFolder(prev)
             tab = { ...tab, conv }
-          } else tab = { conv, armed: false }
+          } else {
+            tab = { conv, armed: false }
+            detail = null
+          }
           await saveTab()
         }
         if (!tab?.runId && tab?.goal) await startRun(page)
         if (tab?.runId) await withRun(page)
         else {
+          // Sin ciclo en curso, el panel sigue mostrando el último que
+          // terminó (respuesta, archivos y deshacer) hasta que empiece otro
+          // o la pestaña cambie de conversación.
           active = null
-          detail = null
+          if (!detail || !FINISHED.has(detail.run.state)) detail = null
         }
         publish(page)
       } catch (err) {

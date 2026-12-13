@@ -3,9 +3,9 @@
 //
 //   node scripts/host-e2e.mjs
 //
-// 1. Crea un perfil de Chrome y un directorio del motor en /tmp.
-// 2. Registra el host en ese perfil (scripts/register-host.sh --profile), con
-//    los binarios también en /tmp: Chrome no puede ejecutarlos en ~/Documents.
+// 1. Crea un perfil de Chrome y un directorio del motor en la carpeta temporal.
+// 2. Registra el host para el id de la extensión de prueba (scripts/register-host.ps1)
+//    y devuelve el registro como estaba al terminar.
 // 3. Abre Chrome headless con --remote-debugging-pipe y carga
 //    extension/host-test con Extensions.loadUnpacked (Chrome de marca ignora
 //    --load-extension).
@@ -13,11 +13,11 @@
 //    que lanza agentd. Lo repite para comprobar que el segundo puerto reutiliza
 //    el motor.
 // 5. Detiene el motor y borra el perfil.
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { rmSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromeBin, killStaleTestEngines, registerHost, stopEngine, testBase, unloadJob } from './e2e-platform.mjs'
+import { chromeBin, killStaleTestEngines, registerHost, stopEngine, testBase } from './e2e-platform.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const extDir = join(root, 'extension/host-test')
@@ -94,16 +94,6 @@ try {
 
   const log = readFileSync(join(engineDir, 'agentd-host.log'), 'utf8')
   check(log.includes(`origin "chrome-extension://${expectedId}/"`), 'host log records the extension origin')
-  if (process.platform === 'darwin') {
-    // ADR-0032: el motor no desciende de Chrome, así que no hereda su marca de
-    // cuarentena (macOS mataría el Python que descarga uv y lo que compile la IA).
-    check(log.includes('launched via launchd'), 'the host launched the engine through launchd')
-    let mark = ''
-    try {
-      mark = execFileSync('xattr', ['-p', 'com.apple.quarantine', join(engineDir, 'agentd.db')], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()
-    } catch {}
-    check(mark === '', `files written by the engine carry no quarantine mark (${mark.trim() || 'none'})`)
-  }
 } catch (err) {
   console.error(err)
   failed = true
@@ -111,7 +101,6 @@ try {
   chrome.kill()
   unregister()
   stopEngine(engineDir)
-  await unloadJob(engineDir)
   await sleep(500)
   if (!process.env.E2E_KEEP) rmSync(base, { recursive: true, force: true }); else console.log("kept", base)
 }

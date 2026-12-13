@@ -1,0 +1,8 @@
+[
+  "Pruebo con la terminal.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output \\\"hola desde comandos\\\"\"}}]}\n```",
+  "Uno que falla.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output fallo; exit 3\"}}]}\n```",
+  "Y otro que tarda demasiado.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output empieza; Start-Sleep -Seconds 30\",\"timeout_seconds\":1}}]}\n```",
+  "Dejo dos procesos en marcha.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"[IO.File]::WriteAllText((Join-Path (Get-Location) 'servidor.pid'), \\\"$PID\\\"); while ($true) { Write-Output vivo; Start-Sleep -Seconds 1 }\",\"background\":true,\"wait_seconds\":1}},{\"tool\":\"run_command\",\"args\":{\"command\":\"[IO.File]::WriteAllText((Join-Path (Get-Location) 'otro.pid'), \\\"$PID\\\"); Start-Sleep -Seconds 300\",\"background\":true,\"wait_seconds\":0}}]}\n```",
+  "Un último comando.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"Write-Output despues\"}}]}\n```",
+  "Listo: corrí los comandos, uno salió con código 3, otro se pasó del tiempo y detuviste el servidor."
+]

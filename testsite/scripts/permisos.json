@@ -1,0 +1,6 @@
+[
+  "Creo el primer archivo.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"New-Item -ItemType File aprobado.txt | Out-Null\"}}]}\n```",
+  "Ahora otro.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"run_command\",\"args\":{\"command\":\"New-Item -ItemType File rechazado.txt | Out-Null\"}}]}\n```",
+  "Hago el resto en un paso.\n\n```json\n{\"type\":\"tool_calls\",\"calls\":[{\"tool\":\"apply_patch\",\"args\":{\"path\":\"uno.txt\",\"base_version\":\"new\",\"content\":\"uno\\n\"}},{\"tool\":\"run_command\",\"args\":{\"command\":\"Copy-Item uno.txt dos.txt\"}}]}\n```",
+  "Listo: creé aprobado.txt, no hice rechazado.txt y copié uno.txt en dos.txt."
+]

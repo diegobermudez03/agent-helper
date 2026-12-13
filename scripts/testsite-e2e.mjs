@@ -106,8 +106,8 @@ try {
     check(second.calls?.[0]?.tool === 'apply_patch' && second.calls[0].args.base_version === 'new', `${name}: la segunda respuesta es apply_patch`)
     await p.ev(type(v, 'ok')); await p.click(v.send)
     await p.until(`document.querySelectorAll(${JSON.stringify(v.asst)}).length === 3 && !document.querySelector(${JSON.stringify(v.streaming)})`)
-    const third = JSON.parse(await p.ev(`[...document.querySelectorAll(${JSON.stringify(v.code)})].at(-1).textContent`))
-    check(third.type === 'final', `${name}: la tercera respuesta es final`)
+    const third = await p.ev(`document.querySelectorAll(${JSON.stringify(v.asst)})[2].textContent`)
+    check(third.includes('notes.txt') && !third.includes('tool_calls'), `${name}: la tercera respuesta es prosa y cierra el ciclo (protocolo v4)`)
     await p.close()
 
     // Estados.

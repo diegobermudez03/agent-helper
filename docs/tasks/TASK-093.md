@@ -1,6 +1,6 @@
 # TASK-093: Pruebas de punta a punta del flujo nuevo
 
-- Estado: Pendiente
+- Estado: Hecha
 - Fase: F7
 - Depende de: TASK-092
 - Modelo sugerido: Sonnet, esfuerzo medio
@@ -26,12 +26,35 @@ Dejar una batería de punta a punta en Chrome real que cubra el flujo del reenfo
 
 ## Criterios de aceptación
 
-- [ ] `node scripts/extension-e2e.mjs` pasa entero en Chrome real headless.
-- [ ] Cada escenario corre suelto con `E2E_ONLY=<nombre>`.
-- [ ] Con `E2E_SHOTS=<carpeta>` quedan capturas del panel y del botón, revisadas una por una.
-- [ ] Tras la batería no queda ningún motor de prueba vivo.
+- [x] `node scripts/extension-e2e.mjs` pasa entero en Chrome real headless.
+- [x] Cada escenario corre suelto con `E2E_ONLY=<nombre>`.
+- [x] Con `E2E_SHOTS=<carpeta>` quedan capturas del panel y del botón, revisadas una por una.
+- [x] Tras la batería no queda ningún motor de prueba vivo.
 
 ## Evidencia
+
+Windows 11, 2026-12-12, Chrome real headless:
+
+- `node scripts/extension-e2e.mjs`: **152 comprobaciones en verde**, siete escenarios (`basico`, `permisos`, `comandos`, `codigo`, `interrupcion`, `mcp`, `ajustes`). Cada uno corre suelto con `E2E_ONLY=<nombre>` (los siete se corrieron sueltos durante el desarrollo).
+- Capturas con `E2E_SHOTS` (14, entre panel y botón), revisadas una por una.
+- Sin motores de prueba vivos al terminar (`Get-CimInstance Win32_Process -Filter "Name='agentd.exe'"` da 0).
+- `node scripts/host-e2e.mjs`, `node scripts/testsite-e2e.mjs` y `node scripts/css-check.mjs` en verde.
+
+Qué cubre cada escenario:
+
+- `permisos`: aprobar un comando, rechazar otro con motivo (el motivo llega a la IA en el mensaje siguiente), aprobar un paso de dos acciones juntas, y el modo "Sin preguntar" elegido en los ajustes con su confirmación (ninguna tarjeta, el comando corre).
+- `comandos`: salida, código de salida 3, tiempo agotado, dos procesos en segundo plano en un paso; "Detener" mata solo uno y el otro muere al cerrar la tarea.
+- `codigo`: árbol, búsqueda, lectura con versión y un parche con edición más archivo nuevo, comprobados byte a byte (acentos, tabulación, CRLF, sin salto final). Sin tarjetas en "Aceptar cambios de archivos".
+- `interrupcion`: la persona escribe a mano durante la cuenta atrás (el ciclo se detiene con su aviso) y el sitio pasa a "límite de uso" a mitad (el panel avisa, no se envía nada y se puede cancelar).
+- `mcp`: `mcp-testserver` compilado al vuelo y configurado con `mcp.save`; cada uso pide aprobación, la tarjeta nombra conector, función y argumentos, y el resultado llega a la IA.
+
+Tres defectos reales que la batería nueva destapó y se arreglaron aquí:
+
+1. **El ciclo terminado desaparecía del panel a los 0,6 s** (respuesta final, archivos de la tarea y "Deshacer"): el script de contenido ponía `detail = null` en cuanto la pestaña quedaba libre. Ahora conserva el último ciclo hasta que empiece otro o cambie la conversación. Lo mismo con un ciclo cancelado (por "Cancelar la tarea" o por escribir a mano): se vuelve a pedir al motor para mostrarlo con su aviso.
+2. **Un "0" suelto en la tarjeta de un comando** (`outs.length && h(...)`).
+3. `extension/host-test` hablaba el protocolo 4 y `host-e2e` fallaba con `protocol_mismatch`.
+
+Coste en el sitio de pruebas: `testsite/scripts` pasó de 30 guiones (con variantes de Unix y de Windows) a siete en protocolo v4 con PowerShell; `shared.js` perdió `convmax`, `shared_count`, `limit_after`, `count_key`, `prose_unmarked` y el reemplazo `{{ACTION:…}}`, y ganó `window.fakeChatSetState(estado)` para cambiar el estado de la página a mitad de un ciclo. `server.mjs` ya no admite `--scripts`. `scripts/e2e-platform.mjs` pasó de 409 a unas 110 líneas, solo Windows.
 
 ## Notas
 
